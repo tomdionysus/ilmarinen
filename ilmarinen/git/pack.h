@@ -7,7 +7,8 @@
 
 #pragma once
 
-// Reading a git pack, as `git index-pack` does (gitformat-pack, "pack-*.pack
+// Reading a git pack, as `git index-pack` does, and writing one, as
+// `git pack-objects` does (gitformat-pack, "pack-*.pack
 // files have the following format"): "PACK", version 2 or 3, the object
 // count, then each object as a type-and-size header and a zlib stream, an
 // ofs-delta's base as a negative offset and a ref-delta's as an id before
@@ -42,6 +43,7 @@
 #include "dannan/encoding/zlib.h"
 #include "ilmarinen/git/object.h"
 #include "ilmarinen/git/object_id.h"
+#include "ilmarinen/git/pack_index.h"
 
 namespace ilmarinen::git {
 
@@ -163,5 +165,52 @@ ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entr
 
 // The reader over a whole pack in memory, as a test or a small pack holds it.
 EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);
+
+// Ilmarinen's index of a resolved pack: every object in pack 0 at its offset.
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack);
+
+// Where a written pack's bytes go, in order, as they are made.
+using PackSink = std::function<void(std::span<const uint8_t> bytes)>;
+
+// Writing a pack, as `git pack-objects` does: the header at construction,
+// each entry as it is added, the checksum at finish(), every byte handed to
+// the sink as it is made and none held after. A stored entry's stream is
+// copied verbatim, not inflated and deflated again (law 2: a fetch streams
+// what is stored). A deltified entry's base must be written before it,
+// as an ofs-delta's always is, or named by id (a ref-delta), which a client
+// resolves within the pack or, for a thin pack, from what it holds.
+//
+// Misuse is the caller's error and throws std::logic_error: more entries
+// than the count, finish() short of it, an ofs-delta base that is not an
+// earlier entry, an id of another format, anything after finish().
+class PackWriter {
+ public:
+  PackWriter(ObjectFormat format, uint32_t count, PackSink sink, int level = 6);
+
+  // Each returns the entry's offset, for an ofs-delta on it later.
+  uint64_t add_object(ObjectType type, std::span<const uint8_t> content);
+  uint64_t add_ofs_delta(uint64_t base_offset, std::span<const uint8_t> delta);
+  uint64_t add_ref_delta(const ObjectId& base, std::span<const uint8_t> delta);
+  // A stored entry's zlib stream, verbatim: `size` is the inflated size it
+  // was stored with, `base_offset` the base's offset in this pack for an
+  // ofs-delta, `base_id` the base for a ref-delta.
+  uint64_t copy_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id, std::span<const uint8_t> stream);
+  // Writes the checksum and returns it: the pack's name.
+  ObjectId finish();
+
+ private:
+  uint64_t begin_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, const std::optional<ObjectId>& base_id);
+  void emit(std::span<const uint8_t> bytes);
+  void deflate(std::span<const uint8_t> content);
+
+  ObjectFormat _format;
+  uint32_t _count;
+  PackSink _sink;
+  int _level;
+  Hasher _hasher;
+  uint64_t _offset = 0;
+  std::vector<uint64_t> _offsets;
+  bool _finished = false;
+};
 
 }  // namespace ilmarinen::git

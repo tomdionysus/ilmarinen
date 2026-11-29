@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-11-29: pack writing; step 4 done
+
+- `git/pack.h`: `PackWriter` streams a pack to a sink as entries are
+  added: whole objects deflated, ofs- and ref-deltas, and a stored entry's
+  stream copied verbatim (law 2), offsets spelled as git spells them, the
+  checksum last. Misuse (count, bases, after finish) is a logic error.
+  `index_of()` gives a resolved pack's Ilmarinen index.
+- Copying every stored stream of git's own packs gives back git's packs
+  byte for byte; packs written here in both formats scan, resolve and
+  index back; an ofs-delta 3 MB back reads back. The `pack` fuzz target
+  now also copies each pack that reads cleanly and reads the copy back.
+
+Gate (corvus-jupiter, 2 cores): `release` 123 of 123; `clang` 123 of 123;
+`check` clean; `fuzz` 60 s a target, no findings (delta 503,149 runs,
+gitmodules 489,059, object 735,434, pack 740,615, pack_index 1,211,125,
+pkt_line 293,366, push_request 963,632, v2_request 889,229).
+
+Handoff: step 4 is done. Every next step waits on the stack (`ACTIVE.md`).
+Writing takes whole spans; a blob past memory is written piecewise when the
+store (step 5) has one to write.
+
 ## 2026-11-29: Dannan's zlib and SHA-1, and pack reading
 
 - Dannan pinned at develop cefe96d (0.13.0 before its tag): zlib over
