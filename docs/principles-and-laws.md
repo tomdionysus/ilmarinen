@@ -87,9 +87,6 @@ object format Ilmarinen advertises is one it serves completely; a fallback
 for an older client is deliberate and tested, and must not silently weaken a
 guarantee, an access check or the priority contract.
 
-The administration frontend's modules are eagerly bundled, and the assets
-its first screen needs are preloaded.
-
 ## The classes of work
 
 - **Control** is health, membership, readiness, configuration and
@@ -97,26 +94,32 @@ its first screen needs are preloaded.
   control work needed to admit a client's request. It must stay answerable
   whatever else is happening, because it is how the cluster, the load
   balancer and the operator find out anything at all.
-- **A client** is a person or program using the system right now: cloning
-  or fetching (the ref advertisement, negotiation, and the pack as it
-  streams out) or using the REST API and the frontend. That includes a
-  response on its way out: the bytes of a pack are client work for as long
-  as they flow, so a client whose clone is still draining is a client
-  present.
-- **A loader** is durable work a person asked for that must finish but need
-  not finish first: receiving and checking a push's pack, writing its
-  objects to Dagda, and moving its refs.
+- **A client** is a person or program using the system right now: fetching
+  or pushing, or using the REST API and the frontend. Fetch and push are
+  the point of the system and are equals: neither yields to the other. A
+  fetch is its ref advertisement, its negotiation and its pack as it streams
+  out; a push is its ref advertisement, its pack as it streams in, the
+  checks of that pack, the writing of its objects, the moving of its refs
+  and its report. The bytes of a pack are client work for as long as they
+  flow in either direction, so a client whose clone is still draining, or
+  whose push is still being made durable, is a client present.
+- **A loader** is durable work somebody asked for that must finish but need
+  not finish first: delivering a push's webhooks, and importing or
+  mirroring a repository from elsewhere.
 - **Speculative** work is everything nobody is waiting for: repack, garbage
-  collection, webhook delivery, index rebuilding, diagnostics.
+  collection, index rebuilding, diagnostics. Nobody waits for it, but it
+  may not be starved without bound: once a repository's packs pass a
+  bound, its repack is owed progress, because reads slow with every pack
+  left unfolded (law 4).
 
 Work has exactly one class, and every part of Ilmarinen that admits, paces,
 schedules or measures work reads that one class from Dannan's work classes.
 None keeps its own notion of which work is which.
 
 A request's class is the class of answering it; the work it starts has its
-own. A push is answered as client work and stored as loader work; a request
-to repack a repository is answered as client work and run as speculative
-work.
+own. A push is client work from its first byte to its report, and the
+webhooks it sets off are loader work; a request to repack a repository is
+answered as client work and run as speculative work.
 
 What work may wait on is said beside its class: by default control may wait
 on its own state device and locks, never the DATA device or the network, and
@@ -137,22 +140,25 @@ every other class on anything; work may allow itself less, never more.
    broken this law, and its load balancer and its peers will both take it
    for dead.
 2. **Thou Shalt Not Make The Client Wait. And no client may be allowed to
-   make another client wait.** Ref advertisement, negotiation, pack
-   streaming and the control work required to serve them have overwhelming
-   priority. No push or repack throughput improvement is acceptable if it
-   introduces client-visible delay, stalls or latency spikes. The second
-   clause is not a footnote: protecting clients as a class against loader and
-   speculative work is only half of the law. One client must not be able to
-   consume a shared resource to the point where another cannot start, so
-   every per-client resource needs a per-account bound as well as a
-   component-wide one.
+   make another client wait.** Fetch and push, with the control work
+   required to serve them, have overwhelming priority, and equal priority:
+   a fetch never waits for a push because it is a push, nor a push for a
+   fetch. No webhook, import or repack throughput improvement is acceptable
+   if it introduces client-visible delay, stalls or latency spikes. The
+   second clause is not a footnote: protecting clients as a class against
+   loader and speculative work is only half of the law. One client must not
+   be able to consume a shared resource to the point where another cannot
+   start, whether it is fetching or pushing, so every per-client resource
+   needs a bound per account, a bound per address for clients with no
+   account, and a component-wide one.
 3. **Thou Shalt Not Make The Loader Wait, Unless It Would Make A Client
-   Wait.** In the absence of client contention, a push must use the
-   available storage, network, CPU and replication capacity. It may be paced
-   for hard capacity, durability, bounded memory, fairness or genuine
-   downstream throughput limits, but not by an artificial quiet period or the
-   mere existence of another push. Its second clause makes it subordinate to
-   law 2: loader work yields to a client rather than negotiating with one.
+   Wait.** In the absence of client contention, webhook delivery and
+   imports must use the available storage, network, CPU and replication
+   capacity. They may be paced for hard capacity, durability, bounded
+   memory, fairness or genuine downstream throughput limits, but not by an
+   artificial quiet period or the mere existence of other loader work. Its
+   second clause makes it subordinate to law 2: loader work yields to a
+   client rather than negotiating with one.
 4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or
    subsystem may leave a node, a repository or the cluster in a state it
    cannot recover from on its own. It is different in kind from the three
@@ -192,7 +198,7 @@ control > client >> loader > speculative
 Capacity is work-conserving where safe, but a lower class may have only a
 bounded amount of non-pre-emptible work outstanding when a higher class
 arrives. The non-zero loader share must still prove continued progress under
-sustained fetching.
+sustained fetching and pushing, and so must a repack that is owed progress.
 
 ## Self-healing disciplines
 
@@ -254,7 +260,8 @@ slow work if doing so can block control or client progress.
 
 Priority inversion is a correctness failure, not merely a poor benchmark.
 Bookkeeping, webhooks, diagnostics, repack and garbage collection must not
-delay a ref advertisement, a negotiation or a pack in flight.
+delay a ref advertisement, a negotiation, a pack in flight in either
+direction, or a push's report.
 
 These are software scheduling invariants, not a promise that failed hardware
 or an unavailable peer has zero latency. When a required resource is
@@ -270,10 +277,11 @@ Any material change is reviewed against these questions, beside the gates in
 
 - Can control, cancellation, shutdown or error recovery become queued behind
   pack transfer, repack, webhooks, diagnostics or speculative work? (Law 1.)
-- Can a ref advertisement, negotiation or pack stream wait for unrelated
-  bookkeeping, caching, a push or another client's work? (Law 2.)
-- Is a push held back by anything other than a client or a genuine hard
-  limit? (Law 3.)
+- Can a fetch or a push wait for unrelated bookkeeping, caching, webhooks,
+  repack or another client's work? Does either yield to the other? (Law 2.)
+- Is webhook delivery or an import held back by anything other than a
+  client or a genuine hard limit? (Law 3.)
+- Can a repack that is owed progress be starved? (Law 4.)
 - If this goes wrong where nobody can reach it, does it come back on its own?
   Can an acknowledged push be lost? (Law 4.)
 - Is any retry, queue, buffer, cache, recovery loop or in-flight session
@@ -285,11 +293,6 @@ Any material change is reviewed against these questions, beside the gates in
   permission?
 - Does a compatibility path silently change a guarantee, an access check or
   the priority contract?
-
-For the administration frontend, also:
-
-- Does the change preserve eager module loading and immediate first-screen
-  assets?
 
 If any answer is uncertain, add characterization or regression coverage
 before changing the mechanism.
