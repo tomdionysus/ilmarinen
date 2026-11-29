@@ -14,10 +14,12 @@
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer
 #   tools/ci.sh coverage   a coverage build's tests; lcov report build-ci/coverage.info
+#   tools/ci.sh fuzz       each libFuzzer target (ilmarinen/fuzz/) from its seeds, under ASan and
+#                          UBSan, ILMARINEN_FUZZ_SECONDS each (default 60); a finding lands in
+#                          build-ci/fuzz/findings/
 #   tools/ci.sh admin      the admin frontend (admin/): its dependencies, typecheck and build
 #
-# Ilmarinen exports no library, so there is no package step; the fuzz step comes
-# with the first parser of untrusted bytes.
+# Ilmarinen exports no library, so there is no package step.
 #
 # Builds go under build-ci/ (ILMARINEN_CI_OUT to move it), one job per CPU
 # (ILMARINEN_CI_JOBS to set it: no more than the cores claimed on a shared build
@@ -116,6 +118,43 @@ case "$step" in
     rm "$out/all.info" "$out/library.info"
     lcov --summary "$out/coverage.info" --ignore-errors "$ignore"
     ;;
+  fuzz)
+    CXX=clang++ configure fuzz -DCMAKE_BUILD_TYPE=RelWithDebInfo -DILMARINEN_BUILD_TESTING=OFF -DILMARINEN_BUILD_FUZZING=ON \
+      -DILMARINEN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=address
+    mkdir -p "$out/fuzz/findings"
+    targets=$(sed -n 's/^set(ILMARINEN_FUZZ_TARGETS \(.*\))/\1/p' "$top/CMakeLists.txt")
+    # The targets side by side, one process each and at most $jobs at once:
+    # libFuzzer's -fork mode leaks in its own driver, which would hide a leak
+    # in Ilmarinen's code.
+    pids=""
+    running=0
+    failed=0
+    for target in $targets; do
+      mkdir -p "$out/fuzz/corpus/$target"
+      "$out/fuzz/ilmarinen_fuzz_$target" -max_total_time="${ILMARINEN_FUZZ_SECONDS:-60}" -max_len=65536 -timeout=10 \
+        -artifact_prefix="$out/fuzz/findings/$target-" "$out/fuzz/corpus/$target" > "$out/fuzz/$target.log" 2>&1 &
+      pids="$pids $!"
+      running=$((running + 1))
+      if [ "$running" -ge "$jobs" ]; then
+        for pid in $pids; do
+          wait "$pid" || failed=1
+        done
+        pids=""
+        running=0
+      fi
+    done
+    for pid in $pids; do
+      wait "$pid" || failed=1
+    done
+    for target in $targets; do
+      echo "== $target"
+      tail -n 3 "$out/fuzz/$target.log"
+    done
+    if [ "$failed" != 0 ]; then
+      grep -h -A 30 '^==[0-9]*==ERROR\|deadly signal\|uncaught exception' "$out"/fuzz/*.log || true
+      exit 1
+    fi
+    ;;
   admin)
     cd "$top/admin"
     npm ci
@@ -123,7 +162,7 @@ case "$step" in
     npm run build
     ;;
   *)
-    echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|admin" >&2
+    echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|fuzz|admin" >&2
     exit 2
     ;;
 esac
