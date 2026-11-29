@@ -21,10 +21,11 @@ It has two components:
 
 ## Status
 
-**Ilmarinen does not serve git yet.** This is the project's skeleton:
-`ilmarinend` starts as a node of a Dannan cluster and serves nothing, and the
-admin frontend is an empty app. Progress is tracked in
-[`TODO/ACTIVE.md`](TODO/ACTIVE.md).
+**Ilmarinen does not serve git yet.** `ilmarinend` starts as a node of a
+Dannan cluster and serves nothing, and the admin frontend is an empty app.
+What exists is the git object model and the wire protocol's parsers and
+encoders, tested and fuzzed, with nothing yet joining them to storage or a
+listener. Progress is tracked in [`TODO/ACTIVE.md`](TODO/ACTIVE.md).
 
 What it is being built to do:
 
@@ -67,6 +68,7 @@ npm run build
 |---|---|---|
 | `ILMARINEN_BUILD_TESTING` | `OFF` | Build `ilmarinen_tests` (GoogleTest) |
 | `ILMARINEN_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings as errors |
+| `ILMARINEN_BUILD_FUZZING` | `OFF` | Build each fuzz target as a libFuzzer binary, with clang |
 | `ILMARINEN_SYSTEM_DEPENDENCIES` | `OFF` | Build against the installed Dannan and Dagda and define the install rules |
 | `DANNAN_SANITIZE` | empty | `address` (ASan with UBSan) or `thread` (TSan), for every target, Dannan and Dagda included |
 

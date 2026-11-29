@@ -1,211 +1,154 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-11-29. `COMPLETED.md` is the record.
+Last updated: 2026-11-29. `COMPLETED.md` is the record. The design, with
+every design decision and its reason, is
+[`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
 ## Resume here
 
-**State (2026-11-29).** The design is agreed
-([`2026-11-29-design.md`](2026-11-29-design.md); Tom, "Ok, go"). Tom asked
-for autonomous work, committing and pushing as needed. `develop` is on
-GitHub (`tomdionysus/ilmarinen`, private) once Tom's `gh` token has the
-`workflow` scope: the first push was refused for want of it.
+**State (2026-11-29).** `develop` is on GitHub (`tomdionysus/ilmarinen`,
+private) and up to date. Tom asked for autonomous work, committing and
+pushing `develop` as needed; tags, releases and merges to `main` wait for
+his word.
 
-Step 4, the object model, is under way first, because steps 2 and 3 wait
-on what has not shipped: the REST API needs Dannan 0.13.0's HTTP core, and
-the directory needs Dagda 0.5.0's register map (about 2026-12-02).
-`ilmarinen::git` has object ids and headers, trees, commits, tags, ref
-names, delta application and creation, the .gitmodules checks, and the
-pack index format, with git's fsck findings where git has them;
-`ilmarinen::protocol` has pkt-line, v2 requests with ls-refs and fetch
-arguments and filters, receive-pack's request and report, and v2's
-advertisement, ls-refs answer, fetch's response sections and side-band.
-Seven fuzz targets. Gate 101 of 101 (`COMPLETED.md`).
+Built and gated (101 of 101 on release and clang, seven fuzz targets clean;
+`COMPLETED.md`): everything of step 4 that needs neither zlib nor an
+incremental SHA-1.
 
-What is left of step 4 needs what has not landed: reading and writing
-packs needs Dannan's zlib wrapper and its incremental `Sha1Hasher` with
-collision detection (both in Dannan 0.13.0, landing on develop early; the
-headers were reviewed 2026-11-29, and Dannan says when each lands).
+- `ilmarinen::git`: object ids and headers in both formats, trees, commits,
+  tags and identities with git's fsck findings, ref names, delta
+  application and creation, the .gitmodules checks, the pack index format.
+- `ilmarinen::protocol`: pkt-line; v2 requests, ls-refs and fetch
+  arguments, filters; receive-pack's request and report; the v2
+  advertisement, ls-refs answer, fetch's response sections and side-band.
 
-**Next.** Pack reading (index-pack: objects, deltas resolved, thin packs
-completed, ids computed, the pack's checksum) and pack writing, once
-Dannan's zlib and `Sha1Hasher` are on develop (pin develop's commit until
-0.13.0 is tagged). Then step 5 on Dagda 0.5.0 (about 2026-12-02): the
-repository's contract over the shard spaces, which also fixes the shape of
-the object walk a fetch needs, so the walk waits for it rather than guess
-an interface the store would not have.
+`ilmarinend` still serves nothing, and `admin/` is an empty app.
 
-## The goal
+**Blocked on the stack.** Nothing more can be built honestly until one of
+these lands (each session says when):
 
-The specification is [`2026-11-28-concept.md`](2026-11-28-concept.md): a
-distributed git server.
+| Needs | From | For |
+|---|---|---|
+| zlib wrapper, `Sha1Hasher` with collision detection | Dannan's develop, early, before 0.13.0 | reading and writing packs (the rest of step 4) |
+| Dagda 0.5.0: register map, majority acknowledgement | about 2026-12-02 | the directory (step 2), the repository store (step 5), accepting pushes |
+| Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
+| Dagda's caught-up signal | next after 0.5.0 | serving fetches |
+| Lugh 0.7.0 | with Dagda 0.5.0 | `@lugh/admin-ui` in `admin/` (step 3) |
+| Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH (step 8) |
 
-- C++20, to the group's standards.
-- Compatible with the standard git client.
-- Based on Dannan and Dagda.
-- Configuration kept in the replicated datastore.
-- Users and repositories as GitHub and GitLab have them; users identified by
-  SSH keys; private and public repositories.
-- A web administration interface: every function a RESTful API, with a React
-  frontend.
-- Two components: `ilmarinend`, the daemon, and `ilmarinen-admin`, the React
-  frontend.
+**Next, in the order things land.**
 
-## Principles
-
-- Built on Dannan and Dagda, not a system of its own that uses them. The
-  question for every piece is "which Dannan or Dagda noun is this?"
-- No node is special. Any node serves any repository; one node is a cluster
-  of one.
-- Ilmarinen replicates and persists nothing itself: that is Dagda's.
-  Membership and placement are Dannan's.
-- A gap in Dannan or Dagda is a need told to that project's session, and
-  Ilmarinen waits. No interim, no stopgap.
-- Nothing acknowledges a guarantee it does not have: a push is acknowledged
-  to the client only when it is as durable as the answer says.
-- "Compatible with the standard git client" is a set of named gates, tested
-  with the real `git`, not felt.
-- The four laws and five disciplines (`../docs/principles-and-laws.md`),
-  cited by number.
-
-## Decisions
-
-Not reopened without asking Tom.
-
-- **Stack dialect** (Tom, 2026-11-29). The specification's "Corvus standard"
-  means the group's standards; Ilmarinen matches Dannan, Dagda, Lugh and Lir.
-- **Hosted on the stack** (the specification): networking through Dannan,
-  persistence in Dagda, message types registered from 512.
-- **Tagline "The Forge"** (Tom, 2026-11-29), in every header block.
-- **Own accounts, Lugh optional** (Tom, 2026-11-29). Ilmarinen keeps its own
-  users, SSH keys and web credentials in Dagda. An optional Lugh plugin,
-  behind a build option as Lir's is, may sign people on through Lugh;
-  Ilmarinen builds and serves without it.
-- **The frontend lives here, in `admin/`** (Tom, 2026-11-29), with the
-  toolchain of Lugh's dashboard: React, React Router as a single-page app,
-  TypeScript, Vite.
-- **GPLv3**, as all new work.
-- **Dannan and Dagda are fetched at pinned tags** from the sibling
-  checkouts, as Lir and Lugh fetch them; `ILMARINEN_SYSTEM_DEPENDENCIES`
-  takes the installed packages instead.
-
-- **Transports: SSH and smart HTTP, both in the first release** (Tom,
-  2026-11-29). HTTP serves on the HTTPS listener the REST API already
-  needs; public repositories clone anonymously over it.
-- **HTTP authentication: personal access tokens, and Lugh's when the Lugh
-  plugin is built** (Tom, 2026-11-29). Ilmarinen's own tokens are per-user,
-  scoped, revocable and stored hashed in Dagda, carried by HTTP basic auth;
-  with the plugin, a Lugh-issued token is accepted too.
-- **The SSH server is split** (Tom, 2026-11-29, on Dannan's answer,
-  [`2026-11-29-dannan-ssh-answer.md`](2026-11-29-dannan-ssh-answer.md)).
-  Dannan builds the generic SSH server listener: transport and key
-  exchange (with ML-KEM-768 hybrid), public-key authentication decided by
-  a callback into the hosted system, channels and exec. Its missing crypto
-  (ML-KEM, SHA-512, OpenSSH chacha20-poly1305, SSH key formats) comes as
-  OpenSSL wrappers in 0.14.0 (mid-December), the listener in 0.15.0
-  (about January). Ilmarinen does keys to users, per-repository access,
-  and upload-pack and receive-pack behind exec. No libssh. Smart HTTP
-  comes first, on Dannan 0.13.0's HTTP core.
-- **No push is accepted before an honest acknowledgement exists** (Tom,
-  2026-11-29). Dagda 0.5.0 (about 2026-12-02) adds opt-in majority
-  acknowledgement of head commits (Tom's ruling, relayed by Dagda); the
-  refs space asks for it, and a push is acknowledged to git only after it.
-  Dagda is pinned at 0.5.0 once tagged.
-- **The git protocol and object model are hand-written** (Tom, 2026-11-29):
-  protocol v2 and v0, pack files and delta resolution, on Dagda's objects.
-  No libgit2.
-- **First-release scope: core hosting plus webhooks** (Tom, 2026-11-29):
-  users, organisations or groups as namespaces, repositories,
-  per-repository read and write access, SSH keys per user, public and
-  private, and webhooks on push. No issues, merge requests or CI.
-- **Repositories in Dagda: a design document, after asking Dagda** (Tom,
-  2026-11-29): how objects map onto immutable objects, refs onto heads
-  (diverged refs after a split), and what claims keep alive. Tom agrees the
-  mapping before any code.
-- **`admin/` uses `@lugh/admin-ui`** (Tom, 2026-11-29). How it is taken was
-  settled by Tom for every consumer on 2026-11-20 (Lugh, 2026-11-29): the
-  build fetches Lugh's repository at a tag into a vendor directory of
-  Ilmarinen's own (not `../lugh`, so a node builds without Lugh synced
-  beside it), and `admin/package.json` depends on
-  `"@lugh/admin-ui": "file:<vendor dir>/lugh/ui"`. No registry, no tarball,
-  no move lower (those are Tom's call). Pin Lugh `0.7.0` once cut (React
-  Router 7.18.7, Vitest 4.1.12), develop's commit until then. It ships as
-  TypeScript and CSS source compiled by `admin/`'s Vite and tsc; rely only
-  on what `src/index.ts` exports and on the styles' custom properties.
-  Its tests, when they come, run on Vitest 4.1.12 with
-  `@vitest/browser-playwright`, as Lugh's do.
-- **The REST API follows `@lugh/admin-ui`'s `ApiClient` conventions**
-  (Lugh, 2026-11-29), since `admin/` subclasses it for `/api/v1`:
-  same-origin, a session cookie (no token held in the page), `X-CSRF-Token`
-  on every change from the session endpoint, `If-Match` with the ETag a
-  read gave, errors as `{"error": {"code", "message"}}`, JSON on every API
-  path, 401 ends the session and 403 carries its code. The design states
-  them as the API's own.
-- **The Lugh plugin** (Lugh, 2026-11-29): `lugh_client` as Lir takes it,
-  Lugh fetched with `LUGH_BUILD_NODE=OFF` and `LUGH_BUILD_TESTING=OFF` on
-  Ilmarinen's Dannan. Web sign-on is Lugh's OIDC code flow with PKCE, the
-  code redeemed by `ilmarinend` with `OAuthClient`, never in the page. Git
-  over HTTP takes a Lugh access token as the Basic password (a credential
-  helper gets one by Lugh's device grant, RFC 8628), verified offline with
-  `RelyingParty`. Ilmarinen registers as a Lugh api app with the prefix
-  `ilmarinen`, for its scopes and audience.
-
-## Waiting on others
-
-Asked 2026-11-29.
-
-- **Dannan:** 0.13.0 (HTTP core), 0.14.0 (SSH crypto), 0.15.0 (the SSH
-  listener, whose interface Dannan sends Ilmarinen to read first).
-- **Dagda** ([`2026-11-29-dagda-answers.md`](2026-11-29-dagda-answers.md)):
-  0.5.0 with majority acknowledgement, about 2026-12-02; then (d) the
-  caught-up signal before serving a fetch; (e) per-repository placement
-  waits on the replicas policy. (b), a compare-and-swap that holds across a
-  split, is not designed: Ilmarinen's merge keeps diverged refs as an
-  explicit conflicted state instead.
+1. When Dannan's zlib and `Sha1Hasher` are on its develop: pin that commit
+   (`ILMARINEN_DANNAN_TAG`), switch `object_id()` to the incremental
+   hasher, then pack reading (index-pack: objects, deltas resolved, thin
+   packs completed, ids computed, the checksum, every bound a setting) and
+   pack writing, each with a fuzz target. Dannan's agreed headers are in
+   `COMPLETED.md`'s pointers below.
+2. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
+   map and the repository's contract over the shard spaces. The object walk
+   a fetch needs is written against that contract, not before it.
+3. When Dannan 0.13.0's HTTP core interface arrives: read it against the
+   design's sections 6 and 7 before Dannan writes it.
 
 ## Waiting on Tom
 
-Nothing.
+1. **GitHub Actions cannot run.** Every hosted CI job is refused before it
+   starts: "recent account payments have failed or your spending limit
+   needs to be increased". A private repository uses the account's Actions
+   minutes. Nothing account-wide was looked at. Until it is sorted, the
+   build nodes are the only gate.
+2. **Two Dependabot pull requests are open**, `actions/checkout` 4 to 7 and
+   `codecov/codecov-action` 5 to 7. The siblings are on the older versions.
+   Recommendation: take them once CI can run and shows them green.
+3. **The laws document now differs from the stack's.** Ilmarinen's
+   `docs/principles-and-laws.md` is its own statement (Tom, 2026-11-29),
+   while `CLAUDE-STYLE-2026.md` says each project carries Macha's verbatim,
+   and Dannan, Dagda and Lir do. If this is the new direction for all, the
+   style document and those projects need telling; nothing outside this
+   repository was changed.
+
+## Decisions
+
+Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
+design document has the detail and the reasons.
+
+- **Standards.** The stack dialect; tagline "The Forge"; GPLv3; hosted on
+  Dannan and Dagda, fetched at pinned tags.
+- **Laws.** Ilmarinen states the principles and laws for itself, without
+  Macha or media, keeping the stack's numbers. Fetch and push are equal
+  client work and neither yields to the other; webhook delivery and imports
+  are loader work; repack and gc are speculative, with repack owed progress
+  past a bound.
+- **Scope of the first release.** Users, organisations, repositories,
+  per-repository access, SSH keys, tokens, public and private, webhooks on
+  push. No issues, merge requests or CI. SHA-1 and SHA-256 repositories.
+  Shallow and partial clone.
+- **Transports.** Smart HTTP and SSH. HTTP first; SSH on Dannan's listener
+  (0.15.0), Ilmarinen deciding each key by callback. No libssh. Behind
+  HAProxy or any load balancer, with TLS always served by `ilmarinend`.
+- **Authentication.** Own accounts in Dagda; personal access tokens over
+  HTTP Basic; an optional Lugh plugin (web sign-on by OIDC with PKCE, Lugh
+  access tokens for git over HTTP).
+- **Git itself is hand-written.** No libgit2. zlib and SHA-1 with collision
+  detection come from Dannan, not from here.
+- **Storage.** Packs as received, split at Dagda's extent bound, a pack
+  index each and one multi-pack index per repository, geometric repack
+  under a lease. Repositories are records in K tree-shaped shard spaces
+  with majority acknowledgement, K chosen at `ilmarinend init` (default 16)
+  and fixed after.
+- **Honesty of answers.** No push is accepted before Dagda's majority
+  acknowledgement exists, and a node serves no fetch until it is caught up.
+  A ref moved on both sides of a split is a conflicted ref: its first
+  candidate advertised under its name, all of them under
+  `refs/ilmarinen/conflicts/`. A name taken twice across a split blocks the
+  loser until an administrator renames it.
+- **The frontend** lives in `admin/`, on Lugh's dashboard toolchain and
+  `@lugh/admin-ui` (fetched at a tag into a vendor directory, taken by
+  `file:` path); the REST API follows its `ApiClient` conventions.
+- **Order of work.** The directory and REST API before the git protocol.
+
+What the stack said it can carry, recorded as given:
+[`2026-11-29-dagda-answers.md`](2026-11-29-dagda-answers.md) and
+[`2026-11-29-dannan-ssh-answer.md`](2026-11-29-dannan-ssh-answer.md).
+Dannan's later answers (load balancers, the HTTPS client, zlib and
+`Sha1Hasher`) and Lugh's are folded into the design and the record.
 
 ## The ordered work
 
-Sessions map one-to-one onto steps.
+Sessions map onto steps. The specification is
+[`2026-11-28-concept.md`](2026-11-28-concept.md).
 
-0. **The skeleton.** Done, 2026-11-29 (`COMPLETED.md`).
-1. **The design.** A dated design document under `TODO/`, from the
-   specification and the answers above: the subsystems and their namespaces,
-   each piece named as a Dannan or Dagda noun, the stored formats (versioned
-   from 1), the message types (from 512), the REST API's resources, the
-   gates that define "compatible with the standard git client", and what
-   Ilmarinen needs from Dannan and Dagda that they do not have. The sibling
-   sessions are told those needs. Tom agrees it before any code.
-2. **The directory and the REST API** (Tom, 2026-11-29: before the git
-   protocol). Users, organisations, repositories' settings, SSH keys,
-   tokens, access, sessions and webhook configuration in Dagda's register
-   map; the REST API under `/api/v1` on Dannan 0.13.0's HTTP core;
-   `ilmarinend init`.
-3. **The admin frontend**, beside steps 4 to 6. Screens over the REST API
-   on `@lugh/admin-ui`, with their tests (Vitest 4.1.12, as Lugh's).
-4. **The object model.** `ilmarinen::git`: objects, packs, deltas and
-   indexes, for SHA-1 and SHA-256, with the first fuzz targets
-   (`ilmarinen/fuzz/`, `ILMARINEN_BUILD_FUZZING`, `tools/ci.sh fuzz`).
-5. **The repository store on Dagda.** Packs, the multi-pack index, the
-   shard spaces with their merge and conflicted refs, reachability,
-   geometric repack under the lease. Tested on Dagda's fixtures.
-6. **The git protocol and smart HTTP.** Upload-pack and receive-pack, v2
-   and v0, shallow and partial clone; the gates of the design's section
-   10 with the real `git`. Push needs Dagda 0.5.0; fetch needs Dagda's
-   caught-up signal.
-7. **Webhooks**, on Dannan's outbound HTTPS client.
-8. **SSH**, on Dannan 0.15.0 (about January).
-9. **Packaging and deployment.** The Debian package, the systemd unit, the
-   example configuration, `docs/` for installing and operating, and the
-   first release.
+0. **The skeleton.** Done.
+1. **The design.** Done, agreed.
+2. **The directory and the REST API.** Users, organisations, repository
+   settings, SSH keys, tokens, access, sessions and webhook configuration
+   in Dagda's register map; `/api/v1` on Dannan's HTTP core;
+   `ilmarinend init`. Blocked: Dagda 0.5.0, Dannan 0.13.0.
+3. **The admin frontend**, beside steps 4 to 6, with Vitest 4.1.12 as
+   Lugh's. Blocked: step 2, Lugh 0.7.0.
+4. **The object model.** Under way: all but packs done. Blocked: Dannan's
+   zlib and `Sha1Hasher`.
+5. **The repository store on Dagda.** Packs in Dagda, the multi-pack index,
+   the shard spaces with their merge and conflicted refs, reachability,
+   geometric repack. Blocked: Dagda 0.5.0, step 4.
+6. **The git protocol and smart HTTP.** Upload-pack and receive-pack end to
+   end, v2 and v0; the design's gates with the real `git`.
+7. **Webhooks**, on Dannan's HTTPS client.
+8. **SSH**, on Dannan 0.15.0.
+9. **Packaging and deployment.** The Debian package, the unit, the example
+   configuration and HAProxy configuration, `docs/` for installing and
+   operating, the first release.
 
 ## How work is done
 
-- Builds and tests run on the build nodes only (`CLAUDE.local.md`), with
-  cores claimed on the board.
-- A step's gate is `tools/ci.sh check`, `release` and `clang`, with the
-  counts recorded in `COMPLETED.md`; sanitizers, coverage and fuzzing at a
-  release.
-- Tests are written from the design and seen failing first.
+- Builds and tests run on the build nodes only, with cores claimed on the
+  board; `CLAUDE.local.md` has the nodes, the working trees and the script
+  that syncs and runs a step.
+- A piece's tests are written first from git's documents or the design and
+  seen failing against a stub, then made to pass.
+- A step's gate is `tools/ci.sh check`, `release`, `clang` and, for
+  anything that parses, `fuzz`; the counts go in `COMPLETED.md`. `asan`,
+  `tsan` and `coverage` at a release.
+- `tools/ci.sh check` reads `git ls-files`: stage new files before it.
+- Other projects' sessions are asked, never edited: Dannan, Dagda and Lugh
+  each have Ilmarinen in their plans.

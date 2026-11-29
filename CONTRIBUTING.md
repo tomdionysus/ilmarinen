@@ -73,10 +73,12 @@ instead and defines the install rules.
 Run the test binary rather than `ctest`. `tools/ci.sh <step>` is one CI step
 on Debian 13, as the nodes have it: `check` (the header block and the
 format), `release`, `clang`, `asan`, `tsan` (both with Dannan and Dagda
-instrumented through `DANNAN_SANITIZE`), `coverage` and `admin` (the
-frontend's typecheck and build). Ilmarinen exports no library, so there is no
-`package` step; the `fuzz` step comes with the first parser of untrusted
-bytes. Hosted CI (`.github/workflows/ci.yml`) runs each on a push to `main` or
+instrumented through `DANNAN_SANITIZE`), `coverage`, `fuzz` (each libFuzzer
+target of `ilmarinen/fuzz/`, with clang, for `ILMARINEN_FUZZ_SECONDS`) and
+`admin` (the frontend's typecheck and build). Ilmarinen exports no library,
+so there is no `package` step. Every parser of untrusted bytes has a fuzz
+target, listed in `ILMARINEN_FUZZ_TARGETS` and smoked by `ilmarinen_tests`
+on every run. Hosted CI (`.github/workflows/ci.yml`) runs each on a push to `main` or
 `develop` and on a pull request, never for a change to markdown alone, with
 release and ASan on x86-64 and on arm64, and a build and test on macOS; a
 newer push cancels the run it supersedes. CodeQL analyses each push to `main`
