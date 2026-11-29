@@ -17,6 +17,7 @@ add_library(ilmarinen STATIC
   git/tree.cpp
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
+  protocol/response.cpp
   protocol/v2.cpp
   version.cpp
 )
