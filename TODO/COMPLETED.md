@@ -14,7 +14,7 @@ The record, newest first.
   index back; an ofs-delta 3 MB back reads back. The `pack` fuzz target
   now also copies each pack that reads cleanly and reads the copy back.
 
-Gate (corvus-jupiter, 2 cores): `release` 123 of 123; `clang` 123 of 123;
+Gate (a build node, 2 cores): `release` 123 of 123; `clang` 123 of 123;
 `check` clean; `fuzz` 60 s a target, no findings (delta 503,149 runs,
 gitmodules 489,059, object 735,434, pack 740,615, pack_index 1,211,125,
 pkt_line 293,366, push_request 963,632, v2_request 889,229).
@@ -46,7 +46,7 @@ Tests were written before the code but not run against a stub first; the
 first run failed on a real bug they were there for (an entry's length was
 wrong when it spanned two pieces), now fixed.
 
-Gate (corvus-jupiter, 3 then 2 cores): `release` 118 of 118; `clang` 118 of
+Gate (a build node, 3 then 2 cores): `release` 118 of 118; `clang` 118 of
 118; `check` clean; `fuzz` 60 s a target, no findings (delta 496,541 runs,
 gitmodules 499,263, object 777,399, pack 703,335, pack_index 1,303,459,
 pkt_line 341,457, push_request 1,026,639, v2_request 1,045,380).
