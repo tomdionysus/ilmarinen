@@ -9,8 +9,11 @@
 // says, then its deltas resolved. Only MalformedPack and MalformedObject (a
 // collision attack) may escape; a pack that scans has its entries in order,
 // each starting where the last ended, from the header to the checksum, and
-// every entry resolves to an object or the whole pack is refused.
+// every entry resolves to an object or the whole pack is refused; and the
+// writer's copy of its stored streams reads back as the same entries.
 
+#include <map>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -27,6 +30,48 @@ namespace {
 using namespace ilmarinen::git;
 
 void fail(const char* what) { throw std::logic_error(std::string("pack: ") + what); }
+
+// Every stored stream of a pack that read cleanly, copied by the writer: the
+// copy reads back as the same entries, each base where its base went.
+void rewrite(std::span<const uint8_t> pack, const std::vector<PackEntry>& entries, const PackLimits& limits) {
+  std::vector<uint8_t> copy;
+  PackWriter writer(ObjectFormat::sha1, static_cast<uint32_t>(entries.size()),
+                    [&](std::span<const uint8_t> bytes) { copy.insert(copy.end(), bytes.begin(), bytes.end()); });
+  std::map<uint64_t, uint64_t> moved;
+  for (const auto& entry : entries) {
+    const auto bytes = pack.subspan(entry.offset, entry.length);
+    size_t at = 0;
+    while (bytes[at] & 0x80) ++at;
+    ++at;
+    if (entry.kind == PackEntryKind::ofs_delta) {
+      while (bytes[at] & 0x80) ++at;
+      ++at;
+    } else if (entry.kind == PackEntryKind::ref_delta) {
+      at += 20;
+    }
+    std::optional<uint64_t> base;
+    if (entry.base_offset) base = moved.at(*entry.base_offset);
+    moved[entry.offset] = writer.copy_entry(entry.kind, entry.size, base, entry.base_id, bytes.subspan(at));
+  }
+  writer.finish();
+  PackScanner scanner(ObjectFormat::sha1, limits);
+  std::vector<PackEntry> again;
+  try {
+    scanner.feed(copy, again);
+    scanner.finish();
+  } catch (const MalformedPack&) {
+    fail("a copy of a pack that read cleanly does not read");
+  }
+  if (again.size() != entries.size()) fail("a copy with another count of entries");
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const auto& was = entries[i];
+    const auto& is = again[i];
+    if (is.kind != was.kind || is.size != was.size || is.id != was.id || is.base_id != was.base_id || is.offset != moved.at(was.offset)) {
+      fail("a copied entry that reads back as another");
+    }
+    if (was.base_offset && is.base_offset != moved.at(*was.base_offset)) fail("a copied ofs-delta whose base moved elsewhere");
+  }
+}
 
 void check(std::span<const uint8_t> data) {
   if (data.empty()) return;
@@ -53,6 +98,7 @@ void check(std::span<const uint8_t> data) {
     if (at + 20 != pack.size()) fail("entries that do not end at the checksum");
     const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, limits.max_object_size), {}, limits);
     if (resolved.objects.size() != entries.size()) fail("a resolved pack short of its entries");
+    rewrite(pack, entries, limits);
   } catch (const MalformedPack&) {
   } catch (const MalformedObject&) {
   }
