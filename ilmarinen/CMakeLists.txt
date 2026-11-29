@@ -1,0 +1,24 @@
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+
+# Public headers are ilmarinen/include/ilmarinen/*.h, included as "ilmarinen/x.h"; everything
+# else is included from the repository root as "ilmarinen/<subsystem>/x.h".
+
+# The server, linked into ilmarinend and the tests; static, as no other program links it.
+add_library(ilmarinen STATIC
+  version.cpp
+)
+target_include_directories(ilmarinen
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/generated>
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
+)
+target_link_libraries(ilmarinen
+  PUBLIC dannan::dannan dagda::dagda Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
+  PRIVATE ilmarinen_warnings
+)
