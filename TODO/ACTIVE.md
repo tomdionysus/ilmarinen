@@ -13,7 +13,7 @@ release 3 of 3, clang 3 of 3, the admin build clean (`COMPLETED.md`).
 
 **Next.** The design is written
 ([`2026-11-29-design.md`](2026-11-29-design.md)) with every question
-answered but one to Dagda (one repositories space or one per repository).
+answered.
 Tom agrees the whole document, then step 2.
 
 ## The goal
@@ -171,7 +171,7 @@ Sessions map one-to-one onto steps.
    indexes, for SHA-1 and SHA-256, with the first fuzz targets
    (`ilmarinen/fuzz/`, `ILMARINEN_BUILD_FUZZING`, `tools/ci.sh fuzz`).
 5. **The repository store on Dagda.** Packs, the multi-pack index, the
-   repositories space with its merge and conflicted refs, reachability,
+   shard spaces with their merge and conflicted refs, reachability,
    geometric repack under the lease. Tested on Dagda's fixtures.
 6. **The git protocol and smart HTTP.** Upload-pack and receive-pack, v2
    and v0, shallow and partial clone; the gates of the design's section
