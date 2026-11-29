@@ -26,8 +26,8 @@
 # node). Dannan and Dagda are fetched at their pinned tags from the sibling
 # checkouts when there are any, else from their public repositories
 # (ILMARINEN_DANNAN_REPOSITORY and ILMARINEN_DAGDA_REPOSITORY to name others).
-# Needs g++ cmake ninja-build libboost-dev libssl-dev libyaml-cpp-dev
-# libgtest-dev openssl, and for its step clang, clang-format, lcov or nodejs
+# Needs g++ cmake ninja-build libboost-dev libssl-dev zlib1g-dev
+# libyaml-cpp-dev libgtest-dev openssl, and for its step clang, clang-format, lcov or nodejs
 # and npm.
 
 set -eu
