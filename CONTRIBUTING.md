@@ -24,8 +24,9 @@ and placement are Dannan's; nothing stands in for a primitive that has not
 shipped; nothing acknowledges a guarantee it does not have. A change that
 cannot be made that way yet is not made yet.
 
-The four laws and five disciplines (`docs/principles-and-laws.md`, a verbatim
-copy of Macha's) govern every change here, cited by number. A change that
+The four laws and five disciplines (`docs/principles-and-laws.md`, stated
+for a git server, with the numbers every project in the stack cites them
+by) govern every change here, cited by number. A change that
 touches scheduling, admission, priority, retry or recovery says which law it
 serves and which discipline it follows.
 
