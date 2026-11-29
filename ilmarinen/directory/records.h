@@ -1,0 +1,220 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// The directory's records (design, section 5): what each register of the
+// directory's register map holds, and the key it is held under. Every
+// record is versioned from 1 and refused on any other version; every field
+// read from a register is bounded and checked, as a peer wrote it.
+//
+// Keys name records by id, never by name, so a rename moves nothing; a name
+// is its own register naming its holder. Users and organisations share one
+// namespace of owner names (`owner-name/<name>`), as a repository's path
+// `/<owner>/<name>` needs; a repository's name is held under its owner's id
+// (`repo-name/<owner id>/<name>`). Names are held folded to lower case, as
+// GitHub's are: two names differing only in case are one name.
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "dannan/identity/password.h"
+#include "dannan/identity/random_id.h"
+#include "ilmarinen/git/object_id.h"
+
+namespace ilmarinen::directory {
+
+using Bytes = std::vector<uint8_t>;
+
+struct UserTag {};
+struct OrgTag {};
+struct RepoTag {};
+struct TokenTag {};
+using UserId = dannan::identity::RandomId<UserTag>;
+using OrgId = dannan::identity::RandomId<OrgTag>;
+using RepoId = dannan::identity::RandomId<RepoTag>;
+using TokenId = dannan::identity::RandomId<TokenTag>;
+
+// A register whose bytes are not a record of the kind its key names.
+class MalformedRecord : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+// The bounds a record is held to, on write and on read.
+inline constexpr size_t owner_name_max = 39;
+inline constexpr size_t repo_name_max = 100;
+inline constexpr size_t full_name_max = 255;
+inline constexpr size_t email_max = 254;
+inline constexpr size_t description_max = 1024;
+inline constexpr size_t branch_max = 255;
+inline constexpr size_t title_max = 255;
+inline constexpr size_t key_blob_max = 16 * 1024;
+inline constexpr size_t algorithm_max = 64;
+inline constexpr size_t scopes_max = 32;
+inline constexpr size_t scope_max = 64;
+
+// An owner's name as GitHub's: 1 to 39 ASCII letters, digits and hyphens,
+// no hyphen first, last or twice running.
+bool valid_owner_name(std::string_view name) noexcept;
+// A repository's name as GitHub's: 1 to 100 ASCII letters, digits, '.',
+// '-' and '_'; not "." or "..", and not ending ".git" in any case.
+bool valid_repo_name(std::string_view name) noexcept;
+// A branch name a repository may default to: "refs/heads/<name>" is a valid
+// ref name, at most branch_max bytes.
+bool valid_branch_name(std::string_view name) noexcept;
+// A name folded as it is held: ASCII upper case to lower.
+std::string fold_name(std::string_view name);
+
+enum class OwnerKind : uint8_t { user = 1, org = 2 };
+
+// Who owns a repository, or holds an owner name.
+struct Owner {
+  OwnerKind kind = OwnerKind::user;
+  std::array<uint8_t, 16> id{};
+  static Owner of(const UserId& user) { return {OwnerKind::user, user.bytes}; }
+  static Owner of(const OrgId& org) { return {OwnerKind::org, org.bytes}; }
+  bool operator==(const Owner&) const = default;
+};
+
+enum class UserState : uint8_t { active = 1, suspended = 2 };
+
+// `user/<id>`. Whether the user must be renamed is not stored: it is that
+// `owner-name/<name>` no longer names it (section 5).
+struct User {
+  UserId id;
+  std::string name;  // as the user gave it; held folded under owner-name
+  std::string full_name;
+  std::string email;
+  std::optional<dannan::identity::PasswordHash> password;  // none: signs in only by key or token
+  bool admin = false;
+  UserState state = UserState::active;
+  int64_t created_ns = 0;
+  bool operator==(const User&) const = default;
+};
+
+// `org/<id>`.
+struct Org {
+  OrgId id;
+  std::string name;
+  std::string description;
+  int64_t created_ns = 0;
+  bool operator==(const Org&) const = default;
+};
+
+enum class OrgRole : uint8_t { member = 1, owner = 2 };
+
+// `member/<org id>/<user id>`.
+struct Member {
+  OrgRole role = OrgRole::member;
+  bool operator==(const Member&) const = default;
+};
+
+enum class Visibility : uint8_t { private_ = 1, public_ = 2 };
+
+// `repo/<id>`. The object format is fixed when the repository is made.
+struct Repo {
+  RepoId id;
+  Owner owner;
+  std::string name;
+  Visibility visibility = Visibility::private_;
+  std::string description;
+  std::string default_branch = "main";
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+  int64_t created_ns = 0;
+  bool operator==(const Repo&) const = default;
+};
+
+enum class AccessLevel : uint8_t { read = 1, write = 2, admin = 3 };
+
+// `access/<repo id>/<user id>`.
+struct Access {
+  AccessLevel level = AccessLevel::read;
+  bool operator==(const Access&) const = default;
+};
+
+// `key/<fingerprint in hex>`: an SSH public key, by its fingerprint, the
+// SHA-256 of its blob (what ssh-keygen -l prints in base64). A record whose
+// fingerprint is not its blob's is malformed.
+struct SshKey {
+  std::array<uint8_t, 32> fingerprint{};
+  UserId user;
+  std::string title;
+  std::string algorithm;  // the key's type, as its blob names it
+  Bytes blob;             // the public key in SSH's wire form
+  int64_t created_ns = 0;
+  bool operator==(const SshKey&) const = default;
+};
+
+// `token/<id>`: a personal access token. Only the SHA-256 of its secret is
+// kept; the secret is shown once, when it is made.
+struct Token {
+  TokenId id;
+  UserId user;
+  std::string name;
+  std::array<uint8_t, 32> secret_hash{};
+  std::vector<std::string> scopes;
+  std::optional<int64_t> expires_ns;
+  int64_t created_ns = 0;
+  bool operator==(const Token&) const = default;
+};
+
+// `owner-name/<folded name>`: which user or organisation holds the name.
+struct OwnerName {
+  Owner owner;
+  bool operator==(const OwnerName&) const = default;
+};
+
+// `repo-name/<owner id>/<folded name>`: which repository holds the name.
+struct RepoName {
+  RepoId repo;
+  bool operator==(const RepoName&) const = default;
+};
+
+// The keys, each `<kind>/<ids...>`, ids in lower-case hex.
+std::string user_key(const UserId& id);
+std::string org_key(const OrgId& id);
+std::string member_key(const OrgId& org, const UserId& user);
+std::string member_prefix(const OrgId& org);
+std::string repo_key(const RepoId& id);
+std::string access_key(const RepoId& repo, const UserId& user);
+std::string access_prefix(const RepoId& repo);
+std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint);
+std::string token_key(const TokenId& id);
+std::string owner_name_key(std::string_view name);
+std::string repo_name_key(const Owner& owner, std::string_view name);
+
+// Each record to its register's bytes, and back. encode throws
+// std::invalid_argument for a record outside its bounds, before anything is
+// written; decode throws MalformedRecord for anything but a record of that
+// kind, version 1, within its bounds, with nothing after it.
+Bytes encode(const User& record);
+Bytes encode(const Org& record);
+Bytes encode(const Member& record);
+Bytes encode(const Repo& record);
+Bytes encode(const Access& record);
+Bytes encode(const SshKey& record);
+Bytes encode(const Token& record);
+Bytes encode(const OwnerName& record);
+Bytes encode(const RepoName& record);
+User decode_user(std::span<const uint8_t> bytes);
+Org decode_org(std::span<const uint8_t> bytes);
+Member decode_member(std::span<const uint8_t> bytes);
+Repo decode_repo(std::span<const uint8_t> bytes);
+Access decode_access(std::span<const uint8_t> bytes);
+SshKey decode_ssh_key(std::span<const uint8_t> bytes);
+Token decode_token(std::span<const uint8_t> bytes);
+OwnerName decode_owner_name(std::span<const uint8_t> bytes);
+RepoName decode_repo_name(std::span<const uint8_t> bytes);
+
+}  // namespace ilmarinen::directory
