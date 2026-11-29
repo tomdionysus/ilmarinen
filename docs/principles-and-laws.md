@@ -1,66 +1,72 @@
-<!-- Verbatim copy of ../macha/docs/principles-and-laws.md at Macha develop a547ddf (2026-11-03). Dannan cites the laws and disciplines by these numbers; Macha's copy is the master. -->
+# Ilmarinen principles and laws
 
-# Macha principles and laws
-
-These principles and laws are shared by every Macha project: the server, the
-shared client core (`@machafoundation/core`) and the clients built on it. Each
-repository states them in its own words for its own side, but the laws keep
-the same numbers and order everywhere, and every repository cites them by
-these numbers. This is the server's statement. They define the
-conceptual boundary of the product and the priority contract every component
-must preserve. They are constraints on design and implementation, not
+These principles and laws govern every part of Ilmarinen: `ilmarinend`, its
+REST API and the administration frontend. They define the conceptual
+boundary of the product and the priority contract every component must
+preserve. They are constraints on design and implementation, not
 performance aspirations.
 
-The numbering is canonical across all projects.
+The four scheduling laws and five self-healing disciplines keep the numbers
+and order every project in the stack cites them by, so "law 2" or
+"discipline 5" means the same thing in Ilmarinen as in Dannan or Dagda. Each
+change that touches scheduling, admission, priority, retry or recovery says
+which law it serves and which discipline it follows.
 
 ## Conceptual principles
 
-### Macha is a media system
+### Ilmarinen is a git server
 
-Macha is a distributed media filesystem and media server, not a general-purpose
-distributed POSIX filesystem or cloud entertainment platform. Clients exist to
-browse and play the owner's media. They do not add accounts, advertising,
-recommendations, social activity, other-viewer activity or a global watchlist.
+Ilmarinen is a distributed git server: it holds repositories and serves
+them to the standard git client, with the users, organisations, keys,
+tokens, access and webhooks that hosting needs. It is not a code review
+platform, an issue tracker, a CI system or a general-purpose file store. A
+feature outside hosting is added only by the owner's decision, never because
+a neighbouring product has it.
 
 ### Authority and presentation remain separate
 
-The server owns catalogue authority, immutable media identity, durability,
-placement and media transformation. The client owns presentation, navigation,
-controls, platform capabilities and local playback intent.
+The cluster owns repository truth: which objects exist, where each ref
+points, who may read and write, and how durable every acknowledged push is.
+The git client and the administration frontend own presentation: what a
+person sees, asks for and decides.
 
-**The server serves facts; the client negotiates.** The server states what a
-title is, what its streams are and what operations it can perform. Choosing
-between Direct Play, remux and transcode is the client's, made from its own
-measured capabilities - and it is made in `@machafoundation/core` rather than in
-any one client, so every client decides the same way from the same facts. The
-server obeys the result; it does not pick on the client's behalf.
+**The server serves facts; the client negotiates.** The server states what
+refs a repository has, what it can send and what it will accept. What to
+fetch, how deep and with which filter is the client's choice, made in git's
+own negotiation. The server answers what was asked; it does not decide on
+the client's behalf, and it never advertises a capability it cannot keep.
 
-The catalogue wire model mirrors the server contract. A client must not infer
-cluster truth, invent a parallel server model, transcode media, or treat a local
-cache as authority.
+The administration frontend's model mirrors the REST API. It must not infer
+cluster truth, invent a parallel model, or treat a cached page as
+authority.
 
 ### Control, data and cache are distinct
 
-Macha separates namespace/catalogue authority, immutable media DATA and optional
-non-authoritative CACHE. Every component preserves this distinction in its own
-behaviour:
+Ilmarinen separates control (membership, health, readiness, configuration,
+the refs and directory records in Dagda's head spaces), immutable object
+DATA (packs and their indexes in Dagda's object store) and optional,
+non-authoritative CACHE (decoded indexes, recently read objects). Every
+component preserves this distinction in its own behaviour:
 
-- control and status operations remain responsive independently of bulk media;
-- playback DATA is consumed through the source selected by the server;
-- cached or persisted state is an optimization or resumable history, never
-  proof of server authority or a live playback lease.
+- control and status operations remain responsive independently of pack
+  transfer, repack and garbage collection;
+- object DATA is read from Dagda's objects, by the ids the repository's
+  record names;
+- cached state is an optimisation, never proof of what a ref points at or
+  of what a client may do.
 
-### Playback resources have one owner
+### A transfer has one owner
 
-In a client, `PlaybackRuntime` is the application-scoped owner of the platform
-player and active playback coordinator. The coordinator owns the server session
-lease and source generations. The UI presents snapshots and binds surfaces;
-route and presentation changes do not create, replace or destroy playback
-resources.
+A clone, fetch or push is one session, owned by the connection that
+carries it. The session owns its negotiation state, its pack stream and
+its claims on objects; nothing else creates, replaces or abandons them. When
+the client goes, the session ends and releases what it held, within a
+deadline. A push's objects stay claimed only until its refs move or the
+claims' horizon releases them.
 
-New user intent supersedes obsolete work. Play, pause and seeks supported by the
-active generation are immediate local transport operations. Server preparation
-for another generation must not serialize or disable those controls.
+A newer request supersedes obsolete work: a cancelled fetch stops building
+its pack, and a client that disconnects mid-push leaves nothing half-applied
+to its refs.
 
 ### Work is bounded and event-driven
 
@@ -70,51 +76,47 @@ unbounded hidden work are not substitutes for explicit ownership and bounded
 state transitions.
 
 Retries, buffering, recovery, queues and caches must be bounded. Failure and
-degraded states must be visible and actionable rather than becoming indefinite
-waiting.
+degraded states must be visible and actionable rather than becoming
+indefinite waiting.
 
 ### Compatibility is explicit
 
-Platform-specific code is restricted to capabilities, playback, application
-lifecycle and input integration. Compatibility fallbacks must be deliberate and
-testable. They must not silently weaken playback ownership, viewer priority or
-server authority.
+Compatibility with the standard git client is defined by named gates, run
+against the real `git`, not assumed. Every protocol version, capability and
+object format Ilmarinen advertises is one it serves completely; a fallback
+for an older client is deliberate and tested, and must not silently weaken a
+guarantee, an access check or the priority contract.
 
-Application modules are eagerly bundled. Ordinary catalogue artwork may be
-viewport-lazy, while the logo and core UI assets required for startup are
-preloaded or embedded.
+The administration frontend's modules are eagerly bundled, and the assets
+its first screen needs are preloaded.
 
 ## The classes of work
 
-- **Control** is health, membership, metadata coordination, status, session
-  traffic, cancellation and shutdown, and the bounded control work needed to
-  admit viewer operations. It must stay answerable whatever else is happening,
-  because it is how the cluster, the client and the operator find out anything
-  at all.
-- **A viewer** is a person using the system right now: watching or listening
-  (playback startup, reads, seeks and transport, read-ahead for what is
-  playing) or using the API (browsing the catalogue, editing, managing
-  files). Every API route but the control routes is viewer work, and so is
-  everything the web serves, because it is viewed. That includes a response
-  body on its way out: the bytes are viewer work for as long as they flow,
-  so a viewer whose stream is still draining is a viewer present, whether or
-  not the server is reading anything for them at that moment.
-- **A loader** is durable work the user asked for - FUSE publication and
-  mount reads, ingest, acquisition - which must finish but need not finish
-  first.
-- **Speculative** work is everything nobody is waiting for: maintenance,
-  repair, the scanner, diagnostics.
+- **Control** is health, membership, readiness, configuration and
+  directory coordination, status, cancellation and shutdown, and the bounded
+  control work needed to admit a client's request. It must stay answerable
+  whatever else is happening, because it is how the cluster, the load
+  balancer and the operator find out anything at all.
+- **A client** is a person or program using the system right now: cloning
+  or fetching (the ref advertisement, negotiation, and the pack as it
+  streams out) or using the REST API and the frontend. That includes a
+  response on its way out: the bytes of a pack are client work for as long
+  as they flow, so a client whose clone is still draining is a client
+  present.
+- **A loader** is durable work a person asked for that must finish but need
+  not finish first: receiving and checking a push's pack, writing its
+  objects to Dagda, and moving its refs.
+- **Speculative** work is everything nobody is waiting for: repack, garbage
+  collection, webhook delivery, index rebuilding, diagnostics.
 
-Work has exactly one class, and every part of the server that admits, paces,
-schedules or measures work reads that one class (`WorkClass`, from the frame
-the work travels on: `foreground` and `read_ahead` are viewer frames). None
-keeps its own notion of which work is which.
+Work has exactly one class, and every part of Ilmarinen that admits, paces,
+schedules or measures work reads that one class from Dannan's work classes.
+None keeps its own notion of which work is which.
 
 A request's class is the class of answering it; the work it starts has its
-own. A torrent added from the API is answered as viewer work and downloaded
-as loader work; a rescan is requested as viewer work and run as speculative
-work. The DATA work a request does itself, such as artwork a person stages
-in the editor, carries the request's class.
+own. A push is answered as client work and stored as loader work; a request
+to repack a repository is answered as client work and run as speculative
+work.
 
 What work may wait on is said beside its class: by default control may wait
 on its own state device and locks, never the DATA device or the network, and
@@ -122,40 +124,42 @@ every other class on anything; work may allow itself less, never more.
 
 ## Scheduling laws
 
-1. **Thou Shalt Not Make Control Wait.** Cluster membership, health, metadata
-   coordination, cancellation, shutdown and the bounded control work needed to
-   admit viewer operations must never queue behind or execute inline with bulk
-   data work. Control has independently reserved admission and execution
-   capacity which lower classes never occupy. Shared physical capacity may be
-   used work-conservingly only while an independent control submission credit
-   and a bounded completion path remain available. Control's reservation is a
-   floor, not a share of the viewer's: it is set aside first, and viewer
-   priority operates within what remains. A node that serves viewers perfectly
-   while failing to answer `ping` has broken this law, and its peers will
-   record it as dead.
-2. **Thou Shalt Not Make The Viewer Wait. And no viewer may be allowed to make
-   another viewer wait.** Playback startup, reads, seeks, and the control work
-   required to serve them have overwhelming priority. No ingest throughput
-   improvement is acceptable if it introduces viewer-visible delay, buffering,
-   starvation, or latency spikes. The second clause is not a footnote:
-   protecting viewers as a class against loader and speculative work is only
-   half of the law. One viewer must not be able to consume a shared resource to
-   the point where another cannot start, so every per-viewer resource needs a
-   per-account bound as well as a component-wide one.
-3. **Thou Shalt Not Make The Ingester/Loader Wait, Unless It Would Make The
-   Viewer Wait.** In the absence of viewer contention, ingest must use the
-   available spool, storage, network, CPU, and publication capacity. It may be
-   paced for hard capacity, durability, bounded-memory, fairness, or genuine
+1. **Thou Shalt Not Make Control Wait.** Cluster membership, health,
+   readiness, configuration, cancellation, shutdown and the bounded control
+   work needed to admit a client's request must never queue behind or execute
+   inline with bulk data work. Control has independently reserved admission
+   and execution capacity which lower classes never occupy. Shared physical
+   capacity may be used work-conservingly only while an independent control
+   submission credit and a bounded completion path remain available.
+   Control's reservation is a floor, not a share of the clients': it is set
+   aside first, and client priority operates within what remains. A node that
+   serves clones perfectly while failing to answer its health check has
+   broken this law, and its load balancer and its peers will both take it
+   for dead.
+2. **Thou Shalt Not Make The Client Wait. And no client may be allowed to
+   make another client wait.** Ref advertisement, negotiation, pack
+   streaming and the control work required to serve them have overwhelming
+   priority. No push or repack throughput improvement is acceptable if it
+   introduces client-visible delay, stalls or latency spikes. The second
+   clause is not a footnote: protecting clients as a class against loader and
+   speculative work is only half of the law. One client must not be able to
+   consume a shared resource to the point where another cannot start, so
+   every per-client resource needs a per-account bound as well as a
+   component-wide one.
+3. **Thou Shalt Not Make The Loader Wait, Unless It Would Make A Client
+   Wait.** In the absence of client contention, a push must use the
+   available storage, network, CPU and replication capacity. It may be paced
+   for hard capacity, durability, bounded memory, fairness or genuine
    downstream throughput limits, but not by an artificial quiet period or the
-   mere existence of another open writer. Its second clause makes it
-   subordinate to law 2: loader work yields to a viewer rather than negotiating
-   with one.
+   mere existence of another push. Its second clause makes it subordinate to
+   law 2: loader work yields to a client rather than negotiating with one.
 4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or
-   subsystem may leave the node - or the client - in a state it cannot recover
-   from on its own. It is different in kind from the three above: laws 1-3
-   decide who goes first, this one decides what may not be done **at any
-   priority**. It is a veto over all three and where it conflicts it wins,
-   because a component that has destroyed itself serves no viewer.
+   subsystem may leave a node, a repository or the cluster in a state it
+   cannot recover from on its own. It is different in kind from the three
+   above: laws 1-3 decide who goes first, this one decides what may not be
+   done **at any priority**. It is a veto over all three and where it
+   conflicts it wins, because a component that has destroyed itself serves no
+   client.
 
    "Non-recoverable" is deliberately broad, and means any of these:
 
@@ -163,7 +167,7 @@ every other class on anything; work may allow itself less, never more.
      lasting until somebody travels;
    - it needs manual state surgery, or an operator who knows an undocumented
      incantation;
-   - it loses data that was already acknowledged;
+   - it loses data that was already acknowledged, a push above all;
    - it cannot be stopped or restarted cleanly, so the ordinary remedy is
      unavailable;
    - it degrades without bound and offers no path back - a loop that will not
@@ -172,25 +176,23 @@ every other class on anything; work may allow itself less, never more.
    The last is the easiest to ship by accident and the hardest to see, because
    the component stays up and reports itself healthy the whole time.
 
-   Its test, in the server's words: *if this goes wrong on the node furthest
-   away, does it come back without me?* The client's version of the same
-   question is a television in another room that nobody will relaunch. If the
-   honest answer is no, it does not ship in that form.
+   Its test: *if this goes wrong on the node furthest away, does it come back
+   without me?* If the honest answer is no, it does not ship in that form.
 
-These laws define priority, not polling. Viewer demand, resource availability,
-durability completion, queue transitions and pressure thresholds must wake or
-pace work through events.
+These laws define priority, not polling. Client demand, resource
+availability, durability completion, queue transitions and pressure
+thresholds must wake or pace work through events.
 
 They also define priority, not exclusion. The strict order is:
 
 ```text
-control > viewer >> loader > speculative
+control > client >> loader > speculative
 ```
 
 Capacity is work-conserving where safe, but a lower class may have only a
-bounded amount of non-pre-emptible work outstanding when a higher class arrives.
-The non-zero loader share must still prove continued progress under sustained
-viewing.
+bounded amount of non-pre-emptible work outstanding when a higher class
+arrives. The non-zero loader share must still prove continued progress under
+sustained fetching.
 
 ## Self-healing disciplines
 
@@ -217,71 +219,77 @@ next. They are cited by number like the laws.
    correctly.
 4. **Compact history out of the hot path.** The size of live state is a
    function of what is live, not of its history. Retirement history and
-   resolved conflicts belong in separately compacted structures, so that read,
-   merge, replay and transfer cost scales with the library rather than with its
-   past. (This one bites the server hardest, in its metadata snapshots.)
+   resolved conflicts belong in separately compacted structures, so that
+   read, merge, replay and transfer cost scales with the repositories rather
+   than with their past. (This one bites hardest in the shard spaces'
+   records: delivered webhooks and resolved conflicted refs leave them.)
 5. **A bound smaller than one unit of its own work is not a bound.** A cache
-   whose eviction policy can evict everything a running operation needs to make
-   progress converts a linear operation into a quadratic one, silently. The same
-   holds for any budget: if it cannot admit one item, it does not degrade
-   gracefully, it fails superlinearly and without a log line. Prefer a bound
-   derived from the observed unit size over a byte count chosen when the unit
-   was smaller, make a budget that cannot admit one item a visible error at
-   startup, and count pinned or exempt entries against the budget rather than
-   reporting a capacity the caller cannot actually use.
+   whose eviction policy can evict everything a running operation needs to
+   make progress converts a linear operation into a quadratic one, silently.
+   The same holds for any budget: if it cannot admit one item, it does not
+   degrade gracefully, it fails superlinearly and without a log line. Prefer a
+   bound derived from the observed unit size over a byte count chosen when the
+   unit was smaller, make a budget that cannot admit one item a visible error
+   at startup, and count pinned or exempt entries against the budget rather
+   than reporting a capacity the caller cannot actually use. (A pack index
+   cache holds at least one whole index; a pack being built for a clone is
+   streamed, never held whole.)
 
 ## Non-bypassable end-to-end invariant
 
-Classification at the UI, API or playback boundary is necessary but
-insufficient. Priority must accompany a request through every resource it can
-wait for or occupy:
+Classification at the transport, API or frontend boundary is necessary but
+insufficient. Priority must accompany a request through every resource it
+can wait for or occupy:
 
 ```text
-user intent -> client state -> network request -> server admission
-            -> executor -> lock -> buffer/byte credit -> CPU work
-            -> physical I/O -> RPC -> source delivery -> media pipeline
+client intent -> transport (HTTP, SSH) -> server admission
+              -> executor -> lock -> buffer/byte credit -> CPU work
+              -> Dagda read or write -> replication -> pack stream
 ```
 
 No function called from bounded work may hide an unbounded subordinate
-operation. A lower-priority operation may not hold a shared lock, executor slot,
-buffer reservation, network allowance or media resource while waiting for slow
-work if doing so can block control or viewer progress.
+operation. A lower-priority operation may not hold a shared lock, executor
+slot, buffer reservation, network allowance or object claim while waiting for
+slow work if doing so can block control or client progress.
 
 Priority inversion is a correctness failure, not merely a poor benchmark.
-Bookkeeping, artwork, diagnostics, ingest/status activity and speculative
-read-ahead must not delay playback startup, transport controls or seeks.
+Bookkeeping, webhooks, diagnostics, repack and garbage collection must not
+delay a ref advertisement, a negotiation or a pack in flight.
 
-These are software scheduling invariants, not a promise that failed hardware or
-an unavailable server has zero latency. When a required resource is unavailable,
-the higher class must complete from already-published state where its contract
-permits or fail/degrade within an explicit boundary. It must never wait
-indefinitely while lower-priority work continues against the same resource.
+These are software scheduling invariants, not a promise that failed hardware
+or an unavailable peer has zero latency. When a required resource is
+unavailable, the higher class must complete from already-published state
+where its contract permits or fail/degrade within an explicit boundary. It
+must never wait indefinitely while lower-priority work continues against the
+same resource.
 
 ## Review gates
 
-Any material change is reviewed against these questions. Each repository adds
-its own, more specific gates beside them (the server's are in its
-`CONTRIBUTING.md`).
+Any material change is reviewed against these questions, beside the gates in
+`CONTRIBUTING.md`.
 
 - Can control, cancellation, shutdown or error recovery become queued behind
-  media, artwork, ingest, diagnostics or speculative work? (Law 1.)
-- Can playback startup, transport or seek wait for unrelated bookkeeping,
-  caching, read-ahead, presentation or another viewer's work? (Law 2.)
-- Is loader work held back by anything other than a viewer or a genuine hard
+  pack transfer, repack, webhooks, diagnostics or speculative work? (Law 1.)
+- Can a ref advertisement, negotiation or pack stream wait for unrelated
+  bookkeeping, caching, a push or another client's work? (Law 2.)
+- Is a push held back by anything other than a client or a genuine hard
   limit? (Law 3.)
 - If this goes wrong where nobody can reach it, does it come back on its own?
-  (Law 4.)
-- Is any retry, queue, buffer, cache, recovery loop or in-flight generation
-  unbounded, or bounded below one unit of its own work? (Disciplines 2 and 5.)
-- Is polling being introduced where an event or owned state transition exists?
-- Is cached/local state being mistaken for server authority or a live resource?
-- Does a compatibility path silently change the ownership or priority contract?
+  Can an acknowledged push be lost? (Law 4.)
+- Is any retry, queue, buffer, cache, recovery loop or in-flight session
+  unbounded, or bounded below one unit of its own work? (Disciplines 2 and
+  5.)
+- Is polling being introduced where an event or owned state transition
+  exists?
+- Is cached or local state being mistaken for repository truth or for
+  permission?
+- Does a compatibility path silently change a guarantee, an access check or
+  the priority contract?
 
-For a client, also:
+For the administration frontend, also:
 
-- Can a route/render lifecycle accidentally acquire or destroy playback
-  resources?
-- Does the change preserve eager module loading and immediate core UI assets?
+- Does the change preserve eager module loading and immediate first-screen
+  assets?
 
-If any answer is uncertain, add characterization or regression coverage before
-changing the mechanism.
+If any answer is uncertain, add characterization or regression coverage
+before changing the mechanism.
