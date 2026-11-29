@@ -2,6 +2,44 @@
 
 The record, newest first.
 
+## 2026-11-29: step 4 begun, the object model and the protocol's framing
+
+Pure code, no I/O and no Dagda, from git's documents: everything a fetch
+and a push parse or write that needs neither zlib nor an incremental SHA-1.
+
+- `ilmarinen::git`: object ids in both formats (`object_id.h`), headers
+  and ids (`object.h`), trees with git's fsck findings including every
+  `.git` spelling of CVE-2014-9390 (`tree.h`), commits, tags and identity
+  lines with fsck's findings (`commit.h`), ref names by
+  git-check-ref-format's ten rules (`ref_name.h`), delta application,
+  bounded before anything is allocated (`delta.h`).
+- `ilmarinen::protocol`: pkt-line (`pkt_line.h`); v2 requests, ls-refs and
+  fetch arguments, partial clone filters (`v2.h`); receive-pack's
+  advertisement, command list, push options and report-status (v1 and v2)
+  (`receive_pack.h`); the v2 advertisement, ls-refs' answer and side-band
+  (`response.h`).
+- Fuzz targets on Dannan's harness, one per parser of untrusted bytes:
+  `delta`, `object`, `pkt_line`, `push_request`, `v2_request`; seeds in the
+  targets, written into libFuzzer's corpus by the driver. `tools/ci.sh fuzz`
+  runs at most `ILMARINEN_CI_JOBS` at once.
+
+Each piece's tests were written first from the documents and seen failing
+against a stub (42 of 44, 13 of 13, 11 of 11, 6 of 6; the two that passed
+against the stub were refusals), then passed.
+
+Gate (a build node, Debian 13 arm64, 2 cores): `tools/ci.sh release` 79 of
+79; `clang` 79 of 79 with `-Wthread-safety`; `check` clean; `fuzz` under
+ASan and UBSan, 60 s a target, no findings (delta 1,066,692 runs, object
+652,064, pkt_line 229,904, push_request 813,124, v2_request 747,932).
+
+Not pushed: GitHub refuses the push until Tom's `gh` token has the
+`workflow` scope (`gh auth refresh -h github.com -s workflow`).
+
+Handoff: packs, pack indexes and the multi-pack index wait on Dannan's
+zlib wrapper and `Sha1Hasher` (on Dannan's develop before 0.13.0, headers
+agreed). What needs neither, next: delta creation, the `.gitmodules`
+checks, and fetch's negotiation and response sections.
+
 ## 2026-11-29: React Router 7.18.7 in admin/
 
 `react-router`, `@react-router/node` and `@react-router/dev` moved from
