@@ -48,8 +48,18 @@ std::vector<TreeEntry> parse_tree(ObjectFormat format, std::span<const uint8_t> 
 
 // git's fsck of a parsed tree: treeNotSorted, duplicateEntries, badFilemode,
 // zeroPaddedFilemode, emptyName, fullPathname, hasDot, hasDotdot, hasDotgit,
-// nullSha1. Each at most once, in that order.
+// nullSha1, gitmodulesSymlink (a .gitmodules that is a symlink) and
+// gitmodulesBlob (one that is a tree). Each at most once, in that order.
 std::vector<Finding> check_tree(const std::vector<TreeEntry>& entries);
+
+// Whether a name is .gitmodules on some file system git supports: any case,
+// NTFS's trailing dots, spaces and stream suffix, its short names "gitmod~1"
+// to "gitmod~4" and the hashed "gi7eba~N", and HFS+'s ignorable code points.
+bool is_dotgitmodules(std::string_view name) noexcept;
+
+// The blobs of a tree that git's fsck parses as .gitmodules
+// (git/gitmodules.h): every file at a .gitmodules name.
+std::vector<ObjectId> gitmodules_blobs(const std::vector<TreeEntry>& entries);
 
 // Whether a path component would name the repository directory on some file
 // system git supports: ".git" in any case, NTFS's trailing dots and spaces and

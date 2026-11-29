@@ -9,6 +9,7 @@ add_executable(ilmarinen_tests
   fuzz_smoke_test.cpp
   git_commit_test.cpp
   git_delta_test.cpp
+  git_gitmodules_test.cpp
   git_object_test.cpp
   git_ref_name_test.cpp
   git_tree_test.cpp
