@@ -11,6 +11,7 @@ add_executable(ilmarinen_tests
   git_delta_test.cpp
   git_gitmodules_test.cpp
   git_object_test.cpp
+  git_pack_index_test.cpp
   git_ref_name_test.cpp
   git_tree_test.cpp
   protocol_pkt_line_test.cpp
