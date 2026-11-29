@@ -1,0 +1,59 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// What upload-pack writes back over protocol v2 (gitprotocol-v2,
+// "Capability Advertisement", "ls-refs"; gitprotocol-pack, "Packfile
+// Data" and side-band-64k): the capability advertisement a session begins
+// with; ls-refs' answer, a line per ref with its symref target and peeled id
+// when asked for; and side-band framing, by which a pack, progress and an
+// error share one stream, each packet one band byte and at most 65515 bytes.
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/git/object_id.h"
+#include "ilmarinen/protocol/v2.h"
+
+namespace ilmarinen::protocol {
+
+struct V2Capabilities {
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+  std::string agent;
+};
+
+// "version 2", agent, ls-refs=unborn, fetch=shallow wait-for-done filter,
+// server-option, object-format, then a flush.
+std::string encode_v2_advertisement(const V2Capabilities& capabilities);
+
+struct LsRefsEntry {
+  std::string name;
+  // Nothing: an unborn ref (HEAD pointing at a branch with no commits yet).
+  std::optional<git::ObjectId> id;
+  std::optional<std::string> symref_target;
+  // An annotated tag's object after peeling.
+  std::optional<git::ObjectId> peeled;
+};
+
+// ls-refs' answer to `arguments`: the entries whose names begin with one of
+// its prefixes (all of them with none), symref targets only with symrefs,
+// peeled ids only with peel, unborn refs only with unborn; then a flush.
+std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefsArguments& arguments);
+
+enum class Band : uint8_t { data = 1, progress = 2, error = 3 };
+
+// The most a side-band-64k packet carries after its band byte.
+inline constexpr size_t max_sideband_payload = max_payload - 1;
+
+// `bytes` on `band`, as many packets as it takes.
+std::string encode_sideband(Band band, std::span<const uint8_t> bytes);
+
+}  // namespace ilmarinen::protocol
