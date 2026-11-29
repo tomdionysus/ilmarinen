@@ -16,6 +16,7 @@ add_library(ilmarinen STATIC
   git/ref_name.cpp
   git/tree.cpp
   protocol/pkt_line.cpp
+  protocol/v2.cpp
   version.cpp
 )
 target_include_directories(ilmarinen
