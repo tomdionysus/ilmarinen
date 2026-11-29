@@ -11,25 +11,28 @@ private) and up to date. Tom asked for autonomous work, committing and
 pushing `develop` as needed; tags, releases and merges to `main` wait for
 his word.
 
-Built and gated (101 of 101 on release and clang, seven fuzz targets clean;
-`COMPLETED.md`): everything of step 4 that needs neither zlib nor an
-incremental SHA-1.
+Built and gated (118 of 118 on release and clang, eight fuzz targets clean;
+`COMPLETED.md`): all of step 4 but pack writing. Dannan is pinned at a
+develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
 
-- `ilmarinen::git`: object ids and headers in both formats, trees, commits,
+- `ilmarinen::git`: object ids and headers in both formats, hashed
+  incrementally with SHA-1 screened for collision attacks, trees, commits,
   tags and identities with git's fsck findings, ref names, delta
-  application and creation, the .gitmodules checks, the pack index format.
+  application and creation, the .gitmodules checks, the pack index format,
+  and pack reading (scan, checksum, delta resolution, thin packs).
 - `ilmarinen::protocol`: pkt-line; v2 requests, ls-refs and fetch
   arguments, filters; receive-pack's request and report; the v2
   advertisement, ls-refs answer, fetch's response sections and side-band.
 
 `ilmarinend` still serves nothing, and `admin/` is an empty app.
 
-**Blocked on the stack.** Nothing more can be built honestly until one of
-these lands (each session says when):
+**Not blocked: pack writing**, the last of step 4 (next, below).
+
+**Blocked on the stack.** Everything after step 4 waits for one of these
+(each session says when):
 
 | Needs | From | For |
 |---|---|---|
-| zlib wrapper, `Sha1Hasher` with collision detection | Dannan's develop, early, before 0.13.0 | reading and writing packs (the rest of step 4) |
 | Dagda 0.5.0: register map, majority acknowledgement | about 2026-12-02 | the directory (step 2), the repository store (step 5), accepting pushes |
 | Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
 | Dagda's caught-up signal | next after 0.5.0 | serving fetches |
@@ -38,17 +41,18 @@ these lands (each session says when):
 
 **Next, in the order things land.**
 
-1. When Dannan's zlib and `Sha1Hasher` are on its develop: pin that commit
-   (`ILMARINEN_DANNAN_TAG`), switch `object_id()` to the incremental
-   hasher, then pack reading (index-pack: objects, deltas resolved, thin
-   packs completed, ids computed, the checksum, every bound a setting) and
-   pack writing, each with a fuzz target. The interfaces Dannan agreed are
-   in `2026-11-29-dannan-answers.md`, section 4.
+1. Pack writing (`git/pack.h`): a pack streamed out as entries arrive,
+   whole objects deflated and stored deltas copied verbatim as ofs-deltas
+   or ref-deltas (law 2), the checksum last; a scan of what it writes gives
+   back its entries. Then `encode_pack_index` from a resolved pack.
 2. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
    map and the repository's contract over the shard spaces. The object walk
    a fetch needs is written against that contract, not before it.
-3. When Dannan 0.13.0's HTTP core interface arrives: read it against the
-   design's sections 6 and 7 before Dannan writes it.
+3. When Dannan tags 0.13.0: move the pin from cefe96d to the tag. Its HTTP
+   core interface was read for smart HTTP and Ilmarinen's eight points are
+   taken (Dannan's `TODO/2026-11-29-http-core.md`, "readings"): gzip
+   request bodies are inflated here with `Framing::gzip`, a write counts as
+   progress against the idle deadline, `{x...}` is a tail only.
 
 ## Waiting on Tom
 
@@ -126,14 +130,17 @@ Sessions map onto steps. The specification is
    `ilmarinend init`. Blocked: Dagda 0.5.0, Dannan 0.13.0.
 3. **The admin frontend**, beside steps 4 to 6, with Vitest 4.1.12 as
    Lugh's. Blocked: step 2, Lugh 0.7.0.
-4. **The object model.** Under way: all but packs done. Blocked: Dannan's
-   zlib and `Sha1Hasher`.
+4. **The object model.** Under way: all but pack writing done.
 5. **The repository store on Dagda.** Packs in Dagda, the multi-pack index,
    the shard spaces with their merge and conflicted refs, reachability,
    geometric repack. Blocked: Dagda 0.5.0, step 4.
 6. **The git protocol and smart HTTP.** Upload-pack and receive-pack end to
    end, v2 and v0; the design's gates with the real `git`.
-7. **Webhooks**, on Dannan's HTTPS client.
+7. **Webhooks**, on Dannan's HTTPS client. Its address filter is opt-in
+   (Dannan, 2026-11-29): Ilmarinen sets `ClientOptions::refused` by default
+   to loopback, link-local, RFC 1918, unique-local and the unspecified
+   addresses, a setting the operator may narrow, so a URL a user gives never
+   reaches inside.
 8. **SSH**, on Dannan 0.15.0.
 9. **Packaging and deployment.** The Debian package, the unit, the example
    configuration and HAProxy configuration, `docs/` for installing and

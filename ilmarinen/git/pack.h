@@ -1,0 +1,167 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// Reading a git pack, as `git index-pack` does (gitformat-pack, "pack-*.pack
+// files have the following format"): "PACK", version 2 or 3, the object
+// count, then each object as a type-and-size header and a zlib stream, an
+// ofs-delta's base as a negative offset and a ref-delta's as an id before
+// the stream, and last the format's hash of everything before it.
+//
+// A pack comes from a client or another node, so it is untrusted input: the
+// object count, the pack's bytes and each object's inflated size are bounded
+// by the caller's settings (TODO/2026-11-29-design.md, section 6.2), and so
+// is the depth of a delta chain when deltas are resolved.
+//
+// Reading is in two passes, as git's is. PackScanner takes the bytes as they
+// arrive, in any pieces, and never holds a whole object: it finds each
+// entry, checks its stream inflates to exactly its declared size, hashes the
+// whole objects as they inflate, and checks the trailing checksum
+// (discipline 5). resolve_deltas() then gives every delta its id and type,
+// reading entries again through the caller's reader (from memory here, from
+// Dagda in the store), a thin pack's outside bases through the caller's
+// lookup, and holding at most one chain of contents at a time.
+//
+// Everything is pure and waits on nothing. Malformed input throws
+// MalformedPack, or CollisionAttack (a MalformedObject) for a SHA-1 input
+// carrying one.
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+#include "dannan/encoding/zlib.h"
+#include "ilmarinen/git/object.h"
+#include "ilmarinen/git/object_id.h"
+
+namespace ilmarinen::git {
+
+class MalformedPack : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+// An entry's type as the pack numbers it: the four object types, and the two
+// deltas.
+enum class PackEntryKind : uint8_t { commit = 1, tree = 2, blob = 3, tag = 4, ofs_delta = 6, ref_delta = 7 };
+
+struct PackEntry {
+  // Where the entry's header starts in the pack.
+  uint64_t offset = 0;
+  PackEntryKind kind = PackEntryKind::blob;
+  // The inflated size: the object's, or for a delta the delta's.
+  uint64_t size = 0;
+  // Header, base and compressed stream: the entry's bytes in the pack.
+  uint64_t length = 0;
+  // An ofs-delta's base: the offset of an earlier entry.
+  std::optional<uint64_t> base_offset;
+  // A ref-delta's base.
+  std::optional<ObjectId> base_id;
+  // A whole object's id; a delta's is resolve_deltas()'s.
+  std::optional<ObjectId> id;
+
+  bool is_delta() const noexcept { return kind == PackEntryKind::ofs_delta || kind == PackEntryKind::ref_delta; }
+};
+
+struct PackLimits {
+  uint32_t max_objects = 1u << 20;
+  uint64_t max_pack_bytes = uint64_t{1} << 32;
+  // Every object's inflated size and every delta's, and every delta's result.
+  uint64_t max_object_size = uint64_t{1} << 28;
+  // The longest chain of deltas from a whole object.
+  uint32_t max_delta_depth = 50;
+};
+
+class PackScanner {
+ public:
+  PackScanner(ObjectFormat format, PackLimits limits);
+
+  // Takes the pack's next bytes, appending each entry it completes in them
+  // to `entries`. Throws MalformedPack for anything gitformat-pack does not
+  // allow, a pack past its limits, a checksum that is not the pack's, and
+  // bytes after the checksum.
+  void feed(std::span<const uint8_t> bytes, std::vector<PackEntry>& entries);
+  // Whether the checksum has been read and matched.
+  bool finished() const noexcept { return _state == State::done; }
+  // Throws MalformedPack unless finished: the pack ended early.
+  void finish() const;
+
+  ObjectFormat format() const noexcept { return _format; }
+  // The count the pack's header gives; 0 before it is read.
+  uint32_t object_count() const noexcept { return _count; }
+  // The pack's checksum, once finished.
+  const std::optional<ObjectId>& checksum() const noexcept { return _checksum; }
+
+ private:
+  enum class State : uint8_t { header, entry_header, base, stream, trailer, done };
+
+  void start_stream();
+  size_t inflate(std::span<const uint8_t> bytes, std::vector<PackEntry>& entries);
+
+  ObjectFormat _format;
+  PackLimits _limits;
+  State _state = State::header;
+  uint64_t _offset = 0;
+  uint32_t _count = 0;
+  uint32_t _seen = 0;
+  std::vector<uint8_t> _held;
+  PackEntry _entry;
+  int _shift = 0;
+  std::vector<uint64_t> _offsets;
+  dannan::encoding::Inflater _inflater;
+  std::optional<ObjectHasher> _object;
+  Hasher _pack;
+  std::optional<ObjectId> _expected;
+  std::optional<ObjectId> _checksum;
+  std::vector<uint8_t> _buffer;
+};
+
+// The inflated bytes of `entry`: the object, or for a delta the delta.
+// Throws MalformedPack when they are not there or not its size.
+using EntryReader = std::function<std::vector<uint8_t>(const PackEntry& entry)>;
+
+struct OutsideObject {
+  ObjectType type;
+  std::vector<uint8_t> content;
+};
+// A thin pack's base, by id, from the repository's other packs; nothing when
+// the repository does not hold it.
+using BaseLookup = std::function<std::optional<OutsideObject>(const ObjectId& id)>;
+
+struct ResolvedObject {
+  uint64_t offset;
+  ObjectType type;
+  // The object's size, not the entry's.
+  uint64_t size;
+  ObjectId id;
+  // How many deltas from a whole object: 0 for one.
+  uint32_t depth;
+};
+
+struct ResolvedPack {
+  // In the pack's order.
+  std::vector<ResolvedObject> objects;
+  // The outside bases a thin pack named, sorted: what completes it.
+  std::vector<ObjectId> outside_bases;
+};
+
+// Every object of a scanned pack with its id and type. Throws MalformedPack
+// for an ofs-delta base that is not an entry, a base the pack does not hold
+// and `lookup` does not give, a chain past the depth limit, a delta that
+// does not apply, and an id twice in the pack.
+ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
+                            const PackLimits& limits);
+
+// The reader over a whole pack in memory, as a test or a small pack holds it.
+EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);
+
+}  // namespace ilmarinen::git
