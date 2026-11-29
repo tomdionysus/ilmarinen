@@ -1,0 +1,10 @@
+/build/
+/build-*/
+# The admin frontend's dependencies and what its build writes.
+node_modules/
+/admin/build/
+/admin/.react-router/
+CLAUDE.local.md
+.basemind/
+.DS_Store
+/.cache/

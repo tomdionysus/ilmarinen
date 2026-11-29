@@ -1,0 +1,129 @@
+#!/bin/sh
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+# One CI step on Debian 13, as the nodes have it, in GitHub's runner, a local
+# container or a build node; .github/workflows/ci.yml runs each as its own job.
+#
+#   tools/ci.sh check      the header block on every source, and clang-format
+#   tools/ci.sh release    g++ release build, warnings as errors, and the tests
+#   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
+#   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
+#   tools/ci.sh tsan       ThreadSanitizer
+#   tools/ci.sh coverage   a coverage build's tests; lcov report build-ci/coverage.info
+#   tools/ci.sh admin      the admin frontend (admin/): its dependencies, typecheck and build
+#
+# Ilmarinen exports no library, so there is no package step; the fuzz step comes
+# with the first parser of untrusted bytes.
+#
+# Builds go under build-ci/ (ILMARINEN_CI_OUT to move it), one job per CPU
+# (ILMARINEN_CI_JOBS to set it: no more than the cores claimed on a shared build
+# node). Dannan and Dagda are fetched at their pinned tags from the sibling
+# checkouts when there are any, else from their public repositories
+# (ILMARINEN_DANNAN_REPOSITORY and ILMARINEN_DAGDA_REPOSITORY to name others).
+# Needs g++ cmake ninja-build libboost-dev libssl-dev libyaml-cpp-dev
+# libgtest-dev openssl, and for its step clang, clang-format, lcov or nodejs
+# and npm.
+
+set -eu
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+out=${ILMARINEN_CI_OUT:-$top/build-ci}
+jobs=${ILMARINEN_CI_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}
+step=${1:-}
+if [ -z "${ILMARINEN_DANNAN_REPOSITORY:-}" ]; then
+  if [ -d "$top/../dannan/.git" ]; then
+    ILMARINEN_DANNAN_REPOSITORY=$top/../dannan
+  else
+    ILMARINEN_DANNAN_REPOSITORY=https://github.com/tomdionysus/dannan.git
+  fi
+fi
+if [ -z "${ILMARINEN_DAGDA_REPOSITORY:-}" ]; then
+  if [ -d "$top/../dagda/.git" ]; then
+    ILMARINEN_DAGDA_REPOSITORY=$top/../dagda
+  else
+    ILMARINEN_DAGDA_REPOSITORY=https://github.com/tomdionysus/dagda.git
+  fi
+fi
+
+# Warnings are errors in every build but the sanitizers': instrumented, g++
+# warns inside libstdc++ and Asio, not in Ilmarinen. The release and clang
+# steps hold the warning gate.
+configure() {
+  dir="$1"
+  shift
+  cmake -S "$top" -B "$out/$dir" -G Ninja -DILMARINEN_BUILD_TESTING=ON -DILMARINEN_WARNINGS_AS_ERRORS=ON \
+    -DILMARINEN_DANNAN_REPOSITORY="$ILMARINEN_DANNAN_REPOSITORY" -DILMARINEN_DAGDA_REPOSITORY="$ILMARINEN_DAGDA_REPOSITORY" "$@"
+  cmake --build "$out/$dir" -j "$jobs"
+}
+
+# Fails unless the sanitizer build's libdannan and libdagda call the runtime: a
+# gate that links an uninstrumented library checks only Ilmarinen.
+instrumented() {
+  for name in libdannan libdagda; do
+    library=$(find "$out/$1" -name "$name.so.*" -type f | head -n 1)
+    count=$(nm -D --undefined-only "$library" | grep -c "$2" || true)
+    echo "$library: $count $2 symbols"
+    [ "$count" -gt 0 ]
+  done
+}
+
+case "$step" in
+  check)
+    cd "$top"
+    missing=0
+    for f in $(git ls-files '*.h' '*.cpp' '*.h.in'); do
+      if ! head -3 "$f" | grep -qx '// Ilmarinen - The Forge'; then
+        echo "no header block: $f"
+        missing=1
+      fi
+    done
+    [ "$missing" = 0 ]
+    git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
+    ;;
+  release)
+    configure release -DCMAKE_BUILD_TYPE=Release
+    "$out/release/ilmarinen_tests"
+    ;;
+  clang)
+    CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
+    "$out/clang/ilmarinen_tests"
+    ;;
+  asan)
+    # DANNAN_SANITIZE instruments Ilmarinen, Dannan and Dagda alike; the check
+    # proves it before the suite runs.
+    configure asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DILMARINEN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=address
+    instrumented asan __asan_
+    ASAN_OPTIONS=detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1 "$out/asan/ilmarinen_tests"
+    ;;
+  tsan)
+    configure tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DILMARINEN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=thread
+    instrumented tsan __tsan_
+    suppressions=$(cat "$out/tsan/tsan-suppressions.path")
+    TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 suppressions=$suppressions" "$out/tsan/ilmarinen_tests"
+    ;;
+  coverage)
+    configure coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
+    find "$out/coverage" -name '*.gcda' -delete
+    (cd "$out/coverage" && ./ilmarinen_tests)
+    ignore=inconsistent,inconsistent,mismatch,negative,unused
+    lcov --quiet --capture --directory "$out/coverage" --ignore-errors "$ignore" --output-file "$out/all.info"
+    lcov --quiet --extract "$out/all.info" "$top/ilmarinen/*" --ignore-errors "$ignore" --output-file "$out/library.info"
+    lcov --quiet --remove "$out/library.info" "$top/ilmarinen/test/*" --ignore-errors "$ignore" --output-file "$out/coverage.info"
+    rm "$out/all.info" "$out/library.info"
+    lcov --summary "$out/coverage.info" --ignore-errors "$ignore"
+    ;;
+  admin)
+    cd "$top/admin"
+    npm ci
+    npm run typecheck
+    npm run build
+    ;;
+  *)
+    echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|admin" >&2
+    exit 2
+    ;;
+esac
