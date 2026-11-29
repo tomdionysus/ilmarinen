@@ -13,7 +13,7 @@ his word.
 
 Built and gated (123 of 123 on release and clang, eight fuzz targets clean;
 `COMPLETED.md`): step 4, the object model, is done. Dannan is pinned at a
-develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
+develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 
 - `ilmarinen::git`: object ids and headers in both formats, hashed
   incrementally with SHA-1 screened for collision attacks, trees, commits,
@@ -43,7 +43,7 @@ develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
 1. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
    map and the repository's contract over the shard spaces. The object walk
    a fetch needs is written against that contract, not before it.
-2. When Dannan tags 0.13.0: move the pin from cefe96d to the tag. Its HTTP
+2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
    core interface was read for smart HTTP and Ilmarinen's eight points are
    taken (Dannan's `TODO/2026-11-29-http-core.md`, "readings"): gzip
    request bodies are inflated here with `Framing::gzip`, a write counts as
