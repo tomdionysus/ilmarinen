@@ -11,9 +11,10 @@ private) and up to date. Tom asked for autonomous work, committing and
 pushing `develop` as needed; tags, releases and merges to `main` wait for
 his word.
 
-Built and gated (123 of 123 on release and clang, eight fuzz targets clean;
-`COMPLETED.md`): step 4, the object model, is done. Dannan is pinned at a
-develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
+Built and gated (136 of 136 on release and clang, nine fuzz targets clean;
+`COMPLETED.md`): step 4, the object model, is done, and the directory's
+records. Dagda is pinned at 0.5.0; Dannan at a develop commit (9c650bf)
+until its 0.13.0 tag, which then replaces it.
 
 - `ilmarinen::git`: object ids and headers in both formats, hashed
   incrementally with SHA-1 screened for collision attacks, trees, commits,
@@ -24,6 +25,9 @@ develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 - `ilmarinen::protocol`: pkt-line; v2 requests, ls-refs and fetch
   arguments, filters; receive-pack's request and report; the v2
   advertisement, ls-refs answer, fetch's response sections and side-band.
+- `ilmarinen::directory`: the register map's records and keys (users,
+  organisations, membership, names, repositories, access, SSH keys,
+  tokens), versioned and bounded.
 
 `ilmarinend` still serves nothing, and `admin/` is an empty app.
 
@@ -32,7 +36,6 @@ develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 
 | Needs | From | For |
 |---|---|---|
-| Dagda 0.5.0: register map, majority acknowledgement | about 2026-12-02 | the directory (step 2), the repository store (step 5), accepting pushes |
 | Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
 | Dagda's caught-up signal | next after 0.5.0 | serving fetches |
 | Lugh 0.7.0 | with Dagda 0.5.0 | `@lugh/admin-ui` in `admin/` (step 3) |
@@ -40,9 +43,12 @@ develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 
 **Next, in the order things land.**
 
-1. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
-   map and the repository's contract over the shard spaces. The object walk
-   a fetch needs is written against that contract, not before it.
+1. Dagda 0.5.0 is pinned and the records are written: next, the directory
+   itself over `Context::Registers` (open, the conditional writes that
+   claim names, reads), tested on Dagda's `SimStore`; then the
+   repository's contract over the shard spaces (`SpaceSpec::majority`).
+   The object walk a fetch needs is written against that contract, not
+   before it.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
    core interface was read for smart HTTP and Ilmarinen's eight points are
    taken (Dannan's `TODO/2026-11-29-http-core.md`, "readings"): gzip

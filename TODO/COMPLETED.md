@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-11-29: Dagda 0.5.0 pinned; the directory's records
+
+- Dagda is pinned at 0.5.0 (register map, majority acknowledgement), on
+  Dannan 9c650bf: release and clang 123 of 123 (fd297d5).
+- `directory/records.h`: the directory register map's records (design,
+  section 5) for users, organisations, membership, owner and repository
+  names, repositories, access, SSH keys and tokens. Each is versioned from
+  1, tagged with its kind, bounded and checked on read as a peer wrote it;
+  text a person reads is printable UTF-8, a key's fingerprint is its
+  blob's SHA-256, a password is Dannan's `PasswordHash` with its costs
+  checked before anything is spent. Names follow GitHub's rules and are
+  held folded; keys name ids. Users and organisations share
+  `owner-name/<name>`, and a repository's name is held under its owner's
+  id (the design's section 5 now says so). Webhook and session records
+  come with the steps that use them.
+- New fuzz target `directory_record`: every kind read from the same bytes,
+  a record encoding back to exactly its bytes.
+- Gates: release and clang 136 of 136 (13 new); fuzz, nine targets 60 s
+  each, no findings (`directory_record` about 65k runs).
+
 ## 2026-11-29: pack writing; step 4 done
 
 - `git/pack.h`: `PackWriter` streams a pack to a sink as entries are

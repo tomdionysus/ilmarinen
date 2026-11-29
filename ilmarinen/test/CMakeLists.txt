@@ -6,6 +6,7 @@
 #
 
 add_executable(ilmarinen_tests
+  directory_records_test.cpp
   fuzz_smoke_test.cpp
   git_commit_test.cpp
   git_delta_test.cpp
