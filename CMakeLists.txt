@@ -22,6 +22,10 @@ endif()
 
 option(ILMARINEN_BUILD_TESTING "Build ilmarinen_tests (GoogleTest)" OFF)
 option(ILMARINEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(ILMARINEN_BUILD_FUZZING "Build each fuzz target as a libFuzzer binary (ilmarinen/fuzz/), with clang" OFF)
+# Every parser of untrusted bytes, ilmarinen/fuzz/<format>_fuzz.cpp: smoked
+# by ilmarinen_tests, and each its own binary with ILMARINEN_BUILD_FUZZING.
+set(ILMARINEN_FUZZ_TARGETS delta object pkt_line)
 # On: Dannan and Dagda are the installed packages (find_package), never copies, and the install
 # rules are defined, as a Debian build has it. Off: each is fetched at its pin.
 option(ILMARINEN_SYSTEM_DEPENDENCIES "Build against the installed Dannan and Dagda and define the install rules" OFF)
@@ -85,6 +89,14 @@ if(DEFINED DANNAN_TSAN_SUPPRESSIONS)
   file(WRITE "${PROJECT_BINARY_DIR}/tsan-suppressions.path" "${DANNAN_TSAN_SUPPRESSIONS}")
 endif()
 
+# Only Ilmarinen's own code is instrumented for libFuzzer's coverage, so the
+# fuzzer explores Ilmarinen's parsers and not Dannan's or Dagda's internals.
+# The fuzz step builds with DANNAN_SANITIZE=address, which instruments all of
+# them for ASan and UBSan alike.
+if(ILMARINEN_BUILD_FUZZING)
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
+
 add_library(ilmarinen_warnings INTERFACE)
 target_compile_options(ilmarinen_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -103,4 +115,8 @@ add_subdirectory(tools)
 if(ILMARINEN_BUILD_TESTING)
   find_package(GTest 1.14 CONFIG REQUIRED)
   add_subdirectory(ilmarinen/test)
+endif()
+
+if(ILMARINEN_BUILD_FUZZING)
+  add_subdirectory(ilmarinen/fuzz)
 endif()

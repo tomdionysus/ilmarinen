@@ -10,6 +10,12 @@
 
 # The server, linked into ilmarinend and the tests; static, as no other program links it.
 add_library(ilmarinen STATIC
+  git/commit.cpp
+  git/delta.cpp
+  git/object.cpp
+  git/ref_name.cpp
+  git/tree.cpp
+  protocol/pkt_line.cpp
   version.cpp
 )
 target_include_directories(ilmarinen

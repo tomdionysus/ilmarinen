@@ -6,10 +6,21 @@
 #
 
 add_executable(ilmarinen_tests
+  fuzz_smoke_test.cpp
+  git_commit_test.cpp
+  git_delta_test.cpp
+  git_object_test.cpp
+  git_ref_name_test.cpp
+  git_tree_test.cpp
+  protocol_pkt_line_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
 )
-target_link_libraries(ilmarinen_tests PRIVATE ilmarinen GTest::gtest_main ilmarinen_warnings)
+# The fuzz targets, smoked by fuzz_smoke_test.cpp.
+foreach(format ${ILMARINEN_FUZZ_TARGETS})
+  target_sources(ilmarinen_tests PRIVATE ../fuzz/${format}_fuzz.cpp)
+endforeach()
+target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing GTest::gtest_main ilmarinen_warnings)
 # The process tests run the real daemon.
 add_dependencies(ilmarinen_tests ilmarinend)
 target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>")
