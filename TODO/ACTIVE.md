@@ -53,16 +53,8 @@ develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 
 1. **Two Dependabot pull requests are open**, `actions/checkout` 4 to 7 and
    `codecov/codecov-action` 5 to 7. Tom merges them once hosted CI shows
-   them green (Tom, 2026-11-29).
-2. **Hosted CI runs now, red on two jobs.** Every build and test job passes
-   (release and clang on x86-64 and arm64, TSan, arm64 ASan, macOS, check,
-   admin). `asan (x86-64)` fails on a misaligned load inside Dannan's
-   vendored sha1dc under UBSan: Dannan's to fix (told, with git's
-   `SHA1DC_FORCE_ALIGNED_ACCESS`); the pin moves when it lands.
-   `coverage` fails only at the upload: Ilmarinen has no `CODECOV_TOKEN`
-   secret, and Codecov refuses a tokenless upload. Tom adds the token
-   (2026-11-29); no code change.
-
+   them green (Tom, 2026-11-29). They were opened on the old develop and
+   need a rebase onto it before CI can show them green.
 ## Decisions
 
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
@@ -79,7 +71,8 @@ design document has the detail and the reasons.
   were told, and `CLAUDE-STYLE-2026.md` now says each "states them for
   itself".
 - **The repository is public** (Tom, 2026-11-29), so hosted CI runs on
-  GitHub's free minutes; the build nodes remain the gate of record.
+  GitHub's free minutes; the build nodes remain the gate of record. Hosted
+  CI is green on every job from 378f5cc, coverage uploaded.
 - **Scope of the first release.** Users, organisations, repositories,
   per-repository access, SSH keys, tokens, public and private, webhooks on
   push. No issues, merge requests or CI. SHA-1 and SHA-256 repositories.
