@@ -60,7 +60,8 @@ develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
    vendored sha1dc under UBSan: Dannan's to fix (told, with git's
    `SHA1DC_FORCE_ALIGNED_ACCESS`); the pin moves when it lands.
    `coverage` fails only at the upload: Ilmarinen has no `CODECOV_TOKEN`
-   secret, and Codecov refuses a tokenless upload.
+   secret, and Codecov refuses a tokenless upload. Tom adds the token
+   (2026-11-29); no code change.
 
 ## Decisions
 
