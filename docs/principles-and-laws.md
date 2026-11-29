@@ -12,6 +12,24 @@ and order every project in the stack cites them by, so "law 2" or
 change that touches scheduling, admission, priority, retry or recovery says
 which law it serves and which discipline it follows.
 
+## The principle behind the laws
+
+Ilmarinen is built for the people who use it and run it. A developer
+cloning, fetching or pushing, and an operator administering the cluster,
+are never kept waiting on Ilmarinen's own work: repack, garbage collection,
+replication catching up and webhook retries give way to them, and an answer
+a client is given is never a guess about what the cluster holds.
+
+It is built to an elite standard of engineering practice. It recovers by
+itself from a node lost, a push cut off or a split healed, without an
+operator's hand. It proves what it claims: compatibility with the standard
+git client is shown by the real `git` run against a cluster, and a push is
+acknowledged only once it is durable. It is bounded in every resource and
+every wait: every parser of what a client sends, every queue, cache and
+buffer, and every deadline.
+
+The laws and disciplines below are how that principle is kept.
+
 ## Conceptual principles
 
 ### Ilmarinen is a git server

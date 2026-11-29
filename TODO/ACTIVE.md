@@ -51,20 +51,16 @@ develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
 
 ## Waiting on Tom
 
-1. **GitHub Actions cannot run.** Every hosted CI job is refused before it
-   starts: "recent account payments have failed or your spending limit
-   needs to be increased". A private repository uses the account's Actions
-   minutes. Nothing account-wide was looked at. Until it is sorted, the
-   build nodes are the only gate.
-2. **Two Dependabot pull requests are open**, `actions/checkout` 4 to 7 and
-   `codecov/codecov-action` 5 to 7. The siblings are on the older versions.
-   Recommendation: take them once CI can run and shows them green.
-3. **The laws document now differs from the stack's.** Ilmarinen's
-   `docs/principles-and-laws.md` is its own statement (Tom, 2026-11-29),
-   while `CLAUDE-STYLE-2026.md` says each project carries Macha's verbatim,
-   and Dannan, Dagda and Lir do. If this is the new direction for all, the
-   style document and those projects need telling; nothing outside this
-   repository was changed.
+1. **Two Dependabot pull requests are open**, `actions/checkout` 4 to 7 and
+   `codecov/codecov-action` 5 to 7. Tom merges them once hosted CI shows
+   them green (Tom, 2026-11-29).
+2. **Hosted CI runs now, red on two jobs.** Every build and test job passes
+   (release and clang on x86-64 and arm64, TSan, arm64 ASan, macOS, check,
+   admin). `asan (x86-64)` fails on a misaligned load inside Dannan's
+   vendored sha1dc under UBSan: Dannan's to fix (told, with git's
+   `SHA1DC_FORCE_ALIGNED_ACCESS`); the pin moves when it lands.
+   `coverage` fails only at the upload: Ilmarinen has no `CODECOV_TOKEN`
+   secret, and Codecov refuses a tokenless upload.
 
 ## Decisions
 
@@ -77,7 +73,12 @@ design document has the detail and the reasons.
   Macha or media, keeping the stack's numbers. Fetch and push are equal
   client work and neither yields to the other; webhook delivery and imports
   are loader work; repack and gc are speculative, with repack owed progress
-  past a bound.
+  past a bound. Each project of the stack states its laws for itself so
+  (Tom, 2026-11-29, "new direction for all"); Dannan, Dagda, Lugh and Lir
+  were told, and `CLAUDE-STYLE-2026.md` now says each "states them for
+  itself".
+- **The repository is public** (Tom, 2026-11-29), so hosted CI runs on
+  GitHub's free minutes; the build nodes remain the gate of record.
 - **Scope of the first release.** Users, organisations, repositories,
   per-repository access, SSH keys, tokens, public and private, webhooks on
   push. No issues, merge requests or CI. SHA-1 and SHA-256 repositories.
