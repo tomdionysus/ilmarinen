@@ -1,0 +1,271 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Reading a pack (gitformat-pack; git-index-pack(1)), against packs git
+// itself wrote: `git pack-objects` of three commits, a tag, three trees and
+// three versions of one file, once with ofs-deltas (--delta-base-offset) and
+// once with ref-deltas, and a thin pack (--thin) of the last commit whose
+// blob is a delta on the previous version's, outside the pack. Every entry,
+// offset, length, id and chain depth below is `git verify-pack -v`'s, and
+// each checksum the pack's name `git index-pack` gave it. The design's
+// section 6.2 bounds (object count, pack bytes, inflated size, delta depth)
+// are each shown refusing; so is everything gitformat-pack does not allow.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "dannan/encoding/zlib.h"
+#include "ilmarinen/git/pack.h"
+
+namespace ilmarinen::git {
+namespace {
+
+std::vector<uint8_t> fixture(const std::string& name) {
+  std::ifstream in(std::string(ILMARINEN_TEST_FIXTURES) + "/pack/" + name, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+ObjectId id(std::string_view hex) { return *ObjectId::from_hex(ObjectFormat::sha1, hex); }
+
+std::vector<PackEntry> scan(std::span<const uint8_t> pack, size_t piece, PackLimits limits = {}) {
+  PackScanner scanner(ObjectFormat::sha1, limits);
+  std::vector<PackEntry> entries;
+  for (size_t at = 0; at < pack.size(); at += piece) scanner.feed(pack.subspan(at, std::min(piece, pack.size() - at)), entries);
+  scanner.finish();
+  return entries;
+}
+
+struct Expected {
+  uint64_t offset;
+  const char* id;
+  ObjectType type;
+  uint64_t size;
+  uint64_t length;
+  uint32_t depth;
+};
+
+// git verify-pack -v of ofs.pack; ref.pack differs only in the two deltas'
+// lengths (36, a base id where ofs.pack has a 2-byte offset) and offsets.
+const std::vector<Expected> ofs_pack = {
+    {12, "dd10169b118d85af896040f7d7e0c171693d47c0", ObjectType::commit, 202, 144, 0},
+    {156, "d693c03b276bfa7e0936f7edddd61976c9525a3a", ObjectType::tag, 125, 120, 0},
+    {276, "c362222a3041ae03b4739af54bfb03882864b7b5", ObjectType::commit, 200, 141, 0},
+    {417, "0fabebec2ba4bdc436ffbea2ab5883dcd2684e72", ObjectType::commit, 152, 110, 0},
+    {527, "1921f804f191996082d7ef40e72ee79499f63cdb", ObjectType::tree, 29, 40, 0},
+    {567, "8e178a30d80e1f1344bd794e811c48f151f5bbd4", ObjectType::tree, 29, 40, 0},
+    {607, "164497346737187f75a6ed9f5449024fa99be143", ObjectType::tree, 29, 40, 0},
+    {647, "e695afa1839ab771546774b9728ec1baebce4bab", ObjectType::blob, 4157, 253, 0},
+    {900, "1a97f5ed1f4c7ddb3d59bd461e8ead75c28332ef", ObjectType::blob, 4145, 18, 1},
+    {918, "417cced7825d9221885e9c8d578406e61a98a34f", ObjectType::blob, 4131, 18, 1},
+};
+
+TEST(GitPack, ScansGitsPackInAnyPieces) {
+  const auto pack = fixture("ofs.pack");
+  ASSERT_EQ(pack.size(), 956u);
+  for (const size_t piece : {size_t{1}, size_t{7}, size_t{100}, pack.size()}) {
+    SCOPED_TRACE(piece);
+    const auto entries = scan(pack, piece);
+    ASSERT_EQ(entries.size(), ofs_pack.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+      EXPECT_EQ(entries[i].offset, ofs_pack[i].offset);
+      EXPECT_EQ(entries[i].length, ofs_pack[i].length);
+      if (ofs_pack[i].depth == 0) {
+        EXPECT_EQ(entries[i].id, id(ofs_pack[i].id));
+        EXPECT_EQ(entries[i].size, ofs_pack[i].size);
+      } else {
+        EXPECT_EQ(entries[i].kind, PackEntryKind::ofs_delta);
+        EXPECT_EQ(entries[i].size, 7u);
+        EXPECT_EQ(entries[i].base_offset, 647u);
+        EXPECT_FALSE(entries[i].id);
+      }
+    }
+  }
+}
+
+TEST(GitPack, ItsChecksumIsGitsNameForIt) {
+  PackScanner scanner(ObjectFormat::sha1, {});
+  std::vector<PackEntry> entries;
+  const auto pack = fixture("ofs.pack");
+  scanner.feed(pack, entries);
+  EXPECT_TRUE(scanner.finished());
+  EXPECT_EQ(scanner.object_count(), 10u);
+  ASSERT_TRUE(scanner.checksum());
+  EXPECT_EQ(scanner.checksum()->hex(), "374c26d2605aed1c030d5844a777184489bf3a0c");
+}
+
+void expect_resolved(const ResolvedPack& resolved, const std::vector<Expected>& expected, bool ofs) {
+  ASSERT_EQ(resolved.objects.size(), expected.size());
+  for (size_t i = 0; i < expected.size(); ++i) {
+    SCOPED_TRACE(expected[i].id);
+    if (ofs) {
+      EXPECT_EQ(resolved.objects[i].offset, expected[i].offset);
+    }
+    EXPECT_EQ(resolved.objects[i].id, id(expected[i].id));
+    EXPECT_EQ(resolved.objects[i].type, expected[i].type);
+    EXPECT_EQ(resolved.objects[i].size, expected[i].size);
+    EXPECT_EQ(resolved.objects[i].depth, expected[i].depth);
+  }
+  EXPECT_TRUE(resolved.outside_bases.empty());
+}
+
+TEST(GitPack, ResolvesOfsDeltasAsGitDoes) {
+  const auto pack = fixture("ofs.pack");
+  const auto entries = scan(pack, pack.size());
+  expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, true);
+}
+
+TEST(GitPack, ResolvesRefDeltasAsGitDoes) {
+  const auto pack = fixture("ref.pack");
+  const auto entries = scan(pack, 13);
+  ASSERT_EQ(entries.size(), 10u);
+  EXPECT_EQ(entries[8].kind, PackEntryKind::ref_delta);
+  EXPECT_EQ(entries[8].base_id, id("e695afa1839ab771546774b9728ec1baebce4bab"));
+  EXPECT_EQ(entries[8].length, 36u);
+  EXPECT_EQ(entries[9].offset, 936u);
+  expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, false);
+}
+
+TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
+  const auto pack = fixture("thin.pack");
+  const auto entries = scan(pack, pack.size());
+  ASSERT_EQ(entries.size(), 3u);
+  const auto reader = memory_reader(pack, ObjectFormat::sha1, 1 << 20);
+  // The base is not in the pack: without the repository, it cannot resolve.
+  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, reader, {}, {}), MalformedPack);
+  const auto base = id("1a97f5ed1f4c7ddb3d59bd461e8ead75c28332ef");
+  std::vector<ObjectId> asked;
+  const BaseLookup lookup = [&](const ObjectId& wanted) -> std::optional<OutsideObject> {
+    asked.push_back(wanted);
+    if (wanted != base) return std::nullopt;
+    return OutsideObject{ObjectType::blob, fixture("thin-base.blob")};
+  };
+  const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, reader, lookup, {});
+  EXPECT_EQ(asked, std::vector<ObjectId>{base});
+  EXPECT_EQ(resolved.outside_bases, std::vector<ObjectId>{base});
+  std::vector<ObjectId> ids;
+  for (const auto& object : resolved.objects) ids.push_back(object.id);
+  EXPECT_NE(std::find(ids.begin(), ids.end(), id("e695afa1839ab771546774b9728ec1baebce4bab")), ids.end());
+  EXPECT_NE(std::find(ids.begin(), ids.end(), id("dd10169b118d85af896040f7d7e0c171693d47c0")), ids.end());
+  EXPECT_NE(std::find(ids.begin(), ids.end(), id("1921f804f191996082d7ef40e72ee79499f63cdb")), ids.end());
+  // A lookup that does not hold it is refused, not guessed.
+  const BaseLookup nothing = [](const ObjectId&) -> std::optional<OutsideObject> { return std::nullopt; };
+  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, reader, nothing, {}), MalformedPack);
+}
+
+TEST(GitPack, ADeltaChainPastTheDepthLimitIsRefused) {
+  const auto pack = fixture("ofs.pack");
+  const auto entries = scan(pack, pack.size());
+  PackLimits limits;
+  limits.max_delta_depth = 0;
+  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, limits), MalformedPack);
+}
+
+void expect_refused(std::span<const uint8_t> pack, PackLimits limits = {}) {
+  PackScanner scanner(ObjectFormat::sha1, limits);
+  std::vector<PackEntry> entries;
+  EXPECT_THROW(
+      {
+        scanner.feed(pack, entries);
+        scanner.finish();
+      },
+      MalformedPack);
+}
+
+TEST(GitPack, RefusesWhatGitformatPackDoesNotAllow) {
+  const auto pack = fixture("ofs.pack");
+  auto signature = pack;
+  signature[0] = 'Q';
+  expect_refused(signature);
+  auto version = pack;
+  version[7] = 4;
+  expect_refused(version);
+  auto checksum = pack;
+  checksum.back() ^= 1;
+  expect_refused(checksum);
+  auto after = pack;
+  after.push_back(0);
+  expect_refused(after);
+  auto truncated = pack;
+  truncated.pop_back();
+  expect_refused(truncated);
+  auto stream = pack;
+  stream[700] ^= 0x55;  // inside the blob's stream
+  expect_refused(stream);
+  auto kind = pack;
+  kind[12] = static_cast<uint8_t>((kind[12] & 0x8f) | (5 << 4));  // type 5 is reserved
+  expect_refused(kind);
+  auto base = pack;
+  base[901] = 0x10;  // the first delta's offset back no longer reaches an entry
+  expect_refused(base);
+}
+
+TEST(GitPack, RefusesAPackPastItsBounds) {
+  const auto pack = fixture("ofs.pack");
+  PackLimits objects;
+  objects.max_objects = 9;
+  expect_refused(pack, objects);
+  PackLimits bytes;
+  bytes.max_pack_bytes = pack.size() - 1;
+  expect_refused(pack, bytes);
+  PackLimits size;
+  size.max_object_size = 4156;  // the blob is 4157 bytes
+  expect_refused(pack, size);
+}
+
+// A pack of whole objects, written here as gitformat-pack says.
+std::vector<uint8_t> pack_of(const std::vector<std::pair<ObjectType, std::string>>& objects) {
+  std::vector<uint8_t> out = {'P', 'A', 'C', 'K', 0, 0, 0, 2, 0, 0, 0, static_cast<uint8_t>(objects.size())};
+  for (const auto& [type, content] : objects) {
+    uint64_t size = content.size();
+    uint8_t byte = static_cast<uint8_t>((static_cast<uint8_t>(type) << 4) | (size & 0x0f));
+    size >>= 4;
+    while (size != 0) {
+      out.push_back(byte | 0x80);
+      byte = size & 0x7f;
+      size >>= 7;
+    }
+    out.push_back(byte);
+    const auto deflated = dannan::encoding::deflate({reinterpret_cast<const uint8_t*>(content.data()), content.size()});
+    out.insert(out.end(), deflated.begin(), deflated.end());
+  }
+  Hasher hasher(ObjectFormat::sha1);
+  hasher.update(out);
+  const auto checksum = hasher.finish();
+  out.insert(out.end(), checksum.raw().begin(), checksum.raw().end());
+  return out;
+}
+
+TEST(GitPack, AnEmptyPackIsAPack) {
+  const auto pack = pack_of({});
+  EXPECT_TRUE(scan(pack, 1).empty());
+}
+
+TEST(GitPack, AnObjectTwiceIsRefused) {
+  const auto pack = pack_of({{ObjectType::blob, "hello\n"}, {ObjectType::blob, "hello\n"}});
+  const auto entries = scan(pack, pack.size());
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[0].id, id("ce013625030ba8dba906f756967f9e9ca394464a"));
+  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), MalformedPack);
+}
+
+TEST(GitPack, AnEmptyObjectAndALargeOneScan) {
+  const std::string large(100000, 'x');  // past one 64 KiB inflate buffer
+  const auto pack = pack_of({{ObjectType::blob, ""}, {ObjectType::blob, large}});
+  const auto entries = scan(pack, 3);
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[0].id, id("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"));
+  EXPECT_EQ(entries[1].size, large.size());
+  EXPECT_EQ(entries[1].id, object_id(ObjectFormat::sha1, ObjectType::blob, {reinterpret_cast<const uint8_t*>(large.data()), large.size()}));
+}
+
+}  // namespace
+}  // namespace ilmarinen::git
