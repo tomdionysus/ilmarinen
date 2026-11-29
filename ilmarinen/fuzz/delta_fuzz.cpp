@@ -10,9 +10,11 @@
 // a delta that applies gives exactly the size it declares and no more than
 // the limit.
 
+#include <algorithm>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "dannan/fuzz/fuzz.h"
 #include "ilmarinen/fuzz/seeds.h"
@@ -36,6 +38,19 @@ void check(std::span<const uint8_t> data) {
     const auto result = apply_delta(base, delta, limit);
     if (result.size() != sizes.result || result.size() > limit) fail("a result not the size it declared");
   } catch (const MalformedDelta&) {
+  }
+  // Creation, with the same bytes as a target: what it makes applies back
+  // to exactly the target, and is never as large as it was told to stay under.
+  const size_t bound = delta.size() + 64;
+  if (const auto made = create_delta(base, delta, bound)) {
+    if (made->size() >= bound) fail("a delta past its bound");
+    std::vector<uint8_t> back;
+    try {
+      back = apply_delta(base, *made, limit);
+    } catch (const MalformedDelta&) {
+      fail("a created delta that does not apply");
+    }
+    if (!std::equal(back.begin(), back.end(), delta.begin(), delta.end())) fail("a created delta that does not give its target");
   }
 }
 

@@ -75,5 +75,61 @@ TEST(GitDelta, ADeclaredResultPastTheLimitIsRefusedBeforeAnythingIsBuilt) {
   EXPECT_THROW(apply_delta(bytes("hello world"), delta, 1u << 20), MalformedDelta);
 }
 
+// Creation's contract is the format's: applying the delta made from a base
+// and a target gives the target back, and a target much like its base costs
+// far less than storing it whole.
+
+std::vector<uint8_t> random_bytes(size_t size, uint64_t seed) {
+  std::vector<uint8_t> out(size);
+  for (auto& byte : out) {
+    seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+    byte = static_cast<uint8_t>(seed >> 56);
+  }
+  return out;
+}
+
+TEST(GitDeltaCreate, RoundTripsAndIsSmallForASmallChange) {
+  const auto base = random_bytes(100000, 1);
+  auto target = base;
+  target[50000] ^= 0xff;
+  target.insert(target.begin() + 70000, {'n', 'e', 'w'});
+  target.erase(target.begin() + 10, target.begin() + 200);
+  const auto delta = create_delta(base, target, target.size());
+  ASSERT_TRUE(delta);
+  EXPECT_EQ(apply_delta(base, *delta, target.size()), target);
+  EXPECT_LT(delta->size(), 200u);
+}
+
+TEST(GitDeltaCreate, AnIdenticalTargetIsCopiesAlone) {
+  const auto base = random_bytes(300000, 2);
+  const auto delta = create_delta(base, base, base.size());
+  ASSERT_TRUE(delta);
+  EXPECT_EQ(apply_delta(base, *delta, base.size()), base);
+  // Sizes, then a copy of at most 0x10000 every few bytes.
+  EXPECT_LT(delta->size(), 64u);
+}
+
+TEST(GitDeltaCreate, EdgeSizesRoundTrip) {
+  const auto some = random_bytes(1000, 3);
+  for (const auto& [base, target] : std::vector<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>>{
+           {{}, some}, {some, {}}, {{}, {}}, {random_bytes(5, 4), random_bytes(5, 5)}, {bytes("abc"), bytes("abcabcabc")}}) {
+    const auto delta = create_delta(base, target, target.size() + 64);
+    ASSERT_TRUE(delta);
+    EXPECT_EQ(apply_delta(base, *delta, target.size()), target);
+  }
+}
+
+TEST(GitDeltaCreate, UnrelatedDataIsNotWorthADelta) {
+  const auto base = random_bytes(10000, 6);
+  const auto target = random_bytes(10000, 7);
+  EXPECT_FALSE(create_delta(base, target, target.size()));
+  // Allowed a size past the target's, it is inserts, and still round-trips.
+  const auto delta = create_delta(base, target, target.size() * 2);
+  ASSERT_TRUE(delta);
+  EXPECT_EQ(apply_delta(base, *delta, target.size()), target);
+}
+
+TEST(GitDeltaCreate, ABasePastTheIndexBoundIsNotIndexed) { EXPECT_FALSE(create_delta(random_bytes(1000, 8), random_bytes(1000, 8), 2000, 999)); }
+
 }  // namespace
 }  // namespace ilmarinen::git
