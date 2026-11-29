@@ -59,13 +59,17 @@ endif()
 set(ILMARINEN_DANNAN_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dannan" CACHE STRING "Dannan's repository, a path or a URL")
 set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRING "Dagda's repository, a path or a URL")
 # Not cache variables: a moved pin must take effect in a build tree that already exists.
-set(ILMARINEN_DANNAN_TAG "0.12.1")
+# Dannan is pinned at a develop commit until 0.13.0 is tagged: its zlib and its SHA-1 with
+# collision detection, which packs need, are there and in no release yet. The version is the one
+# that commit builds, for a system package.
+set(ILMARINEN_DANNAN_TAG "cefe96d0567739cdcf225edc1284efb410ca97cd")
+set(ILMARINEN_DANNAN_VERSION "0.13.0")
 set(ILMARINEN_DAGDA_TAG "0.4.0")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
   # matches its release exactly: no release promises another's ABI yet.
-  find_package(dannan ${ILMARINEN_DANNAN_TAG} CONFIG REQUIRED)
+  find_package(dannan ${ILMARINEN_DANNAN_VERSION} CONFIG REQUIRED)
   find_package(dagda ${ILMARINEN_DAGDA_TAG} EXACT CONFIG REQUIRED)
 else()
   # One process, one Dannan: a build that already has it keeps its own.

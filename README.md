@@ -41,7 +41,7 @@ On Linux (Debian trixie), with g++ or clang++, CMake, Ninja, Boost, OpenSSL,
 yaml-cpp and GoogleTest:
 
 ```sh
-sudo apt install g++ cmake ninja-build git libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev
+sudo apt install g++ cmake ninja-build git libboost-dev libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
 cmake -S . -B build -G Ninja -DILMARINEN_BUILD_TESTING=ON
 cmake --build build
 ./build/ilmarinen_tests
