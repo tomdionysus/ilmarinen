@@ -2,6 +2,34 @@
 
 The record, newest first.
 
+## 2026-11-29: delta creation, fetch's response, .gitmodules, the pack index
+
+- `git/delta.h`: `create_delta`, as git's diff-delta (16-byte blocks, at
+  most 64 offsets a bucket, copies to 0x10000, inserts to 127, nothing past
+  the packer's bound). The delta fuzz target round-trips what it creates.
+- `protocol/response.h`: fetch's acknowledgments, shallow-info,
+  wanted-refs and the packfile line.
+- `git/gitmodules.h`: a bounded parser of git's config syntax, and fsck's
+  .gitmodules checks (CVE-2018-11235, CVE-2018-17456, CVE-2020-11008);
+  `tree.h` reports a .gitmodules that is a symlink or a tree under every
+  NTFS and HFS+ spelling, and lists the blobs to check. Fuzz target
+  `gitmodules`, whose smoke on the first gate found a header like `[.x]`
+  making an entry with no section: now refused (gitmodulesParse, so it
+  fails closed).
+- `git/pack_index.h`: Ilmarinen's pack index, version 1, for one pack and
+  for the multi-pack index (design, section 4.1). Fuzz target
+  `pack_index`, which round-trips what parses.
+
+Tests written first and seen failing against a stub (4 of 5, 2 of 2, 10 of
+10, 5 of 5; the one that passed checked a refusal).
+
+Gate (a build node, 2 cores): `release` 101 of 101; `clang` 101 of 101;
+`check` clean; `fuzz` 60 s a target under ASan and UBSan, no findings
+(delta 422,860 runs, gitmodules 430,505, object 557,618, pack_index
+1,017,784, pkt_line 231,673, push_request 814,766, v2_request 660,194).
+
+Still not pushed: the token's `workflow` scope.
+
 ## 2026-11-29: step 4 begun, the object model and the protocol's framing
 
 Pure code, no I/O and no Dagda, from git's documents: everything a fetch
