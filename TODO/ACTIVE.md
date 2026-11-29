@@ -11,8 +11,10 @@ serving nothing, `ilmarinen_tests`, `tools/ci.sh`, the hosted CI set, and
 the empty admin frontend in `admin/`. The gate passed on a build node:
 release 3 of 3, clang 3 of 3, the admin build clean (`COMPLETED.md`).
 
-**Next.** Step 1 below, the design, once the answers under "Waiting on
-others" are in.
+**Next.** The design is written
+([`2026-11-29-design.md`](2026-11-29-design.md)) with every question
+answered but one to Dagda (one repositories space or one per repository).
+Tom agrees the whole document, then step 2.
 
 ## The goal
 
@@ -158,23 +160,28 @@ Sessions map one-to-one onto steps.
    gates that define "compatible with the standard git client", and what
    Ilmarinen needs from Dannan and Dagda that they do not have. The sibling
    sessions are told those needs. Tom agrees it before any code.
-2. **The object store on Dagda.** Git objects and refs in Dagda, tested on
-   Dannan's simulated nodes.
-3. **The git protocol.** Upload-pack and receive-pack, with the first fuzz
-   targets (`ilmarinen/fuzz/`, `ILMARINEN_BUILD_FUZZING`, `tools/ci.sh
-   fuzz`).
-4. **The transports and authentication.** SSH and smart HTTP, users, their
-   keys and tokens, access to repositories. The first gate with the real
-   `git` client.
-5. **The REST API.** Every administrative function, with configuration in
-   Dagda, and webhooks on push.
-6. **The admin frontend.** Screens over the REST API, with their tests
-   (Vitest, as Lugh's dashboard has them).
-7. **Packaging and deployment.** The Debian package, the systemd unit, the
+2. **The directory and the REST API** (Tom, 2026-11-29: before the git
+   protocol). Users, organisations, repositories' settings, SSH keys,
+   tokens, access, sessions and webhook configuration in Dagda's register
+   map; the REST API under `/api/v1` on Dannan 0.13.0's HTTP core;
+   `ilmarinend init`.
+3. **The admin frontend**, beside steps 4 to 6. Screens over the REST API
+   on `@lugh/admin-ui`, with their tests (Vitest 4.1.12, as Lugh's).
+4. **The object model.** `ilmarinen::git`: objects, packs, deltas and
+   indexes, for SHA-1 and SHA-256, with the first fuzz targets
+   (`ilmarinen/fuzz/`, `ILMARINEN_BUILD_FUZZING`, `tools/ci.sh fuzz`).
+5. **The repository store on Dagda.** Packs, the multi-pack index, the
+   repositories space with its merge and conflicted refs, reachability,
+   geometric repack under the lease. Tested on Dagda's fixtures.
+6. **The git protocol and smart HTTP.** Upload-pack and receive-pack, v2
+   and v0, shallow and partial clone; the gates of the design's section
+   10 with the real `git`. Push needs Dagda 0.5.0; fetch needs Dagda's
+   caught-up signal.
+7. **Webhooks**, on Dannan's outbound HTTPS client.
+8. **SSH**, on Dannan 0.15.0 (about January).
+9. **Packaging and deployment.** The Debian package, the systemd unit, the
    example configuration, `docs/` for installing and operating, and the
    first release.
-
-The order after step 1 is a proposal; the design fixes it.
 
 ## How work is done
 
