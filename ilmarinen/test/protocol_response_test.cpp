@@ -68,6 +68,27 @@ TEST(LsRefs, AnUnbornHeadOnlyWhenAsked) {
   EXPECT_EQ(encode_ls_refs(empty, arguments), encode_data("unborn HEAD symref-target:refs/heads/main\n") + encode_flush());
 }
 
+// fetch's response sections (gitprotocol-v2, "fetch", "Response"):
+// "acknowledgments" with "NAK" or "ACK <id>" lines and "ready"; a flush while
+// negotiating, a delimiter before the pack; "shallow-info" with "shallow"
+// and "unshallow"; "wanted-refs" with "<id> <refname>"; "packfile".
+
+TEST(FetchResponse, NegotiationIsNakOrAcksThenAFlush) {
+  EXPECT_EQ(encode_fetch_negotiation({}), encode_data("acknowledgments\n") + encode_data("NAK\n") + encode_flush());
+  EXPECT_EQ(encode_fetch_negotiation({{id(a), id(b)}, false}),
+            encode_data("acknowledgments\n") + encode_data("ACK " + a + "\n") + encode_data("ACK " + b + "\n") + encode_flush());
+  EXPECT_THROW(encode_fetch_negotiation({{}, true}), std::invalid_argument);
+}
+
+TEST(FetchResponse, APackHeadHasEachSectionItWasAskedFor) {
+  EXPECT_EQ(encode_fetch_pack_head(std::nullopt, std::nullopt, {}), encode_data("packfile\n"));
+  const auto head = encode_fetch_pack_head(Acknowledgments{{id(a)}, true}, ShallowInfo{{id(a)}, {id(b)}}, {{id(b), "refs/heads/main"}});
+  EXPECT_EQ(head, encode_data("acknowledgments\n") + encode_data("ACK " + a + "\n") + encode_data("ready\n") + encode_delim() + encode_data("shallow-info\n") +
+                      encode_data("shallow " + a + "\n") + encode_data("unshallow " + b + "\n") + encode_delim() + encode_data("wanted-refs\n") +
+                      encode_data(b + " refs/heads/main\n") + encode_delim() + encode_data("packfile\n"));
+  EXPECT_THROW(encode_fetch_pack_head(Acknowledgments{{id(a)}, false}, std::nullopt, {}), std::invalid_argument);
+}
+
 TEST(Sideband, OneBandBytePerPacketAndAtMost65515Bytes) {
   const std::vector<uint8_t> small{'p', 'a', 'c', 'k'};
   EXPECT_EQ(encode_sideband(Band::data, small), encode_data(std::string("\1pack")));

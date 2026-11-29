@@ -8,6 +8,7 @@
 #include "ilmarinen/protocol/response.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace ilmarinen::protocol {
 
@@ -42,6 +43,48 @@ std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefs
     out += encode_data(line);
   }
   out += encode_flush();
+  return out;
+}
+
+namespace {
+
+std::string acknowledgment_lines(const Acknowledgments& acknowledgments) {
+  std::string out = encode_data("acknowledgments\n");
+  if (acknowledgments.common.empty()) {
+    out += encode_data("NAK\n");
+  } else {
+    for (const auto& id : acknowledgments.common) out += encode_data("ACK " + id.hex() + "\n");
+  }
+  if (acknowledgments.ready) out += encode_data("ready\n");
+  return out;
+}
+
+}  // namespace
+
+std::string encode_fetch_negotiation(const Acknowledgments& acknowledgments) {
+  if (acknowledgments.ready) throw std::invalid_argument("fetch: a ready negotiation sends a pack");
+  return acknowledgment_lines(acknowledgments) + encode_flush();
+}
+
+std::string encode_fetch_pack_head(const std::optional<Acknowledgments>& acknowledgments, const std::optional<ShallowInfo>& shallow,
+                                   const std::vector<WantedRef>& wanted_refs) {
+  std::string out;
+  if (acknowledgments) {
+    if (!acknowledgments->ready) throw std::invalid_argument("fetch: a pack after acknowledgments that are not ready");
+    out += acknowledgment_lines(*acknowledgments) + encode_delim();
+  }
+  if (shallow) {
+    out += encode_data("shallow-info\n");
+    for (const auto& id : shallow->shallow) out += encode_data("shallow " + id.hex() + "\n");
+    for (const auto& id : shallow->unshallow) out += encode_data("unshallow " + id.hex() + "\n");
+    out += encode_delim();
+  }
+  if (!wanted_refs.empty()) {
+    out += encode_data("wanted-refs\n");
+    for (const auto& ref : wanted_refs) out += encode_data(ref.id.hex() + " " + ref.name + "\n");
+    out += encode_delim();
+  }
+  out += encode_data("packfile\n");
   return out;
 }
 

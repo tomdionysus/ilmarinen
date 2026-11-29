@@ -48,6 +48,36 @@ struct LsRefsEntry {
 // peeled ids only with peel, unborn refs only with unborn; then a flush.
 std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefsArguments& arguments);
 
+// fetch's answer (gitprotocol-v2, "fetch", "Response"). While the client is
+// still negotiating, only acknowledgments and a flush: "NAK" when nothing it
+// has is common, "ACK <id>" for each that is, and "ready" once the server
+// will send a pack. With a pack, each section the request called for, each
+// followed by a delimiter, then "packfile", whose side-band packets and
+// final flush the caller writes.
+struct Acknowledgments {
+  std::vector<git::ObjectId> common;
+  bool ready = false;
+};
+
+struct ShallowInfo {
+  std::vector<git::ObjectId> shallow;
+  std::vector<git::ObjectId> unshallow;
+};
+
+struct WantedRef {
+  git::ObjectId id;
+  std::string name;
+};
+
+// Acknowledgments without "ready", then a flush: the client goes on
+// negotiating. Throws std::invalid_argument with `ready` set.
+std::string encode_fetch_negotiation(const Acknowledgments& acknowledgments);
+
+// Through the "packfile" line. `acknowledgments`, when given (the client did
+// not send "done"), must be ready; throws std::invalid_argument otherwise.
+std::string encode_fetch_pack_head(const std::optional<Acknowledgments>& acknowledgments, const std::optional<ShallowInfo>& shallow,
+                                   const std::vector<WantedRef>& wanted_refs);
+
 enum class Band : uint8_t { data = 1, progress = 2, error = 3 };
 
 // The most a side-band-64k packet carries after its band byte.
