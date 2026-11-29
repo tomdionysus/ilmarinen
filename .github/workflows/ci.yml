@@ -92,7 +92,9 @@ jobs:
           files: build-ci/coverage.info
           disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: true
+          # Dependabot's runs get no repository secrets, and Codecov refuses
+          # their tokenless upload; every other run fails on a refused upload.
+          fail_ci_if_error: ${{ github.actor != 'dependabot[bot]' }}
 
   macos:
     runs-on: macos-15
