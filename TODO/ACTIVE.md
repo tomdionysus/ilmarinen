@@ -11,24 +11,23 @@ private) and up to date. Tom asked for autonomous work, committing and
 pushing `develop` as needed; tags, releases and merges to `main` wait for
 his word.
 
-Built and gated (118 of 118 on release and clang, eight fuzz targets clean;
-`COMPLETED.md`): all of step 4 but pack writing. Dannan is pinned at a
+Built and gated (123 of 123 on release and clang, eight fuzz targets clean;
+`COMPLETED.md`): step 4, the object model, is done. Dannan is pinned at a
 develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
 
 - `ilmarinen::git`: object ids and headers in both formats, hashed
   incrementally with SHA-1 screened for collision attacks, trees, commits,
   tags and identities with git's fsck findings, ref names, delta
   application and creation, the .gitmodules checks, the pack index format,
-  and pack reading (scan, checksum, delta resolution, thin packs).
+  pack reading (scan, checksum, delta resolution, thin packs) and pack
+  writing (streamed, stored streams copied verbatim).
 - `ilmarinen::protocol`: pkt-line; v2 requests, ls-refs and fetch
   arguments, filters; receive-pack's request and report; the v2
   advertisement, ls-refs answer, fetch's response sections and side-band.
 
 `ilmarinend` still serves nothing, and `admin/` is an empty app.
 
-**Not blocked: pack writing**, the last of step 4 (next, below).
-
-**Blocked on the stack.** Everything after step 4 waits for one of these
+**Blocked on the stack.** Every remaining step waits for one of these
 (each session says when):
 
 | Needs | From | For |
@@ -41,14 +40,10 @@ develop commit (cefe96d) until its 0.13.0 tag, which then replaces it.
 
 **Next, in the order things land.**
 
-1. Pack writing (`git/pack.h`): a pack streamed out as entries arrive,
-   whole objects deflated and stored deltas copied verbatim as ofs-deltas
-   or ref-deltas (law 2), the checksum last; a scan of what it writes gives
-   back its entries. Then `encode_pack_index` from a resolved pack.
-2. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
+1. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
    map and the repository's contract over the shard spaces. The object walk
    a fetch needs is written against that contract, not before it.
-3. When Dannan tags 0.13.0: move the pin from cefe96d to the tag. Its HTTP
+2. When Dannan tags 0.13.0: move the pin from cefe96d to the tag. Its HTTP
    core interface was read for smart HTTP and Ilmarinen's eight points are
    taken (Dannan's `TODO/2026-11-29-http-core.md`, "readings"): gzip
    request bodies are inflated here with `Framing::gzip`, a write counts as
@@ -130,7 +125,7 @@ Sessions map onto steps. The specification is
    `ilmarinend init`. Blocked: Dagda 0.5.0, Dannan 0.13.0.
 3. **The admin frontend**, beside steps 4 to 6, with Vitest 4.1.12 as
    Lugh's. Blocked: step 2, Lugh 0.7.0.
-4. **The object model.** Under way: all but pack writing done.
+4. **The object model.** Done.
 5. **The repository store on Dagda.** Packs in Dagda, the multi-pack index,
    the shard spaces with their merge and conflicted refs, reachability,
    geometric repack. Blocked: Dagda 0.5.0, step 4.

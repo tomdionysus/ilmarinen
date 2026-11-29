@@ -24,7 +24,9 @@
 #include <vector>
 
 #include "dannan/encoding/zlib.h"
+#include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
+#include "ilmarinen/git/pack_index.h"
 
 namespace ilmarinen::git {
 namespace {
@@ -265,6 +267,142 @@ TEST(GitPack, AnEmptyObjectAndALargeOneScan) {
   EXPECT_EQ(entries[0].id, id("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"));
   EXPECT_EQ(entries[1].size, large.size());
   EXPECT_EQ(entries[1].id, object_id(ObjectFormat::sha1, ObjectType::blob, {reinterpret_cast<const uint8_t*>(large.data()), large.size()}));
+}
+
+// Writing. A pack written here is read back by the scanner above, which the
+// packs git wrote hold to git's format; and copying every stored stream of
+// git's own pack verbatim gives back git's pack, byte for byte.
+
+std::span<const uint8_t> as_bytes(const std::string& text) { return {reinterpret_cast<const uint8_t*>(text.data()), text.size()}; }
+
+// An entry's zlib stream: its bytes after the header and base.
+std::span<const uint8_t> stream_of(std::span<const uint8_t> pack, const PackEntry& entry) {
+  auto bytes = pack.subspan(entry.offset, entry.length);
+  size_t at = 0;
+  while (bytes[at] & 0x80) ++at;
+  ++at;
+  if (entry.kind == PackEntryKind::ofs_delta) {
+    while (bytes[at] & 0x80) ++at;
+    ++at;
+  } else if (entry.kind == PackEntryKind::ref_delta) {
+    at += 20;
+  }
+  return bytes.subspan(at);
+}
+
+TEST(GitPackWriter, CopyingGitsStoredStreamsGivesBackGitsPack) {
+  for (const auto* name : {"ofs.pack", "ref.pack"}) {
+    SCOPED_TRACE(name);
+    const auto pack = fixture(name);
+    const auto entries = scan(pack, pack.size());
+    std::vector<uint8_t> written;
+    PackWriter writer(ObjectFormat::sha1, static_cast<uint32_t>(entries.size()),
+                      [&](std::span<const uint8_t> bytes) { written.insert(written.end(), bytes.begin(), bytes.end()); });
+    for (const auto& entry : entries) {
+      EXPECT_EQ(writer.copy_entry(entry.kind, entry.size, entry.base_offset, entry.base_id, stream_of(pack, entry)), entry.offset);
+    }
+    const auto checksum = writer.finish();
+    EXPECT_EQ(written, pack);
+    EXPECT_EQ(std::vector<uint8_t>(checksum.raw().begin(), checksum.raw().end()), std::vector<uint8_t>(pack.end() - 20, pack.end()));
+  }
+}
+
+TEST(GitPackWriter, WritesWholeObjectsAndBothDeltasThatReadBack) {
+  for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
+    const std::string base(3000, 'a');
+    std::string second = base;
+    second.replace(1000, 5, "hello");
+    std::string third = second;
+    third.replace(2000, 5, "world");
+    const auto ofs = *create_delta(as_bytes(base), as_bytes(second), 1000);
+    const auto ref = *create_delta(as_bytes(second), as_bytes(third), 1000);
+    const auto second_id = object_id(format, ObjectType::blob, as_bytes(second));
+
+    std::vector<uint8_t> pack;
+    size_t pieces = 0;
+    PackWriter writer(format, 4, [&](std::span<const uint8_t> bytes) {
+      ++pieces;
+      pack.insert(pack.end(), bytes.begin(), bytes.end());
+    });
+    const auto at = writer.add_object(ObjectType::blob, as_bytes(base));
+    EXPECT_EQ(at, 12u);
+    writer.add_ofs_delta(at, ofs);
+    writer.add_ref_delta(second_id, ref);
+    writer.add_object(ObjectType::blob, {});
+    const auto checksum = writer.finish();
+    EXPECT_GT(pieces, 4u);
+
+    PackScanner scanner(format, {});
+    std::vector<PackEntry> entries;
+    scanner.feed(pack, entries);
+    ASSERT_TRUE(scanner.finished());
+    EXPECT_EQ(scanner.checksum(), checksum);
+    const auto resolved = resolve_deltas(format, entries, memory_reader(pack, format, 1 << 20), {}, {});
+    ASSERT_EQ(resolved.objects.size(), 4u);
+    EXPECT_EQ(resolved.objects[0].id, object_id(format, ObjectType::blob, as_bytes(base)));
+    EXPECT_EQ(resolved.objects[1].id, second_id);
+    EXPECT_EQ(resolved.objects[1].depth, 1u);
+    EXPECT_EQ(resolved.objects[2].id, object_id(format, ObjectType::blob, as_bytes(third)));
+    EXPECT_EQ(resolved.objects[2].depth, 2u);
+    EXPECT_EQ(resolved.objects[3].id, object_id(format, ObjectType::blob, {}));
+
+    const auto index = PackIndex::parse(index_of(format, resolved));
+    EXPECT_EQ(index.size(), 4u);
+    for (const auto& object : resolved.objects) EXPECT_EQ(index.find(object.id), (IndexEntry{object.id, 0, object.offset}));
+  }
+}
+
+TEST(GitPackWriter, AnOfsDeltaFarBackSpellsItsOffsetAsGitDoes) {
+  // Offsets past one, two and three bytes of git's encoding, each read back.
+  std::vector<std::string> blobs;
+  for (const size_t size : {size_t{10}, size_t{200}, size_t{20000}, size_t{3000000}}) {
+    std::string blob(size, 'b');
+    for (size_t i = 0; i < size; i += 7) blob[i] = static_cast<char>('a' + (i * 31 + size) % 26);  // not deflated away
+    blobs.push_back(std::move(blob));
+  }
+  std::vector<uint8_t> pack;
+  PackWriter writer(ObjectFormat::sha1, 8, [&](std::span<const uint8_t> bytes) { pack.insert(pack.end(), bytes.begin(), bytes.end()); }, 0);
+  const auto first = writer.add_object(ObjectType::blob, as_bytes(blobs[0]));
+  for (const auto& blob : blobs) writer.add_object(ObjectType::blob, as_bytes(blob + "x"));
+  const auto target = blobs[0] + "y";
+  const auto delta = *create_delta(as_bytes(blobs[0]), as_bytes(target), 1000);
+  writer.add_ofs_delta(first, delta);
+  writer.add_ofs_delta(first, *create_delta(as_bytes(blobs[0]), as_bytes(blobs[0] + "z"), 1000));
+  writer.add_object(ObjectType::blob, {});
+  // One past the count.
+  EXPECT_THROW(writer.add_object(ObjectType::blob, {}), std::logic_error);
+  writer.finish();
+  PackLimits limits;
+  limits.max_object_size = 1 << 22;
+  const auto entries = scan(pack, 4096, limits);
+  ASSERT_EQ(entries.size(), 8u);
+  EXPECT_EQ(entries[5].base_offset, first);
+  EXPECT_EQ(entries[6].base_offset, first);
+  const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 22), {}, limits);
+  EXPECT_EQ(resolved.objects[5].id, object_id(ObjectFormat::sha1, ObjectType::blob, as_bytes(target)));
+}
+
+TEST(GitPackWriter, AnEmptyPackIsGitsEmptyPack) {
+  std::vector<uint8_t> pack;
+  PackWriter writer(ObjectFormat::sha1, 0, [&](std::span<const uint8_t> bytes) { pack.insert(pack.end(), bytes.begin(), bytes.end()); });
+  writer.finish();
+  EXPECT_EQ(pack, pack_of({}));
+}
+
+TEST(GitPackWriter, RefusesMisuse) {
+  const auto sink = [](std::span<const uint8_t>) {};
+  PackWriter short_of_it(ObjectFormat::sha1, 2, sink);
+  short_of_it.add_object(ObjectType::blob, {});
+  EXPECT_THROW(short_of_it.finish(), std::logic_error);
+  PackWriter bad_base(ObjectFormat::sha1, 2, sink);
+  const auto at = bad_base.add_object(ObjectType::blob, {});
+  EXPECT_THROW(bad_base.add_ofs_delta(at + 1, {}), std::logic_error);
+  EXPECT_THROW(bad_base.add_ref_delta(ObjectId::null(ObjectFormat::sha256), {}), std::logic_error);
+  PackWriter done(ObjectFormat::sha1, 0, sink);
+  done.finish();
+  EXPECT_THROW(done.finish(), std::logic_error);
+  EXPECT_THROW(done.add_object(ObjectType::blob, {}), std::logic_error);
+  EXPECT_THROW(PackWriter(ObjectFormat::sha1, 0, sink, 10), std::logic_error);
 }
 
 }  // namespace

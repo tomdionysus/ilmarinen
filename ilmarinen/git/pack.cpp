@@ -8,6 +8,7 @@
 #include "ilmarinen/git/pack.h"
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <string>
 
@@ -311,6 +312,120 @@ class Resolver {
 };
 
 }  // namespace
+
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack) {
+  std::vector<IndexEntry> entries;
+  entries.reserve(pack.objects.size());
+  for (const auto& object : pack.objects) entries.push_back({object.id, 0, object.offset});
+  return encode_pack_index(format, 1, std::move(entries));
+}
+
+PackWriter::PackWriter(ObjectFormat format, uint32_t count, PackSink sink, int level)
+    : _format(format), _count(count), _sink(std::move(sink)), _level(level), _hasher(format) {
+  if (level < 0 || level > 9) throw std::logic_error("pack writer: a level outside 0 to 9");
+  const std::array<uint8_t, pack_header_size> header = {'P',
+                                                        'A',
+                                                        'C',
+                                                        'K',
+                                                        0,
+                                                        0,
+                                                        0,
+                                                        2,
+                                                        static_cast<uint8_t>(count >> 24),
+                                                        static_cast<uint8_t>(count >> 16),
+                                                        static_cast<uint8_t>(count >> 8),
+                                                        static_cast<uint8_t>(count)};
+  emit(header);
+}
+
+void PackWriter::emit(std::span<const uint8_t> bytes) {
+  if (bytes.empty()) return;
+  _hasher.update(bytes);
+  _offset += bytes.size();
+  _sink(bytes);
+}
+
+uint64_t PackWriter::begin_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, const std::optional<ObjectId>& base_id) {
+  if (_finished) throw std::logic_error("pack writer: an entry after finish()");
+  if (_offsets.size() == _count) throw std::logic_error("pack writer: more entries than its count");
+  const uint64_t offset = _offset;
+  std::vector<uint8_t> head;
+  uint8_t byte = static_cast<uint8_t>((static_cast<uint8_t>(kind) << 4) | (size & 0x0f));
+  size >>= 4;
+  while (size != 0) {
+    head.push_back(byte | 0x80);
+    byte = size & 0x7f;
+    size >>= 7;
+  }
+  head.push_back(byte);
+  if (kind == PackEntryKind::ofs_delta) {
+    if (!base_offset || !std::binary_search(_offsets.begin(), _offsets.end(), *base_offset)) {
+      throw std::logic_error("pack writer: an ofs-delta base that is not an earlier entry");
+    }
+    // git's encoding: each continuation takes one off before shifting.
+    uint64_t back = offset - *base_offset;
+    std::array<uint8_t, 10> spelled{};
+    size_t at = spelled.size() - 1;
+    spelled[at] = back & 0x7f;
+    while ((back >>= 7) != 0) {
+      --back;
+      spelled[--at] = static_cast<uint8_t>(0x80 | (back & 0x7f));
+    }
+    head.insert(head.end(), spelled.begin() + static_cast<ptrdiff_t>(at), spelled.end());
+  } else if (kind == PackEntryKind::ref_delta) {
+    if (!base_id || base_id->format() != _format) throw std::logic_error("pack writer: a ref-delta base of another format");
+    head.insert(head.end(), base_id->raw().begin(), base_id->raw().end());
+  }
+  emit(head);
+  _offsets.push_back(offset);
+  return offset;
+}
+
+void PackWriter::deflate(std::span<const uint8_t> content) {
+  dannan::encoding::Deflater deflater(_level);
+  std::vector<uint8_t> buffer(inflate_buffer_size);
+  size_t used = 0;
+  for (;;) {
+    const auto step = deflater.deflate(content.subspan(used), buffer, true);
+    used += step.consumed;
+    emit(std::span<const uint8_t>(buffer).first(step.produced));
+    if (step.finished) return;
+  }
+}
+
+uint64_t PackWriter::add_object(ObjectType type, std::span<const uint8_t> content) {
+  const auto offset = begin_entry(static_cast<PackEntryKind>(type), content.size(), std::nullopt, std::nullopt);
+  deflate(content);
+  return offset;
+}
+
+uint64_t PackWriter::add_ofs_delta(uint64_t base_offset, std::span<const uint8_t> delta) {
+  const auto offset = begin_entry(PackEntryKind::ofs_delta, delta.size(), base_offset, std::nullopt);
+  deflate(delta);
+  return offset;
+}
+
+uint64_t PackWriter::add_ref_delta(const ObjectId& base, std::span<const uint8_t> delta) {
+  const auto offset = begin_entry(PackEntryKind::ref_delta, delta.size(), std::nullopt, base);
+  deflate(delta);
+  return offset;
+}
+
+uint64_t PackWriter::copy_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id,
+                                std::span<const uint8_t> stream) {
+  const auto offset = begin_entry(kind, size, base_offset, base_id);
+  emit(stream);
+  return offset;
+}
+
+ObjectId PackWriter::finish() {
+  if (_finished) throw std::logic_error("pack writer: finish() twice");
+  if (_offsets.size() != _count) throw std::logic_error("pack writer: finish() short of its count");
+  _finished = true;
+  const auto checksum = _hasher.finish();
+  _sink(checksum.raw());
+  return checksum;
+}
 
 ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
                             const PackLimits& limits) {
