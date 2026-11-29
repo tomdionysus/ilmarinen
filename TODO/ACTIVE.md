@@ -42,8 +42,8 @@ these lands (each session says when):
    (`ILMARINEN_DANNAN_TAG`), switch `object_id()` to the incremental
    hasher, then pack reading (index-pack: objects, deltas resolved, thin
    packs completed, ids computed, the checksum, every bound a setting) and
-   pack writing, each with a fuzz target. Dannan's agreed headers are in
-   `COMPLETED.md`'s pointers below.
+   pack writing, each with a fuzz target. The interfaces Dannan agreed are
+   in `2026-11-29-dannan-answers.md`, section 4.
 2. When Dagda 0.5.0 is tagged: pin it, then the directory on the register
    map and the repository's contract over the shard spaces. The object walk
    a fetch needs is written against that contract, not before it.
@@ -109,9 +109,9 @@ design document has the detail and the reasons.
 
 What the stack said it can carry, recorded as given:
 [`2026-11-29-dagda-answers.md`](2026-11-29-dagda-answers.md) and
-[`2026-11-29-dannan-ssh-answer.md`](2026-11-29-dannan-ssh-answer.md).
-Dannan's later answers (load balancers, the HTTPS client, zlib and
-`Sha1Hasher`) and Lugh's are folded into the design and the record.
+[`2026-11-29-dannan-answers.md`](2026-11-29-dannan-answers.md).
+Dannan's answers on load balancers and the HTTPS client, and Lugh's, are
+folded into the design.
 
 ## The ordered work
 

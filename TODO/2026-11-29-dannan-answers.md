@@ -1,4 +1,4 @@
-# SSH on Dannan (the Dannan session, 2026-11-29)
+# What Dannan answered: SSH, zlib and SHA-1 (the Dannan session, 2026-11-29)
 
 Asked by Ilmarinen on 2026-11-29: what Dannan's crypto covers for SSH, and
 whether an SSH server belongs in Dannan. This is the Dannan session's
@@ -89,3 +89,73 @@ in Dannan regardless.
 Nothing is written in Dannan for this until the design is agreed; the
 Dannan session will send the listener's interface to Ilmarinen to read
 first.
+
+## 4. zlib and incremental SHA-1 (asked and agreed later the same day)
+
+Tom decided zlib belongs in Dannan, not in Ilmarinen. Dannan agreed both
+for 0.13.0, landing on its develop early, in this order: `Sha1Hasher` over
+OpenSSL; then the vendored collision detector (SHA-1DC, the code git ships,
+with the SHAttered pair as its test); then zlib with its fuzz target. Dannan
+tells Ilmarinen as each lands. The shapes agreed, as Dannan sent them and
+with Ilmarinen's three asks taken:
+
+`dannan/encoding/zlib.h`, namespace `dannan::encoding`, a thin wrapper over
+Debian's zlib1g with zlib's types kept out of the header:
+
+```cpp
+enum class Framing : uint8_t { zlib, raw };  // RFC 1950 (git's), or bare RFC 1951
+
+class Inflater {
+ public:
+  struct Limits { uint64_t max_output = 64ull << 20; };   // per stream; refused past it
+  explicit Inflater(Limits limits = {}, Framing framing = Framing::zlib);
+  struct Step { size_t consumed = 0; size_t produced = 0; bool finished = false; };
+  Step inflate(std::span<const uint8_t> input, std::span<uint8_t> output);
+  bool finished() const noexcept;
+  uint64_t total_in() const noexcept;
+  uint64_t total_out() const noexcept;
+  void reset();              // the next stream, same limits
+  void reset(Limits limits); // the next stream, a new bound
+};
+
+class Deflater {
+ public:
+  explicit Deflater(int level = 6, Framing framing = Framing::zlib);
+  struct Step { size_t consumed = 0; size_t produced = 0; bool finished = false; };
+  Step deflate(std::span<const uint8_t> input, std::span<uint8_t> output, bool finish);
+  void reset();
+};
+
+struct Inflated { Bytes bytes; size_t consumed = 0; };
+Inflated inflate(std::span<const uint8_t> input, uint64_t max_output, Framing framing = Framing::zlib);
+Bytes deflate(std::span<const uint8_t> input, int level = 6, Framing framing = Framing::zlib);
+```
+
+- `inflate` never allocates for output and throws `std::runtime_error`
+  naming the reason, never the data.
+- Input that runs past a stream's end is not an error: that call returns
+  `finished = true` with `consumed` at the stream's last byte, less than
+  `input.size()`. A pack's next object header follows directly, so this is
+  how Ilmarinen finds where each object ends. Only a call made once
+  `finished()` is already true throws.
+- Ilmarinen sets `max_output` to each object's declared size, through
+  `reset(Limits)`, reusing one `Inflater` across a pack.
+- Both classes are movable, not copyable, one thread at a time.
+
+In `dannan/identity/crypto.h`, beside `Sha256Hasher`:
+
+```cpp
+class Sha1Hasher {
+ public:
+  Sha1Hasher();
+  void update(std::span<const uint8_t>);
+  std::array<uint8_t, 20> finish();   // throws Sha1Collision when the input shows a collision attack
+  static bool collision_detection() noexcept;  // false until the detector has landed
+};
+struct Sha1Collision : std::runtime_error { using std::runtime_error::runtime_error; };
+```
+
+The one-shot `sha1()` stays plain SHA-1. Until `Sha1Hasher` lands,
+`ilmarinen::git::object_id()` joins the header and content into one span for
+it (`ilmarinen/git/object.cpp`); that is replaced, and `ilmarinend` reports
+at start whether pushes are screened for collisions.
