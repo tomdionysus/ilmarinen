@@ -11,8 +11,8 @@ serving nothing, `ilmarinen_tests`, `tools/ci.sh`, the hosted CI set, and
 the empty admin frontend in `admin/`. The gate passed on a build node:
 release 3 of 3, clang 3 of 3, the admin build clean (`COMPLETED.md`).
 
-**Next.** Step 1 below, the design, which cannot start until Tom answers
-the questions under "Waiting on Tom": they decide what the design is of.
+**Next.** Step 1 below, the design, once the answers under "Waiting on
+others" are in.
 
 ## The goal
 
@@ -68,43 +68,83 @@ Not reopened without asking Tom.
   checkouts, as Lir and Lugh fetch them; `ILMARINEN_SYSTEM_DEPENDENCIES`
   takes the installed packages instead.
 
+- **Transports: SSH and smart HTTP, both in the first release** (Tom,
+  2026-11-29). HTTP serves on the HTTPS listener the REST API already
+  needs; public repositories clone anonymously over it.
+- **HTTP authentication: personal access tokens, and Lugh's when the Lugh
+  plugin is built** (Tom, 2026-11-29). Ilmarinen's own tokens are per-user,
+  scoped, revocable and stored hashed in Dagda, carried by HTTP basic auth;
+  with the plugin, a Lugh-issued token is accepted too.
+- **The SSH server is split** (Tom, 2026-11-29, on Dannan's answer,
+  [`2026-11-29-dannan-ssh-answer.md`](2026-11-29-dannan-ssh-answer.md)).
+  Dannan builds the generic SSH server listener: transport and key
+  exchange (with ML-KEM-768 hybrid), public-key authentication decided by
+  a callback into the hosted system, channels and exec. Its missing crypto
+  (ML-KEM, SHA-512, OpenSSH chacha20-poly1305, SSH key formats) comes as
+  OpenSSL wrappers in 0.14.0 (mid-December), the listener in 0.15.0
+  (about January). Ilmarinen does keys to users, per-repository access,
+  and upload-pack and receive-pack behind exec. No libssh. Smart HTTP
+  comes first, on Dannan 0.13.0's HTTP core.
+- **No push is accepted before an honest acknowledgement exists** (Tom,
+  2026-11-29). Dagda 0.5.0 (about 2026-12-02) adds opt-in majority
+  acknowledgement of head commits (Tom's ruling, relayed by Dagda); the
+  refs space asks for it, and a push is acknowledged to git only after it.
+  Dagda is pinned at 0.5.0 once tagged.
+- **The git protocol and object model are hand-written** (Tom, 2026-11-29):
+  protocol v2 and v0, pack files and delta resolution, on Dagda's objects.
+  No libgit2.
+- **First-release scope: core hosting plus webhooks** (Tom, 2026-11-29):
+  users, organisations or groups as namespaces, repositories,
+  per-repository read and write access, SSH keys per user, public and
+  private, and webhooks on push. No issues, merge requests or CI.
+- **Repositories in Dagda: a design document, after asking Dagda** (Tom,
+  2026-11-29): how objects map onto immutable objects, refs onto heads
+  (diverged refs after a split), and what claims keep alive. Tom agrees the
+  mapping before any code.
+- **`admin/` uses `@lugh/admin-ui`** (Tom, 2026-11-29). How it is taken was
+  settled by Tom for every consumer on 2026-11-20 (Lugh, 2026-11-29): the
+  build fetches Lugh's repository at a tag into a vendor directory of
+  Ilmarinen's own (not `../lugh`, so a node builds without Lugh synced
+  beside it), and `admin/package.json` depends on
+  `"@lugh/admin-ui": "file:<vendor dir>/lugh/ui"`. No registry, no tarball,
+  no move lower (those are Tom's call). Pin Lugh `0.7.0` once cut (React
+  Router 7.18.7, Vitest 4.1.12), develop's commit until then. It ships as
+  TypeScript and CSS source compiled by `admin/`'s Vite and tsc; rely only
+  on what `src/index.ts` exports and on the styles' custom properties.
+  Its tests, when they come, run on Vitest 4.1.12 with
+  `@vitest/browser-playwright`, as Lugh's do.
+- **The REST API follows `@lugh/admin-ui`'s `ApiClient` conventions**
+  (Lugh, 2026-11-29), since `admin/` subclasses it for `/api/v1`:
+  same-origin, a session cookie (no token held in the page), `X-CSRF-Token`
+  on every change from the session endpoint, `If-Match` with the ETag a
+  read gave, errors as `{"error": {"code", "message"}}`, JSON on every API
+  path, 401 ends the session and 403 carries its code. The design states
+  them as the API's own.
+- **The Lugh plugin** (Lugh, 2026-11-29): `lugh_client` as Lir takes it,
+  Lugh fetched with `LUGH_BUILD_NODE=OFF` and `LUGH_BUILD_TESTING=OFF` on
+  Ilmarinen's Dannan. Web sign-on is Lugh's OIDC code flow with PKCE, the
+  code redeemed by `ilmarinend` with `OAuthClient`, never in the page. Git
+  over HTTP takes a Lugh access token as the Basic password (a credential
+  helper gets one by Lugh's device grant, RFC 8628), verified offline with
+  `RelyingParty`. Ilmarinen registers as a Lugh api app with the prefix
+  `ilmarinen`, for its scopes and audience.
+
+## Waiting on others
+
+Asked 2026-11-29.
+
+- **Dannan:** 0.13.0 (HTTP core), 0.14.0 (SSH crypto), 0.15.0 (the SSH
+  listener, whose interface Dannan sends Ilmarinen to read first).
+- **Dagda** ([`2026-11-29-dagda-answers.md`](2026-11-29-dagda-answers.md)):
+  0.5.0 with majority acknowledgement, about 2026-12-02; then (d) the
+  caught-up signal before serving a fetch; (e) per-repository placement
+  waits on the replicas policy. (b), a compare-and-swap that holds across a
+  split, is not designed: Ilmarinen's merge keeps diverged refs as an
+  explicit conflicted state instead.
+
 ## Waiting on Tom
 
-Each with a recommendation. None blocks the skeleton; all block the design.
-
-1. **Transports.** SSH is implied by "users identified by SSH keys". Is
-   smart HTTP served too, for anonymous clones of public repositories and
-   for clients behind proxies? Recommendation: SSH first, as the only
-   transport of the first release; smart HTTP for public read access after
-   it, on the listener the REST API already needs.
-2. **The SSH server.** Hand-written on Dannan's crypto primitives and
-   OpenSSL, or a library (libssh)? The standard prefers hand-written, but
-   SSH's transport, key exchange and user authentication are a large,
-   security-critical surface. Recommendation: decide after reading what
-   Dannan's crypto already offers; ask the Dannan session whether an SSH
-   transport belongs there, since another hosted system may want it.
-3. **The git protocol and object model.** Hand-written pack protocol (v2,
-   and v0 for older clients), pack files and delta resolution, or libgit2?
-   Recommendation: hand-written, because the object store is Dagda's
-   immutable objects, not a directory of pack files, and libgit2's storage
-   backends assume its own object database.
-4. **Repositories in Dagda.** How git objects map onto Dagda's immutable
-   objects, how refs map onto heads (a ref update is a compare-and-swap; two
-   pushes on two sides of a split must merge or one must be refused), and
-   what a claim keeps alive. This is the heart of the design and goes to Tom
-   as a design document, with the Dagda session asked what its heads and
-   leases promise.
-5. **What "as per github/gitlab" covers in the first release.**
-   Recommendation: users, organisations or groups as namespaces,
-   repositories, per-repository read and write access, SSH keys per user,
-   public and private. Not issues, merge requests, CI or webhooks unless Tom
-   says so.
-6. **The stack's admin UI shell.** Lugh keeps `@lugh/admin-ui` (the styles,
-   the layout, the API client and hooks) as a private package in its own
-   tree, and no other project consumes it yet. Should `admin/` use it (rule
-   3, no duplicated code), and how does a project outside Lugh's npm
-   workspace take it? Recommendation: yes, and ask the Lugh session how.
-   Until then `admin/` has no styles of its own.
+Nothing.
 
 ## The ordered work
 
@@ -123,10 +163,11 @@ Sessions map one-to-one onto steps.
 3. **The git protocol.** Upload-pack and receive-pack, with the first fuzz
    targets (`ilmarinen/fuzz/`, `ILMARINEN_BUILD_FUZZING`, `tools/ci.sh
    fuzz`).
-4. **The transport and authentication.** SSH, users and their keys, access
-   to repositories. The first gate with the real `git` client.
+4. **The transports and authentication.** SSH and smart HTTP, users, their
+   keys and tokens, access to repositories. The first gate with the real
+   `git` client.
 5. **The REST API.** Every administrative function, with configuration in
-   Dagda.
+   Dagda, and webhooks on push.
 6. **The admin frontend.** Screens over the REST API, with their tests
    (Vitest, as Lugh's dashboard has them).
 7. **Packaging and deployment.** The Debian package, the systemd unit, the
