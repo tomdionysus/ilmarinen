@@ -53,7 +53,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ clang clang-format cmake ninja-build git ca-certificates openssl \
-            libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev \
+            libboost-dev libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev \
             libclang-rt-19-dev nodejs npm  # clang's sanitizer runtimes; the admin frontend
 
       - uses: actions/checkout@v4
@@ -75,7 +75,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             g++ cmake ninja-build git ca-certificates openssl \
-            libboost-dev libssl-dev libyaml-cpp-dev libgtest-dev lcov \
+            libboost-dev libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev lcov \
             curl gnupg  # Codecov's uploader verifies its own signature
 
       - uses: actions/checkout@v4

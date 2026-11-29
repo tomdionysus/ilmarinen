@@ -105,22 +105,52 @@ std::string encode_header(ObjectType type, uint64_t size) {
   return out;
 }
 
-ObjectId object_id(ObjectFormat format, ObjectType type, std::span<const uint8_t> content) {
-  const auto header = encode_header(type, content.size());
-  const std::span<const uint8_t> head(reinterpret_cast<const uint8_t*>(header.data()), header.size());
-  if (format == ObjectFormat::sha256) {
-    dannan::identity::Sha256Hasher hasher;
-    hasher.update(head);
-    hasher.update(content);
-    return *ObjectId::from_raw(format, hasher.finish().bytes);
+namespace {
+
+std::variant<dannan::identity::Sha1Hasher, dannan::identity::Sha256Hasher> make_hasher(ObjectFormat format) {
+  if (format == ObjectFormat::sha256) return std::variant<dannan::identity::Sha1Hasher, dannan::identity::Sha256Hasher>(std::in_place_index<1>);
+  return std::variant<dannan::identity::Sha1Hasher, dannan::identity::Sha256Hasher>(std::in_place_index<0>);
+}
+
+}  // namespace
+
+Hasher::Hasher(ObjectFormat format) : _format(format), _hasher(make_hasher(format)) {}
+
+void Hasher::update(std::span<const uint8_t> bytes) {
+  std::visit([&](auto& hasher) { hasher.update(bytes); }, _hasher);
+}
+
+ObjectId Hasher::finish() {
+  if (auto* sha256 = std::get_if<dannan::identity::Sha256Hasher>(&_hasher)) return *ObjectId::from_raw(_format, sha256->finish().bytes);
+  try {
+    return *ObjectId::from_raw(_format, std::get<dannan::identity::Sha1Hasher>(_hasher).finish());
+  } catch (const dannan::identity::Sha1Collision&) {
+    throw CollisionAttack("SHA-1: the input carries a collision attack");
   }
-  // Until Dannan's incremental Sha1Hasher lands, SHA-1 is one span: the
-  // header and content joined. Bounded by the content the caller holds.
-  std::vector<uint8_t> joined;
-  joined.reserve(head.size() + content.size());
-  joined.insert(joined.end(), head.begin(), head.end());
-  joined.insert(joined.end(), content.begin(), content.end());
-  return *ObjectId::from_raw(format, dannan::identity::sha1(joined));
+}
+
+bool Hasher::collision_detection() noexcept { return dannan::identity::Sha1Hasher::collision_detection(); }
+
+ObjectHasher::ObjectHasher(ObjectFormat format, ObjectType type, uint64_t size) : _hasher(format), _size(size) {
+  const auto header = encode_header(type, size);
+  _hasher.update({reinterpret_cast<const uint8_t*>(header.data()), header.size()});
+}
+
+void ObjectHasher::update(std::span<const uint8_t> content) {
+  if (content.size() > _size - _seen) throw MalformedObject("object content: past the size its header gives");
+  _seen += content.size();
+  _hasher.update(content);
+}
+
+ObjectId ObjectHasher::finish() {
+  if (_seen != _size) throw MalformedObject("object content: short of the size its header gives");
+  return _hasher.finish();
+}
+
+ObjectId object_id(ObjectFormat format, ObjectType type, std::span<const uint8_t> content) {
+  ObjectHasher hasher(format, type, content.size());
+  hasher.update(content);
+  return hasher.finish();
 }
 
 }  // namespace ilmarinen::git

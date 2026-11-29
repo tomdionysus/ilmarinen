@@ -11,8 +11,7 @@ add_executable(ilmarinen_tests
   git_delta_test.cpp
   git_gitmodules_test.cpp
   git_object_test.cpp
-  git_pack_index_test.cpp
-  git_ref_name_test.cpp
+  git_pack_index_test.cpp  git_ref_name_test.cpp
   git_tree_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
@@ -28,4 +27,5 @@ endforeach()
 target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing GTest::gtest_main ilmarinen_warnings)
 # The process tests run the real daemon.
 add_dependencies(ilmarinen_tests ilmarinend)
-target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>")
+target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
+  ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
