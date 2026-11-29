@@ -4,17 +4,27 @@ Last updated: 2026-11-29. `COMPLETED.md` is the record.
 
 ## Resume here
 
-**State (2026-11-29).** The skeleton exists on `develop`, uncommitted (Tom
-has not asked for a commit): the rules, the plan, the CMake build on Dannan
-`0.12.1` and Dagda `0.4.0`, `ilmarinend` on Dannan's node-program helper
-serving nothing, `ilmarinen_tests`, `tools/ci.sh`, the hosted CI set, and
-the empty admin frontend in `admin/`. The gate passed on a build node:
-release 3 of 3, clang 3 of 3, the admin build clean (`COMPLETED.md`).
+**State (2026-11-29).** The design is agreed
+([`2026-11-29-design.md`](2026-11-29-design.md); Tom, "Ok, go"). Tom asked
+for autonomous work, committing and pushing as needed. `develop` is on
+GitHub (`tomdionysus/ilmarinen`, private) once Tom's `gh` token has the
+`workflow` scope: the first push was refused for want of it.
 
-**Next.** The design is written
-([`2026-11-29-design.md`](2026-11-29-design.md)) with every question
-answered.
-Tom agrees the whole document, then step 2.
+Step 4, the object model, is under way first, because steps 2 and 3 wait
+on what has not shipped: the REST API needs Dannan 0.13.0's HTTP core, and
+the directory needs Dagda 0.5.0's register map (about 2026-12-02).
+`ilmarinen::git` has object ids and headers, trees, commits, tags, ref
+names and deltas, and `ilmarinen::protocol` has pkt-line, each with git's
+fsck findings where git has them, and fuzz targets. Packs and indexes wait
+on Dannan's zlib wrapper and incremental SHA-1 with collision detection
+(both in Dannan 0.13.0, landing on develop early; the headers were
+reviewed 2026-11-29).
+
+**Next.** Pack parsing and writing, the pack index and the multi-pack
+index once Dannan's zlib and `Sha1Hasher` land on develop (pin develop's
+commit until 0.13.0 is tagged). Meanwhile, what needs neither: the
+`.gitmodules` checks (gitmodulesName, gitmodulesPath, gitmodulesUrl,
+gitmodulesSymlink), delta creation, and the protocol v2 command parsers.
 
 ## The goal
 
