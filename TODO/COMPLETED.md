@@ -2,6 +2,36 @@
 
 The record, newest first.
 
+## 2026-11-29: Dannan's zlib and SHA-1, and pack reading
+
+- Dannan pinned at develop cefe96d (0.13.0 before its tag): zlib over
+  zlib1g, and `Sha1Hasher` with SHA-1DC. `zlib1g-dev` joins the build's
+  packages.
+- `git/object.h`: `Hasher` (raw bytes, either format: a pack's checksum)
+  and `ObjectHasher` (an object fed in pieces, its size held to its
+  header); `object_id()` on them. A SHA-1 collision attack is
+  `CollisionAttack`, a `MalformedObject`; the SHAttered prefixes are
+  refused (fixtures under `test/fixtures/sha1dc`).
+- `git/pack.h`: `PackScanner` (any pieces, every stream inflated to exactly
+  its size, whole objects hashed as they inflate, the checksum checked, the
+  design's bounds on objects, bytes and inflated size) and
+  `resolve_deltas()` (ofs- and ref-deltas, one chain of contents held at a
+  time, thin bases through the caller's lookup and reported, the depth
+  bound, an object twice refused). Tests against packs git wrote
+  (`test/fixtures/pack`: ofs, ref, thin), each value `git verify-pack -v`'s.
+  Fuzz target `pack`.
+
+Tests were written before the code but not run against a stub first; the
+first run failed on a real bug they were there for (an entry's length was
+wrong when it spanned two pieces), now fixed.
+
+Gate (build-1, 3 then 2 cores): `release` 118 of 118; `clang` 118 of
+118; `check` clean; `fuzz` 60 s a target, no findings (delta 496,541 runs,
+gitmodules 499,263, object 777,399, pack 703,335, pack_index 1,303,459,
+pkt_line 341,457, push_request 1,026,639, v2_request 1,045,380).
+
+Handoff: pack writing next (`ACTIVE.md`, "Next").
+
 ## 2026-11-29: delta creation, fetch's response, .gitmodules, the pack index
 
 - `git/delta.h`: `create_delta`, as git's diff-delta (16-byte blocks, at

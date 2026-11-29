@@ -14,6 +14,7 @@ add_library(ilmarinen STATIC
   git/delta.cpp
   git/gitmodules.cpp
   git/object.cpp
+  git/pack.cpp
   git/pack_index.cpp
   git/ref_name.cpp
   git/tree.cpp
