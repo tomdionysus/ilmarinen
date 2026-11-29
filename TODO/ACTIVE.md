@@ -105,11 +105,6 @@ Each with a recommendation. None blocks the skeleton; all block the design.
    3, no duplicated code), and how does a project outside Lugh's npm
    workspace take it? Recommendation: yes, and ask the Lugh session how.
    Until then `admin/` has no styles of its own.
-7. **React Router's pin.** `admin/` pins `react-router` and
-   `@react-router/node` 7.13.2, as Lugh's dashboard does; `npm audit`
-   reports 3 high severity vulnerabilities there, fixed after 7.14.1.
-   Recommendation: move `admin/` to the current 7.x, and tell the Lugh
-   session, whose dashboard carries the same pin.
 
 ## The ordered work
 

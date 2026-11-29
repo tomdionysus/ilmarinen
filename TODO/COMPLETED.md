@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-11-29: React Router 7.18.7 in admin/
+
+`react-router`, `@react-router/node` and `@react-router/dev` moved from
+7.13.2 to 7.18.7, the newest 7.x (Tom, 2026-11-29: the current 7.x, and tell
+Lugh), which clears `npm audit`'s 3 high severity findings. 8.x exists
+(8.5.3) and was not taken: a new major. Gate (a build node): `npm audit` 0
+vulnerabilities; `tools/ci.sh admin` typecheck and build clean;
+`tools/ci.sh check` clean. The Lugh session was told that its dashboard
+carries the same 7.13.2 pin.
+
 ## 2026-11-29: step 0, the skeleton
 
 Set up from the specification (`2026-11-28-concept.md`) and
@@ -39,19 +49,18 @@ Gate (a build node, 2026-11-29, Debian 13 arm64, 4 cores): `tools/ci.sh
 release` 3 of 3, warnings as errors; `tools/ci.sh clang` 3 of 3, with
 `-Wthread-safety`, no warnings; `npm install` then `tools/ci.sh admin`:
 typecheck clean, build clean (the single-page app,
-`build/client/index.html`). `tools/ci.sh check` was not run there: nothing
-is tracked yet and it checks `git ls-files`. On the workstation
+`build/client/index.html`). `tools/ci.sh check` ran clean there after the
+first commit. On the workstation
 `clang-format --dry-run -Werror` is clean on the four C++ sources, the
 header block is on every source, `sh -n tools/ci.sh` passes, and the YAML
 and JSON files parse. `admin/package-lock.json` came from that
 `npm install`.
 
-Finding: `npm audit` reports 3 high severity vulnerabilities in
+Finding: `npm audit` reported 3 high severity vulnerabilities in
 `react-router` and `@react-router/node` 7.13.2 (fixed after 7.14.1), the
-version pinned from Lugh's dashboard. Waiting on Tom (`ACTIVE.md`).
+version pinned from Lugh's dashboard; fixed by the entry above.
 
-Not committed: Tom has not asked for a commit. The branch is `develop`,
-with no commits.
+Committed on `develop` (Tom, 2026-11-29), not pushed.
 
 Handoff: the next step is the design (`ACTIVE.md`, step 1), which waits on
 the questions under "Waiting on Tom".
