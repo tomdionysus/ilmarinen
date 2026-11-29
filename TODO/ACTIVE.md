@@ -53,8 +53,8 @@ develop commit (9c650bf) until its 0.13.0 tag, which then replaces it.
 
 1. **Two Dependabot pull requests are open**, `actions/checkout` 4 to 7 and
    `codecov/codecov-action` 5 to 7. Tom merges them once hosted CI shows
-   them green (Tom, 2026-11-29). They were opened on the old develop and
-   need a rebase onto it before CI can show them green.
+   them green (Tom, 2026-11-29). Both are rebased on e4bb18d and green on
+   every job; the merge is Tom's.
 ## Decisions
 
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
