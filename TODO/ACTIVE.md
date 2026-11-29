@@ -14,21 +14,25 @@ Step 4, the object model, is under way first, because steps 2 and 3 wait
 on what has not shipped: the REST API needs Dannan 0.13.0's HTTP core, and
 the directory needs Dagda 0.5.0's register map (about 2026-12-02).
 `ilmarinen::git` has object ids and headers, trees, commits, tags, ref
-names and deltas, with git's fsck findings where git has them;
+names, delta application and creation, the .gitmodules checks, and the
+pack index format, with git's fsck findings where git has them;
 `ilmarinen::protocol` has pkt-line, v2 requests with ls-refs and fetch
 arguments and filters, receive-pack's request and report, and v2's
-advertisement, ls-refs answer and side-band. Five fuzz targets. Gate 79 of
-79 (`COMPLETED.md`). Packs and indexes wait
-on Dannan's zlib wrapper and incremental SHA-1 with collision detection
-(both in Dannan 0.13.0, landing on develop early; the headers were
-reviewed 2026-11-29).
+advertisement, ls-refs answer, fetch's response sections and side-band.
+Seven fuzz targets. Gate 101 of 101 (`COMPLETED.md`).
 
-**Next.** Pack parsing and writing, the pack index and the multi-pack
-index once Dannan's zlib and `Sha1Hasher` land on develop (pin develop's
-commit until 0.13.0 is tagged). Meanwhile, what needs neither: delta
-creation, the `.gitmodules` checks (gitmodulesName, gitmodulesPath,
-gitmodulesUrl, gitmodulesSymlink), and fetch's negotiation and response
-sections (acknowledgments, shallow-info, wanted-refs, packfile).
+What is left of step 4 needs what has not landed: reading and writing
+packs needs Dannan's zlib wrapper and its incremental `Sha1Hasher` with
+collision detection (both in Dannan 0.13.0, landing on develop early; the
+headers were reviewed 2026-11-29, and Dannan says when each lands).
+
+**Next.** Pack reading (index-pack: objects, deltas resolved, thin packs
+completed, ids computed, the pack's checksum) and pack writing, once
+Dannan's zlib and `Sha1Hasher` are on develop (pin develop's commit until
+0.13.0 is tagged). Then step 5 on Dagda 0.5.0 (about 2026-12-02): the
+repository's contract over the shard spaces, which also fixes the shape of
+the object walk a fetch needs, so the walk waits for it rather than guess
+an interface the store would not have.
 
 ## The goal
 
