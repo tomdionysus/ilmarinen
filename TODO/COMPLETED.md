@@ -2,6 +2,37 @@
 
 The record, newest first.
 
+## 2026-11-30: the directory on Dagda's registers
+
+- `directory/directory.h`: the directory in one register space,
+  `ilmarinen.directory`, opened through `Context::registers()`. Users
+  (create, read with whether the name still names them, rename, update),
+  owner names, organisations with their creator as owner, membership,
+  repositories and `/<owner>/<name>` read at one head, access, SSH keys
+  held by one user, tokens. Every write is one register commit, all or
+  nothing, names claimed on condition that they are free; a refused
+  condition is a conflict naming the register. A read that finds nothing
+  finishes empty; a register not of its kind fails the read, naming the
+  key. A listing says whether it reached its end, and why it stopped if
+  not.
+- Tested on three of Dagda's simulated nodes (`SimStore`): read on
+  another node; a name given once in any case; a name given on both sides
+  of a split is held by one user after the fold and the other renames; a
+  rename frees the old name and a stale one is refused; repositories by
+  path; access; keys; tokens; a register of the wrong kind.
+- Found with the Dagda and Dannan sessions: Dagda's `Registers::list`
+  checks its deadline on another clock than it sets it on, so under
+  injected time it stops before the first key (Dagda's to fix;
+  `MembersAreListedInPages` is skipped until then). The first commit into
+  a fresh space surveys its peers and can outlast a deadline in a fresh
+  split; once a space is past its founding, a commit on either side of a
+  split lands (Dagda), and a partition never stops a node's HLC stamping
+  (Dannan). The design's section 5 stands.
+- Gates: release 147 passed and 1 skipped of 148 (12 new); clang the
+  same; the format and header check clean (a line of the smoke test,
+  left unformatted by the records' commit, formatted in 3ec3d14). No new
+  parser of outside bytes: the records it reads are `directory_record`'s.
+
 ## 2026-11-29: Dagda 0.5.0 pinned; the directory's records
 
 - Dagda is pinned at 0.5.0 (register map, majority acknowledgement), on
