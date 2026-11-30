@@ -1,0 +1,292 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The repository shard space's owner (design, sections 4.2 and 4.3), driven
+// as Dagda drives it, over an in-memory node store: a repository is made
+// once; a push moves refs with git's compare-and-swap against the parent it
+// commits on, a stale one refused, all or nothing when atomic; a push to no
+// repository, or with ids of another format, is refused. Two pushes made
+// apart fold into a conflicted ref, the same whichever head is primary, and
+// a later push resolves it. Every commit's delta replays to its state, and
+// so does the merge's. A deleted ref is dropped once older than the window.
+// A pack added names its index and extents for the commit's claims.
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/repo/shard.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using dagda::heads::MemoryTreeNodeStore;
+using dagda::heads::State;
+
+NodeId author(uint8_t n) {
+  NodeId id;
+  id.bytes.fill(n);
+  return id;
+}
+
+git::ObjectId commit(uint8_t n) {
+  std::array<uint8_t, 20> raw{};
+  raw.fill(n);
+  return *git::ObjectId::from_raw(git::ObjectFormat::sha1, raw);
+}
+
+const git::ObjectId null = git::ObjectId::null(git::ObjectFormat::sha1);
+
+RepoId a_repo(uint8_t n = 1) {
+  RepoId repo;
+  repo.bytes.fill(n);
+  return repo;
+}
+
+struct Committed {
+  State state;
+  dagda::heads::Introduced introduced;
+};
+
+class RepoShardTest : public ::testing::Test {
+ protected:
+  RepoShardTest() : founded(owner.spec(0).founding(store)) {}
+
+  // One attempt, in Dagda's order (Mutation's comment), then the delta
+  // replayed on the parent, which must reach the same state.
+  Committed attempt(const State& parent, std::vector<Operation> operations, Dot dot, int64_t now_ns = 1000, bool atomic = false,
+                    std::shared_ptr<Outcomes> outcomes = nullptr) {
+    auto mutation = owner.mutation(std::move(operations), atomic, outcomes)(parent);
+    const dagda::heads::Record record;
+    const auto fields = owner.codec()->head_fields(parent);
+    const std::optional<dagda::heads::ExternalIdentity> identity;
+    const dagda::heads::TreePause pause;
+    const dagda::heads::MutationContext context{record, parent, fields, dagda::heads::Dot{dot.author, dot.sequence}, identity, store, store, now_ns, pause};
+    mutation->edit(context);
+    mutation->stamp(context);
+    mutation->advance_clock(context);
+    mutation->apply(context);
+    Committed out{mutation->state(), mutation->introduced(context)};
+    const auto replayed = owner.codec()->apply_delta(parent, mutation->delta(), &store);
+    EXPECT_EQ(ShardOwner::head_of(replayed), ShardOwner::head_of(out.state));
+    return out;
+  }
+
+  State commit_ops(const State& parent, std::vector<Operation> operations, Dot dot, int64_t now_ns = 1000) {
+    return attempt(parent, std::move(operations), dot, now_ns).state;
+  }
+
+  // Dagda's fold of two heads, `primary` first; the merge's delta replays on
+  // the primary to the merged state.
+  dagda::heads::Merge::Result fold(const State& primary, const State& secondary) {
+    dagda::heads::Record first;
+    first.hash.bytes.fill(1);
+    dagda::heads::Record second;
+    second.hash.bytes.fill(2);
+    const dagda::heads::TreePause pause;
+    const dagda::heads::MergeHeads heads{first, second, primary, secondary, store, store, pause};
+    auto result = owner.merge()->merge(std::nullopt, heads);
+    EXPECT_EQ(result.why, "");
+    if (result.state && !result.delta.empty()) {
+      const auto replayed = owner.codec()->apply_delta(primary, result.delta, &store);
+      EXPECT_EQ(ShardOwner::head_of(replayed), ShardOwner::head_of(result.state));
+    }
+    return result;
+  }
+
+  std::optional<Entry> read(const State& state, const std::string& key) { return owner.tree().lookup(*ShardOwner::head_of(state).root, key, store); }
+
+  std::optional<RefSlot> ref(const State& state, const std::string& name, const RepoId& repo = a_repo()) {
+    const auto entry = read(state, ref_key(repo, name));
+    if (!entry) return std::nullopt;
+    return std::get<RefSlot>(entry->slot);
+  }
+
+  // A repository made, with main at commit 1.
+  State made() {
+    const auto created = commit_ops(founded, {CreateRepo{a_repo(), {git::ObjectFormat::sha1, "refs/heads/main"}}}, {author(1), 1});
+    return commit_ops(created, {UpdateRef{a_repo(), "refs/heads/main", null, commit(1)}}, {author(1), 2});
+  }
+
+  ShardOwner owner;
+  MemoryTreeNodeStore store;
+  State founded;
+};
+
+TEST_F(RepoShardTest, AFoundedShardHoldsNoRepository) {
+  EXPECT_EQ(ShardOwner::head_of(founded).floor, 1u);
+  ASSERT_TRUE(ShardOwner::head_of(founded).root);
+  EXPECT_FALSE(read(founded, meta_key(a_repo())));
+}
+
+TEST_F(RepoShardTest, ARepositoryIsMadeOnceAndAPushMovesItsRefs) {
+  const auto state = made();
+  const auto meta = read(state, meta_key(a_repo()));
+  ASSERT_TRUE(meta);
+  EXPECT_EQ(std::get<MetaSlot>(meta->slot).candidates.front().value.head, "refs/heads/main");
+  EXPECT_EQ(values(*ref(state, "refs/heads/main")), std::vector<RefValue>{commit(1)});
+
+  const auto moved = commit_ops(state, {UpdateRef{a_repo(), "refs/heads/main", commit(1), commit(2)}}, {author(1), 3});
+  EXPECT_EQ(values(*ref(moved, "refs/heads/main")), std::vector<RefValue>{commit(2)});
+
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(moved, {CreateRepo{a_repo(), {git::ObjectFormat::sha1, "refs/heads/main"}}}, {author(1), 4}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::exists});
+}
+
+TEST_F(RepoShardTest, AStalePushIsRefusedAndTheRestCommits) {
+  const auto state = made();
+  auto outcomes = std::make_shared<Outcomes>();
+  const auto pushed = attempt(state, {UpdateRef{a_repo(), "refs/heads/main", commit(2), commit(3)}, UpdateRef{a_repo(), "refs/heads/dev", null, commit(4)}},
+                              {author(1), 3}, 1000, false, outcomes)
+                          .state;
+  EXPECT_EQ(outcomes->outcomes, (std::vector<Outcome>{Outcome::stale, Outcome::done}));
+  EXPECT_EQ(values(*ref(pushed, "refs/heads/main")), std::vector<RefValue>{commit(1)});
+  EXPECT_EQ(values(*ref(pushed, "refs/heads/dev")), std::vector<RefValue>{commit(4)});
+
+  // Atomic: nothing.
+  EXPECT_THROW((void)attempt(state, {UpdateRef{a_repo(), "refs/heads/main", commit(2), commit(3)}, UpdateRef{a_repo(), "refs/heads/dev", null, commit(4)}},
+                             {author(1), 3}, 1000, true, outcomes),
+               Refused);
+  EXPECT_EQ(outcomes->outcomes, (std::vector<Outcome>{Outcome::stale, Outcome::done}));
+
+  // Forced, the compare is skipped.
+  const auto forced = commit_ops(state, {UpdateRef{a_repo(), "refs/heads/main", commit(2), commit(3), true}}, {author(1), 3});
+  EXPECT_EQ(values(*ref(forced, "refs/heads/main")), std::vector<RefValue>{commit(3)});
+}
+
+TEST_F(RepoShardTest, APushToNoRepositoryOrOfAnotherFormatIsRefused) {
+  const auto state = made();
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(state, {UpdateRef{a_repo(2), "refs/heads/main", null, commit(1)}}, {author(1), 3}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  std::array<uint8_t, 32> wide{};
+  wide.fill(9);
+  const auto id = *git::ObjectId::from_raw(git::ObjectFormat::sha256, wide);
+  EXPECT_THROW(
+      (void)attempt(state, {UpdateRef{a_repo(), "refs/heads/wide", git::ObjectId::null(git::ObjectFormat::sha256), id}}, {author(1), 3}, 1000, false, outcomes),
+      Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::format});
+}
+
+TEST_F(RepoShardTest, TwoPushesApartFoldIntoAConflictedRefThatAPushResolves) {
+  const auto base = made();
+  const auto left = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/main", commit(1), commit(2)}}, {author(2), 1}, 3000);
+  const auto right = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/main", commit(1), commit(3)}}, {author(3), 1}, 2000);
+
+  const auto one = fold(left, right);
+  const auto other = fold(right, left);
+  ASSERT_TRUE(one.state && other.state);
+  EXPECT_EQ(one.conflicts_created, 1u);
+  EXPECT_EQ(ShardOwner::head_of(one.state).root, ShardOwner::head_of(other.state).root);
+  const auto conflicted_ref = *ref(one.state, "refs/heads/main");
+  ASSERT_TRUE(conflicted(conflicted_ref));
+  // The highest stamp first.
+  EXPECT_EQ(values(conflicted_ref), (std::vector<RefValue>{commit(2), commit(3)}));
+  // The clocks joined, and the secondary named.
+  EXPECT_EQ(ShardOwner::head_of(one.state).clock.at(author(2)), 1u);
+  EXPECT_EQ(ShardOwner::head_of(one.state).clock.at(author(3)), 1u);
+  EXPECT_EQ(ShardOwner::head_of(one.state).merge_parents.size(), 1u);
+
+  // A push whose old value is one of the candidates resolves it.
+  const auto resolved = commit_ops(one.state, {UpdateRef{a_repo(), "refs/heads/main", commit(3), commit(4)}}, {author(2), 2}, 4000);
+  EXPECT_FALSE(conflicted(*ref(resolved, "refs/heads/main")));
+  EXPECT_EQ(values(*ref(resolved, "refs/heads/main")), std::vector<RefValue>{commit(4)});
+  // It supersedes the conflict wherever it is still held, and a side that
+  // holds only one candidate it saw.
+  const auto over_conflict = fold(one.state, resolved);
+  EXPECT_EQ(over_conflict.conflicts_superseded, 1u);
+  EXPECT_EQ(values(*ref(over_conflict.state, "refs/heads/main")), std::vector<RefValue>{commit(4)});
+  const auto over_side = fold(right, resolved);
+  EXPECT_EQ(values(*ref(over_side.state, "refs/heads/main")), std::vector<RefValue>{commit(4)});
+}
+
+TEST_F(RepoShardTest, APushOnOneSideFoldsWithoutConflict) {
+  const auto base = made();
+  const auto left = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/main", commit(1), commit(2)}}, {author(2), 1});
+  const auto right = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/dev", null, commit(5)}}, {author(3), 1});
+  const auto merged = fold(left, right);
+  EXPECT_EQ(merged.conflicts_created, 0u);
+  EXPECT_EQ(values(*ref(merged.state, "refs/heads/main")), std::vector<RefValue>{commit(2)});
+  EXPECT_EQ(values(*ref(merged.state, "refs/heads/dev")), std::vector<RefValue>{commit(5)});
+}
+
+TEST_F(RepoShardTest, APackAddedNamesItsIndexAndExtentsForTheClaims) {
+  const auto base = made();
+  PackId pack{};
+  pack.bytes.fill(0x70);
+  dagda::store::ObjectId extent{};
+  extent.bytes.fill(0x71);
+  const auto added = attempt(base, {AddPack{a_repo(), pack, {extent}}}, {author(1), 3});
+  EXPECT_EQ(added.introduced.control, std::vector<dagda::store::ObjectId>{pack});
+  EXPECT_EQ(added.introduced.data, std::vector<dagda::store::ObjectId>{extent});
+  EXPECT_EQ(added.introduced.brought, std::vector<dagda::store::ObjectId>{extent});
+  EXPECT_TRUE(present(std::get<PackSlot>(read(added.state, pack_key(a_repo(), pack))->slot)));
+
+  const auto removed = commit_ops(added.state, {RemovePack{a_repo(), pack}}, {author(1), 4});
+  EXPECT_FALSE(present(std::get<PackSlot>(read(removed, pack_key(a_repo(), pack))->slot)));
+  // Removing a pack the repository does not hold writes nothing.
+  PackId other{};
+  other.bytes.fill(0x72);
+  EXPECT_THROW((void)attempt(removed, {RemovePack{a_repo(), other}}, {author(1), 5}), Refused);
+}
+
+TEST_F(RepoShardTest, ADeletedRefIsDroppedOnceOlderThanTheWindow) {
+  const auto base = made();
+  const auto deleted_ref = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/main", commit(1), null}}, {author(1), 3}, 0);
+  EXPECT_TRUE(deleted(*ref(deleted_ref, "refs/heads/main")));
+  const auto early = commit_ops(deleted_ref, {UpdateRef{a_repo(), "refs/heads/a", null, commit(2)}}, {author(1), 4}, deletion_window_ns);
+  EXPECT_TRUE(ref(early, "refs/heads/main"));
+  const auto late = commit_ops(early, {UpdateRef{a_repo(), "refs/heads/b", null, commit(2)}}, {author(1), 5}, deletion_window_ns + 1);
+  EXPECT_FALSE(ref(late, "refs/heads/main"));
+  EXPECT_TRUE(ref(late, "refs/heads/a"));
+}
+
+TEST_F(RepoShardTest, TheCodecRoundTripsHeadsAndRefusesOthers) {
+  const auto codec = owner.codec();
+  const auto state = made();
+  const auto bytes = codec->encode_full(state);
+  EXPECT_EQ(ShardOwner::head_of(codec->decode_full(bytes)), ShardOwner::head_of(state));
+  EXPECT_EQ(ShardOwner::head_of(codec->decode_full(codec->genesis())).floor, 0u);
+  auto bad = bytes;
+  bad[0] = 'X';
+  EXPECT_THROW((void)codec->decode_full(bad), dagda::heads::DecodeError);
+  auto trailing = bytes;
+  trailing.push_back(0);
+  EXPECT_THROW((void)codec->decode_full(trailing), dagda::heads::DecodeError);
+  const std::vector<uint8_t> garbage{'I', 'L', 'R', 'P', 'D', 'L', 'T', '1', 0xff};
+  EXPECT_THROW(codec->check_delta(garbage), dagda::heads::DecodeError);
+}
+
+TEST_F(RepoShardTest, ARepositoryHasOneShardOfTheCount) {
+  for (uint8_t n = 0; n < 64; ++n) {
+    EXPECT_LT(shard_of(a_repo(n), default_shards), default_shards);
+    EXPECT_EQ(shard_of(a_repo(n), default_shards), shard_of(a_repo(n), default_shards));
+    EXPECT_EQ(shard_of(a_repo(n), 1), 0u);
+  }
+  EXPECT_THROW((void)shard_of(a_repo(), 0), std::invalid_argument);
+  EXPECT_EQ(shard_name(3), "ilmarinen.repos.3");
+  const auto spec = owner.spec(5);
+  EXPECT_EQ(spec.name, "ilmarinen.repos.5");
+  EXPECT_TRUE(spec.majority);
+}
+
+TEST_F(RepoShardTest, OperationsPastTheBoundsAreRefusedBeforeAnyCommit) {
+  EXPECT_THROW((void)owner.mutation({}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({UpdateRef{a_repo(), "HEAD", null, commit(1)}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({CreateRepo{a_repo(), {git::ObjectFormat::sha1, "main"}}}, false), std::invalid_argument);
+  std::array<uint8_t, 32> wide{};
+  EXPECT_THROW((void)owner.mutation({UpdateRef{a_repo(), "refs/heads/main", null, *git::ObjectId::from_raw(git::ObjectFormat::sha256, wide)}}, false),
+               std::invalid_argument);
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo
