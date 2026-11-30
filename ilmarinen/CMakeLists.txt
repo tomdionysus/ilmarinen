@@ -24,6 +24,8 @@ add_library(ilmarinen STATIC
   protocol/receive_pack.cpp
   protocol/response.cpp
   protocol/v2.cpp
+  repo/records.cpp
+  repo/shard.cpp
   version.cpp
 )
 target_include_directories(ilmarinen
