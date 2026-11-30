@@ -10,6 +10,7 @@
 
 # The server, linked into ilmarinend and the tests; static, as no other program links it.
 add_library(ilmarinen STATIC
+  directory/directory.cpp
   directory/records.cpp
   git/commit.cpp
   git/delta.cpp

@@ -7,13 +7,15 @@
 
 add_executable(ilmarinen_tests
   directory_records_test.cpp
+  directory_test.cpp
   fuzz_smoke_test.cpp
   git_commit_test.cpp
   git_delta_test.cpp
   git_gitmodules_test.cpp
   git_object_test.cpp
   git_pack_index_test.cpp
-  git_pack_test.cpp  git_ref_name_test.cpp
+  git_pack_test.cpp
+  git_ref_name_test.cpp
   git_tree_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
@@ -26,8 +28,10 @@ add_executable(ilmarinen_tests
 foreach(format ${ILMARINEN_FUZZ_TARGETS})
   target_sources(ilmarinen_tests PRIVATE ../fuzz/${format}_fuzz.cpp)
 endforeach()
-target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing GTest::gtest_main ilmarinen_warnings)
+target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing dagda::test_fixtures GTest::gtest_main ilmarinen_warnings)
 # The process tests run the real daemon.
 add_dependencies(ilmarinen_tests ilmarinend)
 target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
-  ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+  ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  # Dannan's and Dagda's fixtures make their directories here, inside the build tree.
+  DANNAN_TEST_TEMP_ROOT="${CMAKE_CURRENT_BINARY_DIR}/tmp")
