@@ -2,6 +2,40 @@
 
 The record, newest first.
 
+## 2026-11-30: the repository shard spaces' entries and owner
+
+- `repo/records.h`: a repository as keys of its shard's tree,
+  `<repo>/meta` (object format, HEAD), `<repo>/ref/<name>` and
+  `<repo>/pack/<index id>`. Each key is a multi-value register:
+  - each candidate is tagged with its commit's Dagda dot;
+  - each key keeps the dots it has seen, per Dagda author id;
+  - a write supersedes all its parent held, and a merge keeps a candidate
+    the other side holds or has not seen.
+  That gives design 4.3's rules from the two heads alone, a conflicted ref
+  included, a deletion being a candidate. Candidates are ordered by stamp,
+  author and sequence. Entries are versioned from 1, canonical and
+  bounded, with the fuzz target `repo_entry`. A slot holding only a
+  removal lapses after 30 days.
+- `repo/shard.h`: the owner of `ilmarinen.repos.<n>` (majority, every
+  node), the shard being `sha256(id)` mod K. Its parts:
+  - the codec, with head and delta, versioned;
+  - the merge, key by key over the tree's diff, reading no base, counting
+    conflicts made and settled;
+  - the mutation: create a repository, update a ref with git's
+    compare-and-swap (forced or not), add or remove a pack. The outcomes are
+    done, stale, missing, exists or format, and atomic is all or nothing.
+    A pack's index and extents go to the commit's claims, and lapsed slots
+    are swept from the leaves a commit touches.
+- Design 4.3 amended: no base is read, as Dagda's `Merge` promises
+  nothing of it. Dagda confirmed the version vector is sound. Its
+  maintainer fixed, for 0.5.1, the one way a dot could be reissued, and
+  added `Heads::lookup` and `Heads::list` (contract version 4) for owner
+  reads, which the shard spaces' reads wait on.
+- Gates (build-1): release 174 passed and 1 skipped of 175 (27
+  new); clang the same; the format and header check clean; fuzz, ten
+  targets for 60 s each, no findings (`repo_entry` about 0.5 million
+  runs).
+
 ## 2026-11-30: the directory on Dagda's registers
 
 - `directory/directory.h`: the directory in one register space,

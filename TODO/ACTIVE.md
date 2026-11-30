@@ -11,9 +11,9 @@ private) and up to date. Tom asked for autonomous work, committing and
 pushing `develop` as needed; tags, releases and merges to `main` wait for
 his word.
 
-Built and gated (147 passed and 1 skipped of 148 on release and clang,
-nine fuzz targets clean; `COMPLETED.md`): step 4, the object model, is
-done, and the directory. Dagda is pinned at 0.5.0; Dannan at a develop commit (9c650bf)
+Built and gated (174 passed and 1 skipped of 175 on release and clang,
+ten fuzz targets clean; `COMPLETED.md`): step 4, the object model, is
+done, the directory, and the shard spaces' entries and owner. Dagda is pinned at 0.5.0; Dannan at a develop commit (9c650bf)
 until its 0.13.0 tag, which then replaces it.
 
 - `ilmarinen::git`: object ids and headers in both formats, hashed
@@ -30,6 +30,10 @@ until its 0.13.0 tag, which then replaces it.
   tokens), versioned and bounded, and the directory over
   `Context::Registers`, tested on Dagda's simulated nodes, splits
   included.
+- `ilmarinen::repo`: the shard spaces' entries (meta, refs, packs as
+  multi-value registers), their codec and merge, and the space's owner
+  (codec, merge, mutation with git's compare-and-swap), tested directly
+  over an in-memory node store.
 
 `ilmarinend` still serves nothing, and `admin/` is an empty app.
 
@@ -41,17 +45,20 @@ until its 0.13.0 tag, which then replaces it.
 | Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
 | Dagda's caught-up signal | next after 0.5.0 | serving fetches |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
+| Dagda 0.5.1 (contract version 4) | gating | `Heads::lookup` and `Heads::list` over an owner's tree, at a view or a named head: reading refs and packs from the shard spaces (`ls-refs`, the advertisement, fetch); a dot never reissued after a lost author record; the list clock fix |
 | Lugh 0.7.0 | with Dagda 0.5.0 | `@lugh/admin-ui` in `admin/` (step 3) |
 | Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH (step 8) |
 
 **Next, in the order things land.**
 
-1. The directory is done: next, the repository's contract over the shard
-   spaces (`SpaceSpec::majority`): the record (format, HEAD, refs, packs),
-   its codec and the three-way merge with conflicted refs (design, 4.2
-   and 4.3). The object walk a fetch needs is written against that
-   contract, not before it. A space's first commit surveys its peers
-   (Dagda): `ilmarinend init` makes it, before the cluster serves.
+1. The shard spaces' entries and owner are written (`ilmarinen/repo/`,
+   design 4.3 as amended: multi-value registers keyed by Dagda's author
+   id, no base read). Next: open the K spaces on Dagda's simulated nodes
+   and commit through `Heads::mutate_delta`, a push split across a
+   partition included; the reads wait on Dagda's tree reads. The object
+   walk a fetch needs is written against that contract, not before it. A
+   space's first commit surveys its peers (Dagda): `ilmarinend init`
+   makes it, before the cluster serves.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
    core interface was read for smart HTTP and Ilmarinen's eight points are
    taken (Dannan's `TODO/2026-11-29-http-core.md`, "readings"): gzip

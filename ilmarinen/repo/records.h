@@ -1,0 +1,199 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// The entries of a repository shard space (design, sections 4.2 and 4.3):
+// what each key of a shard's tree holds, the key it is held under, and the
+// merge of two heads' entries. Pure: no Dagda space, no clock; waits on
+// nothing; thread-safe.
+//
+// A repository is several keys under its id, so a push rewrites only the
+// refs it moves: `<repo>/meta` (the object format and HEAD), `<repo>/ref/
+// <name>` per ref, and `<repo>/pack/<index id>` per pack.
+//
+// Every key holds a slot: a multi-value register. Each write is a candidate
+// tagged with the dot of the commit that made it, and the slot carries every
+// dot it has seen of that key (`seen`, per author the highest sequence). A
+// write supersedes every candidate its parent held. The merge of two slots
+// reads nothing but the two: a candidate stays when the other side holds it
+// too or has not seen its dot, so a move on one side supersedes the other's
+// older value and two moves made apart both stay: a conflicted ref when
+// their values differ, one value read when they agree. No common ancestor is read, so every node that
+// folds a pair mints one commit (Dagda's Merge contract, H8), however much
+// history it has truncated. A deletion is a candidate too, so a ref deleted
+// on one side and moved on the other is conflicted with the deletion an
+// explicit member; a slot holding only a deletion is dropped once it is
+// older than the deletion window, by the next commit that touches its leaf.
+//
+// Candidates are ordered as the cluster advertises them: the highest stamp
+// (the writer's wall clock at its commit) first, then the higher author id,
+// then the higher sequence.
+//
+// Every entry is versioned from 1 and refused on any other version; every
+// field is bounded and checked, as a peer wrote it, and an entry decodes only
+// from its one canonical encoding.
+
+#include <compare>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "dagda/store/object_id.h"
+#include "dannan/identity/node_id.h"
+#include "ilmarinen/directory/records.h"
+#include "ilmarinen/git/object_id.h"
+
+namespace ilmarinen::repo {
+
+using Bytes = std::vector<uint8_t>;
+using NodeId = dannan::identity::NodeId;
+using RepoId = directory::RepoId;
+// A pack, named by its index's Dagda object id (design, section 4.1).
+using PackId = dagda::store::ObjectId;
+
+// An entry whose bytes are not an entry, or not of the kind its key names.
+class MalformedEntry : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+// The bounds an entry is held to, on write and on read.
+inline constexpr size_t ref_name_max = 1024;
+inline constexpr size_t authors_max = 4096;
+inline constexpr size_t candidates_max = 4096;
+// How long a slot holding only a deletion is kept: Dagda's tombstone window.
+inline constexpr int64_t deletion_window_ns = int64_t{30} * 24 * 3600 * 1000000000;
+
+// The commit that wrote a candidate, Dagda's dot: its author id and that
+// author's sequence, never zero. An author id is not a node's: a node takes
+// a fresh one whenever a head lacks a commit it had accepted, so every commit
+// under one author stands on a parent holding all that author's earlier ones
+// (Dagda, 2026-11-30). That is what makes `seen` sound.
+struct Dot {
+  NodeId author{};
+  uint64_t sequence = 0;
+  auto operator<=>(const Dot&) const = default;
+};
+
+// Per author id, the highest sequence of that author's writes to one key
+// that this slot has seen. Dagda never accepts a commit whose author's
+// earlier commits are missing, so every dot at or below it has been seen.
+using Seen = std::map<NodeId, uint64_t>;
+
+// Whether `seen` holds `dot`.
+bool covers(const Seen& seen, const Dot& dot) noexcept;
+
+template <class T>
+struct Candidate {
+  T value{};
+  Dot dot;
+  int64_t stamp_ns = 0;  // the writer's wall clock at its commit
+  bool operator==(const Candidate&) const = default;
+};
+
+// A multi-value register: at least one candidate, in the cluster's order,
+// one per dot, each dot among `seen`. Two candidates may hold one value.
+template <class T>
+struct Slot {
+  std::vector<Candidate<T>> candidates;
+  Seen seen;
+  bool operator==(const Slot&) const = default;
+};
+
+// What `<repo>/meta` holds: the object format, fixed when the repository is
+// made, and HEAD's target, a full ref name.
+struct Meta {
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+  std::string head;
+  bool operator==(const Meta&) const = default;
+};
+
+// A ref's value; none is a deletion.
+using RefValue = std::optional<git::ObjectId>;
+// A pack's presence; false is a removal.
+using PackValue = bool;
+
+using MetaSlot = Slot<Meta>;
+using RefSlot = Slot<RefValue>;
+using PackSlot = Slot<PackValue>;
+
+// What one key of a shard holds.
+struct Entry {
+  std::variant<MetaSlot, RefSlot, PackSlot> slot;
+  bool operator==(const Entry&) const = default;
+};
+
+// ---- Keys -------------------------------------------------------------------
+
+// `<repo hex>/`: every key of one repository.
+std::string repo_prefix(const RepoId& repo);
+std::string meta_key(const RepoId& repo);
+// `<repo hex>/ref/`.
+std::string ref_prefix(const RepoId& repo);
+// `<repo hex>/ref/<name>`. Throws std::invalid_argument for a name that is
+// not a valid ref name of at most ref_name_max bytes.
+std::string ref_key(const RepoId& repo, std::string_view name);
+// `<repo hex>/pack/`.
+std::string pack_prefix(const RepoId& repo);
+std::string pack_key(const RepoId& repo, const PackId& pack);
+// A ref name of at most ref_name_max bytes, valid by git's rules.
+bool valid_ref(std::string_view name) noexcept;
+
+// ---- Writes and the merge -----------------------------------------------------
+
+// The slot after a write of `value` at `dot` on `parent` (none: the key was
+// never written): one candidate, superseding all the parent held. Throws
+// std::invalid_argument for a zero sequence or a dot the parent has seen.
+template <class T>
+Slot<T> write(const std::optional<Slot<T>>& parent, T value, Dot dot, int64_t stamp_ns);
+
+// The merge of two slots of one key: a pure function of the two.
+template <class T>
+Slot<T> merge(const Slot<T>& a, const Slot<T>& b);
+
+// The merge of two entries of one key. Throws MalformedEntry for two of
+// different kinds.
+Entry merge(const Entry& a, const Entry& b);
+
+// ---- Reads ------------------------------------------------------------------
+
+// The slot's values in the cluster's order, each once: what is advertised.
+template <class T>
+std::vector<T> values(const Slot<T>& slot);
+
+// A ref whose candidates hold more than one value: moved apart, to
+// different values, on two sides of a split.
+bool conflicted(const RefSlot& ref) noexcept;
+// A ref whose every candidate is a deletion: it does not exist.
+bool deleted(const RefSlot& ref) noexcept;
+// Whether a push whose old value is `old` (git's null id for "create") may
+// move `ref` (none: never written): `old` is one of its candidates, a
+// deletion standing for the null id.
+bool expects(const std::optional<RefSlot>& ref, const git::ObjectId& old) noexcept;
+// A pack is present while any candidate says so: a pack wrongly kept costs
+// space until the next repack, a pack wrongly dropped loses objects.
+bool present(const PackSlot& pack) noexcept;
+// A slot holding only a removal (a deleted ref, a removed pack) whose newest
+// candidate is older than the deletion window at `now_ns`.
+bool lapsed(const Entry& entry, int64_t now_ns) noexcept;
+
+// ---- Encoding ---------------------------------------------------------------
+
+// Throws std::invalid_argument for an entry past the bounds or not in its
+// canonical form (candidates out of order, a repeated dot, a dot not seen).
+Bytes encode(const Entry& entry);
+// Throws MalformedEntry for anything encode would not have written.
+Entry decode_entry(std::span<const uint8_t> bytes);
+
+}  // namespace ilmarinen::repo
