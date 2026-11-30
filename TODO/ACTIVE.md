@@ -144,7 +144,11 @@ Sessions map onto steps. The specification is
    (Dannan, 2026-11-29): Ilmarinen sets `ClientOptions::refused` by default
    to loopback, link-local, RFC 1918, unique-local and the unspecified
    addresses, a setting the operator may narrow, so a URL a user gives never
-   reaches inside.
+   reaches inside. Since Dannan 0.12.3 the connector refuses a server with
+   RSA anywhere in its chain; 0.13.0 adds `ClientTls::allow_rsa` for one
+   connection to an external system that forces it. A webhook receiver is
+   such a system, so whether a webhook may opt into RSA goes to Tom with
+   a recommendation when step 7 starts. Ilmarinen itself uses no RSA.
 8. **SSH**, on Dannan 0.15.0.
 9. **Packaging and deployment.** The Debian package, the unit, the example
    configuration and HAProxy configuration, `docs/` for installing and
