@@ -132,6 +132,10 @@ class Walk {
   // client's shallow commits it is no longer shallow at.
   const std::vector<git::ObjectId>& shallow() const noexcept;
   const std::vector<git::ObjectId>& unshallow() const noexcept;
+  // Whether the walk found the client to hold an object: a have, what it
+  // reached below one, what an edge's tree holds. A thin pack may send a
+  // delta on such a base. Meaningful once finished.
+  bool client_has(const git::ObjectId& id) const noexcept;
 
  private:
   struct State;

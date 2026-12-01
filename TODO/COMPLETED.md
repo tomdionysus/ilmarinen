@@ -13,9 +13,12 @@ The record, newest first.
   chain at a time, within max_delta_depth. No delta goes on a base outside
   the pack. Sans-IO: it asks for byte ranges of stored packs and is
   answered; the pack goes to the sink as it is made.
-- Not yet: thin packs (a delta on a base the client has, which needs the
-  walk's uninteresting objects), and a window of streams in flight rather
-  than one at a time.
+- Thin packs: `Walk::client_has` (a have, what the walk reached below one,
+  what an edge's tree holds) and `FetchPackOptions::client_has`; a stored
+  delta on a base the client holds goes as a ref-delta on it, outside the
+  pack, as git's `--thin` allows. Tested first against stubs (both
+  failed); release 251 passed and 1 skipped of 252, check clean.
+- Not yet: a window of streams in flight rather than one at a time.
 
 Tests first, seen failing against a stub (all 7). Gate on the branch:
 release 249 passed and 1 skipped of 250, check clean.
