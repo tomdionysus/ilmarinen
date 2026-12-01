@@ -22,11 +22,42 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-**State (2026-12-01).** `develop` is pushed and gated; `feature/repo-store`
-holds the repository store and the whole fetch, sans-IO, gated on its own
-(release 267 passed and 1 skipped of 268, check clean), and merges when
-Dagda tags 0.5.1. `ilmarinend` still serves nothing; nothing is installed
-on the cluster.
+**Paused (Tom, 2026-12-01 ~21:00Z, on token cost): only the critical-path
+sessions run. Resume only when Tom calls; start fresh, and before the
+context passes about 200k tokens write this handoff again and ask Tom for a
+/clear.**
+
+**State.** Branch `feature/repo-store`, last commit 593e7f6 (pushed);
+`develop` at its plan commit (pushed), the two plans identical. No claims
+held; nothing running on the build nodes.
+
+- Gated and committed on `feature/repo-store`: the repository store, the
+  whole fetch sans-IO (walk, locator, object reader, fetch pack, thin
+  packs, the v2 `fetch` command with git's ok_to_give_up), and
+  `advertised_refs` (2d67e5f). Last gate: release 273 passed and 1
+  skipped of 274, check clean.
+- **Uncommitted in the working tree, ungated** (staged, `ls_refs.cpp`
+  modified after staging): the `ls-refs` command (`repo/ls_refs.h/.cpp`,
+  peeling annotated tags through the object reader, every tag read kept so
+  a chain met twice is not read twice), its tests
+  (`test/repo_ls_refs_test.cpp`, 3), and the shared fixture
+  `test/fixtures/stored_repository.h` (moved out of
+  `repo_fetch_command_test.cpp`, which now uses it). Its stub run was
+  stopped before its result; on resuming: `git add -A ilmarinen`, run the
+  stub (`ls_refs.cpp` with requests/finished trivially done) to see the 3
+  fail, then the implementation (kept at `build/ref/ls_refs.cpp.impl`),
+  check and release on a claimed node, record in `COMPLETED.md`, commit.
+
+**Next, in order** (the critical path below): finish item 5 (`ls-refs`
+above, include-tag, v0's advertisement), then item 6 (push, sans-IO).
+Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and Dannan 0.13.0.
+
+**Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
+`caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
+0.7.0 pin is on 63ddb41; the coordinator has Ilmarinen's answers on the
+gate, sanitizer and ten-run rules.
+
+`ilmarinend` still serves nothing; nothing is installed on the cluster.
 
 ## The critical path
 
