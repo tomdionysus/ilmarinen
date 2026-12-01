@@ -325,10 +325,17 @@ Entry merge(const Entry& a, const Entry& b) {
 
 template <class T>
 std::vector<T> values(const Slot<T>& slot) {
+  // A slot holds one or two values but for a long-standing conflict, so a
+  // linear search does; it also keeps g++ 14 on x86-64 from a false bounds
+  // warning on ordering byte vectors.
   std::vector<T> out;
-  std::set<Bytes> seen;
-  for (const auto& candidate : slot.candidates)
-    if (seen.insert(value_bytes(candidate.value)).second) out.push_back(candidate.value);
+  std::vector<Bytes> seen;
+  for (const auto& candidate : slot.candidates) {
+    auto bytes = value_bytes(candidate.value);
+    if (std::find(seen.begin(), seen.end(), bytes) != seen.end()) continue;
+    seen.push_back(std::move(bytes));
+    out.push_back(candidate.value);
+  }
   return out;
 }
 

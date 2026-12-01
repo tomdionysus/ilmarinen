@@ -78,6 +78,20 @@ std::vector<uint8_t> encode_pack_index(ObjectFormat format, std::vector<IndexEnt
 // id twice, the same pack named twice, or a pack number not below the count.
 std::vector<uint8_t> encode_multi_pack_index(ObjectFormat format, std::span<const PackName> packs, std::vector<IndexEntry> entries);
 
+class PackIndex;
+
+// A pack as a multi-pack index is built from: its name and its own index.
+struct IndexedPack {
+  PackName name;
+  const PackIndex* index = nullptr;
+};
+
+// The multi-pack index over `packs`, newest first, numbered in that order:
+// every object of every pack, an object held by more than one taken from
+// the newest. Throws std::invalid_argument for an index that is missing, a
+// multi-pack index, or of another format, and for a pack named twice.
+std::vector<uint8_t> multi_pack_index_of(ObjectFormat format, std::span<const IndexedPack> packs);
+
 class PackIndex {
  public:
   // Throws MalformedIndex for anything version 1 does not allow, a version

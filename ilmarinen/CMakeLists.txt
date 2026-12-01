@@ -25,6 +25,7 @@ add_library(ilmarinen STATIC
   protocol/response.cpp
   protocol/v2.cpp
   repo/records.cpp
+  repo/repack.cpp
   repo/shard.cpp
   version.cpp
 )

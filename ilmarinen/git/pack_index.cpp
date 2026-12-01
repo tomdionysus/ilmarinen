@@ -98,6 +98,28 @@ std::vector<uint8_t> encode_multi_pack_index(ObjectFormat format, std::span<cons
   return encode(format, kind_multi, packs, static_cast<uint32_t>(packs.size()), std::move(entries));
 }
 
+std::vector<uint8_t> multi_pack_index_of(ObjectFormat format, std::span<const IndexedPack> packs) {
+  if (packs.size() > UINT32_MAX) throw std::invalid_argument("pack index: more packs than version 1 counts");
+  std::vector<PackName> names;
+  std::vector<IndexEntry> entries;
+  for (size_t number = 0; number < packs.size(); ++number) {
+    const auto* index = packs[number].index;
+    if (!index) throw std::invalid_argument("pack index: a pack without its index");
+    if (index->multi()) throw std::invalid_argument("pack index: a multi-pack index where a pack's index belongs");
+    if (index->format() != format) throw std::invalid_argument("pack index: a pack's index of another format");
+    names.push_back(packs[number].name);
+    for (size_t at = 0; at < index->size(); ++at) {
+      auto entry = index->entry(at);
+      entry.pack = static_cast<uint32_t>(number);
+      entries.push_back(entry);
+    }
+  }
+  // Stable, so of one id the newest pack's entry, added first, stays first.
+  std::stable_sort(entries.begin(), entries.end(), [](const IndexEntry& a, const IndexEntry& b) { return a.id < b.id; });
+  entries.erase(std::unique(entries.begin(), entries.end(), [](const IndexEntry& a, const IndexEntry& b) { return a.id == b.id; }), entries.end());
+  return encode_multi_pack_index(format, names, std::move(entries));
+}
+
 PackIndex PackIndex::parse(std::span<const uint8_t> bytes) {
   if (bytes.size() < header) throw MalformedIndex("pack index: shorter than its header");
   if (!std::equal(magic.begin(), magic.end(), bytes.begin())) throw MalformedIndex("pack index: not a pack index");
