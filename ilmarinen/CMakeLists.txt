@@ -28,6 +28,7 @@ add_library(ilmarinen STATIC
   repo/repack.cpp
   repo/repositories.cpp
   repo/shard.cpp
+  repo/walk.cpp
   version.cpp
 )
 target_include_directories(ilmarinen

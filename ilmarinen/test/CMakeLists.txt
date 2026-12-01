@@ -25,6 +25,7 @@ add_executable(ilmarinen_tests
   repo_repack_test.cpp
   repo_repositories_test.cpp
   repo_shard_test.cpp
+  repo_walk_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
 )
