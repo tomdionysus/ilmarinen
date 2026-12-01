@@ -11,14 +11,14 @@
 # nothing of it is committed here. As CMake takes Dannan and Dagda, it comes
 # from the sibling checkout when there is one, else from Lugh's public
 # repository (ILMARINEN_LUGH_REPOSITORY to name another). The tag's commit is
-# pinned beside it: a tag moved since (as 0.7.0 was, recut on 2026-12-01) is
+# pinned beside it: a tag moved since (as 0.7.0 was, twice on 2026-12-01) is
 # refused until the pin is moved here. The directory records the commit it
 # holds: a moved pin fetches again, an unmoved one does nothing.
 
 set -eu
 
 tag=0.7.0
-commit=2dfffc16537f70bab3cd32504a00248662760629
+commit=63ddb41285ef0e897b1b0b8c6c2a08e5a6c792ed
 
 top=$(cd "$(dirname "$0")/.." && pwd)
 vendor=$top/admin/vendor
