@@ -74,6 +74,31 @@ struct PackEntry {
   bool is_delta() const noexcept { return kind == PackEntryKind::ofs_delta || kind == PackEntryKind::ref_delta; }
 };
 
+// The most bytes an entry's header and base take: ten of type and size, then
+// an ofs-delta's ten of offset or a ref-delta's id.
+inline constexpr size_t max_entry_header = 10 + 32;
+
+// One entry's header and base, read at random from a stored pack (a fetch
+// copying a stored entry): what PackScanner reads of it in passing.
+struct EntryHeader {
+  PackEntryKind kind;
+  // The inflated size: the object's, or for a delta the delta's.
+  uint64_t size;
+  // An ofs-delta's base, as the offset of its entry in the pack.
+  std::optional<uint64_t> base_offset;
+  std::optional<ObjectId> base_id;
+  // Bytes the header and base take: the zlib stream starts here.
+  size_t length;
+};
+
+// The header of the entry at `offset` in a pack, from the bytes that start
+// there; nothing when they end before the header does (read again with more,
+// up to max_entry_header). The bytes are stored ones, from other nodes, so
+// they are untrusted: throws MalformedPack for a type not one of the six, a
+// size or base offset past 64 bits, and an ofs-delta base at or after the
+// entry or before the pack's first entry.
+std::optional<EntryHeader> parse_entry_header(ObjectFormat format, uint64_t offset, std::span<const uint8_t> bytes);
+
 struct PackLimits {
   uint32_t max_objects = 1u << 20;
   uint64_t max_pack_bytes = uint64_t{1} << 32;

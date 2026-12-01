@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-01: a stored entry's header read at random (on `feature/repo-store`)
+
+- `git::parse_entry_header`: the header and base of the entry at an
+  offset of a stored pack, as a fetch reads one to copy it: its kind, its
+  inflated size, an ofs-delta's base as an offset or a ref-delta's id, and
+  where its stream starts; nothing while the bytes end before the header,
+  which is at most `max_entry_header` bytes. Stored bytes come from other
+  nodes, so it is a parser of untrusted input with its fuzz target,
+  `pack_entry` (eleven targets now).
+- Tested against git's own packs (ofs, ref and thin): at every entry it
+  reads what the scanner read in passing.
+
+Tests first, seen failing against a stub (both). Gate on the branch:
+release 241 passed and 1 skipped of 242, check clean; the new target's
+seeds and mutations held in the smoke test.
+
 ## 2026-12-01: the object lookup across packs (on `feature/repo-store`)
 
 - `repo/locator.h`: `Locator`, where a repository's object is (design
