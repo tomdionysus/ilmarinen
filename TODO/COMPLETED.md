@@ -2,6 +2,32 @@
 
 The record, newest first.
 
+## 2026-12-01: the repack's choice and the multi-pack index's build
+
+- `repo/repack.h`: `geometric_roll_up`, which packs a repack rolls into
+  one, as `git repack --geometric` chooses (builtin/repack.c,
+  split_pack_geometry): smallest first, until every pack left holds at
+  least `factor` (default 2) times the next smaller and the roll-up. Ties
+  go by pack id so every node chooses alike; overflow, a factor below two
+  and a pack twice are refused.
+- `git/pack_index.h`: `multi_pack_index_of`, the multi-pack index over
+  packs' own indexes, newest first; an object in two packs is taken from
+  the newer.
+- `@lugh/admin-ui` at Lugh 0.7.0 in `admin/` (56e181d), fetched by
+  `tools/fetch-admin-ui.sh`; the admin step passes on a node and in hosted
+  CI.
+- Found: hosted CI's x86-64 release job had failed since 64f82c7 on a
+  false g++ 14 bounds warning in `values()`, which the arm64 nodes never
+  show; fixed in aa33806. The nodes are all arm64, so hosted CI's x86-64
+  result is part of the gate.
+
+Tests were written first and seen failing against stubs (7 of 8; the one
+that passed expects nothing rolled up).
+
+Gate (corvus-neptune, 2 cores): `release` 185 passed and 1 skipped of 186;
+`clang` the same; `check` clean; `admin` clean. No fuzz: nothing new parses
+outside input.
+
 ## 2026-12-01: the index's types and sizes, the multi-pack index's packs
 
 Design 4.1 asked for each object's type and size in the index; version 1
