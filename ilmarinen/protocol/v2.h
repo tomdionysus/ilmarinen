@@ -117,6 +117,10 @@ struct Filter {
 // else, sparse:oid included.
 std::vector<Filter> parse_filter(std::string_view spec);
 
+// git's INFINITE_DEPTH (shallow.h): the depth `git fetch --unshallow` asks
+// for, and the deepest any fetch may.
+inline constexpr uint32_t infinite_depth = 0x7fffffff;
+
 struct FetchArguments {
   std::vector<git::ObjectId> wants;
   std::vector<std::string> want_refs;
@@ -141,7 +145,7 @@ struct FetchLimits {
   size_t max_haves = 65536;
   size_t max_shallows = 65536;
   size_t max_deepen_not = 256;
-  uint32_t max_deepen = 1u << 30;
+  uint32_t max_deepen = infinite_depth;
 };
 
 // The arguments of a fetch in `format`. Throws ProtocolError for an argument

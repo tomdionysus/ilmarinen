@@ -2,6 +2,30 @@
 
 The record, newest first.
 
+## 2026-12-01: shallow fetches in the walk (on `feature/repo-store`)
+
+- `repo::Deepen` and the walk's shallow phase, as git's upload-pack
+  settles a shallow fetch before its walk (deepen, deepen_by_rev_list,
+  send_shallow, send_unshallow; shallow.c): `deepen <n>` counted from the
+  wants level by level so a commit counts where it is shallowest,
+  `deepen-relative` from the client's shallow commits, `deepen-since` and
+  `deepen-not` (refs resolved by the caller) by their border, the infinite
+  depth of `fetch --unshallow`. New shallow commits the client did not have
+  as such are `shallow()`; its shallow commits passed are `unshallow()`,
+  their parents sent and themselves an edge; every shallow commit's
+  parents are cut. A client shallow commit not here is passed over, one
+  not a commit refused, and a since/not selecting nothing refused, as git
+  does. deepen-since stops at an older commit where git carries the mark
+  to its parents: they differ only under a skewed clock, and this keeps
+  more.
+- Found and fixed: `FetchLimits::max_deepen` was 2^30, so the
+  `deepen 2147483647` of `git fetch --unshallow` was refused. It is now
+  `protocol::infinite_depth`, git's INFINITE_DEPTH.
+
+Tests first, seen failing against a stub (12 of 14; the two that passed
+expect nothing shallow). Gate on the branch: release 233 passed and 1
+skipped of 234, check clean.
+
 ## 2026-12-01: the fetch's object walk (on `feature/repo-store`)
 
 - `repo/walk.h`: `Walk`, the objects a fetch sends for its wants and

@@ -60,7 +60,10 @@ int64_t commit_date(const git::Commit& commit) {
 
 struct Walk::State {
   enum class Load : uint8_t { none, asked, loaded, missing };
-  enum class Phase : uint8_t { tips, commits, edges, traverse, done };
+  enum class Phase : uint8_t { tips, shallow, commits, edges, traverse, done };
+  // What a tip is: wanted, had, or a deepen-not's, whose history is cut.
+  enum class Tip : uint8_t { want, have, cut };
+  enum class Step : uint8_t { start, depth, exclude, select, finish, parents };
 
   struct Node {
     Load load = Load::none;
@@ -76,6 +79,16 @@ struct Walk::State {
     bool marked = false;
     // A commit's or tag's content that would not parse.
     bool malformed = false;
+    // Shallow fetches: one of the client's shallow commits; a commit the
+    // new history keeps with its parents (git's NOT_SHALLOW); one a
+    // deepen-not reaches; one a deepen-since or -not keeps; one whose
+    // parents are cut. `level` is its depth from the wants, 0 unreached.
+    bool client_shallow = false;
+    bool not_shallow = false;
+    bool excluded = false;
+    bool included = false;
+    bool grafted = false;
+    uint64_t level = 0;
     // A commit: its tree, parents and date. A tag: `tree` is its target.
     ObjectId tree = ObjectId::null(git::ObjectFormat::sha1);
     std::vector<ObjectId> parents;
@@ -118,11 +131,24 @@ struct Walk::State {
   std::optional<ObjectType> only_type;
   bool no_type = false;  // two object:type filters of different types
 
-  // Tips still to resolve, with whether they are wanted.
-  std::vector<std::pair<ObjectId, bool>> tips;
+  // Tips still to resolve, with what they are.
+  std::vector<std::pair<ObjectId, Tip>> tips;
   std::vector<ObjectId> tip_tags;
   std::vector<Item> tip_roots;
   std::vector<ObjectId> have_trees;
+  std::vector<ObjectId> want_commits;
+  std::vector<ObjectId> have_commits;
+  std::vector<ObjectId> cut_commits;
+
+  Deepen deepen;
+  Step step = Step::start;
+  std::vector<ObjectId> client_shallows;
+  std::vector<ObjectId> frontier;
+  uint64_t frontier_level = 1;
+  uint64_t depth_limit = 0;
+  std::vector<ObjectId> selected;
+  std::vector<ObjectId> candidates;
+  std::vector<ObjectId> unshallow_parents;
 
   std::set<Queued> queue;
   uint64_t queued = 0;
@@ -142,6 +168,8 @@ struct Walk::State {
   std::vector<Listed> objects_out;
   std::vector<Listed> listed;
   std::vector<ObjectId> common;
+  std::vector<ObjectId> shallow_out;
+  std::vector<ObjectId> unshallow_out;
 
   Node& node(const ObjectId& id) {
     auto found = nodes.find(id);
@@ -179,6 +207,9 @@ struct Walk::State {
         case Phase::tips:
           resolve_tips();
           break;
+        case Phase::shallow:
+          shallow_step();
+          break;
         case Phase::commits:
           walk_commits();
           break;
@@ -194,32 +225,35 @@ struct Walk::State {
     }
   }
 
-  // The wants and haves, tags peeled to what they tag.
+  // The wants, haves and deepen-not tips, tags peeled to what they tag.
   void resolve_tips() {
-    std::vector<std::pair<ObjectId, bool>> next;
-    for (const auto& [id, wanted] : tips) {
+    std::vector<std::pair<ObjectId, Tip>> next;
+    for (const auto& [id, kind] : tips) {
+      const bool wanted = kind == Tip::want;
       Node& n = node(id);
       if (n.load == Load::missing) {
         if (wanted) throw WalkError("walk: no object " + id.hex() + (n.want ? ", which is wanted" : ", which a wanted tag tags"));
         continue;
       }
-      if (n.have && !n.common) {
-        n.common = true;
-        common.push_back(id);
+      if (kind == Tip::have) {
+        if (n.have && !n.common) {
+          n.common = true;
+          common.push_back(id);
+        }
+        n.uninteresting = true;
       }
-      if (!wanted) n.uninteresting = true;
       switch (n.type) {
         case ObjectType::commit:
           if (n.malformed) {
             if (wanted) throw WalkError("walk: commit " + id.hex() + " does not parse");
             break;
           }
-          enqueue(id, n);
+          (kind == Tip::want ? want_commits : kind == Tip::have ? have_commits : cut_commits).push_back(id);
           break;
         case ObjectType::tree:
           if (wanted)
             tip_roots.push_back({id, ObjectType::tree, 0, n.want});
-          else
+          else if (kind == Tip::have)
             have_trees.push_back(id);
           break;
         case ObjectType::blob:
@@ -231,7 +265,7 @@ struct Walk::State {
             break;
           }
           if (wanted && n.want) tip_tags.push_back(id);
-          next.emplace_back(n.tree, wanted);
+          next.emplace_back(n.tree, kind);
           ask(n.tree);
           break;
       }
@@ -240,6 +274,173 @@ struct Walk::State {
     if (!tips.empty()) return;
     for (const auto& id : tip_tags)
       if (!node(id).uninteresting) tags_out.push_back({id, ObjectType::tag});
+    phase = Phase::shallow;
+  }
+
+  // A shallow fetch's new history, as git's upload-pack finds it before
+  // its walk; a fetch that is not shallow passes through to the queue.
+  void shallow_step() {
+    switch (step) {
+      case Step::start:
+        return shallow_start();
+      case Step::depth:
+        return depth_level();
+      case Step::exclude:
+        return exclude_level();
+      case Step::select:
+        return select_level();
+      case Step::finish:
+        return shallow_finish();
+      case Step::parents:
+        return shallow_parents();
+    }
+  }
+
+  // git's process_shallow: one not here is passed over, one not a commit refused.
+  void shallow_start() {
+    for (const auto& id : deepen.shallows) {
+      Node& n = node(id);
+      if (n.load == Load::missing) continue;
+      if (!loaded_as(n, ObjectType::commit)) throw WalkError("walk: the shallow " + id.hex() + " is no commit");
+      if (n.client_shallow) continue;
+      n.client_shallow = true;
+      client_shallows.push_back(id);
+    }
+    if (!deepen.deepens()) {
+      step = Step::finish;
+    } else if (deepen.depth && *deepen.depth >= protocol::infinite_depth) {
+      for (const auto& id : client_shallows) node(id).not_shallow = true;
+      step = Step::finish;
+    } else if (deepen.depth) {
+      // get_shallow_commits: from the wants, or from the client's shallow
+      // commits one deeper for deepen-relative.
+      frontier = deepen.relative ? client_shallows : want_commits;
+      depth_limit = uint64_t{*deepen.depth} + (deepen.relative ? 1 : 0);
+      step = Step::depth;
+    } else {
+      // get_shallow_commits_by_rev_list: rev-list --max-age=<since> <wants> --not <deepen-not>.
+      frontier = cut_commits;
+      step = Step::exclude;
+    }
+  }
+
+  // One level of the depth count: level by level, so a commit is counted
+  // where it is shallowest, as git's depth slots settle.
+  void depth_level() {
+    std::vector<ObjectId> next;
+    for (const auto& id : frontier) {
+      Node& n = node(id);
+      if (!loaded_as(n, ObjectType::commit)) throw WalkError("walk: no commit " + id.hex() + ", which a shallow fetch reaches");
+      if (n.level != 0) continue;
+      n.level = frontier_level;
+      if (frontier_level >= depth_limit) {
+        candidates.push_back(id);
+        continue;
+      }
+      n.not_shallow = true;
+      for (const auto& parent : n.parents) {
+        if (node(parent).level != 0) continue;
+        ask(parent);
+        next.push_back(parent);
+      }
+    }
+    frontier = std::move(next);
+    ++frontier_level;
+    if (frontier.empty()) step = Step::finish;
+  }
+
+  // What the deepen-not tips reach, all of it.
+  void exclude_level() {
+    std::vector<ObjectId> next;
+    for (const auto& id : frontier) {
+      Node& n = node(id);
+      if (!loaded_as(n, ObjectType::commit) || n.excluded) continue;
+      n.excluded = true;
+      for (const auto& parent : n.parents) {
+        if (node(parent).excluded) continue;
+        ask(parent);
+        next.push_back(parent);
+      }
+    }
+    frontier = std::move(next);
+    if (!frontier.empty()) return;
+    frontier = want_commits;
+    step = Step::select;
+  }
+
+  // What the wants reach that is not excluded and not older than since. A
+  // commit older than since is not passed, where git marks it uninteresting
+  // and carries that to its parents: the two differ only where a clock is
+  // skewed, and then this keeps more.
+  void select_level() {
+    std::vector<ObjectId> next;
+    for (const auto& id : frontier) {
+      Node& n = node(id);
+      if (!loaded_as(n, ObjectType::commit)) throw WalkError("walk: no commit " + id.hex() + ", which a shallow fetch reaches");
+      if (n.excluded || n.included) continue;
+      if (deepen.since && n.date < *deepen.since) continue;
+      n.included = true;
+      selected.push_back(id);
+      for (const auto& parent : n.parents) {
+        const Node& p = node(parent);
+        if (p.excluded || p.included) continue;
+        ask(parent);
+        next.push_back(parent);
+      }
+    }
+    frontier = std::move(next);
+    if (!frontier.empty()) return;
+    if (selected.empty()) throw WalkError("walk: no commits selected for shallow requests");
+    // A selected commit with a parent not selected is a border, and shallow.
+    for (const auto& id : selected) {
+      Node& n = node(id);
+      bool border = false;
+      for (const auto& parent : n.parents) border = border || !node(parent).included;
+      if (border)
+        candidates.push_back(id);
+      else
+        n.not_shallow = true;
+    }
+    step = Step::finish;
+  }
+
+  // git's send_shallow and send_unshallow: the new shallow commits the
+  // client did not have as such, and its shallow commits now passed, whose
+  // parents it is sent; every one of them has its parents cut.
+  void shallow_finish() {
+    for (const auto& id : candidates) {
+      Node& n = node(id);
+      if (n.not_shallow || n.client_shallow) continue;
+      shallow_out.push_back(id);
+      n.grafted = true;
+    }
+    for (const auto& id : client_shallows) {
+      Node& n = node(id);
+      if (n.not_shallow) {
+        unshallow_out.push_back(id);
+        for (const auto& parent : n.parents) {
+          ask(parent);
+          unshallow_parents.push_back(parent);
+        }
+      }
+      n.grafted = true;
+    }
+    for (auto& [id, n] : nodes)
+      if (n.grafted) n.parents.clear();
+    step = Step::parents;
+  }
+
+  void shallow_parents() {
+    for (const auto& id : unshallow_parents)
+      if (!loaded_as(node(id), ObjectType::commit)) throw WalkError("walk: no commit " + id.hex() + ", which an unshallowed commit names");
+    for (const auto& id : want_commits) enqueue(id, node(id));
+    for (const auto& id : have_commits) enqueue(id, node(id));
+    for (const auto& id : unshallow_parents) enqueue(id, node(id));
+    for (const auto& id : unshallow_out) {
+      Node& n = node(id);
+      n.uninteresting = true;
+      enqueue(id, n);
+    }
     phase = Phase::commits;
   }
 
@@ -440,15 +641,19 @@ struct Walk::State {
 };
 
 Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
-           WalkLimits limits)
+           WalkLimits limits, Deepen deepen)
     : _state(std::make_unique<State>()) {
   State& s = *_state;
   s.format = format;
   s.limits = limits;
-  for (const auto& id : wants)
-    if (id.format() != format) throw WalkError("walk: a want of another object format: " + id.hex());
-  for (const auto& id : haves)
-    if (id.format() != format) throw WalkError("walk: a have of another object format: " + id.hex());
+  const auto check = [format](const std::vector<git::ObjectId>& ids, const char* what) {
+    for (const auto& id : ids)
+      if (id.format() != format) throw WalkError(std::string("walk: ") + what + " of another object format: " + id.hex());
+  };
+  check(wants, "a want");
+  check(haves, "a have");
+  check(deepen.shallows, "a shallow");
+  check(deepen.not_tips, "a deepen-not");
   for (const auto& f : filter) {
     switch (f.kind) {
       case protocol::Filter::Kind::blob_none:
@@ -468,13 +673,16 @@ Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vect
   }
   for (const auto& id : wants) {
     s.node(id).want = true;
-    s.tips.emplace_back(id, true);
+    s.tips.emplace_back(id, State::Tip::want);
   }
   for (const auto& id : haves) {
     s.node(id).have = true;
-    s.tips.emplace_back(id, false);
+    s.tips.emplace_back(id, State::Tip::have);
   }
-  for (const auto& [id, wanted] : s.tips) s.ask(id);
+  for (const auto& id : deepen.not_tips) s.tips.emplace_back(id, State::Tip::cut);
+  for (const auto& [id, kind] : s.tips) s.ask(id);
+  for (const auto& id : deepen.shallows) s.ask(id);
+  s.deepen = std::move(deepen);
   s.advance();
 }
 
@@ -524,5 +732,9 @@ bool Walk::finished() const noexcept { return _state->phase == State::Phase::don
 const std::vector<Listed>& Walk::listed() const noexcept { return _state->listed; }
 
 const std::vector<git::ObjectId>& Walk::common() const noexcept { return _state->common; }
+
+const std::vector<git::ObjectId>& Walk::shallow() const noexcept { return _state->shallow_out; }
+
+const std::vector<git::ObjectId>& Walk::unshallow() const noexcept { return _state->unshallow_out; }
 
 }  // namespace ilmarinen::repo

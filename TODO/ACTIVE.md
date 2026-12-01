@@ -65,9 +65,9 @@ until its 0.13.0 tag, which then replaces it.
    that branch, require contract version 4, gate again, merge. The fetch's
    object walk (`repo/walk.h`, sans-IO) is on the same branch; what is
    left of the fetch is the object lookup across the packs (the multi-pack
-   index, then a pack's bytes from Dagda) that answers it, the pack built
-   from its list with stored deltas reused, and shallow fetches (deepen),
-   written against that contract. A
+   index, then a pack's bytes from Dagda) that answers it, and the pack
+   built from its list with stored deltas reused, written against that
+   contract. Shallow fetches are in the walk. A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
    makes it, before the cluster serves.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
