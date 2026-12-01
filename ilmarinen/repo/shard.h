@@ -108,6 +108,10 @@ enum class Outcome : uint8_t {
 // committed found them.
 struct Outcomes {
   std::vector<Outcome> outcomes;
+  // Whether that attempt refused the commit (Refused): what tells a refusal
+  // from a commit that failed after it, which the mutation's caller sees
+  // only as the exception's text.
+  bool refused = false;
 };
 
 // A mutation refused whole: atomic and an operation not done, or nothing to
