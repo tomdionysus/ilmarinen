@@ -1,0 +1,227 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// upload-pack's fetch command over a stored repository (repo/fetch_command.h;
+// gitprotocol-v2, "fetch", "Response"): with "done", the packfile section at
+// once; while negotiating, "acknowledgments" with ACK for each common object
+// or NAK, then "ready" and the pack in the same response, or a flush and
+// nothing more under wait-for-done; "shallow-info" for a shallow fetch;
+// "wanted-refs" for want-ref; the pack on side-band 1, a pack git reads; a
+// ref the request names that is not there refused.
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/git/object.h"
+#include "ilmarinen/git/pack.h"
+#include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/fetch_command.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using git::ObjectFormat;
+using git::ObjectId;
+using git::ObjectType;
+
+const auto sha1 = ObjectFormat::sha1;
+
+// c1 <- c2 <- c3, each adding a file, stored whole in one pack.
+struct Repository {
+  std::vector<std::pair<ObjectType, std::string>> objects;
+  ObjectId blob1 = ObjectId::null(sha1), blob2 = blob1, blob3 = blob1, t1 = blob1, t2 = blob1, t3 = blob1, c1 = blob1, c2 = blob1, c3 = blob1;
+  std::vector<uint8_t> pack;
+  std::optional<git::PackIndex> index;
+  git::PackName name{};
+
+  ObjectId add(ObjectType type, const std::string& content) {
+    objects.emplace_back(type, content);
+    return git::object_id(sha1, type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
+  }
+
+  static std::string entry(const std::string& mode, const std::string& file, const ObjectId& id) {
+    return mode + " " + file + std::string(1, '\0') + std::string(reinterpret_cast<const char*>(id.raw().data()), id.raw().size());
+  }
+
+  std::string commit(const ObjectId& tree, const std::optional<ObjectId>& parent, int64_t time) {
+    std::string out = "tree " + tree.hex() + "\n";
+    if (parent) out += "parent " + parent->hex() + "\n";
+    const std::string who = "A U Thor <author@example.com> " + std::to_string(time) + " +0000\n";
+    return out + "author " + who + "committer " + who + "\nm\n";
+  }
+
+  Repository() {
+    name.fill(7);
+    blob1 = add(ObjectType::blob, "one\n");
+    blob2 = add(ObjectType::blob, "two\n");
+    blob3 = add(ObjectType::blob, "three\n");
+    t1 = add(ObjectType::tree, entry("100644", "a", blob1));
+    t2 = add(ObjectType::tree, entry("100644", "a", blob1) + entry("100644", "b", blob2));
+    t3 = add(ObjectType::tree, entry("100644", "a", blob1) + entry("100644", "b", blob2) + entry("100644", "c", blob3));
+    c1 = add(ObjectType::commit, commit(t1, std::nullopt, 1700000100));
+    c2 = add(ObjectType::commit, commit(t2, c1, 1700000200));
+    c3 = add(ObjectType::commit, commit(t3, c2, 1700000300));
+    git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    for (const auto& [type, content] : objects)
+      writer.add_object(type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
+    writer.finish();
+    git::PackScanner scanner(sha1, {});
+    std::vector<git::PackEntry> entries;
+    scanner.feed(pack, entries);
+    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
+    index = git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{pack.size(), 1 << 24, {name}}));
+  }
+
+  Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
+  std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
+};
+
+struct Response {
+  std::vector<std::string> lines;  // every text line before the pack, "<delim>" and "<flush>" marked
+  std::vector<uint8_t> pack;
+  bool ended = false;  // the final flush after the pack
+};
+
+Response parse(const std::string& bytes) {
+  Response out;
+  protocol::PktLineReader reader;
+  reader.feed(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  bool in_pack = false;
+  while (auto packet = reader.next()) {
+    if (packet->kind == protocol::PacketKind::flush) {
+      if (in_pack) out.ended = true;
+      out.lines.push_back("<flush>");
+      continue;
+    }
+    if (packet->kind == protocol::PacketKind::delim) {
+      out.lines.push_back("<delim>");
+      continue;
+    }
+    if (in_pack) {
+      EXPECT_EQ(packet->payload[0], 1) << "band";
+      out.pack.insert(out.pack.end(), packet->payload.begin() + 1, packet->payload.end());
+      continue;
+    }
+    out.lines.emplace_back(packet->text());
+    if (packet->text() == "packfile") in_pack = true;
+  }
+  return out;
+}
+
+std::set<ObjectId> ids_in(const std::vector<uint8_t>& pack) {
+  git::PackScanner scanner(sha1, {});
+  std::vector<git::PackEntry> entries;
+  scanner.feed(pack, entries);
+  scanner.finish();
+  std::set<ObjectId> out;
+  for (const auto& object : git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
+  return out;
+}
+
+struct Run {
+  std::string bytes;
+  Response response;
+};
+
+Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}) {
+  Run out;
+  const auto parsed = protocol::parse_fetch(sha1, arguments);
+  const RefResolver resolve = [&](const std::string& ref) -> std::optional<ObjectId> {
+    const auto found = refs.find(ref);
+    if (found == refs.end()) return std::nullopt;
+    return found->second;
+  };
+  const auto locator = r.locator();
+  FetchCommand command(sha1, parsed, resolve, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); });
+  for (int round = 0; round < 10000 && !command.finished(); ++round) {
+    const auto ranges = command.requests();
+    if (ranges.empty()) break;
+    for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(r.pack).subspan(range.offset, range.length));
+  }
+  EXPECT_TRUE(command.finished());
+  out.response = parse(out.bytes);
+  return out;
+}
+
+TEST(FetchCommandTest, ACloneWithDoneGetsThePackAtOnce) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c3.hex(), "done", "ofs-delta"});
+  ASSERT_FALSE(run.response.lines.empty());
+  EXPECT_EQ(run.response.lines[0], "packfile");
+  EXPECT_TRUE(run.response.ended);
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+TEST(FetchCommandTest, ACommonHaveIsAcknowledgedReadyAndLeftOut) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c3.hex(), "have " + r.c2.hex()});
+  const std::vector<std::string> head(run.response.lines.begin(), run.response.lines.begin() + 5);
+  EXPECT_EQ(head, (std::vector<std::string>{"acknowledgments", "ACK " + r.c2.hex(), "ready", "<delim>", "packfile"}));
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+}
+
+TEST(FetchCommandTest, NothingInCommonIsANakAndTheClientGoesOn) {
+  Repository r;
+  const auto stranger = git::object_id(sha1, ObjectType::blob, std::vector<uint8_t>{'x'});
+  const auto run = fetch(r, {"want " + r.c3.hex(), "have " + stranger.hex()});
+  EXPECT_EQ(run.response.lines, (std::vector<std::string>{"acknowledgments", "NAK", "<flush>"}));
+  EXPECT_TRUE(run.response.pack.empty());
+}
+
+TEST(FetchCommandTest, WaitForDoneIsNeverReady) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c3.hex(), "have " + r.c2.hex(), "wait-for-done"});
+  EXPECT_EQ(run.response.lines, (std::vector<std::string>{"acknowledgments", "ACK " + r.c2.hex(), "<flush>"}));
+}
+
+TEST(FetchCommandTest, AShallowFetchSaysWhereTheClientIsNowShallow) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c3.hex(), "deepen 1", "done"});
+  const std::vector<std::string> head(run.response.lines.begin(), run.response.lines.begin() + 4);
+  EXPECT_EQ(head, (std::vector<std::string>{"shallow-info", "shallow " + r.c3.hex(), "<delim>", "packfile"}));
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob1, r.blob2, r.blob3}));
+}
+
+TEST(FetchCommandTest, AWantRefIsResolvedAndNamedBack) {
+  Repository r;
+  const auto run = fetch(r, {"want-ref refs/heads/main", "done"}, {{"refs/heads/main", r.c1}});
+  const std::vector<std::string> head(run.response.lines.begin(), run.response.lines.begin() + 4);
+  EXPECT_EQ(head, (std::vector<std::string>{"wanted-refs", r.c1.hex() + " refs/heads/main", "<delim>", "packfile"}));
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c1, r.t1, r.blob1}));
+}
+
+TEST(FetchCommandTest, WhatCannotBeAnsweredIsRefused) {
+  Repository r;
+  const auto locator = r.locator();
+  const RefResolver none = [](const std::string&) -> std::optional<ObjectId> { return std::nullopt; };
+  const auto sink = [](std::string_view) {};
+  // A want-ref that is not there.
+  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want-ref refs/heads/gone", "done"}), none, locator, r.packs(), sink), protocol::ProtocolError);
+  // A deepen-not that is not there.
+  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "deepen-not refs/tags/gone", "done"}), none, locator, r.packs(), sink),
+               protocol::ProtocolError);
+  // A want the repository does not hold.
+  const auto stranger = git::object_id(sha1, ObjectType::commit, std::vector<uint8_t>{'x'});
+  EXPECT_THROW(
+      {
+        FetchCommand command(sha1, protocol::parse_fetch(sha1, {"want " + stranger.hex(), "done"}), none, locator, r.packs(), sink);
+        for (int i = 0; i < 100 && !command.finished(); ++i) {
+          const auto ranges = command.requests();
+          if (ranges.empty()) break;
+          for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(r.pack).subspan(range.offset, range.length));
+        }
+      },
+      WalkError);
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo
