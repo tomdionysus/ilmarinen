@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-12-01: reading objects from stored packs (on `feature/repo-store`)
+
+- `repo/object_reader.h`: `PackLayouts` (an entry's length and id at an
+  offset, from a pack's own index) and `ObjectReader` (an object's type,
+  size and content by id, sans-IO over byte ranges of stored packs: each
+  link of a chain read as one range, ofs- and ref-deltas followed across
+  packs within max_delta_depth and applied back up, the result checked
+  against the index's size; a blob's type and size from the index alone;
+  several objects at once, a range two need asked once, entries read lately
+  kept within `cache_bytes`). Its errors are `StoredPackError`.
+- `FetchPack` now rebuilds through it and finds entries through
+  `PackLayouts`, so neither is written twice; `FetchPackError` derives
+  from `StoredPackError`. The two-pack fixture moved to
+  `test/fixtures/stored_packs.h`.
+- The whole fetch is now sans-IO over one request, a byte range of a
+  stored pack: the walk is answered by the reader, the pack by itself.
+
+Tests first, seen failing against a stub (all 6); the first implementation
+asked again for an entry a chain had already read, which the cache fixed.
+Gate on the branch: release 257 passed and 1 skipped of 258, check clean.
+
 ## 2026-12-01: the pack a fetch sends (on `feature/repo-store`)
 
 - `repo/fetch_pack.h`: `FetchPack`, from the walk's list and the stored
