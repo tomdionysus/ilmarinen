@@ -2,6 +2,9 @@
 .env
 /node_modules/
 
+# @lugh/admin-ui, fetched at its tag by tools/fetch-admin-ui.sh
+/vendor/
+
 # React Router
 /.react-router/
 
