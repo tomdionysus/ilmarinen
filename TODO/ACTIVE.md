@@ -170,10 +170,18 @@ Sessions map onto steps. The specification is
   that syncs and runs a step.
 - A piece's tests are written first from git's documents or the design and
   seen failing against a stub, then made to pass.
-- A step's gate is `tools/ci.sh check`, `release`, `clang` and, for
-  anything that parses, `fuzz`, and hosted CI's x86-64 jobs after the
-  push (the nodes are all arm64); the counts go in `COMPLETED.md`. `asan`,
-  `tsan` and `coverage` at a release.
+- Gates (Tom, 2026-12-01, `CLAUDE-STYLE-2026.md`, "Tests"): a branch,
+  a step and a patch release get `tools/ci.sh check` and `release` (the
+  build and the suite) on the cluster; hosted CI runs the sanitizers and
+  the x86-64 jobs (the nodes are all arm64), unwatched, its result read
+  when it ends. The full local matrix (`clang`, `asan`, `tsan`, `fuzz`,
+  `coverage`, the package) runs once, for a minor release (x.y.0); a
+  finding it makes is checked by the one configuration that found it. The
+  counts go in `COMPLETED.md`.
+- Pins move to a new Dannan, Dagda or Lugh only at a minor release of
+  theirs, or for a fix Ilmarinen needs.
+- Long jobs run in the background with one wake-up; no tailing, polling
+  or watching CI; the claim is released the moment its step ends.
 - `tools/ci.sh check` reads `git ls-files`: stage new files before it.
 - Other projects' sessions are asked, never edited: Dannan, Dagda and Lugh
   each have Ilmarinen in their plans.
