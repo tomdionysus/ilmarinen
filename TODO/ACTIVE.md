@@ -44,7 +44,7 @@ that is not.
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | after 5 and 6 | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | after 8 | Dannan 0.13.0 (its HTTP server is on Dannan's develop, 74ce991) |
-| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway | after 9 | Dannan 0.13.0 |
+| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | after 9 | Dannan 0.13.0 |
 | 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | beside 9 | |
 | 12 | The first cluster: install on the three nodes, HAProxy, the gates with the real `git` (clone, push, fetch from another node, a node down, a split), then 0.1.0 with its full matrix once | last | Tom's answers on hostnames, ports and TLS keys, asked in one round before any live node is touched; every HAProxy or sshd change remote-safe (an armed revert, a proven fresh login) |
 
@@ -125,7 +125,8 @@ design document has the detail and the reasons.
   API before the git protocol"): a working cluster first, above.
 - **The first cluster's accounts** (Tom, 2026-12-01): made through a
   minimal REST API (users, tokens, repositories) with an administrator
-  token from `ilmarinend init`, not a command on a node.
+  token from `ilmarinend init`, not a command on a node; the API describes
+  itself at `/api/v1/openapi.json` from the start.
 - **Fetch negotiation** (Tom, 2026-12-01: "Git checks more carefully
   first - and so should you"): "ready" only as git's ok_to_give_up says.
 
