@@ -28,6 +28,12 @@
 // listed whatever the filter, as git lists provided objects. A gitlink
 // (a submodule's commit) is not followed.
 //
+// A shallow fetch (Deepen) settles its new history first, as upload-pack
+// does before its walk: the commits at the depth, or at the border of what
+// deepen-since and deepen-not keep, become shallow, and the client's shallow
+// commits passed on the way are unshallowed, their parents sent. Every
+// shallow commit's parents are cut from the walk.
+//
 // The walk reads nothing itself: it is sans-IO, so it waits on nothing and
 // is tested without a store. Its caller asks `requests()` which objects to
 // look up, looks them up however it reads (the multi-pack index, then the
@@ -70,6 +76,27 @@ struct Listed {
   friend bool operator==(const Listed&, const Listed&) = default;
 };
 
+// A shallow fetch (gitprotocol-v2, "fetch"; git's upload-pack.c, deepen and
+// deepen_by_rev_list; shallow.c). At most one of `depth` and since/not, as
+// the parser holds.
+struct Deepen {
+  // The client's shallow commits ("shallow"): their parents are cut from
+  // the walk unless the fetch deepens past them.
+  std::vector<git::ObjectId> shallows;
+  // "deepen": the wanted commits are depth 1; commits at `depth` are the
+  // new shallow ones. protocol::infinite_depth unshallows every client
+  // shallow commit and cuts nothing.
+  std::optional<uint32_t> depth;
+  // "deepen-relative": `depth` counted from the client's shallow commits.
+  bool relative = false;
+  // "deepen-since": commits older than this (committer seconds) are cut.
+  std::optional<int64_t> since;
+  // "deepen-not", its refs resolved by the caller: what they reach is cut.
+  std::vector<git::ObjectId> not_tips;
+
+  bool deepens() const noexcept { return depth || since || !not_tips.empty(); }
+};
+
 struct WalkLimits {
   // Objects the walk may know of, listed or not: its memory's bound.
   size_t max_objects = size_t{1} << 24;
@@ -79,7 +106,7 @@ class Walk {
  public:
   // Throws WalkError for an id of another format than `format`.
   Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter = {},
-       WalkLimits limits = {});
+       WalkLimits limits = {}, Deepen deepen = {});
   ~Walk();
   Walk(const Walk&) = delete;
   Walk& operator=(const Walk&) = delete;
@@ -100,6 +127,11 @@ class Walk {
   // The haves the repository holds, in the order given: what a negotiation
   // acknowledges.
   const std::vector<git::ObjectId>& common() const noexcept;
+  // A shallow fetch's answer (its "shallow-info" section), once finished:
+  // the commits the client is now shallow at that it was not, and the
+  // client's shallow commits it is no longer shallow at.
+  const std::vector<git::ObjectId>& shallow() const noexcept;
+  const std::vector<git::ObjectId>& unshallow() const noexcept;
 
  private:
   struct State;

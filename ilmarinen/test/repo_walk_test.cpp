@@ -426,5 +426,176 @@ TEST(WalkFilterTest, CombineListsWhatEveryFilterAllows) {
   EXPECT_EQ(ids_of(walk.listed()), (std::set<ObjectId>{line.c1, line.c2, line.c3, line.t1, line.t2, line.t3, line.d1, line.d2, line.a1}));
 }
 
+// Shallow fetches, as git's upload-pack answers them (upload-pack.c, deepen,
+// deepen_by_rev_list, send_shallow and send_unshallow; shallow.c,
+// get_shallow_commits and get_shallow_commits_by_rev_list): wanted commits
+// are depth 1, commits at the depth become shallow, a client's shallow
+// commit passed on the way is unshallowed and its parents sent.
+//
+//   c1 <- c2 <- c3 <- c4 <- c5, each with its own file, a minute apart.
+struct History {
+  Store store;
+  std::vector<ObjectId> c;  // c[1] to c[5]; c[0] unused
+  std::vector<ObjectId> t;
+
+  History() : c(6, ObjectId::null(ObjectFormat::sha1)), t(6, ObjectId::null(ObjectFormat::sha1)) {
+    std::vector<Entry> entries;
+    for (int i = 1; i <= 5; ++i) {
+      entries.push_back({"100644", "f" + std::to_string(i), store.blob("file " + std::to_string(i))});
+      t[i] = store.tree(entries);
+      c[i] = store.commit(t[i], i == 1 ? std::vector<ObjectId>{} : std::vector<ObjectId>{c[i - 1]}, date(i));
+    }
+  }
+  static int64_t date(int i) { return 1700000000 + 60 * i; }
+};
+
+std::set<ObjectId> commits_of(const std::vector<Listed>& listed) {
+  std::set<ObjectId> out;
+  for (const auto& item : listed)
+    if (item.type == ObjectType::commit) out.insert(item.id);
+  return out;
+}
+
+Deepen depth(uint32_t n, std::vector<ObjectId> shallows = {}) {
+  Deepen d;
+  d.depth = n;
+  d.shallows = std::move(shallows);
+  return d;
+}
+
+TEST(WalkShallowTest, DepthOneSendsTheWantedCommitAloneAndMakesItShallow) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, depth(1));
+  h.store.run(walk);
+  ASSERT_TRUE(walk.finished());
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5]}));
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[5]});
+  EXPECT_TRUE(walk.unshallow().empty());
+  // Its whole tree goes: five files.
+  EXPECT_EQ(walk.listed().size(), 1u + 1u + 5u);
+}
+
+TEST(WalkShallowTest, DepthTwoMakesTheSecondCommitShallow) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, depth(2));
+  h.store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5], h.c[4]}));
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[4]});
+}
+
+TEST(WalkShallowTest, ADepthPastTheHistoryMakesNothingShallow) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, depth(9));
+  h.store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()).size(), 5u);
+  EXPECT_TRUE(walk.shallow().empty());
+}
+
+TEST(WalkShallowTest, ADepthIsCountedAlongTheShortestPath) {
+  // m's parents are a and b; a's parent is b. At depth 2 both a and b are shallow, b once.
+  Store store;
+  const ObjectId tree = store.tree({{"100644", "f", store.blob("f")}});
+  const ObjectId root = store.commit(tree, {}, 1700000000);
+  const ObjectId b = store.commit(tree, {root}, 1700000100);
+  const ObjectId a = store.commit(tree, {b}, 1700000200);
+  const ObjectId m = store.commit(tree, {a, b}, 1700000300);
+  Walk walk(ObjectFormat::sha1, {m}, {}, {}, {}, depth(2));
+  store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{m, a, b}));
+  EXPECT_EQ(std::set<ObjectId>(walk.shallow().begin(), walk.shallow().end()), (std::set<ObjectId>{a, b}));
+  EXPECT_EQ(walk.shallow().size(), 2u);
+}
+
+TEST(WalkShallowTest, DeepeningPastAClientShallowCommitUnshallowsIt) {
+  // The client cloned at depth 2: it has c5 and c4, shallow at c4.
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {h.c[5]}, {}, {}, depth(4, {h.c[4]}));
+  h.store.run(walk);
+  ASSERT_TRUE(walk.finished());
+  EXPECT_EQ(walk.unshallow(), std::vector<ObjectId>{h.c[4]});
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[2]});
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[3], h.c[2]}));
+}
+
+TEST(WalkShallowTest, AClientShallowCommitAtTheDepthStaysShallowUnannounced) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {h.c[5]}, {}, {}, depth(2, {h.c[4]}));
+  h.store.run(walk);
+  EXPECT_TRUE(walk.shallow().empty());
+  EXPECT_TRUE(walk.unshallow().empty());
+  EXPECT_TRUE(walk.listed().empty());
+}
+
+TEST(WalkShallowTest, DeepenRelativeCountsFromTheClientsShallowCommits) {
+  History h;
+  Deepen d = depth(1, {h.c[4]});
+  d.relative = true;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {h.c[5]}, {}, {}, d);
+  h.store.run(walk);
+  EXPECT_EQ(walk.unshallow(), std::vector<ObjectId>{h.c[4]});
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[3]});
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[3]}));
+}
+
+TEST(WalkShallowTest, InfiniteDepthUnshallowsEverything) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {h.c[5]}, {}, {}, depth(protocol::infinite_depth, {h.c[4]}));
+  h.store.run(walk);
+  EXPECT_EQ(walk.unshallow(), std::vector<ObjectId>{h.c[4]});
+  EXPECT_TRUE(walk.shallow().empty());
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[3], h.c[2], h.c[1]}));
+}
+
+TEST(WalkShallowTest, DeepenSinceCutsOlderCommits) {
+  History h;
+  Deepen d;
+  d.since = History::date(3);
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, d);
+  h.store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5], h.c[4], h.c[3]}));
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[3]});
+}
+
+TEST(WalkShallowTest, DeepenNotCutsWhatItsTipsReach) {
+  History h;
+  Deepen d;
+  d.not_tips = {h.c[2]};
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, d);
+  h.store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5], h.c[4], h.c[3]}));
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[3]});
+}
+
+TEST(WalkShallowTest, DeepenSinceSelectingNothingIsRefused) {
+  History h;
+  Deepen d;
+  d.since = History::date(9);
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, d);
+  EXPECT_THROW(h.store.run(walk), WalkError);
+}
+
+TEST(WalkShallowTest, AClientShallowCommitCutsTheWalkWithoutADeepen) {
+  History h;
+  Deepen d;
+  d.shallows = {h.c[4]};
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, d);
+  h.store.run(walk);
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5], h.c[4]}));
+  EXPECT_TRUE(walk.shallow().empty());
+  EXPECT_TRUE(walk.unshallow().empty());
+}
+
+TEST(WalkShallowTest, AClientShallowCommitNotHereIsIgnoredAndOneNotACommitRefused) {
+  History h;
+  Store other;
+  const ObjectId stranger = other.commit(other.tree({}), {}, 1700000000);
+  Walk ignored(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, depth(1, {stranger}));
+  h.store.run(ignored);
+  EXPECT_EQ(ignored.shallow(), std::vector<ObjectId>{h.c[5]});
+  EXPECT_TRUE(ignored.unshallow().empty());
+  Walk refused(ObjectFormat::sha1, {h.c[5]}, {}, {}, {}, depth(1, {h.t[1]}));
+  EXPECT_THROW(h.store.run(refused), WalkError);
+}
+
 }  // namespace
 }  // namespace ilmarinen::repo
