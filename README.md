@@ -54,9 +54,11 @@ where from); `-DILMARINEN_SYSTEM_DEPENDENCIES=ON` uses the installed packages
 instead and adds the install rules. `tools/ci.sh <step>` runs each CI step,
 sanitizers included.
 
-The admin frontend needs Node.js 20 or later:
+The admin frontend needs Node.js 20 or later, and Lugh's `@lugh/admin-ui`,
+fetched at its pinned tag (from `../lugh` when there is one):
 
 ```sh
+tools/fetch-admin-ui.sh
 cd admin
 npm ci
 npm run build
