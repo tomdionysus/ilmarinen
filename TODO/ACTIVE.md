@@ -151,6 +151,10 @@ What the stack said it can carry, recorded as given:
 - Pins move to a new Dannan, Dagda or Lugh only at a minor release of
   theirs, or for a fix Ilmarinen needs; a feature branch may build against
   a sibling's branch, never `develop`.
+- No test, case or suite is run more than ten times (Tom, 2026-12-01): a
+  suspected flake is found by reading the code and making its cause
+  deterministic (injected time, explicit order, a forced interleaving),
+  never by repeating runs.
 - Long jobs run in the background with one wake-up; no tailing, polling or
   watching CI; the claim is released the moment its step ends.
 - `tools/ci.sh check` reads `git ls-files`: stage new files before it.
