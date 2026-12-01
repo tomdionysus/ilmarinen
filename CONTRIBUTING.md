@@ -98,9 +98,12 @@ the current behaviour. A test is never deleted.
 ## The admin frontend
 
 `admin/` is `ilmarinen-admin`, a React single-page app over `ilmarinend`'s
-REST API, built with React Router and Vite as Lugh's dashboard is:
+REST API, built with React Router and Vite as Lugh's dashboard is, on
+Lugh's `@lugh/admin-ui` (its styles, layout and API client), fetched at
+Lugh's pinned tag into `admin/vendor/` by `tools/fetch-admin-ui.sh`:
 
 ```
+tools/fetch-admin-ui.sh
 cd admin
 npm ci
 npm run typecheck

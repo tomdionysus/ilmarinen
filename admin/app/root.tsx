@@ -1,6 +1,10 @@
 import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 
 import type { Route } from "./+types/root";
+// The stack's admin styles, once, at the root (@lugh/admin-ui).
+import "@fontsource-variable/roboto/wght.css";
+import "@lugh/admin-ui/styles/reset.css";
+import "@lugh/admin-ui/styles/admin.css";
 
 export function meta() {
 	return [{ title: "Ilmarinen" }];
