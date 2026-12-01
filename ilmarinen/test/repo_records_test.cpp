@@ -11,7 +11,8 @@
 // candidates in the cluster's order; deleted on one side and moved on the
 // other is conflicted with the deletion a member; a push whose old value is
 // a candidate resolves the ref; packs added apart are both kept and a
-// removal is kept. The merge reads only the two sides, and is commutative,
+// removal is kept; a repack's multi-pack index supersedes the one it saw,
+// and two made apart both stand. The merge reads only the two sides, and is commutative,
 // associative and idempotent, so every node folding a pair mints one state.
 // Entries are versioned from 1, canonical, and bounded.
 
@@ -139,6 +140,26 @@ TEST(RepoRecords, PacksAddedApartAreBothKeptAndARemovalIsKept) {
   EXPECT_TRUE(present(merge(removed, readded)));
 }
 
+TEST(RepoRecords, TheMultiPackIndexIsARegisterOfItsId) {
+  PackId first{};
+  first.bytes.fill(0x31);
+  PackId second{};
+  second.bytes.fill(0x32);
+  PackId third{};
+  third.bytes.fill(0x33);
+  const auto written = write<PackId>(std::nullopt, first, {author(1), 1}, 100);
+  // A repack's index supersedes the one it saw.
+  const auto rewritten = write<PackId>(written, second, {author(2), 1}, 200);
+  EXPECT_EQ(values(merge(written, rewritten)), std::vector<PackId>{second});
+  // Two repacks apart both stand, the newer first; either serves a lookup,
+  // the packs it does not name searched after it.
+  const auto apart = write<PackId>(written, third, {author(3), 1}, 150);
+  EXPECT_EQ(values(merge(rewritten, apart)), (std::vector<PackId>{second, third}));
+  EXPECT_EQ(values(merge(apart, rewritten)), (std::vector<PackId>{second, third}));
+  // It is never dropped.
+  EXPECT_FALSE(lapsed(Entry{written}, deletion_window_ns * 2));
+}
+
 TEST(RepoRecords, TheMergeIsCommutativeAssociativeAndIdempotent) {
   // Three nodes write one ref, each on what it has folded so far, folding
   // in a random order; every order of folding the three reaches one slot.
@@ -181,7 +202,10 @@ TEST(RepoRecords, ASlotHoldingOnlyARemovalLapsesAfterTheWindow) {
 
 TEST(RepoRecords, EveryEntryRoundTrips) {
   const auto conflicted_ref = merge(write<RefValue>(base(), commit(2), {author(2), 1}, 300), write<RefValue>(base(), std::nullopt, {author(3), 1}, 200));
-  for (const auto& entry : {a_meta(), Entry{base()}, Entry{conflicted_ref}, Entry{write<PackValue>(std::nullopt, true, {author(1), 1}, -4)}}) {
+  PackId midx{};
+  midx.bytes.fill(0x5a);
+  for (const auto& entry : {a_meta(), Entry{base()}, Entry{conflicted_ref}, Entry{write<PackValue>(std::nullopt, true, {author(1), 1}, -4)},
+                            Entry{write<PackId>(std::nullopt, midx, {author(2), 9}, 77)}}) {
     const auto bytes = encode(entry);
     EXPECT_EQ(decode_entry(bytes), entry);
     EXPECT_EQ(encode(decode_entry(bytes)), bytes);
@@ -253,6 +277,7 @@ TEST(RepoRecords, KeysNameTheRepositoryById) {
   for (int i = 0; i < 32; ++i) pack_hex += "01";
   EXPECT_EQ(pack_prefix(repo), hex + "/pack/");
   EXPECT_EQ(pack_key(repo, pack), hex + "/pack/" + pack_hex);
+  EXPECT_EQ(midx_key(repo), hex + "/midx");
   EXPECT_THROW((void)ref_key(repo, "HEAD"), std::invalid_argument);
   EXPECT_THROW((void)ref_key(repo, "refs/heads/" + std::string(ref_name_max, 'a')), std::invalid_argument);
 }

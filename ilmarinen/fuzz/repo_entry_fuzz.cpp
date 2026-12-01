@@ -40,12 +40,15 @@ const dannan::fuzz::Registration registration("repo_entry", check, [] {
   raw.fill(7);
   const auto id = *ilmarinen::git::ObjectId::from_raw(ilmarinen::git::ObjectFormat::sha1, raw);
   const auto ref = write<RefValue>(std::nullopt, id, {one, 1}, 10);
+  PackId midx{};
+  midx.bytes.fill(9);
   const auto conflicted_ref = merge(write<RefValue>(ref, std::nullopt, {two, 1}, 20), write<RefValue>(ref, id, {one, 2}, 30));
   return std::vector<std::vector<uint8_t>>{
       encode(Entry{write<Meta>(std::nullopt, {ilmarinen::git::ObjectFormat::sha256, "refs/heads/main"}, {one, 1}, 5)}),
       encode(Entry{ref}),
       encode(Entry{conflicted_ref}),
       encode(Entry{write<PackValue>(std::nullopt, true, {two, 3}, -1)}),
+      encode(Entry{merge(write<PackId>(std::nullopt, PackId{}, {one, 4}, 8), write<PackId>(std::nullopt, midx, {two, 4}, 9))}),
   };
 });
 

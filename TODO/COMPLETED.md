@@ -2,6 +2,38 @@
 
 The record, newest first.
 
+## 2026-12-01: the index's types and sizes, the multi-pack index's packs
+
+Design 4.1 asked for each object's type and size in the index; version 1
+held neither, and the multi-pack index's pack numbers named nothing it
+carried. Nothing was stored in it yet, so version 1 changed in place.
+
+- `git/pack_index.h`: every entry carries the object's type and size (the
+  object's, not its delta's). A kind byte tells a pack's index (one pack)
+  from the multi-pack index, which lists the packs it covers by their
+  index objects' 32-byte ids, numbered by that list, none twice.
+- `repo/records.h`: `<repo>/midx`, a register of the multi-pack index's id,
+  kept apart from the meta so a repack never conflicts with a change of
+  HEAD. Two made apart both stand, and either serves.
+- `repo/shard.h`: `SetMultiPackIndex`, claiming the index as CONTROL, so a
+  repack is one atomic commit: add the new pack, name the index, withdraw
+  the old packs.
+- Design 4.1 and 4.2 say so; design 11 records Lugh's ES256-only ID tokens
+  and its coming `offline_access` rule for the sign-on plugin.
+
+Tests were written first and seen failing against stubs: 9 of the 11 new
+or changed tests failed, and the fuzz smoke failed with them. The two that
+passed check an empty index and an id of the other format.
+
+Gate (corvus-venus, new to the board, 2 cores): `release` 177 passed and 1
+skipped of 178 (`DirectoryTest.MembersAreListedInPages`, waiting on
+Dagda's list clock); `clang` the same; `check` clean; `fuzz` 60 s a target,
+no findings (delta 344,024 runs, directory_record 54,775, gitmodules
+359,439, object 531,116, pack 543,362, pack_index 767,909, pkt_line
+358,583, push_request 752,769, repo_entry 406,715, v2_request 794,031). Two
+of GCC 14's bounds warnings on a test's in-place copy were met by building
+the bytes by splicing instead.
+
 ## 2026-11-30: the repository shard spaces' entries and owner
 
 - `repo/records.h`: a repository as keys of its shard's tree,

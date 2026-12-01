@@ -420,7 +420,7 @@ class ShardMutation final : public dagda::heads::Mutation {
   Bytes delta() const override { return encode_delta_bytes(_delta); }
 
   // A pack added names its index, CONTROL, and its extents, DATA a node
-  // present must hold.
+  // present must hold; a multi-pack index named is CONTROL too.
   dagda::heads::Introduced introduced(const dagda::heads::MutationContext& context) const override {
     (void)context;
     dagda::heads::Introduced out;
@@ -429,6 +429,7 @@ class ShardMutation final : public dagda::heads::Mutation {
       out.data.insert(out.data.end(), pack->extents.begin(), pack->extents.end());
       out.brought.insert(out.brought.end(), pack->extents.begin(), pack->extents.end());
     }
+    out.control.insert(out.control.end(), _indexes.begin(), _indexes.end());
     return out;
   }
 
@@ -492,6 +493,13 @@ class ShardMutation final : public dagda::heads::Mutation {
     return Outcome::done;
   }
 
+  Outcome apply_op(const SetMultiPackIndex& op, const dagda::heads::MutationContext& context) {
+    if (!meta(op.repo, context)) return Outcome::missing;
+    put<PackId>(midx_key(op.repo), op.index, context);
+    _indexes.push_back(op.index);
+    return Outcome::done;
+  }
+
   const ShardHead _parent;
   std::shared_ptr<ShardHead> _next;
   const std::shared_ptr<const ShardTree> _tree;
@@ -502,6 +510,7 @@ class ShardMutation final : public dagda::heads::Mutation {
   int64_t _now_ns = 0;
   std::map<std::string, std::optional<Entry>> _parents;
   std::vector<const AddPack*> _added;
+  std::vector<PackId> _indexes;
   ShardDelta _delta;
 };
 
