@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-01: upload-pack's fetch command (on `feature/repo-store`)
+
+- `repo/fetch_command.h`: `FetchCommand`, the v2 `fetch` command over a
+  stored repository: want-ref and deepen-not resolved by the caller's refs
+  (an unknown one refused); the haves the repository holds acknowledged;
+  while negotiating, "ready" and the pack on the first common object, or
+  the acknowledgments and a flush (always under wait-for-done); then the
+  sections the request calls for (acknowledgments, shallow-info,
+  wanted-refs), "packfile", the pack on side-band 1 in full packets, and a
+  flush. The walk is answered by an ObjectReader, the pack by FetchPack:
+  all of it sans-IO over byte ranges of stored packs.
+- "ready" on the first common object simplifies git's ok_to_give_up: never
+  short of what the client lacks, possibly more than a longer negotiation
+  would send. Not yet: include-tag.
+
+Tests first, seen failing against a stub (the stub run also crashed in
+the test's own parsing of an empty response). Gate on the branch: release
+264 passed and 1 skipped of 265, check clean.
+
 ## 2026-12-01: reading objects from stored packs (on `feature/repo-store`)
 
 - `repo/object_reader.h`: `PackLayouts` (an entry's length and id at an

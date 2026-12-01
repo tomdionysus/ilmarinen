@@ -24,6 +24,7 @@ add_library(ilmarinen STATIC
   protocol/receive_pack.cpp
   protocol/response.cpp
   protocol/v2.cpp
+  repo/fetch_command.cpp
   repo/fetch_pack.cpp
   repo/locator.cpp
   repo/object_reader.cpp
