@@ -1,0 +1,109 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// The objects a fetch sends (design, section 4.5: "walking from the wanted
+// ids, excluding what the client has"), found as git's `rev-list --objects
+// <wants> --not <haves>` finds them for upload-pack (git's revision.c,
+// limit_list; list-objects.c, mark_edges_uninteresting and the traversal).
+//
+// Commits are walked newest first by committer date. A have and every
+// commit below it are uninteresting; the walk ends once every commit left
+// to walk is uninteresting, a few commits past it as git does. The trees of
+// the uninteresting parents of the commits sent (the edges) are uninteresting
+// too, with all they hold, so an unchanged file is not sent again. Then the
+// trees of the commits sent are walked, level by level, and every object not
+// uninteresting and not yet listed is listed once, as the filter allows.
+// Sending something the client already has is harmless; leaving out
+// something it lacks is not, so every inexactness of the walk errs on the
+// side of sending.
+//
+// The filter is partial clone's (git-rev-list(1), "--filter"): an object is
+// listed only if every filter of a combine allows it. A wanted object is
+// listed whatever the filter, as git lists provided objects. A gitlink
+// (a submodule's commit) is not followed.
+//
+// The walk reads nothing itself: it is sans-IO, so it waits on nothing and
+// is tested without a store. Its caller asks `requests()` which objects to
+// look up, looks them up however it reads (the multi-pack index, then the
+// packs' bytes in Dagda), and answers each with `supply()`; the walk is
+// finished when it asks for nothing more. One thread at a time.
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+
+#include "ilmarinen/git/object.h"
+#include "ilmarinen/git/object_id.h"
+#include "ilmarinen/protocol/v2.h"
+
+namespace ilmarinen::repo {
+
+// A fetch the walk cannot answer: a wanted object, or one a wanted object
+// reaches, that the repository lacks or that is not what its referrer says,
+// or a walk past its bound. The message names the id, never the content.
+class WalkError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+// One object as the store has it. `content` is a commit's, tree's or tag's
+// content; a blob's is never asked for, so it may be left empty.
+struct Looked {
+  git::ObjectType type;
+  uint64_t size = 0;
+  std::vector<uint8_t> content;
+};
+
+// One object to send.
+struct Listed {
+  git::ObjectId id;
+  git::ObjectType type;
+  friend bool operator==(const Listed&, const Listed&) = default;
+};
+
+struct WalkLimits {
+  // Objects the walk may know of, listed or not: its memory's bound.
+  size_t max_objects = size_t{1} << 24;
+};
+
+class Walk {
+ public:
+  // Throws WalkError for an id of another format than `format`.
+  Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter = {},
+       WalkLimits limits = {});
+  ~Walk();
+  Walk(const Walk&) = delete;
+  Walk& operator=(const Walk&) = delete;
+
+  // The objects to look up next, each asked for once in the walk; empty
+  // once the walk is finished, or while answers it asked for are owed.
+  std::vector<git::ObjectId> requests();
+  // The answer for an object asked for: what the store holds, or nothing
+  // when it holds no such object. Throws WalkError as the class says, and
+  // std::logic_error for an id not asked for or answered twice.
+  void supply(const git::ObjectId& id, std::optional<Looked> looked);
+
+  // Whether nothing more is asked for nor owed.
+  bool finished() const noexcept;
+  // The objects to send: commits newest first, then tags, trees and blobs
+  // level by level. Complete once finished.
+  const std::vector<Listed>& listed() const noexcept;
+  // The haves the repository holds, in the order given: what a negotiation
+  // acknowledges.
+  const std::vector<git::ObjectId>& common() const noexcept;
+
+ private:
+  struct State;
+  std::unique_ptr<State> _state;
+};
+
+}  // namespace ilmarinen::repo

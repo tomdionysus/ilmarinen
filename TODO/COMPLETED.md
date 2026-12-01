@@ -2,6 +2,38 @@
 
 The record, newest first.
 
+## 2026-12-01: the fetch's object walk (on `feature/repo-store`)
+
+- `repo/walk.h`: `Walk`, the objects a fetch sends for its wants and
+  haves, as `git rev-list --objects <wants> --not <haves>` lists them for
+  upload-pack: commits newest first by committer date with git's
+  limit_list and its slop, uninteresting marks carried down through
+  commits already read, the trees of the sent commits' uninteresting
+  parents marked with all they hold (mark_edges_uninteresting), then the
+  sent commits' trees walked level by level, each object listed once.
+  Tags are peeled; a wanted tree or blob is walked from; a gitlink is not
+  followed; the haves the repository holds are its `common()`. Partial
+  clone's filters (blob:none, blob:limit, tree:<depth> counted where a tree
+  is shallowest, object:type, combine) leave out what they omit; a wanted
+  object is listed whatever the filter, as git lists provided objects.
+- It is sans-IO: the caller looks up what `requests()` names and answers
+  with `supply()`, so it waits on nothing and is tested over an in-memory
+  store. Every object is looked up once; a blob's content never.
+- Missing or mistyped objects a want reaches, and a walk past its object
+  bound, are refused (`WalkError`); the uninteresting side is lenient, as
+  git's is.
+
+Tests were written first and seen failing against a stub (26 of 28; the
+two that passed expect nothing listed or no lookup repeated). Gate on
+`feature/repo-store`: release and clang 219 passed and 1 skipped of 220,
+check clean. Not a parser of outside bytes (it reads stored objects through
+the fuzzed parsers), so no new fuzz target.
+
+Lugh recut 0.7.0 and moved its tag (2dfffc1, 2026-12-01).
+`tools/fetch-admin-ui.sh` now pins the tag's commit and refuses a moved
+tag (aad6325, on `develop`); the recut's `lugh/ui` is byte-identical, the
+admin step passes. Lugh's maintainer agreed later fixes ship as new tags.
+
 ## 2026-12-01: the repack's choice and the multi-pack index's build
 
 - `repo/repack.h`: `geometric_roll_up`, which packs a repack rolls into

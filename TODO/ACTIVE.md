@@ -62,8 +62,12 @@ until its 0.13.0 tag, which then replaces it.
    `feature/repo-store` (62142b8), built against Dagda's
    `feature/audit-bugs`; gated there (release and clang 191 passed and 1
    skipped of 192, check clean). When Dagda tags 0.5.1: pin the tag on
-   that branch, require contract version 4, gate again, merge. The object
-   walk a fetch needs is written against that contract, not before it. A
+   that branch, require contract version 4, gate again, merge. The fetch's
+   object walk (`repo/walk.h`, sans-IO) is on the same branch; what is
+   left of the fetch is the object lookup across the packs (the multi-pack
+   index, then a pack's bytes from Dagda) that answers it, the pack built
+   from its list with stored deltas reused, and shallow fetches (deepen),
+   written against that contract. A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
    makes it, before the cluster serves.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP

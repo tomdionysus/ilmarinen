@@ -1,0 +1,528 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/walk.h"
+
+#include <cstring>
+#include <limits>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+
+#include "ilmarinen/git/commit.h"
+#include "ilmarinen/git/tree.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using git::ObjectId;
+using git::ObjectType;
+
+// git's SLOP (revision.c): commits walked past the point where every commit
+// left is uninteresting, for the ones a skewed clock hides.
+constexpr int slop_commits = 5;
+
+struct IdHash {
+  size_t operator()(const ObjectId& id) const noexcept {
+    uint64_t h;
+    std::memcpy(&h, id.raw().data(), sizeof h);
+    return static_cast<size_t>(h);
+  }
+};
+
+// A committer line's seconds, as git's parse_commit_date reads them: the
+// digits after the first '>', zero when there are none or too many.
+int64_t commit_date(const git::Commit& commit) {
+  if (!commit.committer) return 0;
+  const std::string_view line = commit.committer->line;
+  size_t at = line.find('>');
+  if (at == std::string_view::npos) return 0;
+  ++at;
+  while (at < line.size() && line[at] == ' ') ++at;
+  int64_t seconds = 0;
+  bool any = false;
+  for (; at < line.size() && line[at] >= '0' && line[at] <= '9'; ++at) {
+    const int digit = line[at] - '0';
+    if (seconds > (std::numeric_limits<int64_t>::max() - digit) / 10) return 0;
+    seconds = seconds * 10 + digit;
+    any = true;
+  }
+  return any ? seconds : 0;
+}
+
+}  // namespace
+
+struct Walk::State {
+  enum class Load : uint8_t { none, asked, loaded, missing };
+  enum class Phase : uint8_t { tips, commits, edges, traverse, done };
+
+  struct Node {
+    Load load = Load::none;
+    ObjectType type = ObjectType::blob;
+    uint64_t size = 0;
+    bool want = false;
+    bool have = false;
+    bool common = false;
+    bool uninteresting = false;
+    bool queued = false;
+    bool seen = false;
+    // A tree marked uninteresting with its contents (edges).
+    bool marked = false;
+    // A commit's or tag's content that would not parse.
+    bool malformed = false;
+    // A commit: its tree, parents and date. A tag: `tree` is its target.
+    ObjectId tree = ObjectId::null(git::ObjectFormat::sha1);
+    std::vector<ObjectId> parents;
+    int64_t date = 0;
+    // A tree's content, until it is expanded.
+    std::vector<uint8_t> content;
+  };
+
+  // A commit in the walk's queue: newest first, then first queued.
+  struct Queued {
+    int64_t date;
+    uint64_t order;
+    ObjectId id;
+    bool operator<(const Queued& other) const noexcept {
+      if (date != other.date) return date > other.date;
+      return order < other.order;
+    }
+  };
+
+  struct Item {
+    ObjectId id;
+    ObjectType expected;
+    uint64_t depth;
+    bool provided;
+    bool list = false;
+    bool expand = false;
+  };
+
+  git::ObjectFormat format;
+  WalkLimits limits;
+  Phase phase = Phase::tips;
+  std::unordered_map<ObjectId, Node, IdHash> nodes;
+  std::vector<ObjectId> asked;
+  size_t owed = 0;
+
+  // The filter, folded: what every filter of a combine allows.
+  bool blob_none = false;
+  std::optional<uint64_t> blob_limit;
+  std::optional<uint64_t> tree_limit;
+  std::optional<ObjectType> only_type;
+  bool no_type = false;  // two object:type filters of different types
+
+  // Tips still to resolve, with whether they are wanted.
+  std::vector<std::pair<ObjectId, bool>> tips;
+  std::vector<ObjectId> tip_tags;
+  std::vector<Item> tip_roots;
+  std::vector<ObjectId> have_trees;
+
+  std::set<Queued> queue;
+  uint64_t queued = 0;
+  std::optional<ObjectId> current;
+  int slop = slop_commits;
+  int64_t last_date = std::numeric_limits<int64_t>::max();
+  std::vector<ObjectId> popped;
+  // The commits sent, listed or not as the filter says: their trees are walked.
+  std::vector<ObjectId> sent;
+
+  std::vector<ObjectId> edges;
+  std::vector<Item> level;
+  bool level_asked = false;
+
+  std::vector<Listed> commits_out;
+  std::vector<Listed> tags_out;
+  std::vector<Listed> objects_out;
+  std::vector<Listed> listed;
+  std::vector<ObjectId> common;
+
+  Node& node(const ObjectId& id) {
+    auto found = nodes.find(id);
+    if (found != nodes.end()) return found->second;
+    if (nodes.size() >= limits.max_objects) throw WalkError("walk: more than " + std::to_string(limits.max_objects) + " objects");
+    return nodes.emplace(id, Node{}).first->second;
+  }
+
+  // Asks for an object unless it is asked for or known already.
+  void ask(const ObjectId& id) {
+    Node& n = node(id);
+    if (n.load != Load::none) return;
+    n.load = Load::asked;
+    asked.push_back(id);
+    ++owed;
+  }
+
+  bool loaded_as(const Node& n, ObjectType type) const { return n.load == Load::loaded && n.type == type && !n.malformed; }
+
+  bool allowed(ObjectType type, uint64_t depth) const {
+    if (no_type || (only_type && *only_type != type)) return false;
+    if (type == ObjectType::blob) {
+      if (blob_none) return false;
+      if (tree_limit && depth >= *tree_limit) return false;
+    }
+    if (type == ObjectType::tree && tree_limit && depth >= *tree_limit) return false;
+    return true;
+  }
+
+  bool expands(uint64_t depth) const { return allowed(ObjectType::tree, depth + 1) || allowed(ObjectType::blob, depth + 1); }
+
+  void advance() {
+    while (owed == 0 && phase != Phase::done) {
+      switch (phase) {
+        case Phase::tips:
+          resolve_tips();
+          break;
+        case Phase::commits:
+          walk_commits();
+          break;
+        case Phase::edges:
+          mark_edges();
+          break;
+        case Phase::traverse:
+          traverse();
+          break;
+        case Phase::done:
+          break;
+      }
+    }
+  }
+
+  // The wants and haves, tags peeled to what they tag.
+  void resolve_tips() {
+    std::vector<std::pair<ObjectId, bool>> next;
+    for (const auto& [id, wanted] : tips) {
+      Node& n = node(id);
+      if (n.load == Load::missing) {
+        if (wanted) throw WalkError("walk: no object " + id.hex() + (n.want ? ", which is wanted" : ", which a wanted tag tags"));
+        continue;
+      }
+      if (n.have && !n.common) {
+        n.common = true;
+        common.push_back(id);
+      }
+      if (!wanted) n.uninteresting = true;
+      switch (n.type) {
+        case ObjectType::commit:
+          if (n.malformed) {
+            if (wanted) throw WalkError("walk: commit " + id.hex() + " does not parse");
+            break;
+          }
+          enqueue(id, n);
+          break;
+        case ObjectType::tree:
+          if (wanted)
+            tip_roots.push_back({id, ObjectType::tree, 0, n.want});
+          else
+            have_trees.push_back(id);
+          break;
+        case ObjectType::blob:
+          if (wanted) tip_roots.push_back({id, ObjectType::blob, 0, n.want});
+          break;
+        case ObjectType::tag:
+          if (n.malformed) {
+            if (wanted) throw WalkError("walk: tag " + id.hex() + " does not parse");
+            break;
+          }
+          if (wanted && n.want) tip_tags.push_back(id);
+          next.emplace_back(n.tree, wanted);
+          ask(n.tree);
+          break;
+      }
+    }
+    tips = std::move(next);
+    if (!tips.empty()) return;
+    for (const auto& id : tip_tags)
+      if (!node(id).uninteresting) tags_out.push_back({id, ObjectType::tag});
+    phase = Phase::commits;
+  }
+
+  void enqueue(const ObjectId& id, Node& n) {
+    if (n.queued) return;
+    n.queued = true;
+    queue.insert({n.date, queued++, id});
+  }
+
+  // A parent's parents, and theirs, uninteresting (git's
+  // mark_parents_uninteresting), down through commits already read.
+  void mark_parents_uninteresting(const ObjectId& id) {
+    std::vector<ObjectId> stack;
+    const Node& start = node(id);
+    if (!loaded_as(start, ObjectType::commit)) return;
+    stack.insert(stack.end(), start.parents.begin(), start.parents.end());
+    while (!stack.empty()) {
+      const ObjectId at = stack.back();
+      stack.pop_back();
+      Node& n = node(at);
+      if (n.uninteresting) continue;
+      n.uninteresting = true;
+      if (loaded_as(n, ObjectType::commit)) stack.insert(stack.end(), n.parents.begin(), n.parents.end());
+    }
+  }
+
+  bool everybody_uninteresting() {
+    for (const auto& entry : queue)
+      if (!node(entry.id).uninteresting) return false;
+    return true;
+  }
+
+  // git's limit_list: pop the newest, read its parents, queue them.
+  void walk_commits() {
+    for (;;) {
+      if (current) {
+        const ObjectId id = *current;
+        current.reset();
+        if (!finish_pop(id)) {
+          start_edges();
+          return;
+        }
+        continue;
+      }
+      if (queue.empty()) {
+        start_edges();
+        return;
+      }
+      const Queued top = *queue.begin();
+      queue.erase(queue.begin());
+      Node& n = node(top.id);
+      current = top.id;
+      const auto parents = n.parents;
+      for (const auto& parent : parents) ask(parent);
+      if (owed > 0) return;
+    }
+  }
+
+  // The rest of a pop once its parents are read; false once the walk ends.
+  bool finish_pop(const ObjectId& id) {
+    const bool uninteresting = node(id).uninteresting;
+    const auto parents = node(id).parents;
+    for (const auto& parent : parents) {
+      Node& p = node(parent);
+      if (!loaded_as(p, ObjectType::commit)) {
+        if (!uninteresting) throw WalkError("walk: commit " + id.hex() + " has a parent " + parent.hex() + " that is no commit here");
+        continue;
+      }
+      if (uninteresting) {
+        p.uninteresting = true;
+        mark_parents_uninteresting(parent);
+      }
+      enqueue(parent, p);
+    }
+    if (!uninteresting) {
+      last_date = node(id).date;
+      popped.push_back(id);
+      return true;
+    }
+    if (queue.empty()) return false;
+    if (last_date <= queue.begin()->date || !everybody_uninteresting()) {
+      slop = slop_commits;
+      return true;
+    }
+    return --slop > 0;
+  }
+
+  // The trees of the commits sent's uninteresting parents, and of tree
+  // haves, uninteresting with all they hold (git's mark_edges_uninteresting).
+  void start_edges() {
+    for (const auto& id : popped) {
+      const Node& n = node(id);
+      if (n.uninteresting) continue;
+      sent.push_back(id);
+      if (n.want || allowed(ObjectType::commit, 0)) commits_out.push_back({id, ObjectType::commit});
+    }
+    std::vector<ObjectId> roots = have_trees;
+    for (const auto& id : popped) {
+      if (node(id).uninteresting) continue;
+      const auto parents = node(id).parents;
+      for (const auto& parent : parents) {
+        const Node& p = node(parent);
+        if (p.uninteresting && loaded_as(p, ObjectType::commit)) roots.push_back(p.tree);
+      }
+    }
+    for (const auto& tree : roots) mark_tree(tree);
+    phase = Phase::edges;
+  }
+
+  void mark_tree(const ObjectId& id) {
+    Node& n = node(id);
+    if (n.marked) return;
+    n.marked = true;
+    n.uninteresting = true;
+    ask(id);
+    edges.push_back(id);
+  }
+
+  void mark_edges() {
+    std::vector<ObjectId> current_edges = std::move(edges);
+    edges.clear();
+    for (const auto& id : current_edges) {
+      Node& n = node(id);
+      if (!loaded_as(n, ObjectType::tree)) continue;
+      std::vector<git::TreeEntry> entries;
+      try {
+        entries = git::parse_tree(format, n.content);
+      } catch (const git::MalformedObject&) {
+        continue;
+      }
+      n.content.clear();
+      n.content.shrink_to_fit();
+      for (const auto& entry : entries) {
+        if (entry.mode == git::mode_gitlink) continue;
+        if (entry.is_tree())
+          mark_tree(entry.id);
+        else
+          node(entry.id).uninteresting = true;
+      }
+    }
+    if (!edges.empty()) return;
+    for (const auto& id : sent) level.push_back({node(id).tree, ObjectType::tree, 0, false});
+    level.insert(level.end(), tip_roots.begin(), tip_roots.end());
+    phase = Phase::traverse;
+  }
+
+  // Level by level from the root trees: so a tree is first met where it is
+  // shallowest, as tree:<depth> counts it.
+  void traverse() {
+    if (!level_asked) {
+      std::vector<Item> kept;
+      for (auto item : level) {
+        Node& n = node(item.id);
+        if (n.uninteresting || n.seen) continue;
+        n.seen = true;
+        item.list = item.provided || allowed(item.expected, item.depth);
+        item.expand = item.expected == ObjectType::tree && expands(item.depth);
+        if (!item.list && !item.expand) continue;
+        ask(item.id);
+        kept.push_back(item);
+      }
+      level = std::move(kept);
+      level_asked = true;
+      return;
+    }
+    std::vector<Item> next;
+    for (const auto& item : level) {
+      Node& n = node(item.id);
+      if (n.load == Load::missing) throw WalkError("walk: no object " + item.id.hex() + ", which a wanted object reaches");
+      if (n.type != item.expected)
+        throw WalkError("walk: " + item.id.hex() + " is a " + std::string(git::type_name(n.type)) + " where a " + std::string(git::type_name(item.expected)) +
+                        " is named");
+      if (item.list && (item.provided || item.expected != ObjectType::blob || !blob_limit || n.size < *blob_limit))
+        objects_out.push_back({item.id, item.expected});
+      if (!item.expand) continue;
+      std::vector<git::TreeEntry> entries;
+      try {
+        entries = git::parse_tree(format, n.content);
+      } catch (const git::MalformedObject&) {
+        throw WalkError("walk: tree " + item.id.hex() + " does not parse");
+      }
+      n.content.clear();
+      n.content.shrink_to_fit();
+      for (const auto& entry : entries) {
+        if (entry.mode == git::mode_gitlink) continue;
+        next.push_back({entry.id, entry.is_tree() ? ObjectType::tree : ObjectType::blob, item.depth + 1, false});
+      }
+    }
+    level = std::move(next);
+    level_asked = false;
+    if (!level.empty()) return;
+    listed.reserve(commits_out.size() + tags_out.size() + objects_out.size());
+    listed.insert(listed.end(), commits_out.begin(), commits_out.end());
+    listed.insert(listed.end(), tags_out.begin(), tags_out.end());
+    listed.insert(listed.end(), objects_out.begin(), objects_out.end());
+    phase = Phase::done;
+  }
+};
+
+Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
+           WalkLimits limits)
+    : _state(std::make_unique<State>()) {
+  State& s = *_state;
+  s.format = format;
+  s.limits = limits;
+  for (const auto& id : wants)
+    if (id.format() != format) throw WalkError("walk: a want of another object format: " + id.hex());
+  for (const auto& id : haves)
+    if (id.format() != format) throw WalkError("walk: a have of another object format: " + id.hex());
+  for (const auto& f : filter) {
+    switch (f.kind) {
+      case protocol::Filter::Kind::blob_none:
+        s.blob_none = true;
+        break;
+      case protocol::Filter::Kind::blob_limit:
+        s.blob_limit = s.blob_limit ? std::min(*s.blob_limit, f.value) : f.value;
+        break;
+      case protocol::Filter::Kind::tree_depth:
+        s.tree_limit = s.tree_limit ? std::min(*s.tree_limit, f.value) : f.value;
+        break;
+      case protocol::Filter::Kind::object_type:
+        if (s.only_type && *s.only_type != f.type) s.no_type = true;
+        s.only_type = f.type;
+        break;
+    }
+  }
+  for (const auto& id : wants) {
+    s.node(id).want = true;
+    s.tips.emplace_back(id, true);
+  }
+  for (const auto& id : haves) {
+    s.node(id).have = true;
+    s.tips.emplace_back(id, false);
+  }
+  for (const auto& [id, wanted] : s.tips) s.ask(id);
+  s.advance();
+}
+
+Walk::~Walk() = default;
+
+std::vector<git::ObjectId> Walk::requests() { return std::exchange(_state->asked, {}); }
+
+void Walk::supply(const git::ObjectId& id, std::optional<Looked> looked) {
+  State& s = *_state;
+  auto found = s.nodes.find(id);
+  if (found == s.nodes.end() || found->second.load != State::Load::asked) throw std::logic_error("walk: an answer for " + id.hex() + " not asked for");
+  State::Node& n = found->second;
+  --s.owed;
+  if (!looked) {
+    n.load = State::Load::missing;
+  } else {
+    n.load = State::Load::loaded;
+    n.type = looked->type;
+    n.size = looked->size;
+    try {
+      switch (looked->type) {
+        case ObjectType::commit: {
+          const auto commit = git::parse_commit(s.format, looked->content);
+          n.tree = commit.tree;
+          n.parents = commit.parents;
+          n.date = commit_date(commit);
+          break;
+        }
+        case ObjectType::tag:
+          n.tree = git::parse_tag(s.format, looked->content).object;
+          break;
+        case ObjectType::tree:
+          n.content = std::move(looked->content);
+          break;
+        case ObjectType::blob:
+          break;
+      }
+    } catch (const git::MalformedObject&) {
+      n.malformed = true;
+    }
+  }
+  s.advance();
+}
+
+bool Walk::finished() const noexcept { return _state->phase == State::Phase::done; }
+
+const std::vector<Listed>& Walk::listed() const noexcept { return _state->listed; }
+
+const std::vector<git::ObjectId>& Walk::common() const noexcept { return _state->common; }
+
+}  // namespace ilmarinen::repo
