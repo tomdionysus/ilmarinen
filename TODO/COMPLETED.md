@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-01: what a repository advertises (on `feature/repo-store`)
+
+- `repo/advertisement.h`: `advertised_refs`, from a repository's meta and
+  ref slots, as design 4.3 says: HEAD first as a symref to its branch,
+  unborn when the branch is not there; every ref in name order; a deleted
+  ref not listed; candidates that agree one value; a conflicted ref under
+  its name with the cluster's first candidate (nothing when that is a
+  deletion) and every candidate with a value again under
+  `refs/ilmarinen/conflicts/<ref>/<n>`. Peeling is the ls-refs command's,
+  next. Plan item 5.
+- The plan was rewritten around the working cluster (Tom, 2026-12-01),
+  with the minimal REST API and its OpenAPI endpoint as item 10.
+
+Tests first, seen failing against a stub (the stub run also crashed in the
+test's own indexing of an empty result). Gate on the branch: release 273
+passed and 1 skipped of 274, check clean.
+
 ## 2026-12-01: upload-pack's fetch command (on `feature/repo-store`)
 
 - `repo/fetch_command.h`: `FetchCommand`, the v2 `fetch` command over a
