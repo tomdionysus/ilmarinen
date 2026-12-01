@@ -187,6 +187,40 @@ TEST(FetchPackTest, ADeltaWhoseBaseStaysBehindIsRebuiltWhole) {
   EXPECT_EQ(pack.reused_deltas(), 0u);
 }
 
+TEST(FetchPackTest, AThinPackSendsADeltaOnABaseTheClientHolds) {
+  Stored s;
+  const auto locator = s.locator();
+  std::vector<uint8_t> out;
+  FetchPackOptions options;
+  options.ofs_delta = true;
+  options.client_has = [&s](const ObjectId& id) { return id == s.d1; };
+  FetchPack pack(sha1, listed(s, {s.d2}), locator, s.packs(), [&](auto b) { out.insert(out.end(), b.begin(), b.end()); }, options);
+  s.run(pack);
+  ASSERT_TRUE(pack.finished());
+  EXPECT_EQ(pack.reused_deltas(), 1u);
+  EXPECT_EQ(pack.rebuilt(), 0u);
+  // The client completes it with d1, as `git index-pack --fix-thin` does.
+  git::PackScanner scanner(sha1, {});
+  std::vector<git::PackEntry> entries;
+  scanner.feed(out, entries);
+  ASSERT_EQ(entries.size(), 1u);
+  EXPECT_EQ(entries[0].kind, git::PackEntryKind::ref_delta);
+  EXPECT_EQ(entries[0].base_id, s.d1);
+  const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(out, sha1, 1 << 20),
+                                            [&s](const ObjectId& id) -> std::optional<git::OutsideObject> {
+                                              if (id == s.d1) return git::OutsideObject{ObjectType::blob, std::vector<uint8_t>(s.v1.begin(), s.v1.end())};
+                                              return std::nullopt;
+                                            },
+                                            {});
+  EXPECT_EQ(resolved.objects[0].id, s.d2);
+  // A base the client does not hold is still rebuilt.
+  std::vector<uint8_t> other;
+  options.client_has = [](const ObjectId&) { return false; };
+  FetchPack rebuilt(sha1, listed(s, {s.d2}), locator, s.packs(), [&](auto b) { other.insert(other.end(), b.begin(), b.end()); }, options);
+  s.run(rebuilt);
+  EXPECT_EQ(rebuilt.rebuilt(), 1u);
+}
+
 TEST(FetchPackTest, AChainCutBelowIsRebuiltWhereItIsCutAndReusedAbove) {
   Stored s;
   const auto locator = s.locator();
