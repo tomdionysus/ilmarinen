@@ -6,9 +6,11 @@
 //
 
 // The pack index's version 1 (pack_index.h; TODO/2026-11-29-design.md,
-// section 4.1): what is encoded parses back and finds every id, in either
-// object format; an id not there is not found; and every malformation of
-// stored bytes is refused, the version first.
+// section 4.1): a single pack's index and the multi-pack index, each with
+// every object's type and size; what is encoded parses back and finds every
+// id, in either object format; a multi-pack index names its packs in number
+// order; an id not there is not found; and every malformation of stored bytes
+// is refused, the version first.
 
 #include <gtest/gtest.h>
 
@@ -27,24 +29,37 @@ ObjectId id(ObjectFormat format, uint8_t first, uint8_t second) {
   return *ObjectId::from_raw(format, raw);
 }
 
-std::vector<IndexEntry> entries(ObjectFormat format) {
-  return {{id(format, 0xff, 1), 1, 4096},
-          {id(format, 0x00, 7), 0, 12},
-          {id(format, 0x80, 2), 1, 1ull << 40},
-          {id(format, 0x80, 1), 0, 99},
-          {id(format, 0x00, 1), 2, 0}};
+PackName name(uint8_t fill) {
+  PackName out;
+  out.fill(fill);
+  return out;
 }
 
-TEST(GitPackIndex, RoundTripsAndFindsEveryIdInBothFormats) {
+const std::vector<PackName> three_packs{name(0xc0), name(0x0a), name(0x55)};
+
+std::vector<IndexEntry> spread(ObjectFormat format) {
+  return {{id(format, 0xff, 1), ObjectType::blob, 70000, 1, 4096},
+          {id(format, 0x00, 7), ObjectType::tree, 33, 0, 12},
+          {id(format, 0x80, 2), ObjectType::commit, 250, 1, 1ull << 40},
+          {id(format, 0x80, 1), ObjectType::tag, 140, 0, 99},
+          {id(format, 0x00, 1), ObjectType::blob, 0, 2, 0}};
+}
+
+std::vector<IndexEntry> in_one_pack(ObjectFormat format) {
+  auto out = spread(format);
+  for (auto& entry : out) entry.pack = 0;
+  return out;
+}
+
+TEST(GitPackIndex, APacksIndexRoundTripsAndFindsEveryIdInBothFormats) {
   for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
-    const auto bytes = encode_pack_index(format, 3, entries(format));
-    const auto index = PackIndex::parse(bytes);
+    const auto index = PackIndex::parse(encode_pack_index(format, in_one_pack(format)));
     EXPECT_EQ(index.format(), format);
-    EXPECT_EQ(index.packs(), 3u);
+    EXPECT_FALSE(index.multi());
+    EXPECT_EQ(index.packs(), 1u);
+    EXPECT_TRUE(index.pack_names().empty());
     ASSERT_EQ(index.size(), 5u);
-    for (const auto& entry : entries(format)) {
-      EXPECT_EQ(index.find(entry.id), entry);
-    }
+    for (const auto& entry : in_one_pack(format)) EXPECT_EQ(index.find(entry.id), entry);
     // In id order.
     for (size_t at = 1; at < index.size(); ++at) EXPECT_LT(index.entry(at - 1).id, index.entry(at).id);
     EXPECT_FALSE(index.find(id(format, 0x80, 3)));
@@ -52,51 +67,87 @@ TEST(GitPackIndex, RoundTripsAndFindsEveryIdInBothFormats) {
   }
 }
 
+TEST(GitPackIndex, AMultiPackIndexNamesItsPacksInNumberOrder) {
+  for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
+    const auto index = PackIndex::parse(encode_multi_pack_index(format, three_packs, spread(format)));
+    EXPECT_TRUE(index.multi());
+    EXPECT_EQ(index.packs(), 3u);
+    EXPECT_EQ(index.pack_names(), three_packs);
+    ASSERT_EQ(index.size(), 5u);
+    for (const auto& entry : spread(format)) EXPECT_EQ(index.find(entry.id), entry);
+  }
+}
+
 TEST(GitPackIndex, AnEmptyIndexFindsNothing) {
-  const auto index = PackIndex::parse(encode_pack_index(ObjectFormat::sha1, 0, {}));
-  EXPECT_EQ(index.size(), 0u);
-  EXPECT_FALSE(index.find(id(ObjectFormat::sha1, 1, 1)));
+  for (const auto& bytes : {encode_pack_index(ObjectFormat::sha1, {}), encode_multi_pack_index(ObjectFormat::sha1, {}, {})}) {
+    const auto index = PackIndex::parse(bytes);
+    EXPECT_EQ(index.size(), 0u);
+    EXPECT_FALSE(index.find(id(ObjectFormat::sha1, 1, 1)));
+  }
 }
 
 TEST(GitPackIndex, AnIdOfTheOtherFormatIsNotFound) {
-  const auto index = PackIndex::parse(encode_pack_index(ObjectFormat::sha1, 3, entries(ObjectFormat::sha1)));
+  const auto index = PackIndex::parse(encode_multi_pack_index(ObjectFormat::sha1, three_packs, spread(ObjectFormat::sha1)));
   EXPECT_FALSE(index.find(id(ObjectFormat::sha256, 0x00, 7)));
 }
 
 TEST(GitPackIndex, EncodingRefusesWhatCannotBeAnIndex) {
-  auto twice = entries(ObjectFormat::sha1);
+  auto twice = spread(ObjectFormat::sha1);
   twice.push_back(twice.front());
-  EXPECT_THROW(encode_pack_index(ObjectFormat::sha1, 3, twice), std::invalid_argument);
-  EXPECT_THROW(encode_pack_index(ObjectFormat::sha1, 2, entries(ObjectFormat::sha1)), std::invalid_argument);
-  EXPECT_THROW(encode_pack_index(ObjectFormat::sha256, 3, entries(ObjectFormat::sha1)), std::invalid_argument);
+  EXPECT_THROW(encode_multi_pack_index(ObjectFormat::sha1, three_packs, twice), std::invalid_argument);
+  const std::vector<PackName> two(three_packs.begin(), three_packs.begin() + 2);
+  EXPECT_THROW(encode_multi_pack_index(ObjectFormat::sha1, two, spread(ObjectFormat::sha1)), std::invalid_argument);
+  EXPECT_THROW(encode_multi_pack_index(ObjectFormat::sha256, three_packs, spread(ObjectFormat::sha1)), std::invalid_argument);
+  const std::vector<PackName> repeated{name(1), name(2), name(1)};
+  EXPECT_THROW(encode_multi_pack_index(ObjectFormat::sha1, repeated, spread(ObjectFormat::sha1)), std::invalid_argument);
+  // A pack's index holds pack 0 only.
+  EXPECT_THROW(encode_pack_index(ObjectFormat::sha1, spread(ObjectFormat::sha1)), std::invalid_argument);
 }
 
 TEST(GitPackIndex, ParsingRefusesEveryMalformation) {
-  const auto good = encode_pack_index(ObjectFormat::sha1, 3, entries(ObjectFormat::sha1));
-  // Header: magic 0-3, version 4-7, format 8, zeros 9-11, packs 12-15, count 16-19, fan-out from 20.
-  const size_t ids = 20 + 256 * 4;
-  const size_t pack_numbers = ids + 5 * 20;
+  const auto good = encode_multi_pack_index(ObjectFormat::sha1, three_packs, spread(ObjectFormat::sha1));
+  // Header: magic 0-3, version 4-7, format 8, kind 9, zeros 10-11, packs
+  // 12-15, count 16-19; then three names, the fan-out, and five entries.
+  const size_t names = 20;
+  const size_t fanout = names + 3 * 32;
+  const size_t ids = fanout + 256 * 4;
+  const size_t types = ids + 5 * 20;
+  const size_t pack_numbers = types + 5;
+  ASSERT_EQ(good.size(), pack_numbers + 5 * (4 + 8 + 8));
   std::vector<std::vector<uint8_t>> bad;
   const auto with = [&good](size_t at, uint8_t value) {
     auto out = good;
     out[at] = value;
     return out;
   };
-  bad.push_back(with(0, 'X'));            // magic
-  bad.push_back(with(7, 2));              // version 2
-  bad.push_back(with(8, 3));              // object format
-  bad.push_back(with(9, 1));              // reserved bytes
-  bad.push_back(with(19, 6));             // count past the bytes
-  bad.push_back(with(20 + 4 * 3, 0xff));  // fan-out not increasing
+  bad.push_back(with(0, 'X'));                // magic
+  bad.push_back(with(7, 2));                  // version 2
+  bad.push_back(with(8, 3));                  // object format
+  bad.push_back(with(9, 3));                  // kind
+  bad.push_back(with(9, 1));                  // a pack's index of three packs
+  bad.push_back(with(10, 1));                 // reserved bytes
+  bad.push_back(with(19, 6));                 // count past the bytes
+  bad.push_back(with(fanout + 4 * 3, 0xff));  // fan-out not increasing
   // Sorted, the ids begin 00 01, 00 07, 80 01, 80 02, ff 01.
-  bad.push_back(with(ids + 20 + 1, 0x00));                            // the second id now below the first
-  bad.push_back(with(ids + 2 * 20, 0x7f));                            // still increasing, but under the wrong fan-out byte
-  bad.push_back(with(pack_numbers + 3, 3));                           // a pack number not below the pack count
+  bad.push_back(with(ids + 20 + 1, 0x00));   // the second id now below the first
+  bad.push_back(with(ids + 2 * 20, 0x7f));   // still increasing, but under the wrong fan-out byte
+  bad.push_back(with(types, 0));             // no type
+  bad.push_back(with(types + 1, 5));         // a type pack entries never have
+  bad.push_back(with(types + 2, 6));         // a delta is not an object's type
+  bad.push_back(with(pack_numbers + 3, 3));  // a pack number not below the pack count
+  // The third name replaced by the first.
+  std::vector<uint8_t> repeated(good.begin(), good.begin() + names + 2 * 32);
+  repeated.insert(repeated.end(), good.begin() + names, good.begin() + names + 32);
+  repeated.insert(repeated.end(), good.begin() + fanout, good.end());
+  bad.push_back(repeated);                                            // a pack named twice
   bad.push_back(std::vector<uint8_t>(good.begin(), good.end() - 1));  // cut off
   auto longer = good;
   longer.push_back(0);
   bad.push_back(longer);  // trailing bytes
   bad.push_back({});
+  auto single = encode_pack_index(ObjectFormat::sha1, in_one_pack(ObjectFormat::sha1));
+  single[15] = 2;
+  bad.push_back(single);  // a pack's index of two packs
   for (size_t index = 0; index < bad.size(); ++index) {
     SCOPED_TRACE(index);
     EXPECT_THROW(PackIndex::parse(bad[index]), MalformedIndex);

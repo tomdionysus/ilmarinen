@@ -27,7 +27,7 @@ constexpr uint8_t entry_version = 1;
 
 // Each entry's kind, written after the version, so an entry of one kind is
 // never read as another.
-enum class Kind : uint8_t { meta = 1, ref = 2, pack = 3 };
+enum class Kind : uint8_t { meta = 1, ref = 2, pack = 3, midx = 4 };
 
 // Object formats as an entry writes them: from 1, so a zero byte is nothing.
 constexpr uint8_t format_sha1 = 1;
@@ -66,6 +66,8 @@ void write_value(Writer& writer, const RefValue& value) {
 }
 
 void write_value(Writer& writer, const PackValue& value) { writer.u8(value ? 1 : 0); }
+
+void write_value(Writer& writer, const PackId& value) { writer.fixed(value.bytes); }
 
 Bytes value_bytes(const auto& value) {
   Writer writer;
@@ -144,6 +146,7 @@ class EntryReader {
     value = git::ObjectId::from_raw(id_format, view(git::raw_size(id_format)));
   }
   void read(PackValue& value) { value = flag(); }
+  void read(PackId& value) { value.bytes = fixed<32>(); }
 
  private:
   Reader _reader;
@@ -257,6 +260,7 @@ std::string ref_key(const RepoId& repo, std::string_view name) {
 }
 
 std::string pack_key(const RepoId& repo, const PackId& pack) { return pack_prefix(repo) + dannan::encoding::hex(pack.bytes); }
+std::string midx_key(const RepoId& repo) { return repo_prefix(repo) + "midx"; }
 
 // ---- Writes and the merge ---------------------------------------------------
 
@@ -301,9 +305,11 @@ Slot<T> merge(const Slot<T>& a, const Slot<T>& b) {
 template MetaSlot write(const std::optional<MetaSlot>&, Meta, Dot, int64_t);
 template RefSlot write(const std::optional<RefSlot>&, RefValue, Dot, int64_t);
 template PackSlot write(const std::optional<PackSlot>&, PackValue, Dot, int64_t);
+template MidxSlot write(const std::optional<MidxSlot>&, PackId, Dot, int64_t);
 template MetaSlot merge(const MetaSlot&, const MetaSlot&);
 template RefSlot merge(const RefSlot&, const RefSlot&);
 template PackSlot merge(const PackSlot&, const PackSlot&);
+template MidxSlot merge(const MidxSlot&, const MidxSlot&);
 
 Entry merge(const Entry& a, const Entry& b) {
   if (a.slot.index() != b.slot.index()) throw MalformedEntry("repository entry: two entries of one key of different kinds");
@@ -329,6 +335,7 @@ std::vector<T> values(const Slot<T>& slot) {
 template std::vector<Meta> values(const MetaSlot&);
 template std::vector<RefValue> values(const RefSlot&);
 template std::vector<PackValue> values(const PackSlot&);
+template std::vector<PackId> values(const MidxSlot&);
 
 bool conflicted(const RefSlot& ref) noexcept {
   if (ref.candidates.empty()) return false;
@@ -369,8 +376,10 @@ Bytes encode(const Entry& entry) {
           writer.u8(static_cast<uint8_t>(Kind::meta));
         } else if constexpr (std::is_same_v<S, RefSlot>) {
           writer.u8(static_cast<uint8_t>(Kind::ref));
-        } else {
+        } else if constexpr (std::is_same_v<S, PackSlot>) {
           writer.u8(static_cast<uint8_t>(Kind::pack));
+        } else {
+          writer.u8(static_cast<uint8_t>(Kind::midx));
         }
         write_slot(writer, slot);
       },
@@ -391,6 +400,9 @@ Entry decode_entry(std::span<const uint8_t> bytes) {
       break;
     case static_cast<uint8_t>(Kind::pack):
       entry.slot = read_slot<PackValue>(reader);
+      break;
+    case static_cast<uint8_t>(Kind::midx):
+      entry.slot = read_slot<PackId>(reader);
       break;
     default:
       fail("an entry of no kind");

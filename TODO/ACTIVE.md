@@ -11,7 +11,7 @@ private) and up to date. Tom asked for autonomous work, committing and
 pushing `develop` as needed; tags, releases and merges to `main` wait for
 his word.
 
-Built and gated (174 passed and 1 skipped of 175 on release and clang,
+Built and gated (177 passed and 1 skipped of 178 on release and clang,
 ten fuzz targets clean; `COMPLETED.md`): step 4, the object model, is
 done, the directory, and the shard spaces' entries and owner. Dagda is pinned at 0.5.0; Dannan at a develop commit (9c650bf)
 until its 0.13.0 tag, which then replaces it.
@@ -19,7 +19,9 @@ until its 0.13.0 tag, which then replaces it.
 - `ilmarinen::git`: object ids and headers in both formats, hashed
   incrementally with SHA-1 screened for collision attacks, trees, commits,
   tags and identities with git's fsck findings, ref names, delta
-  application and creation, the .gitmodules checks, the pack index format,
+  application and creation, the .gitmodules checks, the pack index format
+  (a pack's and the multi-pack index, each object's type and size, the
+  multi-pack index naming its packs),
   pack reading (scan, checksum, delta resolution, thin packs) and pack
   writing (streamed, stored streams copied verbatim).
 - `ilmarinen::protocol`: pkt-line; v2 requests, ls-refs and fetch
@@ -31,8 +33,9 @@ until its 0.13.0 tag, which then replaces it.
   `Context::Registers`, tested on Dagda's simulated nodes, splits
   included.
 - `ilmarinen::repo`: the shard spaces' entries (meta, refs, packs as
-  multi-value registers), their codec and merge, and the space's owner
-  (codec, merge, mutation with git's compare-and-swap), tested directly
+  multi-value registers, and the multi-pack index's id), their codec and
+  merge, and the space's owner (codec, merge, mutation with git's
+  compare-and-swap, a repack's commit), tested directly
   over an in-memory node store.
 
 `ilmarinend` still serves nothing, and `admin/` is an empty app.
@@ -46,7 +49,6 @@ until its 0.13.0 tag, which then replaces it.
 | Dagda's caught-up signal | next after 0.5.0 | serving fetches |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
 | Dagda 0.5.1 (contract version 4) | gating | `Heads::lookup` and `Heads::list` over an owner's tree, at a view or a named head: reading refs and packs from the shard spaces (`ls-refs`, the advertisement, fetch); a dot never reissued after a lost author record; the list clock fix |
-| Lugh 0.7.0 | with Dagda 0.5.0 | `@lugh/admin-ui` in `admin/` (step 3) |
 | Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH (step 8) |
 
 **Next, in the order things land.**
@@ -133,7 +135,9 @@ Sessions map onto steps. The specification is
    in Dagda's register map; `/api/v1` on Dannan's HTTP core;
    `ilmarinend init`. Blocked: Dagda 0.5.0, Dannan 0.13.0.
 3. **The admin frontend**, beside steps 4 to 6, with Vitest 4.1.12 as
-   Lugh's. Blocked: step 2, Lugh 0.7.0.
+   Lugh's. Lugh 0.7.0 is tagged (on Dannan 0.12.3 and Dagda 0.5.0), so
+   `@lugh/admin-ui` can be vendored at it. Blocked: step 2's API for the
+   pages.
 4. **The object model.** Done.
 5. **The repository store on Dagda.** Packs in Dagda, the multi-pack index,
    the shard spaces with their merge and conflicted refs, reachability,

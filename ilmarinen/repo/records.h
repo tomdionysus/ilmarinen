@@ -14,7 +14,9 @@
 //
 // A repository is several keys under its id, so a push rewrites only the
 // refs it moves: `<repo>/meta` (the object format and HEAD), `<repo>/ref/
-// <name>` per ref, and `<repo>/pack/<index id>` per pack.
+// <name>` per ref, `<repo>/pack/<index id>` per pack, and `<repo>/midx` (the
+// multi-pack index's object id, written by each repack, section 4.1), apart
+// from the meta so a repack and a change of HEAD never conflict.
 //
 // Every key holds a slot: a multi-value register. Each write is a candidate
 // tagged with the dot of the commit that made it, and the slot carries every
@@ -127,10 +129,14 @@ using PackValue = bool;
 using MetaSlot = Slot<Meta>;
 using RefSlot = Slot<RefValue>;
 using PackSlot = Slot<PackValue>;
+// The multi-pack index. Two repacks made apart leave two candidates; any one
+// serves a lookup, since the present packs it does not name are searched
+// after it, and the next repack supersedes them all.
+using MidxSlot = Slot<PackId>;
 
 // What one key of a shard holds.
 struct Entry {
-  std::variant<MetaSlot, RefSlot, PackSlot> slot;
+  std::variant<MetaSlot, RefSlot, PackSlot, MidxSlot> slot;
   bool operator==(const Entry&) const = default;
 };
 
@@ -147,6 +153,7 @@ std::string ref_key(const RepoId& repo, std::string_view name);
 // `<repo hex>/pack/`.
 std::string pack_prefix(const RepoId& repo);
 std::string pack_key(const RepoId& repo, const PackId& pack);
+std::string midx_key(const RepoId& repo);
 // A ref name of at most ref_name_max bytes, valid by git's rules.
 bool valid_ref(std::string_view name) noexcept;
 

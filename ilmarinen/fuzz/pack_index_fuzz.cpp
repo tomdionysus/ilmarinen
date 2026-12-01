@@ -32,7 +32,7 @@ void check(std::span<const uint8_t> data) {
       if (index.find(entry.id) != entry) fail("an entry its own index does not find");
       entries.push_back(entry);
     }
-    const auto again = encode_pack_index(index.format(), index.packs(), entries);
+    const auto again = index.multi() ? encode_multi_pack_index(index.format(), index.pack_names(), entries) : encode_pack_index(index.format(), entries);
     if (!std::equal(again.begin(), again.end(), data.begin(), data.end())) fail("an index that does not encode back to its bytes");
   } catch (const MalformedIndex&) {
   }
@@ -44,9 +44,12 @@ const dannan::fuzz::Registration registration("pack_index", check, [] {
     raw[0] = first;
     return *ObjectId::from_raw(ObjectFormat::sha1, raw);
   };
+  const std::vector<PackName> packs{PackName{1}, PackName{2}};
   return std::vector<std::vector<uint8_t>>{
-      encode_pack_index(ObjectFormat::sha1, 2, {{id(0x00), 0, 12}, {id(0x7f), 1, 4096}, {id(0xff), 0, 99}}),
-      encode_pack_index(ObjectFormat::sha256, 0, {}),
+      encode_multi_pack_index(ObjectFormat::sha1, packs,
+                              {{id(0x00), ObjectType::commit, 200, 0, 12}, {id(0x7f), ObjectType::blob, 9, 1, 4096}, {id(0xff), ObjectType::tree, 64, 0, 99}}),
+      encode_pack_index(ObjectFormat::sha1, {{id(0x10), ObjectType::tag, 150, 0, 12}, {id(0x20), ObjectType::blob, 0, 0, 300}}),
+      encode_multi_pack_index(ObjectFormat::sha256, {}, {}),
   };
 });
 
