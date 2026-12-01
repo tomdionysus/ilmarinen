@@ -46,19 +46,31 @@ std::vector<IndexEntry> spread(ObjectFormat format) {
           {id(format, 0x00, 1), ObjectType::blob, 0, 2, 0}};
 }
 
+// Every entry in pack 0, each within the pack: the first entry is at 12.
 std::vector<IndexEntry> in_one_pack(ObjectFormat format) {
   auto out = spread(format);
-  for (auto& entry : out) entry.pack = 0;
+  for (auto& entry : out) {
+    entry.pack = 0;
+    if (entry.offset < 12) entry.offset = 12;
+  }
+  return out;
+}
+
+// A pack past 2^40 bytes (spread's furthest entry), in 4 GiB pieces: 257 of them.
+PackBytes stored() {
+  PackBytes out{(1ull << 40) + 1000, 1ull << 32, {}};
+  for (int piece = 0; piece < 257; ++piece) out.pieces.push_back(name(static_cast<uint8_t>(piece)));
   return out;
 }
 
 TEST(GitPackIndex, APacksIndexRoundTripsAndFindsEveryIdInBothFormats) {
   for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
-    const auto index = PackIndex::parse(encode_pack_index(format, in_one_pack(format)));
+    const auto index = PackIndex::parse(encode_pack_index(format, stored(), in_one_pack(format)));
     EXPECT_EQ(index.format(), format);
     EXPECT_FALSE(index.multi());
     EXPECT_EQ(index.packs(), 1u);
     EXPECT_TRUE(index.pack_names().empty());
+    EXPECT_EQ(index.pack_bytes(), stored());
     ASSERT_EQ(index.size(), 5u);
     for (const auto& entry : in_one_pack(format)) EXPECT_EQ(index.find(entry.id), entry);
     // In id order.
@@ -74,6 +86,7 @@ TEST(GitPackIndex, AMultiPackIndexNamesItsPacksInNumberOrder) {
     EXPECT_TRUE(index.multi());
     EXPECT_EQ(index.packs(), 3u);
     EXPECT_EQ(index.pack_names(), three_packs);
+    EXPECT_EQ(index.pack_bytes(), PackBytes{});
     ASSERT_EQ(index.size(), 5u);
     for (const auto& entry : spread(format)) EXPECT_EQ(index.find(entry.id), entry);
   }
@@ -82,9 +95,9 @@ TEST(GitPackIndex, AMultiPackIndexNamesItsPacksInNumberOrder) {
 TEST(GitPackIndex, AMultiPackIndexIsBuiltFromPacksIndexesTheNewestWinningATie) {
   const auto format = ObjectFormat::sha1;
   // The newer pack holds 00 07 again, as a pack received after a repack may.
-  const auto newer =
-      PackIndex::parse(encode_pack_index(format, {{id(format, 0x00, 7), ObjectType::tree, 33, 0, 500}, {id(format, 0x42, 1), ObjectType::blob, 8, 0, 12}}));
-  const auto older = PackIndex::parse(encode_pack_index(format, in_one_pack(format)));
+  const auto newer = PackIndex::parse(
+      encode_pack_index(format, stored(), {{id(format, 0x00, 7), ObjectType::tree, 33, 0, 500}, {id(format, 0x42, 1), ObjectType::blob, 8, 0, 12}}));
+  const auto older = PackIndex::parse(encode_pack_index(format, stored(), in_one_pack(format)));
   const std::vector<IndexedPack> packs{{name(0xa1), &newer}, {name(0xa2), &older}};
   const auto index = PackIndex::parse(multi_pack_index_of(format, packs));
   EXPECT_EQ(index.pack_names(), (std::vector<PackName>{name(0xa1), name(0xa2)}));
@@ -100,8 +113,8 @@ TEST(GitPackIndex, AMultiPackIndexIsBuiltFromPacksIndexesTheNewestWinningATie) {
 }
 
 TEST(GitPackIndex, AMultiPackIndexIsBuiltOnlyFromPacksIndexesOfItsFormat) {
-  const auto one = PackIndex::parse(encode_pack_index(ObjectFormat::sha1, in_one_pack(ObjectFormat::sha1)));
-  const auto wide = PackIndex::parse(encode_pack_index(ObjectFormat::sha256, in_one_pack(ObjectFormat::sha256)));
+  const auto one = PackIndex::parse(encode_pack_index(ObjectFormat::sha1, stored(), in_one_pack(ObjectFormat::sha1)));
+  const auto wide = PackIndex::parse(encode_pack_index(ObjectFormat::sha256, stored(), in_one_pack(ObjectFormat::sha256)));
   const auto multi = PackIndex::parse(encode_multi_pack_index(ObjectFormat::sha1, three_packs, spread(ObjectFormat::sha1)));
   EXPECT_THROW(multi_pack_index_of(ObjectFormat::sha1, std::vector<IndexedPack>{{name(1), &wide}}), std::invalid_argument);
   EXPECT_THROW(multi_pack_index_of(ObjectFormat::sha1, std::vector<IndexedPack>{{name(1), &multi}}), std::invalid_argument);
@@ -111,7 +124,9 @@ TEST(GitPackIndex, AMultiPackIndexIsBuiltOnlyFromPacksIndexesOfItsFormat) {
 }
 
 TEST(GitPackIndex, AnEmptyIndexFindsNothing) {
-  for (const auto& bytes : {encode_pack_index(ObjectFormat::sha1, {}), encode_multi_pack_index(ObjectFormat::sha1, {}, {})}) {
+  // The empty pack: its header and checksum, in one piece.
+  const PackBytes empty{32, 1 << 24, {name(9)}};
+  for (const auto& bytes : {encode_pack_index(ObjectFormat::sha1, empty, {}), encode_multi_pack_index(ObjectFormat::sha1, {}, {})}) {
     const auto index = PackIndex::parse(bytes);
     EXPECT_EQ(index.size(), 0u);
     EXPECT_FALSE(index.find(id(ObjectFormat::sha1, 1, 1)));
@@ -133,7 +148,27 @@ TEST(GitPackIndex, EncodingRefusesWhatCannotBeAnIndex) {
   const std::vector<PackName> repeated{name(1), name(2), name(1)};
   EXPECT_THROW(encode_multi_pack_index(ObjectFormat::sha1, repeated, spread(ObjectFormat::sha1)), std::invalid_argument);
   // A pack's index holds pack 0 only.
-  EXPECT_THROW(encode_pack_index(ObjectFormat::sha1, spread(ObjectFormat::sha1)), std::invalid_argument);
+  EXPECT_THROW(encode_pack_index(ObjectFormat::sha1, stored(), spread(ObjectFormat::sha1)), std::invalid_argument);
+}
+
+TEST(GitPackIndex, APacksBytesMustHoldItsEntries) {
+  const auto sha1 = ObjectFormat::sha1;
+  const auto entries = in_one_pack(sha1);
+  auto pack = stored();
+  pack.pieces.pop_back();  // one short of the length
+  EXPECT_THROW(encode_pack_index(sha1, pack, entries), std::invalid_argument);
+  pack = stored();
+  pack.pieces.push_back(name(0xee));  // one past it
+  EXPECT_THROW(encode_pack_index(sha1, pack, entries), std::invalid_argument);
+  EXPECT_THROW(encode_pack_index(sha1, PackBytes{32, 0, {}}, {}), std::invalid_argument);               // pieces of no bytes
+  EXPECT_THROW(encode_pack_index(sha1, PackBytes{31, 1 << 24, {name(1)}}, {}), std::invalid_argument);  // shorter than header and checksum
+  // An entry in the header, and one in the checksum.
+  EXPECT_THROW(encode_pack_index(sha1, PackBytes{100, 1 << 24, {name(1)}}, {{entries[0].id, ObjectType::blob, 1, 0, 11}}), std::invalid_argument);
+  EXPECT_THROW(encode_pack_index(sha1, PackBytes{100, 1 << 24, {name(1)}}, {{entries[0].id, ObjectType::blob, 1, 0, 80}}), std::invalid_argument);
+  EXPECT_NO_THROW(encode_pack_index(sha1, PackBytes{100, 1 << 24, {name(1)}}, {{entries[0].id, ObjectType::blob, 1, 0, 79}}));
+  // Pieces of exactly the length: no empty last piece.
+  EXPECT_EQ(PackIndex::parse(encode_pack_index(sha1, PackBytes{64, 32, {name(1), name(2)}}, {})).pack_bytes().pieces.size(), 2u);
+  EXPECT_THROW(encode_pack_index(sha1, PackBytes{64, 32, {name(1), name(2), name(3)}}, {}), std::invalid_argument);
 }
 
 TEST(GitPackIndex, ParsingRefusesEveryMalformation) {
@@ -177,9 +212,23 @@ TEST(GitPackIndex, ParsingRefusesEveryMalformation) {
   longer.push_back(0);
   bad.push_back(longer);  // trailing bytes
   bad.push_back({});
-  auto single = encode_pack_index(ObjectFormat::sha1, in_one_pack(ObjectFormat::sha1));
-  single[15] = 2;
-  bad.push_back(single);  // a pack's index of two packs
+  // A pack's index: its length at 20, its piece size at 28, its pieces from 36.
+  const auto single =
+      encode_pack_index(ObjectFormat::sha1, PackBytes{100, 64, {name(1), name(2)}}, {{id(ObjectFormat::sha1, 1, 1), ObjectType::blob, 1, 0, 50}});
+  ASSERT_NO_THROW(PackIndex::parse(single));
+  const auto in_single = [&single](size_t at, uint8_t value) {
+    auto out = single;
+    out[at] = value;
+    return out;
+  };
+  bad.push_back(in_single(15, 2));    // a pack's index of two packs
+  bad.push_back(in_single(27, 200));  // a length of 200 takes four pieces of 64
+  bad.push_back(in_single(27, 20));   // a length shorter than a pack's header and checksum
+  bad.push_back(in_single(35, 0));    // a piece size of zero
+  bad.push_back(in_single(35, 128));  // one piece of 128 holds the length, not two
+  const size_t single_offsets = 36 + 2 * 32 + 256 * 4 + 20 + 1 + 4;
+  bad.push_back(in_single(single_offsets + 7, 11));  // an entry in the pack's header
+  bad.push_back(in_single(single_offsets + 7, 80));  // an entry in its checksum
   for (size_t index = 0; index < bad.size(); ++index) {
     SCOPED_TRACE(index);
     EXPECT_THROW(PackIndex::parse(bad[index]), MalformedIndex);

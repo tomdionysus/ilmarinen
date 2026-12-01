@@ -346,11 +346,11 @@ class Resolver {
 
 }  // namespace
 
-std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack) {
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack, const PackBytes& bytes) {
   std::vector<IndexEntry> entries;
   entries.reserve(pack.objects.size());
   for (const auto& object : pack.objects) entries.push_back({object.id, object.type, object.size, 0, object.offset});
-  return encode_pack_index(format, std::move(entries));
+  return encode_pack_index(format, bytes, std::move(entries));
 }
 
 PackWriter::PackWriter(ObjectFormat format, uint32_t count, PackSink sink, int level)

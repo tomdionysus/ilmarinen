@@ -397,7 +397,9 @@ TEST(GitPackWriter, WritesWholeObjectsAndBothDeltasThatReadBack) {
     EXPECT_EQ(resolved.objects[2].depth, 2u);
     EXPECT_EQ(resolved.objects[3].id, object_id(format, ObjectType::blob, {}));
 
-    const auto index = PackIndex::parse(index_of(format, resolved));
+    const PackBytes stored{pack.size(), 1 << 24, {PackName{}}};
+    const auto index = PackIndex::parse(index_of(format, resolved, stored));
+    EXPECT_EQ(index.pack_bytes(), stored);
     EXPECT_EQ(index.size(), 4u);
     for (const auto& object : resolved.objects) EXPECT_EQ(index.find(object.id), (IndexEntry{object.id, object.type, object.size, 0, object.offset}));
     // The delta's entry carries its object's size, not the delta's.

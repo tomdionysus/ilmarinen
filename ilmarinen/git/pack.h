@@ -191,8 +191,9 @@ ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entr
 // The reader over a whole pack in memory, as a test or a small pack holds it.
 EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);
 
-// Ilmarinen's index of a resolved pack: every object in pack 0 at its offset.
-std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack);
+// Ilmarinen's index of a resolved pack stored at `bytes`: every object in
+// pack 0 at its offset.
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack, const PackBytes& bytes);
 
 // Where a written pack's bytes go, in order, as they are made.
 using PackSink = std::function<void(std::span<const uint8_t> bytes)>;

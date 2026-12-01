@@ -43,7 +43,7 @@ PackName name(uint8_t n) {
 }
 
 PackIndex pack_index(std::vector<IndexEntry> entries, ObjectFormat format = ObjectFormat::sha1) {
-  return PackIndex::parse(git::encode_pack_index(format, std::move(entries)));
+  return PackIndex::parse(git::encode_pack_index(format, git::PackBytes{1000, 1 << 24, {PackName{}}}, std::move(entries)));
 }
 
 // The record names P3, P2, P1, newest first; P0 was withdrawn by a repack.
@@ -114,7 +114,7 @@ TEST(LocatorTest, WhatALookupNeedsIsRequired) {
   EXPECT_THROW(Locator(ObjectFormat::sha1, r.record(), {&r.midx}, {{r.p3, &r.midx}, {r.p2, &r.i2}}), std::invalid_argument);
   // Another format.
   const PackIndex wide =
-      pack_index({{git::object_id(ObjectFormat::sha256, ObjectType::blob, std::vector<uint8_t>{1}), ObjectType::blob, 1, 0, 9}}, ObjectFormat::sha256);
+      pack_index({{git::object_id(ObjectFormat::sha256, ObjectType::blob, std::vector<uint8_t>{1}), ObjectType::blob, 1, 0, 12}}, ObjectFormat::sha256);
   EXPECT_THROW(Locator(ObjectFormat::sha1, r.record(), {&r.midx}, {{r.p3, &wide}, {r.p2, &r.i2}}), std::invalid_argument);
   // A pack named twice, a null index.
   EXPECT_THROW(Locator(ObjectFormat::sha1, {r.p3, r.p3, r.p1}, {&r.midx}, {{r.p3, &r.i3}}), std::invalid_argument);
