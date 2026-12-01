@@ -23,6 +23,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/fetch_pack.h"
+#include "ilmarinen/test/fixtures/stored_packs.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -34,84 +35,8 @@ using git::PackIndex;
 using git::PackName;
 
 const auto sha1 = ObjectFormat::sha1;
-
-std::span<const uint8_t> as_bytes(const std::string& text) { return {reinterpret_cast<const uint8_t*>(text.data()), text.size()}; }
-
-PackName name(uint8_t n) {
-  PackName out{};
-  out.fill(n);
-  return out;
-}
-
-// Two stored packs. Older: b0, a whole blob, and d1 an ofs-delta on it.
-// Newer: d2, a ref-delta on d1 (in the older pack), and t, a whole tree.
-struct Stored {
-  std::string v0 = std::string(3000, 'a');
-  std::string v1 = [this] {
-    auto s = v0;
-    s.replace(1000, 5, "hello");
-    return s;
-  }();
-  std::string v2 = [this] {
-    auto s = v1;
-    s.replace(2000, 5, "world");
-    return s;
-  }();
-  ObjectId b0 = git::object_id(sha1, ObjectType::blob, as_bytes(v0));
-  ObjectId d1 = git::object_id(sha1, ObjectType::blob, as_bytes(v1));
-  ObjectId d2 = git::object_id(sha1, ObjectType::blob, as_bytes(v2));
-  std::string tree_bytes = std::string("100644 f") + '\0' + std::string(reinterpret_cast<const char*>(b0.raw().data()), 20);
-  ObjectId t = git::object_id(sha1, ObjectType::tree, as_bytes(tree_bytes));
-
-  PackName older = name(1), newer = name(2);
-  std::map<PackName, std::vector<uint8_t>> bytes;
-  std::vector<PackIndex> indexes;  // older, newer
-  std::map<PackName, uint64_t> entry_lengths;
-
-  Stored() {
-    std::vector<uint8_t> a;
-    git::PackWriter wa(sha1, 2, [&](std::span<const uint8_t> b) { a.insert(a.end(), b.begin(), b.end()); });
-    const auto at = wa.add_object(ObjectType::blob, as_bytes(v0));
-    wa.add_ofs_delta(at, *git::create_delta(as_bytes(v0), as_bytes(v1), 1000));
-    wa.finish();
-    std::vector<uint8_t> b;
-    git::PackWriter wb(sha1, 2, [&](std::span<const uint8_t> x) { b.insert(b.end(), x.begin(), x.end()); });
-    wb.add_ref_delta(d1, *git::create_delta(as_bytes(v1), as_bytes(v2), 1000));
-    wb.add_object(ObjectType::tree, as_bytes(tree_bytes));
-    wb.finish();
-    bytes[older] = a;
-    bytes[newer] = b;
-    indexes.push_back(index(a, older, {}));
-    indexes.push_back(index(b, newer, [this](const ObjectId& id) -> std::optional<git::OutsideObject> {
-      if (id == d1) return git::OutsideObject{ObjectType::blob, std::vector<uint8_t>(v1.begin(), v1.end())};
-      return std::nullopt;
-    }));
-  }
-
-  static PackIndex index(const std::vector<uint8_t>& pack, PackName piece, const git::BaseLookup& lookup) {
-    git::PackScanner scanner(sha1, {});
-    std::vector<git::PackEntry> entries;
-    scanner.feed(pack, entries);
-    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), lookup, {});
-    return PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{pack.size(), 1 << 24, {piece}}));
-  }
-
-  Locator locator() const { return Locator(sha1, {newer, older}, {}, {{newer, &indexes[1]}, {older, &indexes[0]}}); }
-  std::vector<git::IndexedPack> packs() const { return {{older, &indexes[0]}, {newer, &indexes[1]}}; }
-
-  // Answers every request until the pack is made.
-  void run(FetchPack& pack) {
-    for (int round = 0; round < 10000; ++round) {
-      const auto ranges = pack.requests();
-      if (ranges.empty()) break;
-      for (const auto& range : ranges) {
-        const auto& all = bytes.at(range.pack);
-        ASSERT_LE(range.offset + range.length, all.size());
-        pack.supply(range, std::span<const uint8_t>(all).subspan(range.offset, range.length));
-      }
-    }
-  }
-};
+using testing::as_bytes;
+using Stored = testing::StoredPacks;
 
 struct Read {
   std::vector<git::PackEntry> entries;

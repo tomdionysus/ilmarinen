@@ -38,23 +38,16 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/locator.h"
+#include "ilmarinen/repo/object_reader.h"
 #include "ilmarinen/repo/walk.h"
 
 namespace ilmarinen::repo {
 
 // A fetch's pack that cannot be made: an object no pack holds, stored bytes
 // that do not read as the index says, a chain past its bound.
-class FetchPackError : public std::runtime_error {
+class FetchPackError : public StoredPackError {
  public:
-  using std::runtime_error::runtime_error;
-};
-
-// Bytes of a stored pack.
-struct Range {
-  git::PackName pack;
-  uint64_t offset;
-  uint64_t length;
-  friend bool operator==(const Range&, const Range&) = default;
+  using StoredPackError::StoredPackError;
 };
 
 struct FetchPackOptions {
