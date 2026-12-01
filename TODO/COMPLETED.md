@@ -2,6 +2,24 @@
 
 The record, newest first.
 
+## 2026-12-01: the pack a fetch sends (on `feature/repo-store`)
+
+- `repo/fetch_pack.h`: `FetchPack`, from the walk's list and the stored
+  packs, as `git pack-objects` reuses what is packed: every object's entry
+  found by the Locator and its header read in bounded batches; a stored
+  whole object's stream copied verbatim; a stored delta whose base goes too
+  copied after its base, as an ofs-delta for a client that takes them and
+  a ref-delta otherwise; any other delta rebuilt whole from its chain, one
+  chain at a time, within max_delta_depth. No delta goes on a base outside
+  the pack. Sans-IO: it asks for byte ranges of stored packs and is
+  answered; the pack goes to the sink as it is made.
+- Not yet: thin packs (a delta on a base the client has, which needs the
+  walk's uninteresting objects), and a window of streams in flight rather
+  than one at a time.
+
+Tests first, seen failing against a stub (all 7). Gate on the branch:
+release 249 passed and 1 skipped of 250, check clean.
+
 ## 2026-12-01: a pack's index says where its bytes are (on `feature/repo-store`)
 
 - Found: the record names a pack by its index alone, and `AddPack` names
