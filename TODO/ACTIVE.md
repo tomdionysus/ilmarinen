@@ -47,7 +47,7 @@ until its 0.13.0 tag, which then replaces it.
 | Needs | From | For |
 |---|---|---|
 | Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
-| Dagda's caught-up signal | designed on Dagda's `feature/caught-up` (contract 5); asked for a fresh query, since the table answer leaves a window against design 4.5's read-your-push (2026-12-01) | serving fetches |
+| Dagda's caught-up signal | designed on Dagda's `feature/caught-up` (contract 5, 4e6c2a0): each fetch starts with `caught_up(space, Freshness::fresh, ...)`, every holder asked at the call, so any majority it reads meets the one that acknowledged a push (design 4.5); `Freshness::table` and the watch mark a shard unhealthy | serving fetches |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
 | Dagda 0.5.1 (contract version 4) | held for Dannan 0.13.0 (its TSan gate found a race in Dannan's `TimeWait`, fixed there); the branch is `feature/audit-bugs`, built against only on a feature branch here, pinned only at the tag | `Heads::lookup` and `Heads::list` over an owner's tree, at a view or a named head: reading refs and packs from the shard spaces (`ls-refs`, the advertisement, fetch); a dot never reissued after a lost author record; the list clock fix |
 | Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH (step 8) |
