@@ -290,6 +290,57 @@ std::span<const uint8_t> stream_of(std::span<const uint8_t> pack, const PackEntr
   return bytes.subspan(at);
 }
 
+// An entry read at random, as a fetch reads a stored one: at every entry of
+// git's packs the header says what the scanner read in passing, and the
+// stream starts where it says.
+TEST(GitPackEntry, EveryEntryOfGitsPacksReadsAsTheScannerReadIt) {
+  for (const auto* name : {"ofs.pack", "ref.pack", "thin.pack"}) {
+    SCOPED_TRACE(name);
+    const auto pack = fixture(name);
+    PackScanner scanner(ObjectFormat::sha1, {});
+    std::vector<PackEntry> entries;
+    scanner.feed(pack, entries);
+    ASSERT_FALSE(entries.empty());
+    for (const auto& entry : entries) {
+      const auto bytes = std::span<const uint8_t>(pack).subspan(entry.offset);
+      const auto header = parse_entry_header(ObjectFormat::sha1, entry.offset, bytes);
+      ASSERT_TRUE(header.has_value()) << entry.offset;
+      EXPECT_EQ(header->kind, entry.kind);
+      EXPECT_EQ(header->size, entry.size);
+      EXPECT_EQ(header->base_offset, entry.base_offset);
+      EXPECT_EQ(header->base_id, entry.base_id);
+      EXPECT_EQ(header->length + stream_of(pack, entry).size(), entry.length);
+      // Short of its header, it asks for more.
+      for (size_t cut = 0; cut < header->length; ++cut) EXPECT_EQ(parse_entry_header(ObjectFormat::sha1, entry.offset, bytes.first(cut)), std::nullopt);
+      // A few bytes past it change nothing.
+      const auto first = parse_entry_header(ObjectFormat::sha1, entry.offset, bytes.first(std::min(bytes.size(), max_entry_header)));
+      ASSERT_TRUE(first.has_value());
+      EXPECT_EQ(first->length, header->length);
+    }
+  }
+}
+
+TEST(GitPackEntry, RefusesWhatAStoredPackCannotHold) {
+  const auto sha1 = ObjectFormat::sha1;
+  // Type 5 is no entry; nor is 0.
+  EXPECT_THROW(parse_entry_header(sha1, 12, std::vector<uint8_t>{0x50}), MalformedPack);
+  EXPECT_THROW(parse_entry_header(sha1, 12, std::vector<uint8_t>{0x00}), MalformedPack);
+  // A size past 64 bits.
+  std::vector<uint8_t> huge{0xbf};
+  for (int i = 0; i < 9; ++i) huge.push_back(0xff);
+  huge.push_back(0x7f);
+  EXPECT_THROW(parse_entry_header(sha1, 12, huge), MalformedPack);
+  // An ofs-delta (type 6, size 1) whose base is zero back, before the pack's
+  // first entry, or past 64 bits.
+  EXPECT_THROW(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x00}), MalformedPack);
+  EXPECT_THROW(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x59}), MalformedPack);  // 89 back: offset 11
+  EXPECT_EQ(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x58})->base_offset, 12u);  // 88 back: the first entry
+  std::vector<uint8_t> far{0x61};
+  for (int i = 0; i < 10; ++i) far.push_back(0xff);
+  far.push_back(0x7f);
+  EXPECT_THROW(parse_entry_header(sha1, 100, far), MalformedPack);
+}
+
 TEST(GitPackWriter, CopyingGitsStoredStreamsGivesBackGitsPack) {
   for (const auto* name : {"ofs.pack", "ref.pack"}) {
     SCOPED_TRACE(name);

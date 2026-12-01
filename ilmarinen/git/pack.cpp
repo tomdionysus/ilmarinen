@@ -49,6 +49,39 @@ void add_offset_byte(uint64_t& offset, bool first, uint8_t byte) {
 
 }  // namespace
 
+std::optional<EntryHeader> parse_entry_header(ObjectFormat format, uint64_t offset, std::span<const uint8_t> bytes) {
+  if (bytes.empty()) return std::nullopt;
+  const uint8_t kind = (bytes[0] >> 4) & 0x7;
+  if (!valid_kind(kind)) throw MalformedPack("pack entry: a type other than the four objects and the two deltas");
+  EntryHeader header{static_cast<PackEntryKind>(kind), uint64_t{bytes[0]} & 0x0f, std::nullopt, std::nullopt, 0};
+  size_t at = 1;
+  int shift = 4;
+  bool more = (bytes[0] & 0x80) != 0;
+  while (more) {
+    if (at == bytes.size()) return std::nullopt;
+    add_size_bits(header.size, shift, bytes[at]);
+    more = (bytes[at++] & 0x80) != 0;
+  }
+  if (header.kind == PackEntryKind::ref_delta) {
+    if (bytes.size() - at < raw_size(format)) return std::nullopt;
+    header.base_id = ObjectId::from_raw(format, bytes.subspan(at, raw_size(format)));
+    at += raw_size(format);
+  } else if (header.kind == PackEntryKind::ofs_delta) {
+    uint64_t back = 0;
+    bool first = true;
+    do {
+      if (at == bytes.size()) return std::nullopt;
+      add_offset_byte(back, first, bytes[at]);
+      first = false;
+      more = (bytes[at++] & 0x80) != 0;
+    } while (more);
+    if (back == 0 || back > offset || offset - back < pack_header_size) throw MalformedPack("pack entry: an ofs-delta base outside the pack before it");
+    header.base_offset = offset - back;
+  }
+  header.length = at;
+  return header;
+}
+
 PackScanner::PackScanner(ObjectFormat format, PackLimits limits) : _format(format), _limits(limits), _pack(format), _buffer(inflate_buffer_size) {}
 
 void PackScanner::finish() const {
