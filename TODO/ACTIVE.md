@@ -47,7 +47,7 @@ until its 0.13.0 tag, which then replaces it.
 | Needs | From | For |
 |---|---|---|
 | Dannan 0.13.0: HTTP core and client, PROXY protocol | after its register layer | the REST API (step 2), smart HTTP (step 6), webhooks (step 7) |
-| Dagda's caught-up signal | next after 0.5.0 | serving fetches |
+| Dagda's caught-up signal | designed on Dagda's `feature/caught-up` (contract 5); asked for a fresh query, since the table answer leaves a window against design 4.5's read-your-push (2026-12-01) | serving fetches |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
 | Dagda 0.5.1 (contract version 4) | held for Dannan 0.13.0 (its TSan gate found a race in Dannan's `TimeWait`, fixed there); the branch is `feature/audit-bugs`, built against only on a feature branch here, pinned only at the tag | `Heads::lookup` and `Heads::list` over an owner's tree, at a view or a named head: reading refs and packs from the shard spaces (`ls-refs`, the advertisement, fetch); a dot never reissued after a lost author record; the list clock fix |
 | Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH (step 8) |
@@ -63,11 +63,11 @@ until its 0.13.0 tag, which then replaces it.
    `feature/audit-bugs`; gated there (release and clang 191 passed and 1
    skipped of 192, check clean). When Dagda tags 0.5.1: pin the tag on
    that branch, require contract version 4, gate again, merge. The fetch's
-   object walk (`repo/walk.h`, sans-IO) is on the same branch; what is
-   left of the fetch is the object lookup across the packs (the multi-pack
-   index, then a pack's bytes from Dagda) that answers it, and the pack
-   built from its list with stored deltas reused, written against that
-   contract. Shallow fetches are in the walk. A
+   object walk (`repo/walk.h`, sans-IO, shallow fetches included) and the
+   object lookup across packs (`repo/locator.h`) are on the same branch;
+   what is left of the fetch is reading a pack's bytes from Dagda to
+   answer the walk, and the pack built from its list with stored deltas
+   reused, written against that contract. A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
    makes it, before the cluster serves.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
