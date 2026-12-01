@@ -1,0 +1,90 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// upload-pack's `fetch` command over one repository (gitprotocol-v2,
+// "fetch"; design, section 4.5): the parsed request answered from the
+// repository's stored packs.
+//
+// want-ref and deepen-not name refs, which the caller resolves (its refs are
+// the shard space's, read at one view). The haves the repository holds are
+// acknowledged. A client still negotiating (no "done") gets
+// "acknowledgments" and, unless it asked to wait for done or nothing it has
+// is common, "ready" and the pack in the same response; otherwise only the
+// acknowledgments and a flush, and it goes on. With "done", the pack at
+// once. "ready" on the first common object is a simplification of git's
+// ok_to_give_up: it never leaves out an object the client lacks, since the
+// walk excludes only what the common haves reach, and may send more than a
+// longer negotiation would.
+//
+// The pack is the walk's list (repo/walk.h) built by FetchPack, the walk's
+// lookups answered by an ObjectReader, everything read through byte ranges of
+// stored packs: the caller answers `requests()` with `supply()`, as for each
+// of those. The response goes to the sink as it is made: the sections,
+// "packfile", the pack on side-band 1 in packets of at most 65515 bytes, and
+// a flush.
+//
+// A request that cannot be answered throws: protocol::ProtocolError for a
+// ref it names that is not there, WalkError, StoredPackError. Once
+// `pack_started()`, the caller ends the stream with an error on side-band 3;
+// before it, with an ERR packet. Not yet: include-tag. One thread at a time;
+// waits on nothing.
+
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "ilmarinen/git/object_id.h"
+#include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/protocol/v2.h"
+#include "ilmarinen/repo/fetch_pack.h"
+#include "ilmarinen/repo/locator.h"
+#include "ilmarinen/repo/object_reader.h"
+#include "ilmarinen/repo/walk.h"
+
+namespace ilmarinen::repo {
+
+// A ref's id by its full name, or nothing.
+using RefResolver = std::function<std::optional<git::ObjectId>(const std::string& name)>;
+// Where the response's bytes go, in order.
+using ResponseSink = std::function<void(std::string_view bytes)>;
+
+struct FetchCommandLimits {
+  WalkLimits walk;
+  ReaderLimits reader;
+  FetchPackOptions pack;
+};
+
+class FetchCommand {
+ public:
+  // `locator` and `packs` (every pack's own index) outlive this. Throws as
+  // the class says for a ref the request names that `refs` does not hold.
+  FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const Locator& locator,
+               std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits = {});
+  ~FetchCommand();
+  FetchCommand(const FetchCommand&) = delete;
+  FetchCommand& operator=(const FetchCommand&) = delete;
+
+  std::vector<Range> requests();
+  void supply(const Range& range, std::span<const uint8_t> bytes);
+
+  // Whether the whole response has gone to the sink.
+  bool finished() const noexcept;
+  // Whether the "packfile" section has begun.
+  bool pack_started() const noexcept;
+
+ private:
+  struct State;
+  std::unique_ptr<State> _state;
+};
+
+}  // namespace ilmarinen::repo

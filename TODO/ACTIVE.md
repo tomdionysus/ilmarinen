@@ -66,10 +66,12 @@ until its 0.13.0 tag, which then replaces it.
    object walk (`repo/walk.h`, sans-IO, shallow fetches included) and the
    object lookup across packs (`repo/locator.h`), a pack's index naming its
    pieces, and the pack a fetch sends (`repo/fetch_pack.h`) are on the same
-   branch, all sans-IO. What is left of the fetch is the driver over Dagda
-   (reading indexes through a bounded cache, pieces through
-   `Objects::read`, answering the walk and the pack), thin packs, and
-   upload-pack's v2 fetch over them, then smart HTTP once Dannan 0.13.0 is
+   branch, with the object reader, thin packs and upload-pack's v2 fetch
+   command (`repo/fetch_command.h`), all sans-IO over byte ranges of
+   stored packs. What is left of the fetch is include-tag, ls-refs over the
+   shard space, and the driver over Dagda (indexes through a bounded
+   cache, pieces through `Objects::read`, the fresh caught-up query at
+   each fetch's start), then smart HTTP once Dannan 0.13.0 is
    tagged (its HTTP server is on Dannan's develop, 74ce991; nothing moves
    before the tag). A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
