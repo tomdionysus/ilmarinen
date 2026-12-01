@@ -13,7 +13,8 @@
 // apart fold into a conflicted ref, the same whichever head is primary, and
 // a later push resolves it. Every commit's delta replays to its state, and
 // so does the merge's. A deleted ref is dropped once older than the window.
-// A pack added names its index and extents for the commit's claims.
+// A pack added names its index and extents for the commit's claims, and a
+// repack's multi-pack index is named and claimed with the packs it changes.
 
 #include <gtest/gtest.h>
 
@@ -237,6 +238,31 @@ TEST_F(RepoShardTest, APackAddedNamesItsIndexAndExtentsForTheClaims) {
   PackId other{};
   other.bytes.fill(0x72);
   EXPECT_THROW((void)attempt(removed, {RemovePack{a_repo(), other}}, {author(1), 5}), Refused);
+}
+
+TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
+  PackId midx{};
+  midx.bytes.fill(0x60);
+  // No repository, no index.
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {SetMultiPackIndex{a_repo(), midx}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  // A repack: the new pack and the index over it named, the old pack
+  // withdrawn, all or nothing; the index is claimed as the pack's is.
+  const auto base = made();
+  PackId old_pack{};
+  old_pack.bytes.fill(0x61);
+  PackId new_pack{};
+  new_pack.bytes.fill(0x62);
+  const auto before = commit_ops(base, {AddPack{a_repo(), old_pack, {}}}, {author(1), 3});
+  const auto repacked =
+      attempt(before, {AddPack{a_repo(), new_pack, {}}, SetMultiPackIndex{a_repo(), midx}, RemovePack{a_repo(), old_pack}}, {author(1), 4}, 1000, true);
+  EXPECT_EQ(repacked.introduced.control, (std::vector<dagda::store::ObjectId>{new_pack, midx}));
+  EXPECT_TRUE(repacked.introduced.data.empty());
+  EXPECT_EQ(values(std::get<MidxSlot>(read(repacked.state, midx_key(a_repo()))->slot)), std::vector<PackId>{midx});
+  EXPECT_TRUE(present(std::get<PackSlot>(read(repacked.state, pack_key(a_repo(), new_pack))->slot)));
+  EXPECT_FALSE(present(std::get<PackSlot>(read(repacked.state, pack_key(a_repo(), old_pack))->slot)));
 }
 
 TEST_F(RepoShardTest, ADeletedRefIsDroppedOnceOlderThanTheWindow) {

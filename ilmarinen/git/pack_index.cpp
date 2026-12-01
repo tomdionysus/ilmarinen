@@ -8,7 +8,6 @@
 #include "ilmarinen/git/pack_index.h"
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 
 namespace ilmarinen::git {
@@ -18,6 +17,12 @@ namespace {
 constexpr std::array<uint8_t, 4> magic{'I', 'L', 'P', 'X'};
 constexpr size_t header = 20;
 constexpr size_t fanout_size = 256 * 4;
+constexpr size_t name_size = std::tuple_size_v<PackName>;
+// Each entry's type, pack number, offset and size, besides its id.
+constexpr size_t entry_fields = 1 + 4 + 8 + 8;
+
+constexpr uint8_t kind_pack = 1;
+constexpr uint8_t kind_multi = 2;
 
 void put32(std::vector<uint8_t>& out, uint32_t value) {
   for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(value >> shift));
@@ -41,12 +46,18 @@ uint64_t get64(std::span<const uint8_t> bytes, size_t at) {
 
 uint8_t format_byte(ObjectFormat format) { return format == ObjectFormat::sha1 ? 1 : 2; }
 
-}  // namespace
+bool valid_type(uint8_t type) { return type >= 1 && type <= 4; }
 
-std::vector<uint8_t> encode_pack_index(ObjectFormat format, uint32_t packs, std::vector<IndexEntry> entries) {
+bool names_repeat(std::vector<PackName> names) {
+  std::sort(names.begin(), names.end());
+  return std::adjacent_find(names.begin(), names.end()) != names.end();
+}
+
+std::vector<uint8_t> encode(ObjectFormat format, uint8_t kind, std::span<const PackName> names, uint32_t packs, std::vector<IndexEntry> entries) {
   for (const auto& entry : entries) {
     if (entry.id.format() != format) throw std::invalid_argument("pack index: an id not of the index's format");
     if (entry.pack >= packs) throw std::invalid_argument("pack index: a pack number not below the pack count");
+    if (!valid_type(static_cast<uint8_t>(entry.type))) throw std::invalid_argument("pack index: not an object's type");
   }
   std::sort(entries.begin(), entries.end(), [](const IndexEntry& a, const IndexEntry& b) { return a.id < b.id; });
   for (size_t at = 1; at < entries.size(); ++at) {
@@ -57,9 +68,11 @@ std::vector<uint8_t> encode_pack_index(ObjectFormat format, uint32_t packs, std:
   std::vector<uint8_t> out(magic.begin(), magic.end());
   put32(out, pack_index_version);
   out.push_back(format_byte(format));
-  out.insert(out.end(), 3, 0);
+  out.push_back(kind);
+  out.insert(out.end(), 2, 0);
   put32(out, packs);
   put32(out, static_cast<uint32_t>(entries.size()));
+  for (const auto& name : names) out.insert(out.end(), name.begin(), name.end());
   std::array<uint32_t, 256> fanout{};
   for (const auto& entry : entries) ++fanout[entry.id.raw()[0]];
   uint32_t running = 0;
@@ -68,13 +81,25 @@ std::vector<uint8_t> encode_pack_index(ObjectFormat format, uint32_t packs, std:
     put32(out, running);
   }
   for (const auto& entry : entries) out.insert(out.end(), entry.id.raw().begin(), entry.id.raw().end());
+  for (const auto& entry : entries) out.push_back(static_cast<uint8_t>(entry.type));
   for (const auto& entry : entries) put32(out, entry.pack);
   for (const auto& entry : entries) put64(out, entry.offset);
+  for (const auto& entry : entries) put64(out, entry.size);
   return out;
 }
 
+}  // namespace
+
+std::vector<uint8_t> encode_pack_index(ObjectFormat format, std::vector<IndexEntry> entries) { return encode(format, kind_pack, {}, 1, std::move(entries)); }
+
+std::vector<uint8_t> encode_multi_pack_index(ObjectFormat format, std::span<const PackName> packs, std::vector<IndexEntry> entries) {
+  if (packs.size() > UINT32_MAX) throw std::invalid_argument("pack index: more packs than version 1 counts");
+  if (names_repeat({packs.begin(), packs.end()})) throw std::invalid_argument("pack index: the same pack named twice");
+  return encode(format, kind_multi, packs, static_cast<uint32_t>(packs.size()), std::move(entries));
+}
+
 PackIndex PackIndex::parse(std::span<const uint8_t> bytes) {
-  if (bytes.size() < header + fanout_size) throw MalformedIndex("pack index: shorter than its header");
+  if (bytes.size() < header) throw MalformedIndex("pack index: shorter than its header");
   if (!std::equal(magic.begin(), magic.end(), bytes.begin())) throw MalformedIndex("pack index: not a pack index");
   if (get32(bytes, 4) != pack_index_version) throw MalformedIndex("pack index: a version other than 1");
   PackIndex index;
@@ -88,19 +113,38 @@ PackIndex PackIndex::parse(std::span<const uint8_t> bytes) {
     default:
       throw MalformedIndex("pack index: an unknown object format");
   }
-  if (bytes[9] != 0 || bytes[10] != 0 || bytes[11] != 0) throw MalformedIndex("pack index: reserved bytes that are not zero");
+  switch (bytes[9]) {
+    case kind_pack:
+      index._multi = false;
+      break;
+    case kind_multi:
+      index._multi = true;
+      break;
+    default:
+      throw MalformedIndex("pack index: an unknown kind");
+  }
+  if (bytes[10] != 0 || bytes[11] != 0) throw MalformedIndex("pack index: reserved bytes that are not zero");
   index._packs = get32(bytes, 12);
+  if (!index._multi && index._packs != 1) throw MalformedIndex("pack index: a pack's index of other than one pack");
   const uint64_t count = get32(bytes, 16);
   const size_t id_size = raw_size(index._format);
-  // Each entry takes its id, a pack number and an offset.
-  const uint64_t body = count * (id_size + 4 + 8);
-  if (bytes.size() - header - fanout_size != body) throw MalformedIndex("pack index: not the size its count says");
+  // Every size is at most 2^32 times a small constant, so none overflows.
+  const uint64_t names = index._multi ? uint64_t{index._packs} * name_size : 0;
+  const uint64_t body = count * (id_size + entry_fields);
+  if (bytes.size() - header != names + fanout_size + body) throw MalformedIndex("pack index: not the size its counts say");
   index._count = static_cast<size_t>(count);
-  index._fanout = header;
-  index._ids = header + fanout_size;
-  index._pack_numbers = index._ids + index._count * id_size;
+  index._fanout = header + static_cast<size_t>(names);
+  index._ids = index._fanout + fanout_size;
+  index._types = index._ids + index._count * id_size;
+  index._pack_numbers = index._types + index._count;
   index._offsets = index._pack_numbers + index._count * 4;
+  index._sizes = index._offsets + index._count * 8;
 
+  if (index._multi) {
+    index._names.resize(index._packs);
+    for (size_t at = 0; at < index._names.size(); ++at) std::memcpy(index._names[at].data(), bytes.data() + header + at * name_size, name_size);
+    if (names_repeat(index._names)) throw MalformedIndex("pack index: the same pack named twice");
+  }
   uint32_t previous = 0;
   for (size_t byte = 0; byte < 256; ++byte) {
     const auto value = get32(bytes, index._fanout + byte * 4);
@@ -115,6 +159,7 @@ PackIndex PackIndex::parse(std::span<const uint8_t> bytes) {
     const uint32_t below = id[0] == 0 ? 0 : get32(bytes, index._fanout + (id[0] - 1u) * 4);
     const uint32_t through = get32(bytes, index._fanout + id[0] * 4u);
     if (at < below || at >= through) throw MalformedIndex("pack index: an id outside its fan-out range");
+    if (!valid_type(bytes[index._types + at])) throw MalformedIndex("pack index: not an object's type");
     if (get32(bytes, index._pack_numbers + at * 4) >= index._packs) throw MalformedIndex("pack index: a pack number not below the pack count");
   }
   index._bytes.assign(bytes.begin(), bytes.end());
@@ -125,8 +170,8 @@ IndexEntry PackIndex::entry(size_t index) const {
   if (index >= _count) throw std::out_of_range("pack index: no such entry");
   const size_t id_size = raw_size(_format);
   const std::span<const uint8_t> bytes(_bytes);
-  return {*ObjectId::from_raw(_format, bytes.subspan(_ids + index * id_size, id_size)), get32(bytes, _pack_numbers + index * 4),
-          get64(bytes, _offsets + index * 8)};
+  return {*ObjectId::from_raw(_format, bytes.subspan(_ids + index * id_size, id_size)), static_cast<ObjectType>(bytes[_types + index]),
+          get64(bytes, _sizes + index * 8), get32(bytes, _pack_numbers + index * 4), get64(bytes, _offsets + index * 8)};
 }
 
 std::optional<IndexEntry> PackIndex::find(const ObjectId& id) const {
