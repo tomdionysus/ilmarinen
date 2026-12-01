@@ -35,10 +35,13 @@ using git::ObjectType;
 
 const auto sha1 = ObjectFormat::sha1;
 
-// c1 <- c2 <- c3, each adding a file, stored whole in one pack.
+// c1 <- c2 <- c3, each adding a file, stored whole in one pack; beside it
+// an orphan branch `orphan` (no parent, newest) and `late` <- `old` <- c2,
+// where `old` is dated before every commit of the main line.
 struct Repository {
   std::vector<std::pair<ObjectType, std::string>> objects;
   ObjectId blob1 = ObjectId::null(sha1), blob2 = blob1, blob3 = blob1, t1 = blob1, t2 = blob1, t3 = blob1, c1 = blob1, c2 = blob1, c3 = blob1;
+  ObjectId orphan = blob1, old = blob1, late = blob1, tag = blob1;
   std::vector<uint8_t> pack;
   std::optional<git::PackIndex> index;
   git::PackName name{};
@@ -70,6 +73,10 @@ struct Repository {
     c1 = add(ObjectType::commit, commit(t1, std::nullopt, 1700000100));
     c2 = add(ObjectType::commit, commit(t2, c1, 1700000200));
     c3 = add(ObjectType::commit, commit(t3, c2, 1700000300));
+    orphan = add(ObjectType::commit, commit(t1, std::nullopt, 1700000400));
+    old = add(ObjectType::commit, commit(t2, c2, 1700000050));
+    late = add(ObjectType::commit, commit(t3, old, 1700000500));
+    tag = add(ObjectType::tag, "object " + c3.hex() + "\ntype commit\ntag v3\ntagger A U Thor <author@example.com> 1700000300 +0000\n\nt\n");
     git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
     for (const auto& [type, content] : objects)
       writer.add_object(type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
@@ -167,6 +174,37 @@ TEST(FetchCommandTest, ACommonHaveIsAcknowledgedReadyAndLeftOut) {
   const std::vector<std::string> head(run.response.lines.begin(), run.response.lines.begin() + 5);
   EXPECT_EQ(head, (std::vector<std::string>{"acknowledgments", "ACK " + r.c2.hex(), "ready", "<delim>", "packfile"}));
   EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+}
+
+// git's ok_to_give_up: ready only when every wanted commit reaches what the
+// client has (its haves and their parents) through commits no older than its
+// oldest have.
+TEST(FetchCommandTest, ReadyWhenEveryWantReachesWhatTheClientHas) {
+  Repository r;
+  // A tag on c3, peeled to it: c3's parent c2 is had.
+  auto run = fetch(r, {"want " + r.tag.hex(), "have " + r.c2.hex()});
+  ASSERT_GE(run.response.lines.size(), 3u);
+  EXPECT_EQ(run.response.lines[2], "ready");
+  // c2 is a parent of the had c3, so the client is taken to hold it.
+  run = fetch(r, {"want " + r.c2.hex(), "have " + r.c3.hex()});
+  ASSERT_GE(run.response.lines.size(), 3u);
+  EXPECT_EQ(run.response.lines[2], "ready");
+}
+
+TEST(FetchCommandTest, AWantThatReachesNothingTheClientHasIsNotReady) {
+  Repository r;
+  // The orphan branch shares nothing with c2: the client should go on.
+  const auto run = fetch(r, {"want " + r.c3.hex(), "want " + r.orphan.hex(), "have " + r.c2.hex()});
+  EXPECT_EQ(run.response.lines, (std::vector<std::string>{"acknowledgments", "ACK " + r.c2.hex(), "<flush>"}));
+  EXPECT_TRUE(run.response.pack.empty());
+}
+
+TEST(FetchCommandTest, AWantReachedOnlyThroughACommitOlderThanTheOldestHaveIsNotReady) {
+  Repository r;
+  // late reaches c2 (had, so its parent c1 is too) only through old, dated
+  // before c2, the oldest have: git does not look past it.
+  const auto run = fetch(r, {"want " + r.late.hex(), "have " + r.c3.hex()});
+  EXPECT_EQ(run.response.lines, (std::vector<std::string>{"acknowledgments", "ACK " + r.c3.hex(), "<flush>"}));
 }
 
 TEST(FetchCommandTest, NothingInCommonIsANakAndTheClientGoesOn) {

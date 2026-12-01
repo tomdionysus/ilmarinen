@@ -36,26 +36,6 @@ struct IdHash {
   }
 };
 
-// A committer line's seconds, as git's parse_commit_date reads them: the
-// digits after the first '>', zero when there are none or too many.
-int64_t commit_date(const git::Commit& commit) {
-  if (!commit.committer) return 0;
-  const std::string_view line = commit.committer->line;
-  size_t at = line.find('>');
-  if (at == std::string_view::npos) return 0;
-  ++at;
-  while (at < line.size() && line[at] == ' ') ++at;
-  int64_t seconds = 0;
-  bool any = false;
-  for (; at < line.size() && line[at] >= '0' && line[at] <= '9'; ++at) {
-    const int digit = line[at] - '0';
-    if (seconds > (std::numeric_limits<int64_t>::max() - digit) / 10) return 0;
-    seconds = seconds * 10 + digit;
-    any = true;
-  }
-  return any ? seconds : 0;
-}
-
 }  // namespace
 
 struct Walk::State {
@@ -708,7 +688,7 @@ void Walk::supply(const git::ObjectId& id, std::optional<Looked> looked) {
           const auto commit = git::parse_commit(s.format, looked->content);
           n.tree = commit.tree;
           n.parents = commit.parents;
-          n.date = commit_date(commit);
+          n.date = git::committer_date(commit);
           break;
         }
         case ObjectType::tag:
