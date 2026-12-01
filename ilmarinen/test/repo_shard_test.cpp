@@ -168,6 +168,7 @@ TEST_F(RepoShardTest, APushToNoRepositoryOrOfAnotherFormatIsRefused) {
   auto outcomes = std::make_shared<Outcomes>();
   EXPECT_THROW((void)attempt(state, {UpdateRef{a_repo(2), "refs/heads/main", null, commit(1)}}, {author(1), 3}, 1000, false, outcomes), Refused);
   EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+  EXPECT_TRUE(outcomes->refused);
 
   std::array<uint8_t, 32> wide{};
   wide.fill(9);
@@ -247,6 +248,7 @@ TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   auto outcomes = std::make_shared<Outcomes>();
   EXPECT_THROW((void)attempt(founded, {SetMultiPackIndex{a_repo(), midx}}, {author(1), 1}, 1000, false, outcomes), Refused);
   EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+  EXPECT_TRUE(outcomes->refused);
 
   // A repack: the new pack and the index over it named, the old pack
   // withdrawn, all or nothing; the index is claimed as the pack's is.

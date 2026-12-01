@@ -381,7 +381,11 @@ class ShardMutation final : public dagda::heads::Mutation {
       outcomes.push_back(outcome);
       if (outcome != Outcome::done && refused.empty()) refused = "operation " + std::to_string(outcomes.size()) + " refused";
     }
-    if (_outcomes) _outcomes->outcomes = outcomes;
+    const bool refuse = (_atomic && !refused.empty()) || _delta.upsert.empty();
+    if (_outcomes) {
+      _outcomes->outcomes = outcomes;
+      _outcomes->refused = refuse;
+    }
     if (_atomic && !refused.empty()) throw Refused("atomic repository commit refused: " + refused);
     if (_delta.upsert.empty()) throw Refused("repository commit with nothing to write");
   }
