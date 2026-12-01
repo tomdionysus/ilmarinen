@@ -13,9 +13,15 @@ The record, newest first.
   wanted-refs), "packfile", the pack on side-band 1 in full packets, and a
   flush. The walk is answered by an ObjectReader, the pack by FetchPack:
   all of it sans-IO over byte ranges of stored packs.
-- "ready" on the first common object simplifies git's ok_to_give_up: never
-  short of what the client lacks, possibly more than a longer negotiation
-  would send. Not yet: include-tag.
+- "ready" is git's ok_to_give_up (Tom, 2026-12-01: "Git checks more
+  carefully first - and so should you"; the first version said ready on
+  the first common object): every have the repository holds and each have
+  commit's parents are the client's, and every wanted commit, tags peeled,
+  must reach one through commits no older than the oldest have
+  (can_all_from_reach_with_flag), read through the object reader. Three
+  tests; the old rule failed the two that are not ready. Release 267
+  passed and 1 skipped of 268, check clean. `git::committer_date` now
+  serves the walk and this check alike. Not yet: include-tag.
 
 Tests first, seen failing against a stub (the stub run also crashed in
 the test's own parsing of an empty response). Gate on the branch: release

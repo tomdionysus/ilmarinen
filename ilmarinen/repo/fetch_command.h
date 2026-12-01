@@ -14,13 +14,14 @@
 // want-ref and deepen-not name refs, which the caller resolves (its refs are
 // the shard space's, read at one view). The haves the repository holds are
 // acknowledged. A client still negotiating (no "done") gets
-// "acknowledgments" and, unless it asked to wait for done or nothing it has
-// is common, "ready" and the pack in the same response; otherwise only the
-// acknowledgments and a flush, and it goes on. With "done", the pack at
-// once. "ready" on the first common object is a simplification of git's
-// ok_to_give_up: it never leaves out an object the client lacks, since the
-// walk excludes only what the common haves reach, and may send more than a
-// longer negotiation would.
+// "acknowledgments" and, when the server can give up as git's
+// ok_to_give_up does, "ready" and the pack in the same response; otherwise
+// only the acknowledgments and a flush, and it goes on. Giving up is
+// git's can_all_from_reach_with_flag: every have the repository holds and
+// each have commit's parents are the client's; every wanted commit (a tag
+// peeled; a tree or blob says nothing) must reach one of them through
+// commits no older than the oldest have. Never under wait-for-done, never
+// with nothing in common. With "done", the pack at once.
 //
 // The pack is the walk's list (repo/walk.h) built by FetchPack, the walk's
 // lookups answered by an ObjectReader, everything read through byte ranges of
