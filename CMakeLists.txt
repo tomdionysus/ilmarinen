@@ -64,7 +64,9 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # that commit builds, for a system package.
 set(ILMARINEN_DANNAN_TAG "9c650bfd0f1eeb9802843e12bc1c9e10be715642")
 set(ILMARINEN_DANNAN_VERSION "0.13.0")
-set(ILMARINEN_DAGDA_TAG "0.5.0")
+# feature/repo-store only: Dagda's 0.5.1 branch, for Heads::lookup and list. Merged only once
+# this is the 0.5.1 tag.
+set(ILMARINEN_DAGDA_TAG "90bd1181341f3187cd39df588cdce51f99d638a0")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
