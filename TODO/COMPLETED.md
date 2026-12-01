@@ -24,6 +24,10 @@ The record, newest first.
 Tests were written first and seen failing against stubs (7 of 8; the one
 that passed expects nothing rolled up).
 
+Commits: by a staging slip the code and tests went into aa33806 with the
+`values()` fix, and 306f574, titled for them, holds only this record and
+the plan. Both were pushed before it was seen; `develop` was not rewritten.
+
 Gate (corvus-neptune, 2 cores): `release` 185 passed and 1 skipped of 186;
 `clang` the same; `check` clean; `admin` clean. No fuzz: nothing new parses
 outside input.
