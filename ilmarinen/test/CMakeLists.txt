@@ -22,6 +22,7 @@ add_executable(ilmarinen_tests
   protocol_response_test.cpp
   protocol_v2_test.cpp
   repo_records_test.cpp
+  repo_repack_test.cpp
   repo_shard_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
