@@ -56,9 +56,13 @@ until its 0.13.0 tag, which then replaces it.
 
 1. The shard spaces' entries and owner are written (`ilmarinen/repo/`,
    design 4.3 as amended: multi-value registers keyed by Dagda's author
-   id, no base read). Next: open the K spaces on Dagda's simulated nodes
-   and commit through `Heads::mutate_delta`, a push split across a
-   partition included; the reads wait on Dagda's tree reads. The object
+   id, no base read). `repo::Repositories` (the K spaces opened, commits
+   through `Heads::mutate_delta`, reads through `Heads::lookup` and
+   `Heads::list`, tested on Dagda's simulated nodes with a split) is on
+   `feature/repo-store` (e3ae5fe), built against Dagda's
+   `feature/audit-bugs`; gated there (release and clang 191 passed and 1
+   skipped of 192, check clean). When Dagda tags 0.5.1: pin the tag on
+   that branch, require contract version 4, gate again, merge. The object
    walk a fetch needs is written against that contract, not before it. A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
    makes it, before the cluster serves.
