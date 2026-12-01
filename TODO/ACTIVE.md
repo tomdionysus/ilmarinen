@@ -64,10 +64,14 @@ until its 0.13.0 tag, which then replaces it.
    skipped of 192, check clean). When Dagda tags 0.5.1: pin the tag on
    that branch, require contract version 4, gate again, merge. The fetch's
    object walk (`repo/walk.h`, sans-IO, shallow fetches included) and the
-   object lookup across packs (`repo/locator.h`) are on the same branch;
-   what is left of the fetch is reading a pack's bytes from Dagda to
-   answer the walk, and the pack built from its list with stored deltas
-   reused, written against that contract. A
+   object lookup across packs (`repo/locator.h`), a pack's index naming its
+   pieces, and the pack a fetch sends (`repo/fetch_pack.h`) are on the same
+   branch, all sans-IO. What is left of the fetch is the driver over Dagda
+   (reading indexes through a bounded cache, pieces through
+   `Objects::read`, answering the walk and the pack), thin packs, and
+   upload-pack's v2 fetch over them, then smart HTTP once Dannan 0.13.0 is
+   tagged (its HTTP server is on Dannan's develop, 74ce991; nothing moves
+   before the tag). A
    space's first commit surveys its peers (Dagda): `ilmarinend init`
    makes it, before the cluster serves.
 2. When Dannan tags 0.13.0: move the pin from 9c650bf to the tag. Its HTTP
