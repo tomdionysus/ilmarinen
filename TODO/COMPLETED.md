@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-01: the object lookup across packs (on `feature/repo-store`)
+
+- `repo/locator.h`: `Locator`, where a repository's object is (design
+  4.1): its multi-pack indexes first, then the packs no multi-pack index
+  names, newest first. A multi-pack index's entries count only for packs
+  the record still names, since two repacks made apart leave one naming a
+  withdrawn pack. `uncovered` says which packs' own indexes must be loaded,
+  so only those are. It reads nothing; the caller loads indexes through a
+  bounded cache.
+
+Tests first, seen failing against a stub (5 of 6; the one that passed
+expects nothing found). Gate on the branch: release 239 passed and 1
+skipped of 240, check clean.
+
+Dagda's caught-up design (feature/caught-up 8b735e8) was reviewed: it
+serves the health signal, but its table answer leaves a window in which a
+node outside a push's acknowledging majority serves a fetch without it,
+against design 4.5. Asked Dagda for a fresh query (every holder refreshed
+at the call, by the majority rule); the guarantee goes to Tom if not.
+
 ## 2026-12-01: shallow fetches in the walk (on `feature/repo-store`)
 
 - `repo::Deepen` and the walk's shallow phase, as git's upload-pack
