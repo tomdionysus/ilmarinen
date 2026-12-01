@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-01: a pack's index says where its bytes are (on `feature/repo-store`)
+
+- Found: the record names a pack by its index alone, and `AddPack` names
+  its data objects only to claim them, so nothing told a reader where a
+  pack's bytes were. A pack's index (`git::PackBytes`) now holds the pack's
+  length, the piece size it was cut at (the storing node's extent size,
+  a per-node setting of Dagda's) and its pieces in order; every entry
+  lies within the pack. Still version 1, since nothing is stored yet.
+  Design 4.1 says so.
+
+Tests first, seen failing against a stub (4). Gate on the branch: release
+242 passed and 1 skipped of 243, check clean.
+
+Tom asked (2026-12-01) for the first cluster on the three macha.network
+nodes when Ilmarinen is ready: recorded in the plan, step 9.
+
 ## 2026-12-01: a stored entry's header read at random (on `feature/repo-store`)
 
 - `git::parse_entry_header`: the header and base of the entry at an

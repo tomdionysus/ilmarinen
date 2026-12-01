@@ -166,6 +166,16 @@ Sessions map onto steps. The specification is
 9. **Packaging and deployment.** The Debian package, the unit, the example
    configuration and HAProxy configuration, `docs/` for installing and
    operating, the first release.
+   **The first cluster** (Tom, 2026-12-01, "when you are ready"): install on
+   the three macha.network nodes (live-a, live-b, live-c in Macha's
+   placeholders; the real names are in `../macha/CLAUDE.local.md`), add
+   Ilmarinen to their HAProxy and SSH configurations, the Dagda store on
+   their SSDs; tests may run there under a user made for them. Ready once
+   `ilmarinend` serves smart HTTP (Dannan 0.13.0); SSH follows Dannan
+   0.15.0. Before touching a live node: the hostnames, git's SSH port beside
+   the hosts' sshd, and TLS keys (ECDSA or Ed25519, no RSA anywhere in the
+   chain) go to Tom in one round of questions; every change to HAProxy or
+   sshd is made remote-safely (an armed revert, a proven fresh login).
 
 ## How work is done
 
