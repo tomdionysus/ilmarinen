@@ -176,6 +176,19 @@ TEST(WalkTest, AHaveLeavesOutItsHistoryAndWhatItsTreeHolds) {
   EXPECT_EQ(walk.common(), std::vector<ObjectId>{line.c2});
 }
 
+TEST(WalkTest, WhatTheClientHoldsIsKnownForAThinPack) {
+  Line line;
+  Store other;
+  const ObjectId stranger = other.commit(other.tree({}), {}, 1700000000);
+  Walk walk(ObjectFormat::sha1, {line.c3}, {line.c2, stranger});
+  line.store.run(walk);
+  ASSERT_TRUE(walk.finished());
+  // The have, what is below it, and what the edge's tree holds.
+  for (const auto& id : {line.c2, line.c1, line.t2, line.a2, line.d1, line.b1}) EXPECT_TRUE(walk.client_has(id)) << id.hex();
+  // What is sent, and a have the repository lacks.
+  for (const auto& id : {line.c3, line.t3, line.d2, line.b2, stranger}) EXPECT_FALSE(walk.client_has(id)) << id.hex();
+}
+
 TEST(WalkTest, AHaveTheRepositoryLacksIsNotCommon) {
   Line line;
   Store other;

@@ -737,4 +737,9 @@ const std::vector<git::ObjectId>& Walk::shallow() const noexcept { return _state
 
 const std::vector<git::ObjectId>& Walk::unshallow() const noexcept { return _state->unshallow_out; }
 
+bool Walk::client_has(const git::ObjectId& id) const noexcept {
+  const auto found = _state->nodes.find(id);
+  return found != _state->nodes.end() && found->second.uninteresting && found->second.load != State::Load::missing;
+}
+
 }  // namespace ilmarinen::repo

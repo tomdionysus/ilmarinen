@@ -17,7 +17,8 @@
 // delta whose base goes in this pack, written after its base, as an ofs-delta
 // when the client takes them and a ref-delta otherwise. Any other delta is
 // rebuilt from its chain, one chain at a time, and written whole: a client is
-// never sent a delta on a base it may not hold.
+// never sent a delta on a base it may not hold. A thin pack is the one
+// exception git allows: a delta on a base the client holds goes as it is.
 //
 // It reads nothing itself, as the walk does not: its caller asks `requests()`
 // for the byte ranges of stored packs it needs, reads them (a pack index's
@@ -27,6 +28,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -58,6 +60,10 @@ struct Range {
 struct FetchPackOptions {
   // The client's ofs-delta capability.
   bool ofs_delta = false;
+  // For a client that asked for a thin pack: whether it holds an object
+  // (Walk::client_has). A stored delta on a base it holds goes as a
+  // ref-delta on that base, outside the pack.
+  std::function<bool(const git::ObjectId&)> client_has{};
   // Headers asked for at once.
   size_t batch = 256;
   // Every object's size and every delta's, and the longest chain rebuilt.

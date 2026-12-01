@@ -40,7 +40,8 @@ std::vector<uint8_t> inflate_exactly(std::span<const uint8_t> stream, uint64_t s
 }  // namespace
 
 struct FetchPack::State {
-  enum class Plan : uint8_t { copy, delta, rebuild };
+  // A delta on a base the client holds, for a thin pack: `thin`.
+  enum class Plan : uint8_t { copy, delta, thin, rebuild };
   enum class Phase : uint8_t { headers, write, done };
   enum class Want : uint8_t { item_header, item_stream, link_header, link_stream };
 
@@ -251,7 +252,12 @@ struct FetchPack::State {
       if (is_whole(item.header->kind)) {
         item.plan = Plan::copy;
       } else {
-        item.plan = by_id.count(item.base) ? Plan::delta : Plan::rebuild;
+        if (by_id.count(item.base))
+          item.plan = Plan::delta;
+        else if (options.client_has && options.client_has(item.base))
+          item.plan = Plan::thin;
+        else
+          item.plan = Plan::rebuild;
       }
     }
     for (size_t at = 0; at < items.size(); ++at) visit(at, 0);
@@ -279,6 +285,9 @@ struct FetchPack::State {
     if (item.plan == Plan::copy) {
       if (static_cast<ObjectType>(item.header->kind) != item.type) throw FetchPackError("fetch pack: a stored object of another type than listed");
       item.out_offset = writer->copy_entry(item.header->kind, item.header->size, std::nullopt, std::nullopt, stream);
+    } else if (item.plan == Plan::thin) {
+      item.out_offset = writer->copy_entry(PackEntryKind::ref_delta, item.header->size, std::nullopt, item.base, stream);
+      ++reused;
     } else {
       const Item& base = items[by_id.at(item.base)];
       if (options.ofs_delta) {
