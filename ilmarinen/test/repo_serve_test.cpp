@@ -1,0 +1,201 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// A repository served from Dagda (design, sections 4.1 and 4.5) on three
+// simulated nodes: its pack stored and named on one node, then on another a
+// snapshot loaded at one head, asking first whether the node is caught up;
+// ls-refs listed and a clone's fetch answered from that snapshot, the pack
+// read piece by piece from the store, holding every object the wanted commit
+// reaches. A repository that is not there loads as nothing. A command that
+// throws ends the serving with its message.
+
+#include <gtest/gtest.h>
+
+#include <set>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/fetch_command.h"
+#include "ilmarinen/repo/ls_refs.h"
+#include "ilmarinen/repo/serve.h"
+#include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using testing::call;
+
+const auto sha1 = git::ObjectFormat::sha1;
+const git::ObjectId null = git::ObjectId::null(sha1);
+
+RepoId a_repo(uint8_t n = 1) {
+  RepoId repo;
+  repo.bytes.fill(n);
+  return repo;
+}
+
+std::vector<std::string> lines_of(const std::string& bytes, std::vector<uint8_t>* pack = nullptr) {
+  std::vector<std::string> out;
+  protocol::PktLineReader reader;
+  reader.feed(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  bool in_pack = false;
+  while (auto packet = reader.next()) {
+    if (packet->kind == protocol::PacketKind::flush) {
+      out.push_back("<flush>");
+    } else if (packet->kind == protocol::PacketKind::delim) {
+      out.push_back("<delim>");
+    } else if (in_pack) {
+      if (pack && packet->payload[0] == 1) pack->insert(pack->end(), packet->payload.begin() + 1, packet->payload.end());
+    } else {
+      out.emplace_back(packet->text());
+      in_pack = packet->text() == "packfile";
+    }
+  }
+  return out;
+}
+
+std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
+  git::PackScanner scanner(sha1, {});
+  std::vector<git::PackEntry> entries;
+  scanner.feed(pack, entries);
+  scanner.finish();
+  std::set<git::ObjectId> out;
+  for (const auto& object : git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
+  return out;
+}
+
+class ServeTest : public testing::SimRepositories {
+ protected:
+  // The stored repository's pack on node 0, main at c3 and the tag v3, every
+  // node caught up with it.
+  void make() {
+    ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done());
+    const auto pack = store_pack(0, a_repo(), r.pack);
+    ASSERT_TRUE(pack);
+    added = *pack;
+    const auto pushed = commit(0, {*pack, UpdateRef{a_repo(), "refs/heads/main", null, r.c3}, UpdateRef{a_repo(), "refs/tags/v3", null, r.tag}}, true);
+    ASSERT_TRUE(pushed.done()) << pushed.why;
+  }
+
+  std::optional<SnapshotLoaded> load(size_t i, const RepoId& repo = a_repo()) {
+    return call<SnapshotLoaded>(world, [&](auto executor, auto done) { load_snapshot(repositories.at(i), packs.at(i), repo, true, deadline, executor, done); });
+  }
+
+  // A snapshot of the repository on node `i`, converging until it is there.
+  std::shared_ptr<const Snapshot> loaded(size_t i) {
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      converge(i, a_repo());
+      const auto got = load(i);
+      if (got && got->finished && got->snapshot && !got->snapshot->refs.empty()) return got->snapshot;
+      dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+    }
+    return nullptr;
+  }
+
+  std::optional<Served> run(size_t i, std::shared_ptr<const Snapshot> snapshot, Commanded command) {
+    return call<Served>(world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(i), snapshot), command, deadline, executor, done); });
+  }
+
+  testing::StoredRepository r;
+  AddPack added;
+};
+
+TEST_F(ServeTest, ARepositoryStoredOnOneNodeIsListedAndClonedFromAnother) {
+  make();
+  const auto snapshot = loaded(2);
+  ASSERT_TRUE(snapshot) << "node 2 never loaded the repository";
+  EXPECT_EQ(snapshot->meta.head, "refs/heads/main");
+  ASSERT_EQ(snapshot->packs.size(), 1u);
+  EXPECT_EQ(snapshot->packs[0].name, name_of(added.pack));
+  EXPECT_EQ(snapshot->resolve("refs/heads/main"), r.c3);
+  EXPECT_EQ(snapshot->tags(), std::vector<git::ObjectId>{r.tag});
+
+  std::string listed;
+  auto ls = std::make_shared<LsRefsCommand>(sha1, protocol::parse_ls_refs({"symrefs", "peel"}), snapshot->meta, snapshot->refs, snapshot->locator(),
+                                            snapshot->packs, [&](std::string_view bytes) { listed.append(bytes); });
+  const auto ls_served = run(2, snapshot, commanded(ls));
+  ASSERT_TRUE(ls_served && ls_served->finished) << (ls_served ? ls_served->why : "never answered");
+  EXPECT_EQ(lines_of(listed), (std::vector<std::string>{r.c3.hex() + " HEAD symref-target:refs/heads/main", r.c3.hex() + " refs/heads/main",
+                                                        r.tag.hex() + " refs/tags/v3 peeled:" + r.c3.hex(), "<flush>"}));
+
+  std::string response;
+  const RefResolver resolve = [snapshot](const std::string& name) { return snapshot->resolve(name); };
+  auto fetch = std::make_shared<FetchCommand>(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "done", "ofs-delta"}), resolve, snapshot->tags(),
+                                              snapshot->locator(), snapshot->packs, [&](std::string_view bytes) { response.append(bytes); });
+  const auto fetched = run(2, snapshot, commanded(fetch));
+  ASSERT_TRUE(fetched && fetched->finished) << (fetched ? fetched->why : "never answered");
+  std::vector<uint8_t> pack;
+  const auto lines = lines_of(response, &pack);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0], "packfile");
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+TEST_F(ServeTest, ARepositoryNotThereLoadsAsNothing) {
+  make();
+  // One in the shard that holds the repository, so the shard has a head here
+  // (on a cluster, `ilmarinend init` makes each shard's first commit).
+  uint8_t other = 2;
+  while (shard_of(a_repo(other), shards) != shard_of(a_repo(), shards)) ++other;
+  ASSERT_TRUE(loaded(1));
+  const auto got = load(1, a_repo(other));
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_FALSE(got->behind);
+  EXPECT_FALSE(got->snapshot);
+}
+
+TEST_F(ServeTest, ANodeCutOffFromItsPeersIsBehindUntilItHearsThem) {
+  make();
+  ASSERT_TRUE(loaded(2));
+  nodes.network().partition({{2}, {0, 1}});
+  // Node 2 cannot know it holds what a majority accepted: it serves nothing.
+  const auto cut_off = call<SnapshotLoaded>(world, [&](auto executor, auto done) {
+    load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, std::chrono::milliseconds(3000), executor, done);
+  });
+  ASSERT_TRUE(cut_off);
+  EXPECT_TRUE(cut_off->behind) << cut_off->why;
+  EXPECT_FALSE(cut_off->snapshot);
+  // Healed, it serves again.
+  nodes.network().heal();
+  EXPECT_TRUE(loaded(2)) << "node 2 never served again";
+}
+
+TEST_F(ServeTest, APushIsAcknowledgedWithAnyOneNodeCutOff) {
+  // Pending Dagda: under SimStore, with one of three nodes cut off, a commit on
+  // the other two's side is not acknowledged by their majority for some of the
+  // three choices of node, and runs to its deadline (reported 2026-12-02).
+  GTEST_SKIP() << "pending Dagda: a majority commit with one of three nodes cut off";
+  make();
+  for (size_t i = 1; i < nodes.size(); ++i) ASSERT_TRUE(loaded(i));
+  for (size_t cut = 0; cut < nodes.size(); ++cut) {
+    const size_t a = (cut + 1) % 3;
+    const size_t b = (cut + 2) % 3;
+    nodes.network().partition({{cut}, {a, b}});
+    const auto pushed = commit(a, {UpdateRef{a_repo(), "refs/heads/cut-" + std::to_string(cut), null, r.c2}});
+    EXPECT_TRUE(pushed.done()) << "node " << cut << " cut off: " << pushed.why;
+    nodes.network().heal();
+    for (size_t i = 0; i < nodes.size(); ++i) converge(i, a_repo());
+  }
+}
+
+TEST_F(ServeTest, ACommandThatThrowsEndsTheServingWithItsMessage) {
+  make();
+  const auto snapshot = loaded(1);
+  ASSERT_TRUE(snapshot);
+  Commanded failing{[]() -> std::vector<Range> { throw std::runtime_error("the command's own refusal"); }, [](const Range&, std::span<const uint8_t>) {},
+                    [] { return false; }};
+  const auto served = run(1, snapshot, failing);
+  ASSERT_TRUE(served);
+  EXPECT_FALSE(served->finished);
+  EXPECT_EQ(served->why, "the command's own refusal");
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo
