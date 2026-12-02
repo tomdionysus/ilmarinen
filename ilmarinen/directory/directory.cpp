@@ -314,4 +314,12 @@ void Directory::remove_token(const TokenId& id, Deadline deadline, Executor exec
   commit({RegisterOp::remove(token_key(id))}, deadline, std::move(executor), std::move(done));
 }
 
+void Directory::set_shards(const Shards& shards, Deadline deadline, Executor executor, Wrote done) const {
+  commit({RegisterOp::put(shards_key(), encode(shards), {}, {}, RegisterExpect::absent())}, deadline, std::move(executor), std::move(done));
+}
+
+void Directory::shards(Deadline deadline, Executor executor, Read<Shards> done) const {
+  read_one<Shards>(_context, _space, shards_key(), decode_shards, deadline, std::move(executor), std::move(done));
+}
+
 }  // namespace ilmarinen::directory
