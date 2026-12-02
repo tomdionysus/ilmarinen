@@ -2,6 +2,31 @@
 
 The record, newest first.
 
+## 2026-12-02: ls-refs and include-tag (on `feature/repo-store`)
+
+- `repo/ls_refs.h`: `LsRefsCommand`, upload-pack's v2 `ls-refs` over a
+  stored repository: what `advertised_refs` lists, each annotated tag
+  peeled on "peel" through its chain of tags, read through the object
+  reader (a tag read once however many chains meet it; one that will not
+  parse, or a chain past the depth bound, left unpeeled). Sans-IO as the
+  fetch command is. The test fixture `test/fixtures/stored_repository.h`
+  is shared by both commands' tests.
+- `repo/fetch_command.h`: "include-tag", as git's pack-objects
+  --include-tag (add_ref_tag, add_tag_chain): the caller passes the ids of
+  the refs under refs/tags/; each annotated one whose chain peels to an
+  object the pack sends goes with it, with every tag of its chain. The
+  fixture gained `tag2`, a tag on `tag`. Plan item 5; v0's advertisement
+  is what is left of it.
+- Found, not fixed: with `want orphan`, `have c3` and "done", the pack
+  holds three objects, presumably orphan, t1 and blob1, though blob1 is in
+  c3's tree. git marks an uninteresting commit's tree uninteresting
+  (mark_edges_uninteresting), so it would leave blob1 out. To be checked
+  against the walk's design before anything changes.
+
+Tests first, each seen failing (ls-refs 3 against a stub; include-tag 3
+with it switched off). Gate on the branch: release 279 passed of 280 (1
+skipped), check clean.
+
 ## 2026-12-01: what a repository advertises (on `feature/repo-store`)
 
 - `repo/advertisement.h`: `advertised_refs`, from a repository's meta and
