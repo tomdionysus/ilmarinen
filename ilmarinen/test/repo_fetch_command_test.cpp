@@ -205,6 +205,15 @@ TEST(FetchCommandTest, IncludeTagLeavesATagWhoseTargetIsNotSent) {
   EXPECT_EQ(sent.count(r.tag2), 0u);
 }
 
+// git marks uninteresting only the trees of the sent commits' uninteresting
+// parents (mark_edges_uninteresting, sparse or not): an orphan has none, so a
+// file it shares with a have is sent again, as git 2.56's pack-objects sends it.
+TEST(FetchCommandTest, AnOrphanWantSendsWhatItSharesWithAnUnrelatedHaveAsGitDoes) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.orphan.hex(), "have " + r.c3.hex(), "done"});
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.orphan, r.t1, r.blob1}));
+}
+
 TEST(FetchCommandTest, IncludeTagSendsTheChainOfTagsANestedTagNamesThrough) {
   Repository r;
   // tag2 names tag, which names c3: both go with c3, the inner one from the outer ref alone.
