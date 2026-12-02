@@ -1,0 +1,120 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// One push to one repository, as receive-pack answers a stateless request
+// (smart HTTP; design, sections 4.1, 4.4 and 6.2): the store driver's push.
+//
+// It starts from a snapshot of the repository, loaded once this node is
+// caught up with its shard's majority, so the compare-and-swap of each
+// command is checked against a view that holds every push a majority has
+// acknowledged (design 4.3, 4.5). Then the request body is fed to it as it
+// arrives: its commands as pkt-lines (protocol/receive_pack.h), read a
+// packet at a time; then the pack, scanned as it comes (repo/received_pack.h)
+// and spooled to a file in the node's spool directory, never held whole
+// (discipline 5).
+//
+// At the end of the body: the pack's outside bases and outside .gitmodules
+// blobs read from the repository's packs, the pack checked, written again
+// to a second file (completed when thin), cut into pieces written to Dagda
+// at `replicated`, and its index put and offered (repo/pack_store.h). Then
+// the push command (repo/push_command.h) checks each command, reading the
+// commits its fast-forward checks need from the stored packs and the new
+// one, the new one from its local file; its operations are one commit of the
+// repository's shard, acknowledged only once a majority holds it (design
+// 4.4); and the report is what the client reads. A pack refused, or one the
+// cluster could not store, is "unpacker error" for every command, and
+// nothing is committed. The spool files go when the push ends, either way.
+//
+// The spool file's reads and writes, the scan and the checks run on the
+// pack store's blocking executor, never the caller's.
+//
+// Contract. Every call completes on the caller's executor exactly once,
+// never inline. One call at a time: feed() again only once the last feed
+// completed, and finish() last. A body the protocol refuses fails the feed
+// that brought it (ProtocolError's message); the caller ends the request.
+// finish() is finished with the report, refusals and failures to commit
+// included, or unfinished, saying why, when the push could not be answered.
+
+#include <boost/asio/any_io_executor.hpp>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/protocol/receive_pack.h"
+#include "ilmarinen/repo/object_reader.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/push_command.h"
+#include "ilmarinen/repo/received_pack.h"
+#include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/snapshot.h"
+
+namespace ilmarinen::repo {
+
+struct PushOptions {
+  protocol::ReceivePackCapabilities capabilities;
+  protocol::PushLimits request;
+  ReceiveLimits receive;
+  PushCommandLimits command;
+  ReaderLimits reader;
+  SnapshotLimits snapshot;
+};
+
+struct Pushed {
+  bool finished = false;
+  // What the client reads: report-status, empty when it asked for none.
+  std::string report;
+  // What came of the commit, none when there was none.
+  std::optional<Committed> committed;
+  std::string why;
+};
+
+class Push;
+
+struct PushStarted {
+  bool finished = false;
+  // Not caught up with the shard's majority: send the client elsewhere.
+  bool behind = false;
+  // None for a repository that is not there.
+  std::shared_ptr<Push> push;
+  std::string why;
+};
+
+class Push {
+ public:
+  // Loads the repository and makes a push of it. `spool` is a directory of
+  // this node's that the spool files go in. `may_force`: the principal may
+  // force-push here. The format advertised is the repository's.
+  static void start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
+                    const RepoId& repo, std::filesystem::path spool, bool may_force, PushOptions options, std::chrono::milliseconds deadline,
+                    boost::asio::any_io_executor executor, std::function<void(PushStarted)> done);
+
+  // The body's next bytes; `done` with nothing once they are taken, or why
+  // the protocol refuses them.
+  void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, std::function<void(std::optional<std::string>)> done);
+  // The body has ended: the push is checked, stored, committed and reported.
+  void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
+
+  ~Push();
+  Push(const Push&) = delete;
+  Push& operator=(const Push&) = delete;
+
+  struct State;
+  explicit Push(std::shared_ptr<State> state);
+
+ private:
+  // Kept alive by each step under way, past this handle if need be.
+  std::shared_ptr<State> _state;
+};
+
+}  // namespace ilmarinen::repo
