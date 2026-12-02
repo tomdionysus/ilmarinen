@@ -13,11 +13,13 @@
 // advertisement and the fetch after it see one state. What a fetch, ls-refs
 // or a push's checks read objects through.
 //
-// Loading asks first, when told, whether this node is caught up with its
-// peers in the repository's shard (Dagda's fresh query): a fetch served by a
-// node that is not would miss a push a majority acknowledged on another
-// node, so it is answered `behind` and the caller sends the client elsewhere
-// (HTTP 503 with Retry-After). Then the meta, every page of refs and packs,
+// Loading asks first, when told, whether this node is caught up with the
+// peers it hears in the repository's shard (Dagda's fresh query), bounded by
+// `catch_up`: caught up, it reads at the head the answer covered; behind a
+// peer it hears, it takes the peers' heads first (a converged read, bounded
+// the same); alone, unheard or out of time, it reads its own current view.
+// No node is special, and none refuses for being alone (design 4.5). Then
+// the meta, every page of refs and packs,
 // and the multi-pack index, at one head; then each pack's own index and each
 // multi-pack index through the pack store's bounded cache, at most
 // `indexes_in_flight` at once. Every pack's own index is held, since the
@@ -59,6 +61,8 @@ struct SnapshotLimits {
   // Entries read per page of refs or packs.
   size_t page = 1024;
   size_t indexes_in_flight = 8;
+  // How long the caught-up question, and the catch-up after it, may each take.
+  std::chrono::milliseconds catch_up{5000};
 };
 
 class Snapshot {
@@ -102,8 +106,9 @@ class Snapshot {
 
 struct SnapshotLoaded {
   bool finished = false;
-  // Not caught up with the shard's majority: send the client elsewhere.
-  bool behind = false;
+  // Read at a head the fresh caught-up answer said covers every peer heard;
+  // false when the node read its own view (alone, unheard or out of time).
+  bool caught_up = false;
   // None for a repository that is not there.
   std::shared_ptr<const Snapshot> snapshot;
   std::string why;

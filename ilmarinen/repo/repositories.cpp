@@ -97,6 +97,20 @@ void Repositories::caught_up(const RepoId& repo, std::chrono::milliseconds deadl
                              [self = shared_from_this(), done = std::move(done)](dagda::CaughtUp answer) { done(std::move(answer)); });
 }
 
+void Repositories::converge(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<bool> done) const {
+  _context.heads().read(space_of(repo), dagda::HeadRead::converged, deadline, std::move(executor),
+                        [self = shared_from_this(), done = std::move(done)](dagda::HeadReadEvidence evidence) {
+                          Found<bool> out;
+                          out.finished = evidence.finished;
+                          out.why = std::move(evidence.why);
+                          if (evidence.view) {
+                            out.value = true;
+                            out.at = dagda::heads::HeadIdentity{evidence.view->generation, evidence.view->hash};
+                          }
+                          done(std::move(out));
+                        });
+}
+
 void Repositories::commit(std::vector<Operation> operations, bool atomic, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                           Wrote done) const {
   if (operations.empty()) throw std::invalid_argument("repositories: a commit of no operations");

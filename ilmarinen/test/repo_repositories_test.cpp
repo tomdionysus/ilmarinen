@@ -9,8 +9,8 @@
 // three of Dagda's simulated nodes, two shards: a repository made on one node
 // is read on another; a push moves refs with git's compare-and-swap, a stale
 // one refused with nothing committed; the refs are listed in pages at one
-// head; a pack and the multi-pack index are read back. Across a split, the
-// side without a majority reports its push failed, yet it stands, and the
+// head; a pack and the multi-pack index are read back. Across a split, each
+// side's push is acknowledged, the side alone's too (design 4.4), and the
 // two pushes fold into a conflicted ref on every node, which a later push
 // from one of its candidates resolves. A commit of two repositories is
 // refused before anything starts. Every call is the asynchronous form, the
@@ -224,9 +224,9 @@ TEST_F(RepositoriesTest, APackAndTheMultiPackIndexAreReadBack) {
 TEST_F(RepositoriesTest, PushesAcrossASplitFoldIntoAConflictedRefThatAPushResolves) {
   make();
   nodes.network().partition({{0}, {1, 2}});
-  // Node 0 alone has no majority: its push is reported failed, yet stands.
+  // Node 0 alone accepts its push: no node is special (design 4.4).
   const auto alone = commit(0, {UpdateRef{a_repo(), "refs/heads/main", commit_id(1), commit_id(2)}});
-  EXPECT_EQ(alone.result, Committed::Result::failed);
+  EXPECT_TRUE(alone.done()) << alone.why;
   EXPECT_EQ(alone.outcomes, std::vector<Outcome>{Outcome::done});
   const auto together = commit(1, {UpdateRef{a_repo(), "refs/heads/main", commit_id(1), commit_id(3)}});
   ASSERT_TRUE(together.done()) << together.why;

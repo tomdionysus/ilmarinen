@@ -29,7 +29,7 @@
 //
 // Every body is JSON (api/model.h) and every error {"error": {"code",
 // "message"}}; a request body must say it is application/json. A repository
-// is founded in its shard space (a majority holding it) before the directory
+// is founded in its shard space before the directory
 // names it, so a name never points at a repository that is not there; a
 // directory write that then fails leaves a shard entry no name reaches. Until
 // the shard spaces are open, making a repository answers 503.
@@ -57,7 +57,7 @@ namespace ilmarinen::api {
 struct ApiOptions {
   // Authenticating and each read.
   std::chrono::milliseconds lookup{20000};
-  // Each write: the directory's commit, a shard's commit held by a majority.
+  // Each write: the directory's commit, a shard's commit.
   std::chrono::milliseconds write{60000};
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;

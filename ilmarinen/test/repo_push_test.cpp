@@ -143,7 +143,7 @@ TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
   const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
   ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
   // Straight after, with no converging, node 2's fresh load holds the push
-  // its majority acknowledged (design 4.5).
+  // node 0 acknowledged, a peer it hears (design 4.5).
   const auto seen =
       call<SnapshotLoaded>(world, [&](auto executor, auto done) { load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, deadline, executor, done); });
   ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");

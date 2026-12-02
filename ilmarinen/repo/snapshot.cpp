@@ -44,24 +44,40 @@ class Loader : public std::enable_shared_from_this<Loader> {
 
   void start(bool fresh) {
     if (!fresh) return read_meta();
-    const auto left = remaining();
-    if (!left) return fail("loading the repository: past its deadline");
-    _repositories->caught_up(_repo, *left, _executor, [self = shared_from_this()](dagda::CaughtUp answer) {
-      if (!answer.finished) return self->fail("whether this node is caught up could not be known: " + answer.why);
-      if (!answer.caught_up) {
-        SnapshotLoaded out;
-        out.behind = true;
-        out.why = "this node is not caught up with its peers: " + std::to_string(answer.behind.size()) + " heads behind, " +
-                  std::to_string(answer.unheard.size()) + " holders unheard";
-        return self->end(std::move(out));
+    const auto wait = catch_up_wait();
+    if (!wait) return fail("loading the repository: past its deadline");
+    _repositories->caught_up(_repo, *wait, _executor, [self = shared_from_this()](dagda::CaughtUp answer) {
+      if (answer.finished && answer.caught_up) {
+        // The head the answer compared, which covers every peer it heard; the
+        // current view may not have reached it yet.
+        self->_caught_up = true;
+        return self->read_meta(answer.at);
       }
-      // The head the answer compared, which covers what a majority accepted;
-      // the current view may not have reached it yet.
-      self->read_meta(answer.at);
+      // A peer it hears holds a head it lacks: take the peers' heads first.
+      if (answer.finished && !answer.behind.empty()) return self->catch_up();
+      // Alone, unheard or out of time: it serves its own view (design 4.5).
+      self->read_meta();
     });
   }
 
  private:
+  // The caught-up question and the catch-up are each bounded by the shorter
+  // of the limit's wait and what is left.
+  std::optional<std::chrono::milliseconds> catch_up_wait() const {
+    const auto left = remaining();
+    if (!left) return std::nullopt;
+    return std::min(*left, _limits.catch_up);
+  }
+
+  void catch_up() {
+    const auto wait = catch_up_wait();
+    if (!wait) return fail("loading the repository: past its deadline");
+    _repositories->converge(_repo, *wait, _executor, [self = shared_from_this()](Found<bool> found) {
+      if (found.finished && found.value) return self->read_meta(found.at);
+      self->read_meta();
+    });
+  }
+
   std::optional<std::chrono::milliseconds> remaining() const {
     const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
     if (left.count() <= 0) return std::nullopt;
@@ -69,6 +85,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void end(SnapshotLoaded out) {
+    out.caught_up = _caught_up;
     // Every step completes on the executor already; posting keeps a load that
     // ends before any call from answering inline.
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
@@ -205,6 +222,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   const SnapshotLimits _limits;
 
   // Each step runs after the last has completed: no lock until the indexes.
+  bool _caught_up = false;
   dagda::heads::HeadIdentity _at;
   Meta _meta;
   std::vector<std::pair<std::string, RefSlot>> _refs;

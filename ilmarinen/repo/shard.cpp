@@ -571,7 +571,9 @@ dagda::heads::SpaceSpec ShardOwner::spec(uint32_t shard) const {
     head->root = tree->build({}, nodes);
     return head;
   };
-  spec.majority = true;
+  // Accepted by the node that makes it (design 4.2, 4.4): no node is
+  // special, and the only node working accepts every write.
+  spec.majority = false;
   return spec;
 }
 

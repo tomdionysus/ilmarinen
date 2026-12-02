@@ -174,14 +174,16 @@ void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::c
       try {
         auto bytes = read_file(writing->file, offset, size);
         dagda::store::WriteOptions options;
-        options.ack_level = dagda::store::Durability::replicated;
+        // On this node's disk, or the next in placement order: a push is
+        // acknowledged where it was taken and spreads from there (design 4.4).
+        options.ack_level = dagda::store::Durability::persisted;
         options.frame = dannan::sched::FrameType::foreground;
         self->_context.objects().write(
             std::move(bytes), options, finish->left(), finish->executor(), [finish, writing, at, again, piece_bytes](dagda::store::WriteEvidence evidence) {
               if (!evidence.met || evidence.cancelled) {
                 PiecesWritten out;
                 out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) +
-                          ") is not replicated: " + std::to_string(evidence.acknowledged()) + " of " + std::to_string(evidence.sought) + " acknowledged";
+                          ") is not persisted: " + std::to_string(evidence.acknowledged()) + " of " + std::to_string(evidence.sought) + " acknowledged";
                 finish->finish(std::move(out));
                 return;
               }

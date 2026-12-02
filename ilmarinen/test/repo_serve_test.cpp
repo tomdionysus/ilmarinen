@@ -11,7 +11,10 @@
 // ls-refs listed and a clone's fetch answered from that snapshot, the pack
 // read piece by piece from the store, holding every object the wanted commit
 // reaches. A repository that is not there loads as nothing. A command that
-// throws ends the serving with its message.
+// throws ends the serving with its message. No node is special (Tom,
+// 2026-12-02; design 4.4, 4.5): a node cut off from its peers serves what it
+// has, and a push to a node alone is acknowledged there and reaches the
+// others once they hear it.
 
 #include <gtest/gtest.h>
 
@@ -147,32 +150,53 @@ TEST_F(ServeTest, ARepositoryNotThereLoadsAsNothing) {
   ASSERT_TRUE(loaded(1));
   const auto got = load(1, a_repo(other));
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
-  EXPECT_FALSE(got->behind);
+  EXPECT_TRUE(got->caught_up);
   EXPECT_FALSE(got->snapshot);
 }
 
-TEST_F(ServeTest, ANodeCutOffFromItsPeersIsBehindUntilItHearsThem) {
+TEST_F(ServeTest, ANodeCutOffFromItsPeersServesWhatItHas) {
+  // Design 4.5: the caught-up question is asked, bounded, and a node that
+  // cannot hear its peers reads its own view rather than refusing.
   make();
   ASSERT_TRUE(loaded(2));
   nodes.network().partition({{2}, {0, 1}});
-  // Node 2 cannot know it holds what a majority accepted: it serves nothing.
   const auto cut_off = call<SnapshotLoaded>(world, [&](auto executor, auto done) {
-    load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, std::chrono::milliseconds(3000), executor, done);
+    load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, std::chrono::milliseconds(10000), executor, done);
   });
-  ASSERT_TRUE(cut_off);
-  EXPECT_TRUE(cut_off->behind) << cut_off->why;
-  EXPECT_FALSE(cut_off->snapshot);
-  // Healed, it serves again.
+  ASSERT_TRUE(cut_off && cut_off->finished) << (cut_off ? cut_off->why : "never answered");
+  EXPECT_FALSE(cut_off->caught_up);
+  ASSERT_TRUE(cut_off->snapshot);
+  EXPECT_EQ(cut_off->snapshot->resolve("refs/heads/main"), r.c3);
   nodes.network().heal();
-  EXPECT_TRUE(loaded(2)) << "node 2 never served again";
+}
+
+TEST_F(ServeTest, APushToANodeAloneIsAcknowledgedAndReachesItsPeersWhenTheyReturn) {
+  // Design 4.4: no node is special, and the only node working accepts every
+  // write, well past every bound on hearing its peers. Healed, the others
+  // take it.
+  make();
+  ASSERT_TRUE(loaded(2));
+  nodes.network().partition({{2}, {0, 1}});
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::seconds(30));
+  const auto other = a_repo(9);
+  ASSERT_TRUE(commit(2, {CreateRepo{other, {sha1, "refs/heads/main"}}}).done()) << "the repository was not made on the node alone";
+  const auto pack = store_pack(2, other, r.pack);
+  ASSERT_TRUE(pack) << "the pack was not stored on the node alone";
+  const auto pushed = commit(2, {*pack, UpdateRef{other, "refs/heads/main", null, r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  nodes.network().heal();
+  std::optional<git::ObjectId> seen;
+  for (int attempt = 0; attempt < 100 && !seen; ++attempt) {
+    converge(0, other);
+    const auto got = load(0, other);
+    if (got && got->finished && got->snapshot) seen = got->snapshot->resolve("refs/heads/main");
+    if (!seen) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  EXPECT_EQ(seen, r.c3) << "node 0 never took the push made alone on node 2";
 }
 
 TEST_F(ServeTest, APushIsAcknowledgedWithAnyOneNodeCutOff) {
   // Design 4.5: the push's majority is any two of three, whichever node is cut.
-  // Pending Dagda: at fc97bdc (every survey bounded, the caught-up view
-  // moved) cut 0 and cut 1 are acknowledged, and cut 2, the commit on node
-  // 0, still runs to its deadline (reported 2026-12-02, seed 23).
-  GTEST_SKIP() << "pending Dagda: a majority commit with node 2 of three cut off, at fc97bdc";
   make();
   for (size_t i = 1; i < nodes.size(); ++i) ASSERT_TRUE(loaded(i));
   for (size_t cut = 0; cut < nodes.size(); ++cut) {

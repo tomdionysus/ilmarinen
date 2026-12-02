@@ -471,7 +471,6 @@ void Push::start(std::shared_ptr<const Repositories> repositories, std::shared_p
       [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), may_force,
        options = std::move(options), done = std::move(done)](SnapshotLoaded loaded) mutable {
         PushStarted out;
-        out.behind = loaded.behind;
         out.why = std::move(loaded.why);
         out.finished = loaded.finished;
         if (loaded.snapshot) {

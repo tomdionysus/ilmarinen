@@ -9,7 +9,7 @@
 
 // A repository's packs in Dagda (design, section 4.1): the store driver's
 // half that moves bytes. A pack's bytes are Dagda DATA objects, cut at the
-// storing node's extent size (`piece_bytes`), each written at `replicated`;
+// storing node's extent size (`piece_bytes`), each written at `persisted`;
 // its index (git/pack_index.h) is a CONTROL object, put here and offered to
 // the other nodes, named by its id. Claims come with the commit that names
 // them (`AddPack`, repo/shard.h), under that commit's dot, so nothing here
@@ -68,8 +68,8 @@ struct PackStoreOptions {
   // Pieces read or written at once by one call.
   size_t pieces_in_flight = 4;
   // The nodes that must hold a new index, this one counted, before it may be
-  // named: as a piece's `replicated`, a majority of the replicas.
-  size_t index_holders = 2;
+  // named: as a piece's `persisted`, this node alone (design 4.4).
+  size_t index_holders = 1;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;
 };
@@ -122,7 +122,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   const PackStoreOptions& options() const noexcept { return _options; }
 
   // The `length` bytes of the pack spooled to `file`, written as pieces at
-  // `replicated`. Throws for a length of zero.
+  // `persisted`. Throws for a length of zero.
   void write_pieces(std::filesystem::path file, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
   // A pack's index, put here and offered; unfinished when fewer than
   // `index_holders` nodes hold it after. Throws for no bytes.

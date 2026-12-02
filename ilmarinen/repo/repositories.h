@@ -13,13 +13,12 @@
 // holds the repository, every read one Heads::lookup or Heads::list of the
 // owner's tree. Ilmarinen keeps no copy.
 //
-// A commit is acknowledged only once a majority of the shard's active
-// holders hold it (SpaceSpec::majority, design 4.4). Short of one, it is
-// reported failed, though it stands on this node and folds into the others
-// when they meet: a push the client was told failed may yet move the ref,
-// which a later push or the conflicted ref shows. A commit an operation
-// refused (a stale ref, all or nothing when atomic) commits nothing and is
-// reported refused, with each operation's outcome.
+// A commit is acknowledged once it is in this node's head (design 4.4: no
+// node is special, and the only node working accepts every write); it then
+// spreads to the others and folds into theirs when they meet, a ref moved on
+// both sides becoming a conflicted ref. A commit an operation refused (a
+// stale ref, all or nothing when atomic) commits nothing and is reported
+// refused, with each operation's outcome.
 //
 // Reads are at this node's current view of the shard, or at the head `at`
 // names (a read's own `at`), so an advertisement reads the meta and every
@@ -79,9 +78,9 @@ struct Listing {
 // What a commit came to.
 struct Committed {
   enum class Result : uint8_t {
-    done,     // committed and held by a majority, or already in the head
+    done,     // committed in this node's head, or already there
     refused,  // an operation refused it on this node's view: nothing was committed
-    failed    // it could not happen, short of a majority, or past the deadline: it may yet land
+    failed    // it could not happen, or past the deadline: it may yet land
   };
   Result result = Result::failed;
   // Each operation's outcome, in order, as the attempt that ended found them;
@@ -133,11 +132,15 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   void multi_pack_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
                         boost::asio::any_io_executor executor, Read<MidxSlot> done) const;
   // Whether this node is caught up with its peers in the shard holding
-  // `repo`, asked fresh (Dagda's Freshness::fresh): every commit a majority
-  // accepted before the call is covered here, or the answer is no by the
-  // deadline (design 4.5). Dagda's evidence as it gives it.
+  // `repo`, asked fresh (Dagda's Freshness::fresh): every head the peers it
+  // hears hold is covered here, or the answer is no by the deadline (design
+  // 4.5). Dagda's evidence as it gives it.
   void caught_up(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                  std::function<void(dagda::CaughtUp)> done) const;
+  // Takes the heads of `repo`'s shard that the peers it can reach hold (a
+  // converged read): `value` true and `at` the head reached, or none for a
+  // space with no head yet.
+  void converge(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<bool> done) const;
 
   Repositories(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::shared_ptr<const ShardOwner> owner)
       : _context(context), _spaces(std::move(spaces)), _owner(std::move(owner)) {}

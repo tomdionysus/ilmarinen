@@ -34,8 +34,8 @@
 // one commit, all or nothing when the client asked for atomic (then a
 // command refused before it leaves the others "atomic push failure"). The
 // ref's compare-and-swap is the commit's (`UpdateRef`): a stale old value is
-// "failed to update ref". A commit short of a majority is "cluster could not
-// confirm the update" for every command in it (design 4.4).
+// "failed to update ref". A commit that could not happen is "cluster could
+// not confirm the update" for every command in it (design 4.4).
 //
 // Sans-IO: the commits the ancestry needs are asked for by `requests()` and
 // answered by `supply()`, as the walk's are; whether the pack or the
