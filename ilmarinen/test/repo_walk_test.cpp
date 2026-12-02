@@ -348,6 +348,32 @@ TEST(WalkTest, AWalkPastItsBoundIsRefused) {
   EXPECT_THROW(line.store.run(walk), WalkError);
 }
 
+TEST(WalkTest, HavesGivenLaterListWhatHavesGivenFirstDo) {
+  Line l;
+  Walk first(ObjectFormat::sha1, {l.c3}, {l.c1});
+  l.store.run(first);
+  Walk later(ObjectFormat::sha1, {l.c3}, haves_later);
+  l.store.run(later);
+  EXPECT_TRUE(later.settled());
+  EXPECT_FALSE(later.finished());
+  later.give_haves({l.c1});
+  l.store.run(later);
+  ASSERT_TRUE(later.finished());
+  EXPECT_EQ(later.listed(), first.listed());
+  EXPECT_EQ(later.common(), first.common());
+  // A walk given its haves first is settled once it has its shallow answer, and takes no more.
+  EXPECT_TRUE(first.settled());
+  EXPECT_THROW(first.give_haves({l.c2}), std::logic_error);
+  EXPECT_THROW(later.give_haves({l.c2}), std::logic_error);
+}
+
+TEST(WalkTest, HavesGivenBeforeTheWalkIsSettledAreALogicError) {
+  Line l;
+  Walk walk(ObjectFormat::sha1, {l.c3}, haves_later);
+  EXPECT_FALSE(walk.settled());
+  EXPECT_THROW(walk.give_haves({l.c1}), std::logic_error);
+}
+
 TEST(WalkTest, AnAnswerNotAskedForIsALogicError) {
   Line line;
   Walk walk(ObjectFormat::sha1, {line.c3}, {});
@@ -429,6 +455,17 @@ TEST(WalkFilterTest, ObjectTypeListsOnlyThatType) {
   Walk blobs(ObjectFormat::sha1, {again.c2}, {again.c1}, filter("object:type=blob"));
   again.store.run(blobs);
   EXPECT_EQ(ids_of(blobs.listed()), (std::set<ObjectId>{again.c2, again.a2}));
+}
+
+// A walk that lists no tree and no blob has no use for the edges' trees: it
+// reads commits alone (what a v0 want's reachability check asks of it).
+TEST(WalkFilterTest, ACommitsOnlyWalkReadsNoTree) {
+  Line l;
+  Walk walk(ObjectFormat::sha1, {l.c3}, {l.c1}, filter("object:type=commit"));
+  l.store.run(walk);
+  ASSERT_TRUE(walk.finished());
+  EXPECT_EQ(ids_of(walk.listed()), (std::set<ObjectId>{l.c3, l.c2}));
+  for (const auto& tree : {l.t1, l.t2, l.t3, l.d1, l.d2}) EXPECT_EQ(l.store.lookups().count(tree), 0u) << tree.hex();
 }
 
 TEST(WalkFilterTest, CombineListsWhatEveryFilterAllows) {
@@ -596,6 +633,23 @@ TEST(WalkShallowTest, AClientShallowCommitCutsTheWalkWithoutADeepen) {
   EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[5], h.c[4]}));
   EXPECT_TRUE(walk.shallow().empty());
   EXPECT_TRUE(walk.unshallow().empty());
+}
+
+// Protocol v0 answers a shallow fetch before it negotiates (upload-pack.c,
+// receive_needs then get_common_commits): the walk settles its shallow
+// answer without the haves, then takes them.
+TEST(WalkShallowTest, AShallowAnswerIsSettledBeforeTheHavesAreGiven) {
+  History h;
+  Walk walk(ObjectFormat::sha1, {h.c[5]}, haves_later, {}, {}, depth(4, {h.c[4]}));
+  h.store.run(walk);
+  ASSERT_TRUE(walk.settled());
+  EXPECT_FALSE(walk.finished());
+  EXPECT_EQ(walk.unshallow(), std::vector<ObjectId>{h.c[4]});
+  EXPECT_EQ(walk.shallow(), std::vector<ObjectId>{h.c[2]});
+  walk.give_haves({h.c[5]});
+  h.store.run(walk);
+  ASSERT_TRUE(walk.finished());
+  EXPECT_EQ(commits_of(walk.listed()), (std::set<ObjectId>{h.c[3], h.c[2]}));
 }
 
 TEST(WalkShallowTest, AClientShallowCommitNotHereIsIgnoredAndOneNotACommitRefused) {
