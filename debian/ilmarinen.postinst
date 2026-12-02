@@ -1,0 +1,50 @@
+#!/bin/sh
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+# ilmarinen postinst: who may read what. The configuration and secrets.yaml are
+# readable by the service and nobody else; secrets.yaml is the site's, made
+# empty here if absent and never part of the package. The cluster key and
+# the TLS pair are the operator's to put there.
+
+set -e
+
+CONFDIR=/etc/ilmarinen
+STATEDIR=/var/lib/ilmarinen
+
+#DEBHELPER#
+
+# After debhelper's snippets, where dh_installsysusers makes the ilmarinen user.
+case "$1" in
+    configure)
+        chown root:ilmarinen "$CONFDIR" "$CONFDIR/config.yaml"
+        chmod 0750 "$CONFDIR"
+        chmod 0640 "$CONFDIR/config.yaml"
+        if [ ! -e "$CONFDIR/secrets.yaml" ]; then
+            (umask 027 && : >"$CONFDIR/secrets.yaml")
+        fi
+        chown root:ilmarinen "$CONFDIR/secrets.yaml"
+        chmod 0640 "$CONFDIR/secrets.yaml"
+
+        mkdir -p "$CONFDIR/tls"
+        chown root:ilmarinen "$CONFDIR/tls"
+        chmod 0750 "$CONFDIR/tls"
+
+        # systemd's StateDirectory= keeps it once the service has run.
+        mkdir -p "$STATEDIR"
+        chown ilmarinen:ilmarinen "$STATEDIR"
+        chmod 0700 "$STATEDIR"
+        ;;
+esac
+
+if [ "$1" = "configure" ] && [ -z "${2:-}" ]; then
+    echo "ilmarinen is installed and disabled. Put the cluster's key in $CONFDIR/cluster.key and the TLS pair in"
+    echo "$CONFDIR/tls (root:ilmarinen, 0640), set cluster.bootstrap and storage.data in $CONFDIR/config.yaml,"
+    echo "make the key custody once (sudo -u ilmarinen ilmarinend --init-custody), then: systemctl enable --now ilmarinen."
+    echo "Once the first nodes are up, run ilmarinend init on one of them, its service stopped, to make the cluster."
+fi
+
+exit 0

@@ -1,0 +1,80 @@
+# Installing a cluster
+
+An Ilmarinen cluster is three or more nodes, every one the same, each running
+`ilmarinend` from the `ilmarinen` Debian package (Debian trixie, x86-64 or
+arm64), with a TCP load balancer in front. A majority of the nodes must be up
+for a push to be acknowledged.
+
+## Building the package
+
+On Debian trixie, with Dannan's `libdannan-dev` and Dagda's `libdagda-dev`
+installed at the versions `debian/control` names:
+
+```sh
+sudo apt install dpkg-dev
+sudo apt build-dep ./
+tools/build-deb.sh
+```
+
+The package is written to `build-deb/`. The tests run inside the build;
+`DEB_BUILD_OPTIONS=nocheck` skips them.
+
+## Each node
+
+1. Install the package. The service, `ilmarinen.service`, is installed
+   disabled, with the `ilmarinen` system user, `/etc/ilmarinen/config.yaml`
+   (the example, `config/config.yaml`) and an empty
+   `/etc/ilmarinen/secrets.yaml`.
+2. Put the cluster's key, the same file on every node, in
+   `/etc/ilmarinen/cluster.key`, owned `root:ilmarinen`, mode 0640.
+3. Put the node's TLS certificate chain and key in `/etc/ilmarinen/tls/`
+   (`cert.pem`, `key.pem`), owned `root:ilmarinen`, mode 0640. The key is
+   ECDSA or Ed25519, and nothing in the chain is signed with RSA.
+4. Set `/etc/ilmarinen/config.yaml`:
+   - `cluster.bootstrap`: one or more nodes already in the cluster, as
+     `HOST:PORT`; empty on the first node only.
+   - `storage.data.path`, `.limit` and `.reserve_free`: the DATA directory,
+     where packs' bytes live, on the node's SSD. A path outside
+     `/var/lib/ilmarinen` is also named in a systemd drop-in
+     (`ReadWritePaths=`), since the service may write nowhere else.
+   - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
+     addresses.
+5. Make the node's key custody once:
+   `sudo -u ilmarinen ilmarinend --init-custody`.
+6. Start it: `systemctl enable --now ilmarinen`.
+
+`ilmarinend --help` lists every setting; each may also be given as a flag or
+an `ILMARINEN_` variable.
+
+## Making the cluster
+
+Once the first nodes are up, make the cluster once, on one node, with its
+service stopped:
+
+```sh
+systemctl stop ilmarinen
+sudo -u ilmarinen ilmarinend init
+systemctl start ilmarinen
+```
+
+`init` writes the cluster's shard count (`init.shards`, default 16), which is
+fixed from then on. Until it is written, every node reports itself not ready
+and answers git with 503. Running `init` again changes nothing and says the
+count already standing.
+
+## The load balancer
+
+`deploy/haproxy.cfg` is an example HAProxy configuration. It passes the TLS
+connection through to any node, prefixed with a PROXY protocol v2 header, and
+keeps a node in rotation while its `GET /health` answers 200. Its client and
+server timeouts are at least the nodes' `https.idle_ms`.
+
+## Operating
+
+- `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
+  not load leaves the old one serving.
+- `systemctl stop ilmarinen` drains: the node leaves the load balancer's
+  rotation, the transfers in flight end, then it stops.
+- Removing the package keeps `/etc/ilmarinen`; purging it removes
+  `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
+  store.
