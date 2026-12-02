@@ -1,0 +1,22 @@
+#!/bin/sh
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+# ilmarinen postrm: remove keeps the configuration; purge deletes it, as Debian
+# expects of a purge. The node's identity in /var/lib/ilmarinen is kept even by a
+# purge: a node purged by mistake comes back as itself.
+
+set -e
+
+case "$1" in
+    purge)
+        rm -rf /etc/ilmarinen
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

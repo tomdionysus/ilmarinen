@@ -1,0 +1,77 @@
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+
+[Unit]
+Description=Ilmarinen, one node of the git server
+Documentation=https://github.com/tomdionysus/ilmarinen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+
+# Written by CMake from deploy/ilmarinen.service.in, its paths the install layout's.
+# The configuration is the operator's (/etc/ilmarinen/config.yaml, secrets.yaml
+# beside it); only the state directory is fixed here.
+ExecStart=@ILMARINEND_BINARY@ \
+    --config @ILMARINEN_CONFDIR@/config.yaml \
+    --cluster-state /var/lib/ilmarinen
+
+User=ilmarinen
+Group=ilmarinen
+
+Restart=on-failure
+RestartSec=5s
+# The drain waits for transfers in flight (node.drain_ms); systemd waits a little longer.
+TimeoutStopSec=90s
+
+# /var/lib/ilmarinen, made by systemd, 0700: the node's identity, Dannan's and
+# Dagda's state, the push spool and, by default, the DATA directory. A DATA
+# directory elsewhere (an SSD's mount) is named here too, with a drop-in:
+#   [Service]
+#   ReadWritePaths=/srv/ilmarinen-data
+StateDirectory=ilmarinen
+StateDirectoryMode=0700
+
+# The HTTPS port in the example configuration (8443) needs no privilege;
+# nothing else is granted.
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+LimitCORE=0
+LimitNOFILE=65536
+TasksMax=512
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+UMask=0077
+
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete @mount @swap @reboot @raw-io
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
