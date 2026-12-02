@@ -2,6 +2,28 @@
 
 The record, newest first.
 
+## 2026-12-02: the first cluster, and no special nodes (on `feature/repo-store`)
+
+Plan item 12, steps 1 to 3 (details of the nodes in `CLAUDE.local.md`).
+
+- Installed on the three nodes under `/opt` from a build against Dagda
+  fc97bdc; custody as a sealed systemd credential (c93fae1), the unit making
+  the DATA directory (3831cdd). HAProxy SNI pass-through on each, behind an
+  armed revert, every other service proved before it was cancelled.
+- `init`, a user and a repository through the REST API; the real `git`
+  cloned, pushed to each node, fetched from the others, with a node down
+  and with a restarted node catching up. On that (majority) binary a node
+  alone refused a push with a bare "unpacker error".
+- Tom's rule (2026-12-02): no special nodes; every write is accepted, even
+  by a node alone (da9784e, 4364657). Shards are not majority spaces;
+  pieces `persisted`; a push acknowledged by its node; a fetch asks a
+  bounded caught-up question and otherwise serves what the node has. The
+  store's refusal of a pack is logged (66bf490).
+- SSH goes through each host's own sshd (4a74edc, f3a0bc6).
+- Gates: release at f3a0bc6 431 run, 429 passed, 2 skipped; at 66bf490
+  (Dagda fc97bdc, the cut test unskipped) check passed, release 432 run, 431 passed, 1
+  skipped (DirectoryTest.MembersAreListedInPages).
+
 ## 2026-12-02: the minimal REST API (on `feature/repo-store`)
 
 Plan item 10 is done but for its OpenAPI test, which waits on Dannan
