@@ -23,72 +23,53 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-Resumed 2026-12-02 (Tom: "All agents: resume"). Before the context passes
-about 200k tokens, write this handoff again and ask Tom for a /clear.
+Resumed 2026-12-02. Tom has set autocompact for this session; the old rule
+of a handoff and /clear before 200k tokens is suspended while it lasts.
 
-**State.** Branch `feature/repo-store`: the Dagda pin moved to b2d6ca3
-(9bb4d40) and item 10, the REST API (committed after it; see COMPLETED.md
-for its gate). Both are committed locally; the push was refused by the
-session's permission check and waits on Tom. `develop` at its plan commit.
-No claims held.
+**State.** Branch `feature/repo-store`, pushed; `develop` at its plan
+commit. Dagda pinned at fc97bdc (every survey bounded). Gate at 2186d13
+(the cut test unskipped, the no-special-nodes change): check passed, release
+432 run, 431 passed, 1 skipped (DirectoryTest.MembersAreListedInPages).
 
-- Gated and committed on `feature/repo-store`: items 3 to 9, item 11's
-  files, and now item 10.
-- The REST API (`api/service.h`, `api/model.h`): users, tokens (made and
-  revoked), repositories (made and read), `GET /api/v1/openapi.json`
-  served as written in `ilmarinen/api/openapi.json`; `docs/api.md`.
-  `ilmarinend init` makes the administrator (`init.admin`) with one
-  `admin` token, printed once on standard output. `https.public_url` gives
-  the clone URLs.
-- Smart HTTP and packaging as before (`http/`, `auth/`, `access/`,
-  `debian/`, `deploy/`, `docs/install.md`). The package is not built yet:
-  it needs `libdagda-dev` 0.6.0.
+- Items 3 to 11 gated and committed. Item 12 is under way (below).
+- No special nodes (Tom, 2026-12-02; design 4.4, 4.5): shards are not
+  majority spaces, pieces are written `persisted`, a push is acknowledged
+  by the node that took it; a fetch asks a bounded caught-up question
+  (`SnapshotLimits::catch_up`, 5 s) and otherwise serves what the node has.
+  A refused pack's reason from the store is logged.
+- The node's key custody is a sealed systemd credential
+  (`ilmarinen-custody`); the unit makes the default DATA directory.
 
-**Waiting on Dagda:**
-- The push with one of three nodes cut off: at b2d6ca3 two of the three
-  cases are acknowledged; the third (node 2 cut, the commit on node 0)
-  still runs to the 300 s call deadline. Dagda reads it as maintenance's
-  survey of the peers, made one peer at a time under the space's mutation
-  lock; its fix (`feature/bounded-survey`, every survey asks all peers at
-  once, 2.5 s each) is building. Dagda names the develop commit; then move
-  the pin, unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`
-  (`ilmarinen/test/repo_serve_test.cpp`) and gate. If it still hangs, give
-  Dagda the seed (23).
-- A `caught_up` true will make the node's current view follow (the
-  maintainer's decision, for 0.6.0); Ilmarinen reads at `CaughtUp::at`
-  meanwhile, which stays right.
-- Dagda 0.5.1 is tagged; this branch needs 0.6.0 (caught-up) to merge.
+**Item 12, the first cluster.** The nodes, what each serves and Tom's
+answers are in `CLAUDE.local.md`, never committed.
+
+1. Done: Ilmarinen installed under `/opt` on all three nodes from a build
+   against the pinned Dagda commit, the hardened unit, its own cluster
+   port, `https.listen.port` 8443, DATA on each SSD; the two nodes without
+   the forwarded port dial out to the one with it, and the cluster forms.
+2. Done: HAProxy SNI pass-through on all three, each change behind an armed
+   revert, every other service proved answering (by its name, its SNI rule,
+   no SNI) before the revert was cancelled; client addresses preserved.
+3. Done: `init` on one node (the admin token kept as a gitignored secret on
+   the Mac), a user and a repository through the REST API, and the real
+   `git`: clone, push to each node, fetch from the others, a node down, a
+   restarted node catching up. All passed on the old (majority) binary.
+4. Next: put the no-special-nodes build on the three nodes and rerun the
+   gates, with the minority case: a node alone accepts a push and serves
+   fetches, and the push reaches the others when they return.
+5. Waiting on Tom: DNS for the cluster's name and its public certificate.
+   The DNS server's session is not running, and it holds no multi-value
+   records nor DNS-01 today. Until then the nodes serve a temporary CA's
+   certificate.
+
+**Waiting on Dagda:** 0.6.0 (caught-up) for this branch to merge and for
+the package; then the nodes move from the `/opt` build to the package.
 
 **Waiting on Dannan 0.14.0** (mid-December, Tom's yes to Dannan): the
 OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
 documented route table. Then add the test holding `openapi.json` to the
 routes (no route undocumented, no documented path and method without a
 route); Ilmarinen never reads `Router::routes`.
-
-**Next: item 12**, with Tom's answers of 2026-12-02 (the nodes, what each
-already serves and the answers in full are in `CLAUDE.local.md`, read
-from the nodes, never committed):
-
-1. Install now, from a build against the pinned Dagda commit (not the
-   package, which waits on Dagda 0.6.0): `ilmarinend` under `/opt`, run by
-   the hardened unit, its own cluster port (the cluster's other service
-   holds Dannan's default), `https.listen.port` 8443, its DATA directory on
-   the node's SSD. Mind the smallest node's memory.
-2. Ports: only one site forwards Ilmarinen's cluster port and 8443 so far.
-   Find, by reading Dannan's docs, whether nodes that dial out to the one
-   reachable node form the cluster; if not, report to Tom before going on.
-3. DNS and the certificate are the DNS server's (Manannan's, on every
-   node): one A record per site for the cluster's name, and certbot DNS-01
-   through it. Ask the Manannan session how; do not touch DNS otherwise.
-4. HAProxy, SNI pass-through, each node, each with an armed revert: :443
-   becomes a TCP frontend that sends the cluster's name by SNI to
-   Ilmarinen's TLS with PROXY v2 and everything else, unchanged, to the
-   existing HTTPS frontend moved to an internal bind that accepts PROXY.
-   Prove every other service still answers (by its own name, its SNI rule,
-   no SNI) before the revert is cancelled.
-5. Then `ilmarinend init` on one node (the admin token kept as a secret),
-   the first accounts through the REST API, and the gates with the real
-   `git`: clone, push, fetch from another node, a node down.
 
 Decisions taken without Tom in item 10 (each reversible; recorded for him):
 - a fourth scope, `admin`: administers through the REST API for a user who
