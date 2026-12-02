@@ -65,8 +65,20 @@ trees are current and its `build-ci/` warm.
 API (`/api/v1`: users, tokens, repositories, the administrator token
 `ilmarinend init` prints once, `openapi.json` held to the routes by
 Dannan's `check_openapi`), on the same `Router` and the same `auth/` and
-`access/`. Then item 12, which starts by asking Tom one round of questions
-(hostnames, ports, TLS keys, HAProxy).
+`access/`. Then item 12: Tom answered its questions (2026-12-02; hosts in
+`CLAUDE.local.md`): the cluster Macha runs on, its existing HAProxy, a
+public ECDSA certificate for a name not yet in DNS. Before any live change,
+settle with Tom the DNS record, how the certificate is issued, and how
+Ilmarinen's frontend sits beside what that HAProxy already serves.
+
+**First, before item 10:** Dagda fixed the majority-offer finding on its
+develop (b2d6ca3, for 0.6.0): a majority commit is offered to every peer at
+once, each offer bounded at 2.5 s. Move the Dagda pin to b2d6ca3 (if it
+holds `feature/caught-up`'s contract 5; else ask Dagda), sync Dagda with
+`.git` to the node, unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`,
+and gate. Still open in Dagda: maintenance's repair survey and lease
+acquires' converged reads ask a cut peer with no bound while holding the
+space's mutation lock; Dagda will say when that lands.
 
 Decisions taken without Tom in item 9 (each reversible; recorded for him):
 - a token's text is `ilm_` + its id (32 lowercase hex) + `_` + 32 random
@@ -149,7 +161,8 @@ that is not.
 
 ## Waiting on Tom
 
-Nothing.
+- For item 12: the DNS record for the cluster's name, and how its ECDSA
+  certificate is issued (asked when item 12 starts, after item 10).
 
 ## Decisions
 
