@@ -40,7 +40,9 @@ struct IdHash {
 
 struct Walk::State {
   enum class Load : uint8_t { none, asked, loaded, missing };
-  enum class Phase : uint8_t { tips, shallow, commits, edges, traverse, done };
+  // In order: the wants' (and given haves') tips; the shallow answer; waiting
+  // for haves to come later; their tips; the queue started; the commits.
+  enum class Phase : uint8_t { tips, shallow, waiting, have_tips, queue, commits, edges, traverse, done };
   // What a tip is: wanted, had, or a deepen-not's, whose history is cut.
   enum class Tip : uint8_t { want, have, cut };
   enum class Step : uint8_t { start, depth, exclude, select, finish, parents };
@@ -100,6 +102,8 @@ struct Walk::State {
   git::ObjectFormat format;
   WalkLimits limits;
   Phase phase = Phase::tips;
+  // False for a walk whose haves come later, until they do.
+  bool haves_given = true;
   std::unordered_map<ObjectId, Node, IdHash> nodes;
   std::vector<ObjectId> asked;
   size_t owed = 0;
@@ -182,13 +186,19 @@ struct Walk::State {
   bool expands(uint64_t depth) const { return allowed(ObjectType::tree, depth + 1) || allowed(ObjectType::blob, depth + 1); }
 
   void advance() {
-    while (owed == 0 && phase != Phase::done) {
+    while (owed == 0 && phase != Phase::done && phase != Phase::waiting) {
       switch (phase) {
         case Phase::tips:
+        case Phase::have_tips:
           resolve_tips();
           break;
         case Phase::shallow:
           shallow_step();
+          break;
+        case Phase::queue:
+          start_queue();
+          break;
+        case Phase::waiting:
           break;
         case Phase::commits:
           walk_commits();
@@ -252,9 +262,7 @@ struct Walk::State {
     }
     tips = std::move(next);
     if (!tips.empty()) return;
-    for (const auto& id : tip_tags)
-      if (!node(id).uninteresting) tags_out.push_back({id, ObjectType::tag});
-    phase = Phase::shallow;
+    phase = phase == Phase::have_tips ? Phase::queue : Phase::shallow;
   }
 
   // A shallow fetch's new history, as git's upload-pack finds it before
@@ -413,6 +421,13 @@ struct Walk::State {
   void shallow_parents() {
     for (const auto& id : unshallow_parents)
       if (!loaded_as(node(id), ObjectType::commit)) throw WalkError("walk: no commit " + id.hex() + ", which an unshallowed commit names");
+    phase = haves_given ? Phase::queue : Phase::waiting;
+  }
+
+  // The haves known: the wanted tags the client lacks, and git's limit_list begun.
+  void start_queue() {
+    for (const auto& id : tip_tags)
+      if (!node(id).uninteresting) tags_out.push_back({id, ObjectType::tag});
     for (const auto& id : want_commits) enqueue(id, node(id));
     for (const auto& id : have_commits) enqueue(id, node(id));
     for (const auto& id : unshallow_parents) enqueue(id, node(id));
@@ -516,6 +531,12 @@ struct Walk::State {
       if (n.uninteresting) continue;
       sent.push_back(id);
       if (n.want || allowed(ObjectType::commit, 0)) commits_out.push_back({id, ObjectType::commit});
+    }
+    // A walk that will list nothing below the commits (no wanted tree or blob,
+    // the filter keeping no root tree and nothing in one) reads no tree.
+    if (tip_roots.empty() && !allowed(ObjectType::tree, 0) && !expands(0)) {
+      phase = Phase::edges;
+      return;
     }
     std::vector<ObjectId> roots = have_trees;
     for (const auto& id : popped) {
@@ -623,6 +644,11 @@ struct Walk::State {
 Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
            WalkLimits limits, Deepen deepen)
     : _state(std::make_unique<State>()) {
+  start(format, std::move(wants), std::move(haves), std::move(filter), limits, std::move(deepen));
+}
+
+void Walk::start(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
+                 WalkLimits limits, Deepen deepen) {
   State& s = *_state;
   s.format = format;
   s.limits = limits;
@@ -663,6 +689,30 @@ Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vect
   for (const auto& [id, kind] : s.tips) s.ask(id);
   for (const auto& id : deepen.shallows) s.ask(id);
   s.deepen = std::move(deepen);
+  s.advance();
+}
+
+Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, HavesLater, std::vector<protocol::Filter> filter, WalkLimits limits, Deepen deepen)
+    : _state(std::make_unique<State>()) {
+  _state->haves_given = false;
+  start(format, std::move(wants), {}, std::move(filter), limits, std::move(deepen));
+}
+
+bool Walk::settled() const noexcept { return _state->phase >= State::Phase::waiting; }
+
+void Walk::give_haves(std::vector<git::ObjectId> haves) {
+  State& s = *_state;
+  if (s.haves_given) throw std::logic_error("walk: haves given twice");
+  if (s.phase != State::Phase::waiting) throw std::logic_error("walk: haves given before the walk is settled");
+  for (const auto& id : haves)
+    if (id.format() != s.format) throw WalkError("walk: a have of another object format: " + id.hex());
+  s.haves_given = true;
+  for (const auto& id : haves) {
+    s.node(id).have = true;
+    s.tips.emplace_back(id, State::Tip::have);
+  }
+  for (const auto& [id, kind] : s.tips) s.ask(id);
+  s.phase = State::Phase::have_tips;
   s.advance();
 }
 
