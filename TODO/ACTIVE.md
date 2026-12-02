@@ -54,8 +54,8 @@ trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
   Dagda decides (code or guide).
 
 **Next, in order** (the critical path below): item 9, smart HTTP, on
-Dannan's HTTP server (its develop, 74ce991, until the 0.13.0 tag; the
-readings are in `../dannan/TODO/2026-11-29-http-core.md`). It takes the
+Dannan's HTTP server, `dannan/http/server.h`, in the pinned 0.13.0 tag
+(the readings are in `../dannan/TODO/2026-11-29-http-core.md`). It takes the
 directory, the repositories, the pack store and the spool the root holds
 (`Serving` in `tools/ilmarinend.cpp`, today only the repositories). A read
 of a shard with no head here ("no head of this space is decoded here yet")
