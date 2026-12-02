@@ -43,7 +43,7 @@ esac
 if [ "$1" = "configure" ] && [ -z "${2:-}" ]; then
     echo "ilmarinen is installed and disabled. Put the cluster's key in $CONFDIR/cluster.key and the TLS pair in"
     echo "$CONFDIR/tls (root:ilmarinen, 0640), set cluster.bootstrap and storage.data in $CONFDIR/config.yaml,"
-    echo "make the key custody once (sudo -u ilmarinen ilmarinend --init-custody), then: systemctl enable --now ilmarinen."
+    echo "make the key custody once and seal it as the ilmarinen-custody credential (docs/install.md), then: systemctl enable --now ilmarinen."
     echo "Once the first nodes are up, run ilmarinend init on one of them, its service stopped, to make the cluster."
 fi
 
