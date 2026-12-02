@@ -110,37 +110,36 @@ void ReceivedPack::check(const SpoolReader& spool, const Presence& present) {
 
   Links links;
   std::set<git::ObjectId> gitmodules;
-  const git::ObjectVisitor fsck{
-      [](git::ObjectType type, const git::ObjectId&) { return type != git::ObjectType::blob; },
-      [&](const git::ResolvedObject& object, std::span<const uint8_t> content) {
-        switch (object.type) {
-          case git::ObjectType::commit: {
-            refuse_errors(object.id, git::check_commit(_format, content));
-            const auto commit = git::parse_commit(_format, content);
-            links.add(commit.tree, git::ObjectType::tree, object.id);
-            for (const auto& parent : commit.parents) links.add(parent, git::ObjectType::commit, object.id);
-            break;
-          }
-          case git::ObjectType::tree: {
-            const auto entries = git::parse_tree(_format, content);
-            refuse_errors(object.id, git::check_tree(entries));
-            for (const auto& entry : entries) {
-              if (entry.mode == git::mode_gitlink) continue;
-              links.add(entry.id, entry.is_tree() ? git::ObjectType::tree : git::ObjectType::blob, object.id);
-            }
-            for (const auto& blob : git::gitmodules_blobs(entries)) gitmodules.insert(blob);
-            break;
-          }
-          case git::ObjectType::tag: {
-            refuse_errors(object.id, git::check_tag(_format, content));
-            const auto tag = git::parse_tag(_format, content);
-            links.add(tag.object, tag.type, object.id);
-            break;
-          }
-          case git::ObjectType::blob:
-            break;
-        }
-      }};
+  const git::ObjectVisitor fsck{[](git::ObjectType type, const git::ObjectId&) { return type != git::ObjectType::blob; },
+                                [&](const git::ResolvedObject& object, std::span<const uint8_t> content) {
+                                  switch (object.type) {
+                                    case git::ObjectType::commit: {
+                                      refuse_errors(object.id, git::check_commit(_format, content));
+                                      const auto commit = git::parse_commit(_format, content);
+                                      links.add(commit.tree, git::ObjectType::tree, object.id);
+                                      for (const auto& parent : commit.parents) links.add(parent, git::ObjectType::commit, object.id);
+                                      break;
+                                    }
+                                    case git::ObjectType::tree: {
+                                      const auto entries = git::parse_tree(_format, content);
+                                      refuse_errors(object.id, git::check_tree(entries));
+                                      for (const auto& entry : entries) {
+                                        if (entry.mode == git::mode_gitlink) continue;
+                                        links.add(entry.id, entry.is_tree() ? git::ObjectType::tree : git::ObjectType::blob, object.id);
+                                      }
+                                      for (const auto& blob : git::gitmodules_blobs(entries)) gitmodules.insert(blob);
+                                      break;
+                                    }
+                                    case git::ObjectType::tag: {
+                                      refuse_errors(object.id, git::check_tag(_format, content));
+                                      const auto tag = git::parse_tag(_format, content);
+                                      links.add(tag.object, tag.type, object.id);
+                                      break;
+                                    }
+                                    case git::ObjectType::blob:
+                                      break;
+                                  }
+                                }};
 
   try {
     _resolved = git::resolve_deltas(_format, _entries, reader, lookup, _limits.pack, fsck);
