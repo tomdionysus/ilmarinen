@@ -35,6 +35,7 @@ add_executable(ilmarinen_tests
   repo_records_test.cpp
   repo_repack_test.cpp
   repo_repositories_test.cpp
+  repo_serve_test.cpp
   repo_shard_test.cpp
   repo_v0_fetch_command_test.cpp
   repo_walk_test.cpp

@@ -39,7 +39,9 @@ add_library(ilmarinen STATIC
   repo/records.cpp
   repo/repack.cpp
   repo/repositories.cpp
+  repo/serve.cpp
   repo/shard.cpp
+  repo/snapshot.cpp
   repo/v0_fetch_command.cpp
   repo/walk.cpp
   version.cpp
