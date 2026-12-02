@@ -1,0 +1,274 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/snapshot.h"
+
+#include <algorithm>
+#include <boost/asio/post.hpp>
+#include <mutex>
+#include <stdexcept>
+#include <tuple>
+
+#include "ilmarinen/repo/advertisement.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// The stamp of the newest write naming the pack present.
+int64_t newest_present(const PackSlot& slot) {
+  int64_t out = INT64_MIN;
+  for (const auto& candidate : slot.candidates)
+    if (candidate.value) out = std::max(out, candidate.stamp_ns);
+  return out;
+}
+
+// One load, step by step on the caller's executor: caught up, meta, refs,
+// packs, the multi-pack index, then the indexes.
+class Loader : public std::enable_shared_from_this<Loader> {
+ public:
+  Loader(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, RepoId repo, std::chrono::milliseconds deadline,
+         boost::asio::any_io_executor executor, std::function<void(SnapshotLoaded)> done, SnapshotLimits limits)
+      : _repositories(std::move(repositories)),
+        _packs(std::move(packs)),
+        _repo(repo),
+        _until(Clock::now() + deadline),
+        _executor(std::move(executor)),
+        _done(std::move(done)),
+        _limits(limits) {}
+
+  void start(bool fresh) {
+    if (!fresh) return read_meta();
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->caught_up(_repo, *left, _executor, [self = shared_from_this()](dagda::CaughtUp answer) {
+      if (!answer.finished) return self->fail("whether this node is caught up could not be known: " + answer.why);
+      if (!answer.caught_up) {
+        SnapshotLoaded out;
+        out.behind = true;
+        out.why = "this node is not caught up with its peers: " + std::to_string(answer.behind.size()) + " heads behind, " +
+                  std::to_string(answer.unheard.size()) + " holders unheard";
+        return self->end(std::move(out));
+      }
+      // The head the answer compared, which covers what a majority accepted;
+      // the current view may not have reached it yet.
+      self->read_meta(answer.at);
+    });
+  }
+
+ private:
+  std::optional<std::chrono::milliseconds> remaining() const {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
+    if (left.count() <= 0) return std::nullopt;
+    return left;
+  }
+
+  void end(SnapshotLoaded out) {
+    // Every step completes on the executor already; posting keeps a load that
+    // ends before any call from answering inline.
+    boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
+  }
+  void fail(std::string why) {
+    SnapshotLoaded out;
+    out.why = std::move(why);
+    end(std::move(out));
+  }
+
+  void read_meta(std::optional<dagda::heads::HeadIdentity> at = std::nullopt) {
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->meta(_repo, at, *left, _executor, [self = shared_from_this()](Found<MetaSlot> found) {
+      if (!found.finished) return self->fail("the repository's meta could not be read: " + found.why);
+      if (!found.value) {
+        SnapshotLoaded out;
+        out.finished = true;
+        return self->end(std::move(out));
+      }
+      self->_at = found.at;
+      self->_meta = values(*found.value).front();
+      self->read_refs(std::nullopt);
+    });
+  }
+
+  void read_refs(std::optional<std::string> from) {
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->refs(_repo, std::move(from), _limits.page, _at, *left, _executor,
+                        [self = shared_from_this()](Listing<std::pair<std::string, RefSlot>> page) {
+                          if (!page.finished) return self->fail("the repository's refs could not be read: " + page.why);
+                          for (auto& item : page.items) self->_refs.push_back(std::move(item));
+                          if (self->_refs.size() > self->_limits.max_refs)
+                            return self->fail("the repository has more than " + std::to_string(self->_limits.max_refs) + " refs");
+                          if (!page.complete) return self->read_refs(page.next);
+                          self->read_packs(std::nullopt);
+                        });
+  }
+
+  void read_packs(std::optional<std::string> from) {
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->packs(_repo, std::move(from), _limits.page, _at, *left, _executor, [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
+      if (!page.finished) return self->fail("the repository's packs could not be read: " + page.why);
+      for (const auto& [id, slot] : page.items)
+        if (present(slot)) self->_pack_order.emplace_back(newest_present(slot), id);
+      if (self->_pack_order.size() > self->_limits.max_packs)
+        return self->fail("the repository has more than " + std::to_string(self->_limits.max_packs) + " packs");
+      if (!page.complete) return self->read_packs(page.next);
+      self->read_midx();
+    });
+  }
+
+  void read_midx() {
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->multi_pack_index(_repo, _at, *left, _executor, [self = shared_from_this()](Found<MidxSlot> found) {
+      if (!found.finished) return self->fail("the repository's multi-pack index could not be read: " + found.why);
+      std::sort(self->_pack_order.begin(), self->_pack_order.end(),
+                [](const auto& a, const auto& b) { return std::tie(a.first, a.second) > std::tie(b.first, b.second); });
+      for (const auto& [stamp, id] : self->_pack_order) self->_wanted.emplace_back(id, false);
+      if (found.value)
+        for (const auto& id : values(*found.value)) self->_wanted.emplace_back(id, true);
+      self->_pack_indexes.resize(self->_pack_order.size());
+      self->load_indexes();
+    });
+  }
+
+  // Starts loads until indexes_in_flight are under way or none is left.
+  void load_indexes() {
+    if (_wanted.empty()) return made();
+    std::lock_guard lock(_mutex);
+    while (_failed.empty() && _next < _wanted.size() && _next - _loaded < _limits.indexes_in_flight) {
+      const size_t at = _next++;
+      const auto left = remaining();
+      if (!left) {
+        _failed = "loading the repository's indexes: past its deadline";
+        break;
+      }
+      _packs->index(_wanted[at].first, *left, _executor, [self = shared_from_this(), at](IndexRead got) { self->loaded(at, std::move(got)); });
+    }
+    if (!_failed.empty() && _next == _loaded) fail(_failed);
+  }
+
+  void loaded(size_t at, IndexRead got) {
+    bool all = false;
+    bool ended_failing = false;
+    {
+      std::lock_guard lock(_mutex);
+      ++_loaded;
+      const auto& [id, multi] = _wanted[at];
+      if (_failed.empty()) {
+        if (!got.finished) {
+          _failed = got.why;
+        } else if (got.index->multi() != multi) {
+          _failed = "the index " + dagda::store::to_string(id) + (multi ? " is not a multi-pack index" : " is a multi-pack index, named as a pack");
+        } else if (got.index->format() != _meta.format) {
+          _failed = "the index " + dagda::store::to_string(id) + " is of another object format than the repository";
+        } else if (multi) {
+          _multi_indexes.push_back(std::move(got.index));
+        } else {
+          _pack_indexes[at] = std::move(got.index);
+        }
+      }
+      all = _loaded == _wanted.size();
+      ended_failing = !_failed.empty() && _loaded == _next;
+    }
+    if (ended_failing) return fail(_failed);
+    if (all) return made();
+    load_indexes();
+  }
+
+  void made() {
+    std::vector<git::PackName> names;
+    for (const auto& [stamp, id] : _pack_order) names.push_back(name_of(id));
+    try {
+      SnapshotLoaded out;
+      out.finished = true;
+      out.snapshot =
+          std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names), std::move(_multi_indexes));
+      end(std::move(out));
+    } catch (const std::invalid_argument& error) {
+      fail(std::string("the repository's indexes do not agree: ") + error.what());
+    }
+  }
+
+  const std::shared_ptr<const Repositories> _repositories;
+  const std::shared_ptr<PackStore> _packs;
+  const RepoId _repo;
+  const Clock::time_point _until;
+  const boost::asio::any_io_executor _executor;
+  std::function<void(SnapshotLoaded)> _done;
+  const SnapshotLimits _limits;
+
+  // Each step runs after the last has completed: no lock until the indexes.
+  dagda::heads::HeadIdentity _at;
+  Meta _meta;
+  std::vector<std::pair<std::string, RefSlot>> _refs;
+  std::vector<std::pair<int64_t, PackId>> _pack_order;
+
+  std::mutex _mutex;
+  // The packs' indexes, then the multi-pack indexes: id, and whether multi.
+  std::vector<std::pair<PackId, bool>> _wanted;
+  size_t _next = 0;
+  size_t _loaded = 0;
+  std::string _failed;
+  std::vector<std::shared_ptr<const git::PackIndex>> _pack_indexes;
+  std::vector<std::shared_ptr<const git::PackIndex>> _multi_indexes;
+};
+
+}  // namespace
+
+Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std::vector<std::pair<std::string, RefSlot>> refs_,
+                   std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
+                   std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes)
+    : repo(repo_), at(at_), meta(std::move(meta_)), refs(std::move(refs_)) {
+  if (pack_indexes.size() != pack_names.size()) throw std::invalid_argument("snapshot: packs and indexes of different counts");
+  std::vector<git::IndexedPack> indexed;
+  for (size_t i = 0; i < pack_names.size(); ++i) {
+    if (!pack_indexes[i]) throw std::invalid_argument("snapshot: a pack without its index");
+    packs.push_back({pack_names[i], pack_indexes[i].get()});
+    _by_name[pack_names[i]] = pack_indexes[i].get();
+    _held.push_back(std::move(pack_indexes[i]));
+  }
+  for (auto& multi : multi_indexes) {
+    multis.push_back(multi.get());
+    _held.push_back(std::move(multi));
+  }
+  _locator = std::make_unique<Locator>(meta.format, pack_names, multis, packs);
+}
+
+const git::PackBytes& Snapshot::bytes_of(const git::PackName& pack) const { return _by_name.at(pack)->pack_bytes(); }
+
+std::optional<git::ObjectId> Snapshot::resolve(const std::string& name) const {
+  for (const auto& entry : advertised_refs(meta, refs))
+    if (entry.name == name) return entry.id;
+  return std::nullopt;
+}
+
+std::vector<git::ObjectId> Snapshot::advertised() const {
+  std::vector<git::ObjectId> out;
+  for (const auto& entry : advertised_refs(meta, refs))
+    if (entry.id) out.push_back(*entry.id);
+  return out;
+}
+
+std::vector<git::ObjectId> Snapshot::tags() const {
+  std::vector<git::ObjectId> out;
+  for (const auto& entry : advertised_refs(meta, refs))
+    if (entry.id && entry.name.starts_with("refs/tags/")) out.push_back(*entry.id);
+  return out;
+}
+
+void load_snapshot(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, const RepoId& repo, bool fresh,
+                   std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(SnapshotLoaded)> done, SnapshotLimits limits) {
+  if (deadline.count() <= 0) throw std::invalid_argument("snapshot: a deadline that is not positive");
+  if (limits.page == 0 || limits.indexes_in_flight == 0) throw std::invalid_argument("snapshot: a page or flight of none");
+  auto loader = std::make_shared<Loader>(std::move(repositories), std::move(packs), repo, deadline, std::move(executor), std::move(done), limits);
+  loader->start(fresh);
+}
+
+}  // namespace ilmarinen::repo
