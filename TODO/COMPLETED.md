@@ -2,6 +2,37 @@
 
 The record, newest first.
 
+## 2026-12-02: the push command (on `feature/repo-store`)
+
+Plan item 6 is done: push, sans-IO.
+
+- `repo/push_command.h`: `PushCommand` takes the request `PushReader` read,
+  the pack's refusal or the `AddPack` the store driver wrote, whether the
+  principal may force, and a Presence over the repository and the pack.
+  Each command is checked as receive-pack's update checks it: refs under
+  `refs/ilmarinen/` are the server's; a new tip held nowhere is "missing
+  necessary objects"; HEAD's branch is not deleted; unless the principal
+  may force, a branch's update whose old commit is not an ancestor of its
+  new one is "non-fast-forward", and one whose old or new is not a commit
+  "bad ref". The ancestry is git's in_merge_bases (paint_down_to_common):
+  its cost is the size of the divergence, not of the history, bounded by
+  `max_visits`. The commands left are one commit, `AddPack` first,
+  `UpdateRef` without force (the compare-and-swap stays, as `--force` still
+  sends the old value), all or nothing when atomic. The report is
+  report-status or v2, on side-band when asked, from `Committed`'s
+  outcomes: a stale old value "failed to update ref", an atomic commit
+  refused "atomic transaction failed" for the rest, a commit short of a
+  majority "cluster could not confirm the update".
+- `repo::Listed` (the repositories' page) renamed `Listing`: it clashed
+  with the walk's `Listed`, so no file could include both headers.
+- Finding: the received pack's entry below said "check clean", but
+  `received_pack.cpp` and its fuzz target were not formatted; the check
+  step refused them here and they are formatted now (f6d0fa2).
+
+Tests first, seen failing against a stub (19 of 20; the one passing checks
+an empty report). Gate on the branch: release 354 passed of 355 (1
+skipped), check clean.
+
 ## 2026-12-02: the received pack (on `feature/repo-store`)
 
 Plan item 6, its first half: the pack a push sends, checked and made ready
