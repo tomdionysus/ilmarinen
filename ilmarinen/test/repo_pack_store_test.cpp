@@ -1,0 +1,239 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// A repository's packs in Dagda (design, section 4.1) on three of Dagda's
+// simulated nodes: a pack's bytes are cut at the piece size, each piece a
+// DATA object named by its SHA-256, and any range of the pack is read back
+// on another node, across pieces and in the last, shorter one; its index is a
+// CONTROL object put on one node and read on another, two readers at once
+// sharing one load; an index fewer nodes hold than asked is not taken; an
+// index no node holds, and a piece not the length its place takes, fail the
+// read; a range past the pack is refused before anything starts. The caches
+// keep at least the newest value whole, dropping the least recent past their
+// bound (discipline 5).
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/thread_pool.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/repo/byte_cache.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/test/fixtures/sim_store.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using dannan::test::sim::NetworkFaults;
+using dannan::test::sim::SimNodes;
+using dannan::test::sim::World;
+using testing::call;
+
+constexpr std::chrono::milliseconds deadline{20000};
+constexpr uint64_t piece_bytes = 1000;
+
+git::PackName named(uint8_t n) {
+  git::PackName out{};
+  out.fill(n);
+  return out;
+}
+
+TEST(ByteCache, KeepsTheNewestWholeAndDropsTheLeastRecentPastItsBound) {
+  ByteCache<int, std::string> cache(10);
+  cache.put(1, std::make_shared<const std::string>("a"), 4);
+  cache.put(2, std::make_shared<const std::string>("b"), 4);
+  ASSERT_TRUE(cache.find(1));  // 1 is now the more recent
+  cache.put(3, std::make_shared<const std::string>("c"), 4);
+  EXPECT_EQ(cache.size(), 2u);
+  EXPECT_TRUE(cache.find(1));
+  EXPECT_FALSE(cache.find(2));
+  EXPECT_TRUE(cache.find(3));
+  // One past the bound alone is kept whole.
+  auto large = std::make_shared<const std::string>("large");
+  cache.put(4, large, 100);
+  EXPECT_EQ(cache.size(), 1u);
+  EXPECT_EQ(cache.bytes(), 100u);
+  EXPECT_EQ(cache.find(4), large);
+  // Put again under its key, it is counted once.
+  cache.put(4, large, 8);
+  EXPECT_EQ(cache.bytes(), 8u);
+}
+
+std::vector<uint8_t> pack_bytes(size_t length) {
+  std::vector<uint8_t> out(length);
+  uint32_t state = 7;
+  for (auto& byte : out) {
+    state = state * 1103515245 + 12345;
+    byte = static_cast<uint8_t>(state >> 16);
+  }
+  return out;
+}
+
+class PackStoreTest : public ::testing::Test {
+ protected:
+  PackStoreTest() : world(17), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
+    nodes.start_all();
+    if (!dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
+    for (size_t i = 0; i < nodes.size(); ++i) packs.push_back(make(i));
+    spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "pack_store" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    std::filesystem::create_directories(spool.parent_path());
+  }
+  ~PackStoreTest() override { blocking.join(); }
+
+  static NetworkFaults faults() {
+    NetworkFaults out;
+    out.max_delay_ms = 10;
+    return out;
+  }
+  static dagda::test::SimStoreOptions store_options() {
+    dagda::test::SimStoreOptions out;
+    out.keeps_backend = true;
+    return out;
+  }
+
+  std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) { return PackStore::make(stores.api(i), blocking.get_executor(), options); }
+  static PackStoreOptions small() {
+    PackStoreOptions out;
+    out.piece_bytes = piece_bytes;
+    out.pieces_in_flight = 2;
+    return out;
+  }
+
+  std::optional<PiecesWritten> write(size_t i, const std::vector<uint8_t>& bytes) {
+    {
+      std::ofstream out(spool, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    return call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(spool, bytes.size(), deadline, executor, done); });
+  }
+  std::optional<RangeRead> read(size_t i, const git::PackBytes& where, uint64_t offset, uint64_t length) {
+    return call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(where, offset, length, deadline, executor, done); });
+  }
+  std::optional<IndexRead> index(size_t i, const PackId& id) {
+    return call<IndexRead>(world, [&](auto executor, auto done) { packs.at(i)->index(id, deadline, executor, done); });
+  }
+
+  World world;
+  SimNodes nodes;
+  dagda::test::SimStore stores;
+  boost::asio::thread_pool blocking;
+  std::vector<std::shared_ptr<PackStore>> packs;
+  std::filesystem::path spool;
+};
+
+TEST_F(PackStoreTest, APackWrittenOnOneNodeIsReadOnAnother) {
+  const auto bytes = pack_bytes(2500);
+  const auto written = write(0, bytes);
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  EXPECT_EQ(written->bytes.length, 2500u);
+  EXPECT_EQ(written->bytes.piece_bytes, piece_bytes);
+  ASSERT_EQ(written->bytes.pieces.size(), 3u);
+  // Each piece is a DATA object named by the SHA-256 of its bytes.
+  for (size_t at = 0; at < 3; ++at) {
+    const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(at * piece_bytes);
+    const auto to = at == 2 ? bytes.end() : from + static_cast<std::ptrdiff_t>(piece_bytes);
+    EXPECT_EQ(written->bytes.pieces[at], name_of(dagda::store::object_id(std::vector<uint8_t>(from, to)))) << "piece " << at;
+  }
+  // Read on node 1: the whole, a range across two pieces, one in the last.
+  for (const auto& [offset, length] : std::vector<std::pair<uint64_t, uint64_t>>{{0, 2500}, {900, 200}, {2400, 100}, {1000, 1000}}) {
+    const auto got = read(1, written->bytes, offset, length);
+    ASSERT_TRUE(got && got->finished) << offset << "+" << length << ": " << (got ? got->why : "never answered");
+    EXPECT_EQ(got->bytes,
+              std::vector<uint8_t>(bytes.begin() + static_cast<std::ptrdiff_t>(offset), bytes.begin() + static_cast<std::ptrdiff_t>(offset + length)))
+        << offset << "+" << length;
+  }
+  const auto none = read(1, written->bytes, 2500, 0);
+  ASSERT_TRUE(none && none->finished);
+  EXPECT_TRUE(none->bytes.empty());
+}
+
+TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  auto& store = *packs.at(0);
+  const auto ignore = [](RangeRead) {};
+  EXPECT_THROW(store.read(where, 2400, 101, deadline, world.io.get_executor(), ignore), std::invalid_argument);
+  EXPECT_THROW(store.read(where, 2501, 0, deadline, world.io.get_executor(), ignore), std::invalid_argument);
+  EXPECT_THROW(store.read(where, UINT64_MAX, 2, deadline, world.io.get_executor(), ignore), std::invalid_argument);
+  // Pieces other than the length takes.
+  EXPECT_THROW(store.read({2500, piece_bytes, {named(1)}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
+  EXPECT_THROW(store.read({2500, 0, {}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
+  EXPECT_THROW(store.write_pieces(spool, 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
+  EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
+  EXPECT_THROW(PackStore::make(stores.api(0), blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+}
+
+TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {
+  const auto format = git::ObjectFormat::sha1;
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  std::array<uint8_t, 20> raw{};
+  raw.fill(0x42);
+  const git::IndexEntry entry{*git::ObjectId::from_raw(format, raw), git::ObjectType::blob, 300, 0, 12};
+  const auto bytes = git::encode_pack_index(format, where, {entry});
+  const auto put = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(bytes, deadline, executor, done); });
+  ASSERT_TRUE(put && put->finished) << (put ? put->why : "never answered");
+  EXPECT_EQ(put->id, dagda::store::object_id(bytes));
+  EXPECT_GE(put->held_by, 2u);
+
+  // Two readers on node 2 at once share one load, and get one index.
+  auto first = std::make_shared<std::optional<IndexRead>>();
+  auto second = std::make_shared<std::optional<IndexRead>>();
+  packs.at(2)->index(put->id, deadline, world.io.get_executor(), [first](IndexRead got) { *first = std::move(got); });
+  packs.at(2)->index(put->id, deadline, world.io.get_executor(), [second](IndexRead got) { *second = std::move(got); });
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return first->has_value() && second->has_value(); }));
+  ASSERT_TRUE((*first)->finished) << (*first)->why;
+  ASSERT_TRUE((*second)->finished) << (*second)->why;
+  EXPECT_EQ((*first)->index, (*second)->index);
+  const auto& index = *(*first)->index;
+  EXPECT_FALSE(index.multi());
+  EXPECT_EQ(index.pack_bytes(), where);
+  ASSERT_EQ(index.size(), 1u);
+  EXPECT_EQ(index.entry(0), entry);
+  // Then from the cache.
+  const auto again = this->index(2, put->id);
+  ASSERT_TRUE(again && again->finished);
+  EXPECT_EQ(again->index, (*first)->index);
+}
+
+TEST_F(PackStoreTest, AnIndexFewerNodesHoldThanAskedIsNotTaken) {
+  PackStoreOptions options = small();
+  options.index_holders = 4;
+  auto store = make(0, options);
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  const auto put = call<IndexWritten>(world, [&](auto executor, auto done) { store->write_index(bytes, deadline, executor, done); });
+  ASSERT_TRUE(put);
+  EXPECT_FALSE(put->finished);
+  EXPECT_EQ(put->held_by, 3u);
+  EXPECT_NE(put->why.find("short of 4"), std::string::npos) << put->why;
+}
+
+TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {
+  PackId unknown{};
+  unknown.bytes.fill(0x5c);
+  const auto missing = index(1, unknown);
+  ASSERT_TRUE(missing);
+  EXPECT_FALSE(missing->finished);
+  EXPECT_FALSE(missing->index);
+  EXPECT_NE(missing->why.find("no node could supply it"), std::string::npos) << missing->why;
+
+  // A piece of 10 bytes where the pack's first piece is 1000.
+  const auto written = write(0, pack_bytes(10));
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  const git::PackBytes where{2000, piece_bytes, {written->bytes.pieces[0], written->bytes.pieces[0]}};
+  const auto got = read(1, where, 0, 10);
+  ASSERT_TRUE(got);
+  EXPECT_FALSE(got->finished);
+  EXPECT_NE(got->why.find("not the 1000"), std::string::npos) << got->why;
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo
