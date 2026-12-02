@@ -97,6 +97,13 @@ struct Deepen {
   bool deepens() const noexcept { return depth || since || !not_tips.empty(); }
 };
 
+// The haves of a walk to come later (Walk's second constructor). Made only
+// explicitly, so that `{}` for the haves stays an empty list.
+struct HavesLater {
+  explicit constexpr HavesLater(int) {}
+};
+inline constexpr HavesLater haves_later{0};
+
 struct WalkLimits {
   // Objects the walk may know of, listed or not: its memory's bound.
   size_t max_objects = size_t{1} << 24;
@@ -107,6 +114,12 @@ class Walk {
   // Throws WalkError for an id of another format than `format`.
   Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter = {},
        WalkLimits limits = {}, Deepen deepen = {});
+  // A walk whose haves are given later, by `give_haves()`: protocol v0
+  // answers a shallow fetch before it negotiates (git's upload-pack.c,
+  // receive_needs then get_common_commits), so the walk settles its shallow
+  // answer first and asks for nothing more until it has them.
+  Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, HavesLater, std::vector<protocol::Filter> filter = {}, WalkLimits limits = {},
+       Deepen deepen = {});
   ~Walk();
   Walk(const Walk&) = delete;
   Walk& operator=(const Walk&) = delete;
@@ -118,6 +131,14 @@ class Walk {
   // when it holds no such object. Throws WalkError as the class says, and
   // std::logic_error for an id not asked for or answered twice.
   void supply(const git::ObjectId& id, std::optional<Looked> looked);
+
+  // Whether the shallow answer is final: `shallow()` and `unshallow()` are
+  // complete, and a walk whose haves come later waits for them.
+  bool settled() const noexcept;
+  // The haves of a walk built with `haves_later`, once it is settled. Throws
+  // WalkError for an id of another format, std::logic_error before it is
+  // settled, for a walk given its haves already, or a second time.
+  void give_haves(std::vector<git::ObjectId> haves);
 
   // Whether nothing more is asked for nor owed.
   bool finished() const noexcept;
@@ -138,6 +159,9 @@ class Walk {
   bool client_has(const git::ObjectId& id) const noexcept;
 
  private:
+  void start(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
+             WalkLimits limits, Deepen deepen);
+
   struct State;
   std::unique_ptr<State> _state;
 };
