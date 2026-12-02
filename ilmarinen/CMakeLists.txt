@@ -31,6 +31,8 @@ add_library(ilmarinen STATIC
   repo/locator.cpp
   repo/ls_refs.cpp
   repo/object_reader.cpp
+  repo/pack_sender.cpp
+  repo/ready_check.cpp
   repo/records.cpp
   repo/repack.cpp
   repo/repositories.cpp

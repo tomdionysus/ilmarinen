@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <iterator>
-#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -17,19 +16,13 @@
 #include "ilmarinen/git/commit.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/response.h"
+#include "ilmarinen/repo/pack_sender.h"
+#include "ilmarinen/repo/ready_check.h"
 
 namespace ilmarinen::repo {
 
 struct FetchCommand::State {
-  enum class Phase : uint8_t { ready, walk, tags, pack, done };
-  // git's ok_to_give_up, in steps: the haves read, the wants peeled to
-  // commits, each want's ancestry searched for what the client has.
-  enum class Step : uint8_t { haves, peel, reach };
-
-  struct CommitInfo {
-    std::vector<git::ObjectId> parents;
-    int64_t date = 0;
-  };
+  enum class Phase : uint8_t { ready, walk, pack, done };
 
   State(git::ObjectFormat with_format, const Locator& with_locator, std::vector<git::IndexedPack> with_packs, FetchCommandLimits with_limits)
       : format(with_format),
@@ -49,171 +42,46 @@ struct FetchCommand::State {
   protocol::FetchArguments arguments;
   std::vector<protocol::WantedRef> wanted_refs;
   std::vector<git::ObjectId> common;
+  std::vector<git::ObjectId> tag_refs;
   Phase phase = Phase::walk;
   bool started = false;
   std::unique_ptr<Walk> walk;
-  std::unique_ptr<FetchPack> pack;
-  std::vector<uint8_t> buffer;
-
-  // include-tag: the tag refs, each chain being followed (the tags met so
-  // far, the last the one to read), and every tag read with what it names
-  // (nothing when it would not parse).
-  std::vector<git::ObjectId> tag_refs;
-  std::vector<std::vector<git::ObjectId>> chains;
-  std::map<git::ObjectId, std::optional<git::ObjectId>> read_tags;
-  std::set<git::ObjectId> sent;
-  std::set<git::ObjectId> wanted_tags;
-  std::vector<Listed> listed;
+  std::unique_ptr<PackSender> sender;
 
   // What starting the walk needs, kept until the ready check passes.
   std::vector<git::ObjectId> wants;
   Deepen deepen;
 
-  // The ready check.
-  Step step = Step::haves;
-  std::map<git::ObjectId, CommitInfo> commits;
-  std::map<git::ObjectId, git::ObjectId> tags;
-  std::set<git::ObjectId> missing;
-  std::set<git::ObjectId> loading;
-  std::set<git::ObjectId> they_have;
-  int64_t oldest = 0;
-  std::vector<git::ObjectId> peeling;
-  std::vector<git::ObjectId> candidates;
-  size_t candidate = 0;
-  std::vector<git::ObjectId> frontier;
-  std::set<git::ObjectId> visited;
-  size_t visits = 0;
+  // git's ok_to_give_up, over the haves the repository holds.
+  std::unique_ptr<ReadyCheck> ready;
+  bool checked = false;
 
-  void load(const git::ObjectId& id) {
-    if (commits.count(id) || tags.count(id) || missing.count(id) || loading.count(id)) return;
-    loading.insert(id);
-    reader.want(id, false);
-  }
-
-  // What the reader has read: commits' parents and dates, tags' targets.
-  void absorb() {
-    for (auto& [id, looked] : reader.take()) {
-      loading.erase(id);
-      if (!looked) {
-        missing.insert(id);
-        continue;
-      }
-      try {
-        if (looked->type == git::ObjectType::commit) {
-          const auto commit = git::parse_commit(format, looked->content);
-          commits[id] = CommitInfo{commit.parents, git::committer_date(commit)};
-        } else if (looked->type == git::ObjectType::tag) {
-          tags.emplace(id, git::parse_tag(format, looked->content).object);
-        } else {
-          missing.insert(id);
-        }
-      } catch (const git::MalformedObject&) {
-        missing.insert(id);
-      }
-    }
-  }
-
-  // Whether the check has its answer; false while reads are owed.
+  // The ready check's reads through the reader; whether it has its answer.
   bool ready_step() {
     for (;;) {
-      if (!loading.empty()) return false;
-      if (step == Step::haves) {
-        // got_oid: every have the client holds, and each have commit's parents.
-        bool any = false;
-        oldest = std::numeric_limits<int64_t>::max();
-        for (const auto& id : common) {
-          they_have.insert(id);
-          const auto found = commits.find(id);
-          if (found == commits.end()) continue;
-          any = true;
-          oldest = std::min(oldest, found->second.date);
-          for (const auto& parent : found->second.parents) they_have.insert(parent);
-        }
-        if (!any) oldest = 0;
-        peeling = wants;
-        step = Step::peel;
+      for (const auto& id : ready->requests()) reader.want(id, false);
+      auto read = reader.take();
+      if (!read.empty()) {
+        for (auto& [id, looked] : read) ready->supply(id, std::move(looked));
         continue;
       }
-      if (step == Step::peel) {
-        std::vector<git::ObjectId> next;
-        for (const auto& id : peeling) {
-          const auto found = locator->find(id);
-          if (!found || missing.count(id)) continue;
-          if (found->type == git::ObjectType::commit) {
-            candidates.push_back(id);
-          } else if (found->type == git::ObjectType::tag) {
-            const auto target = tags.find(id);
-            if (target != tags.end()) {
-              next.push_back(target->second);
-            } else {
-              load(id);
-              next.push_back(id);
-            }
-          }
-          // A tree or blob says nothing of ancestry: it does not hold the answer back.
-        }
-        peeling = std::move(next);
-        if (!peeling.empty()) continue;
-        step = Step::reach;
+      if (!ready->idle()) return false;
+      if (!checked) {
+        for (const auto& id : common) ready->got(id);
+        ready->check();
+        checked = true;
         continue;
       }
-      return reach_step();
-    }
-  }
-
-  // can_all_from_reach_with_flag: each wanted commit, one at a time, its
-  // ancestry searched for a commit the client has, not past commits older
-  // than the oldest have. A search past the walk's bound is not ready.
-  bool reach_step() {
-    while (candidate < candidates.size()) {
-      const auto& want = candidates[candidate];
-      if (frontier.empty()) {
-        if (they_have.count(want)) {
-          ++candidate;
-          continue;
-        }
-        frontier = {want};
-        visited = {want};
+      const auto answer = ready->answer();
+      if (!answer) return false;
+      if (*answer) {
+        start_walk();
+      } else {
+        sink(protocol::encode_fetch_negotiation(protocol::Acknowledgments{common, false}));
+        phase = Phase::done;
       }
-      bool owed = false;
-      for (const auto& id : frontier) {
-        if (!commits.count(id) && !missing.count(id)) {
-          load(id);
-          owed = true;
-        }
-      }
-      if (owed) return false;
-      std::vector<git::ObjectId> next;
-      bool reached = false;
-      for (const auto& id : frontier) {
-        const auto found = commits.find(id);
-        if (found == commits.end()) continue;
-        if (id != want && found->second.date < oldest) continue;
-        for (const auto& parent : found->second.parents) {
-          if (they_have.count(parent)) reached = true;
-          if (visited.insert(parent).second) next.push_back(parent);
-        }
-      }
-      if (reached) {
-        frontier.clear();
-        ++candidate;
-        continue;
-      }
-      visits += next.size();
-      if (next.empty() || visits > limits.walk.max_objects) return finish_ready(false);
-      frontier = std::move(next);
-    }
-    return finish_ready(true);
-  }
-
-  bool finish_ready(bool ready) {
-    if (!ready) {
-      sink(protocol::encode_fetch_negotiation(protocol::Acknowledgments{common, false}));
-      phase = Phase::done;
       return true;
     }
-    start_walk();
-    return true;
   }
 
   void start_walk() {
@@ -221,19 +89,9 @@ struct FetchCommand::State {
     phase = Phase::walk;
   }
 
-  // The pack's bytes on side-band 1, in full packets as they fill.
-  void emit(std::span<const uint8_t> bytes) {
-    buffer.insert(buffer.end(), bytes.begin(), bytes.end());
-    while (buffer.size() >= protocol::max_sideband_payload) {
-      sink(protocol::encode_sideband(protocol::Band::data, std::span<const uint8_t>(buffer).first(protocol::max_sideband_payload)));
-      buffer.erase(buffer.begin(), buffer.begin() + static_cast<ptrdiff_t>(protocol::max_sideband_payload));
-    }
-  }
-
   void pump() {
     for (;;) {
       if (phase == Phase::ready) {
-        absorb();
         if (!ready_step()) return;
         continue;
       }
@@ -245,84 +103,15 @@ struct FetchCommand::State {
           continue;
         }
         if (!walk->finished()) return;
-        start_tags();
-        continue;
-      }
-      if (phase == Phase::tags) {
-        for (auto& [id, looked] : reader.take()) {
-          std::optional<git::ObjectId> target;
-          if (looked && looked->type == git::ObjectType::tag) {
-            try {
-              target = git::parse_tag(format, looked->content).object;
-            } catch (const git::MalformedObject&) {
-            }
-          }
-          read_tags[id] = target;
-        }
-        if (!follow_chains()) return;
         start_pack();
         continue;
       }
-      if (phase == Phase::pack) {
-        if (!pack->finished()) return;
-        if (!buffer.empty()) sink(protocol::encode_sideband(protocol::Band::data, buffer));
-        buffer.clear();
-        sink(protocol::encode_flush());
-        phase = Phase::done;
-      }
+      if (phase == Phase::pack && sender->finished()) phase = Phase::done;
       return;
     }
   }
 
-  bool is_tag(const git::ObjectId& id) const {
-    const auto found = locator->find(id);
-    return found && found->type == git::ObjectType::tag;
-  }
-
-  void start_tags() {
-    listed = walk->listed();
-    phase = Phase::tags;
-    if (!arguments.include_tag) return;
-    for (const auto& item : listed) sent.insert(item.id);
-    std::set<git::ObjectId> seen;
-    for (const auto& id : tag_refs)
-      if (!sent.count(id) && is_tag(id) && seen.insert(id).second) chains.push_back({id});
-  }
-
-  // Each chain followed through the tags read; true once every chain is
-  // settled, its tags added to the list when it ends at an object sent.
-  bool follow_chains() {
-    bool owed = false;
-    for (auto it = chains.begin(); it != chains.end();) {
-      auto& chain = *it;
-      bool settled = false;
-      for (;;) {
-        const auto read = read_tags.find(chain.back());
-        if (read == read_tags.end()) {
-          if (wanted_tags.insert(chain.back()).second) reader.want(chain.back(), false);
-          owed = true;
-          break;
-        }
-        if (!read->second || chain.size() > limits.reader.max_delta_depth) {
-          settled = true;
-          break;
-        }
-        if (is_tag(*read->second) && !sent.count(*read->second)) {
-          chain.push_back(*read->second);
-          continue;
-        }
-        if (sent.count(*read->second)) {
-          for (const auto& tag : chain)
-            if (sent.insert(tag).second) listed.push_back({tag, git::ObjectType::tag});
-        }
-        settled = true;
-        break;
-      }
-      it = settled ? chains.erase(it) : std::next(it);
-    }
-    return !owed && chains.empty();
-  }
-
+  // The sections the request calls for, "packfile", then the pack.
   void start_pack() {
     std::optional<protocol::Acknowledgments> acknowledgments;
     if (!arguments.done) acknowledgments = protocol::Acknowledgments{common, true};
@@ -331,14 +120,15 @@ struct FetchCommand::State {
       shallow = protocol::ShallowInfo{walk->shallow(), walk->unshallow()};
     sink(protocol::encode_fetch_pack_head(acknowledgments, shallow, wanted_refs));
     started = true;
-    FetchPackOptions options = limits.pack;
-    options.ofs_delta = arguments.ofs_delta;
-    if (arguments.thin_pack) {
-      const Walk* walked = walk.get();
-      options.client_has = [walked](const git::ObjectId& id) { return walked->client_has(id); };
-    }
+    PackSenderOptions options;
+    options.pack = limits.pack;
+    options.pack.ofs_delta = arguments.ofs_delta;
+    options.thin = arguments.thin_pack;
+    options.include_tag = arguments.include_tag;
+    options.tag_refs = tag_refs;
+    options.max_chain = limits.reader.max_delta_depth;
     phase = Phase::pack;
-    pack = std::make_unique<FetchPack>(format, std::move(listed), *locator, packs, [this](std::span<const uint8_t> bytes) { emit(bytes); }, options);
+    sender = std::make_unique<PackSender>(format, *walk, reader, *locator, packs, sink, std::move(options));
   }
 };
 
@@ -377,8 +167,8 @@ FetchCommand::FetchCommand(git::ObjectFormat format, protocol::FetchArguments ar
   } else {
     // Ready only as git's ok_to_give_up would be: the have commits read first.
     s.phase = State::Phase::ready;
-    for (const auto& have : s.common)
-      if (locator.find(have)->type == git::ObjectType::commit) s.load(have);
+    s.ready = std::make_unique<ReadyCheck>(format, locator, s.wants, s.limits.walk.max_objects);
+    s.ready->read(s.common);
   }
   s.pump();
 }
@@ -387,17 +177,17 @@ FetchCommand::~FetchCommand() = default;
 
 std::vector<Range> FetchCommand::requests() {
   State& s = *_state;
-  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk || s.phase == State::Phase::tags) return s.reader.requests();
-  if (s.phase == State::Phase::pack) return s.pack->requests();
+  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk) return s.reader.requests();
+  if (s.phase == State::Phase::pack) return s.sender->requests();
   return {};
 }
 
 void FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) {
   State& s = *_state;
-  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk || s.phase == State::Phase::tags) {
+  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk) {
     s.reader.supply(range, bytes);
   } else if (s.phase == State::Phase::pack) {
-    s.pack->supply(range, bytes);
+    s.sender->supply(range, bytes);
   } else {
     throw std::logic_error("fetch command: a range once answered");
   }
