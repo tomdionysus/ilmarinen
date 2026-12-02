@@ -171,12 +171,15 @@ that is not.
 | Dagda 0.6.0 (contract 5: `caught_up(space, Freshness::fresh)`, `watch_caught_up`) | built on Dagda's `feature/caught-up` (d9fe219), on 0.5.1 | 7: each fetch starts with a fresh query, so a fetch meets the majority that acknowledged a push (design 4.5) |
 | Dannan 0.13.0 (HTTP server, PROXY v2 at the listener, HTTP client) | HTTP server on Dannan's develop (74ce991); its interface was read and Ilmarinen's eight points taken (`../dannan/TODO/2026-11-29-http-core.md`, "readings") | 9; the pin then moves from 9c650bf to the tag |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
-| Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH, after the cluster; 0.14.0 also `check_openapi`, for item 10's OpenAPI test |
+| Dannan 0.14.0 | mid-December | `check_openapi`, for item 10's OpenAPI test (SSH needs no Dannan release: design 6.3) |
 
 ## After the cluster
 
-- **SSH** on Dannan 0.15.0's listener, Ilmarinen deciding each key by
-  callback.
+- **SSH** through each node's own sshd (Tom, 2026-12-02: SSH is shared on
+  every host and must keep working normally): a `git` user, an
+  `AuthorizedKeysCommand` asking the local `ilmarinend` for the key's user,
+  a forced command carrying git's session to it (design 6.3). Waits on no
+  Dannan release. Ask Tom then about one name meeting three host keys.
 - **The REST API in full and the admin frontend** (`admin/`, on
   `@lugh/admin-ui` at Lugh 0.7.0, its commit pinned): every page backed by
   `/api/v1`, Vitest 4.1.12 as Lugh's.
@@ -220,8 +223,9 @@ design document has the detail and the reasons.
   per-repository access, SSH keys, tokens, public and private, webhooks on
   push. No issues, merge requests or CI. SHA-1 and SHA-256 repositories.
   Shallow and partial clone.
-- **Transports.** Smart HTTP and SSH. HTTP first; SSH on Dannan's listener
-  (0.15.0), Ilmarinen deciding each key by callback. No libssh. Behind
+- **Transports.** Smart HTTP and SSH. HTTP first; SSH through each host's
+  own sshd, which stays the hosts' (Tom, 2026-12-02, replacing Dannan's
+  listener): a key helper and a forced command, no listener. No libssh. Behind
   HAProxy or any load balancer, with TLS always served by `ilmarinend`.
 - **Authentication.** Own accounts in Dagda; personal access tokens over
   HTTP Basic; an optional Lugh plugin (web sign-on by OIDC with PKCE, Lugh
