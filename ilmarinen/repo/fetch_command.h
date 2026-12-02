@@ -33,8 +33,12 @@
 // A request that cannot be answered throws: protocol::ProtocolError for a
 // ref it names that is not there, WalkError, StoredPackError. Once
 // `pack_started()`, the caller ends the stream with an error on side-band 3;
-// before it, with an ERR packet. Not yet: include-tag. One thread at a time;
-// waits on nothing.
+// before it, with an ERR packet. One thread at a time; waits on nothing.
+//
+// "include-tag" is git's pack-objects --include-tag (add_ref_tag,
+// add_tag_chain): each tag ref's annotated tag whose chain of tags peels to
+// an object the pack sends goes with it, with every tag of that chain. A tag
+// that will not parse, or a chain past the reader's depth bound, is left out.
 
 #include <functional>
 #include <memory>
@@ -67,10 +71,12 @@ struct FetchCommandLimits {
 
 class FetchCommand {
  public:
-  // `locator` and `packs` (every pack's own index) outlive this. Throws as
-  // the class says for a ref the request names that `refs` does not hold.
-  FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const Locator& locator,
-               std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits = {});
+  // `tags`: the ids of the refs under refs/tags/, read at the same view as
+  // `refs`. `locator` and `packs` (every pack's own index) outlive this.
+  // Throws as the class says for a ref the request names that `refs` does
+  // not hold.
+  FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const std::vector<git::ObjectId>& tags,
+               const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits = {});
   ~FetchCommand();
   FetchCommand(const FetchCommand&) = delete;
   FetchCommand& operator=(const FetchCommand&) = delete;
