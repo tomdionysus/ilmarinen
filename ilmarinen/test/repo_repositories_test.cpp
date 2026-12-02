@@ -28,6 +28,7 @@
 
 #include "dagda/test/fixtures/sim_nodes.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -35,27 +36,11 @@ namespace {
 using dannan::test::sim::NetworkFaults;
 using dannan::test::sim::SimNodes;
 using dannan::test::sim::World;
+using testing::call;
+using testing::everyone_knows_everyone;
 
 constexpr std::chrono::milliseconds deadline{10000};
 constexpr uint32_t shards = 2;
-
-template <class T, class Start>
-std::optional<T> call(World& world, Start&& start) {
-  auto result = std::make_shared<std::optional<T>>();
-  start(world.io.get_executor(), [result](T value) { *result = std::move(value); });
-  if (!dagda::test::run_paced(world, [&] { return result->has_value(); })) return std::nullopt;
-  return *result;
-}
-
-bool everyone_knows_everyone(SimNodes& nodes) {
-  for (size_t i = 0; i < nodes.size(); ++i) {
-    if (!nodes.up(i)) return false;
-    const auto roster = nodes.node(i).context().nodes().active();
-    for (size_t j = 0; j < nodes.size(); ++j)
-      if (i != j && std::none_of(roster.begin(), roster.end(), [&](const auto& record) { return record.id == nodes.id(j); })) return false;
-  }
-  return true;
-}
 
 RepoId a_repo(uint8_t n = 1) {
   RepoId repo;
