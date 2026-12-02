@@ -11,7 +11,10 @@
 // or NAK, then "ready" and the pack in the same response, or a flush and
 // nothing more under wait-for-done; "shallow-info" for a shallow fetch;
 // "wanted-refs" for want-ref; the pack on side-band 1, a pack git reads; a
-// ref the request names that is not there refused.
+// ref the request names that is not there refused. "include-tag" (git's
+// pack-objects --include-tag, add_ref_tag and add_tag_chain): a tag ref's
+// annotated tag, and the tags it names through, sent when what it peels to is
+// in the pack.
 
 #include <gtest/gtest.h>
 
@@ -85,7 +88,7 @@ struct Run {
   Response response;
 };
 
-Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}) {
+Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}, const std::vector<ObjectId>& tags = {}) {
   Run out;
   const auto parsed = protocol::parse_fetch(sha1, arguments);
   const RefResolver resolve = [&](const std::string& ref) -> std::optional<ObjectId> {
@@ -94,7 +97,7 @@ Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::m
     return found->second;
   };
   const auto locator = r.locator();
-  FetchCommand command(sha1, parsed, resolve, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); });
+  FetchCommand command(sha1, parsed, resolve, tags, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); });
   for (int round = 0; round < 10000 && !command.finished(); ++round) {
     const auto ranges = command.requests();
     if (ranges.empty()) break;
@@ -183,21 +186,48 @@ TEST(FetchCommandTest, AWantRefIsResolvedAndNamedBack) {
   EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c1, r.t1, r.blob1}));
 }
 
+TEST(FetchCommandTest, IncludeTagSendsATagWhoseTargetIsSent) {
+  Repository r;
+  const auto with = fetch(r, {"want " + r.c3.hex(), "done", "include-tag"}, {}, {r.tag});
+  EXPECT_EQ(ids_in(with.response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3, r.tag}));
+  // Not asked for, not sent.
+  const auto without = fetch(r, {"want " + r.c3.hex(), "done"}, {}, {r.tag});
+  EXPECT_EQ(ids_in(without.response.pack).count(r.tag), 0u);
+}
+
+TEST(FetchCommandTest, IncludeTagLeavesATagWhoseTargetIsNotSent) {
+  Repository r;
+  // c3 is the client's: the tag on it stays behind, as git's leaves it.
+  const auto run = fetch(r, {"want " + r.orphan.hex(), "have " + r.c3.hex(), "done", "include-tag"}, {}, {r.tag, r.tag2});
+  const auto sent = ids_in(run.response.pack);
+  EXPECT_EQ(sent.count(r.orphan), 1u);
+  EXPECT_EQ(sent.count(r.tag), 0u);
+  EXPECT_EQ(sent.count(r.tag2), 0u);
+}
+
+TEST(FetchCommandTest, IncludeTagSendsTheChainOfTagsANestedTagNamesThrough) {
+  Repository r;
+  // tag2 names tag, which names c3: both go with c3, the inner one from the outer ref alone.
+  const auto run = fetch(r, {"want " + r.c3.hex(), "have " + r.c2.hex(), "done", "include-tag"}, {}, {r.tag2});
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3, r.tag, r.tag2}));
+}
+
 TEST(FetchCommandTest, WhatCannotBeAnsweredIsRefused) {
   Repository r;
   const auto locator = r.locator();
   const RefResolver none = [](const std::string&) -> std::optional<ObjectId> { return std::nullopt; };
   const auto sink = [](std::string_view) {};
   // A want-ref that is not there.
-  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want-ref refs/heads/gone", "done"}), none, locator, r.packs(), sink), protocol::ProtocolError);
+  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want-ref refs/heads/gone", "done"}), none, {}, locator, r.packs(), sink),
+               protocol::ProtocolError);
   // A deepen-not that is not there.
-  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "deepen-not refs/tags/gone", "done"}), none, locator, r.packs(), sink),
+  EXPECT_THROW(FetchCommand(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "deepen-not refs/tags/gone", "done"}), none, {}, locator, r.packs(), sink),
                protocol::ProtocolError);
   // A want the repository does not hold.
   const auto stranger = git::object_id(sha1, ObjectType::commit, std::vector<uint8_t>{'x'});
   EXPECT_THROW(
       {
-        FetchCommand command(sha1, protocol::parse_fetch(sha1, {"want " + stranger.hex(), "done"}), none, locator, r.packs(), sink);
+        FetchCommand command(sha1, protocol::parse_fetch(sha1, {"want " + stranger.hex(), "done"}), none, {}, locator, r.packs(), sink);
         for (int i = 0; i < 100 && !command.finished(); ++i) {
           const auto ranges = command.requests();
           if (ranges.empty()) break;
