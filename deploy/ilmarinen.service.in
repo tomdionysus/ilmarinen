@@ -37,6 +37,11 @@ TimeoutStopSec=90s
 StateDirectory=ilmarinen
 StateDirectoryMode=0700
 
+# The node's key custody opens with this credential, sealed once by the
+# operator into /etc/credstore.encrypted (docs/install.md) and unsealed by
+# systemd at each start; the configuration names it (cluster.custody.credential).
+LoadCredentialEncrypted=ilmarinen-custody
+
 # The HTTPS port in the example configuration (8443) needs no privilege;
 # nothing else is granted.
 CapabilityBoundingSet=

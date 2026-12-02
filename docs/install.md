@@ -39,8 +39,18 @@ The package is written to `build-deb/`. The tests run inside the build;
      (`ReadWritePaths=`), since the service may write nowhere else.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
-5. Make the node's key custody once:
-   `sudo -u ilmarinen ilmarinend --init-custody`.
+5. Make the node's key custody once, and seal its root as the systemd
+   credential the service loads (`ilmarinen-custody`, named by
+   `cluster.custody.credential`):
+
+   ```sh
+   runuser -u ilmarinen -- ilmarinend --config /etc/ilmarinen/config.yaml \
+       --cluster-state /var/lib/ilmarinen --init-custody \
+     | systemd-creds encrypt --name=ilmarinen-custody - \
+       /etc/credstore.encrypted/ilmarinen-custody
+   ```
+
+   The root is printed once, into the pipe, and kept nowhere else in clear.
 6. Start it: `systemctl enable --now ilmarinen`.
 
 `ilmarinend --help` lists every setting; each may also be given as a flag or
@@ -53,9 +63,15 @@ service stopped:
 
 ```sh
 systemctl stop ilmarinen
-sudo -u ilmarinen ilmarinend init > admin-token
+systemd-run --pipe --wait --quiet --uid=ilmarinen --gid=ilmarinen \
+    -p LoadCredentialEncrypted=ilmarinen-custody \
+    ilmarinend --config /etc/ilmarinen/config.yaml \
+    --cluster-state /var/lib/ilmarinen init > admin-token
 systemctl start ilmarinen
 ```
+
+`init` opens the node's custody as the service does, so it runs under
+`systemd-run` with the same credential.
 
 `init` writes the cluster's shard count (`init.shards`, default 16), which is
 fixed from then on. Until it is written, every node reports itself not ready
