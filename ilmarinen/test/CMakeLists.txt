@@ -25,6 +25,7 @@ add_executable(ilmarinen_tests
   repo_fetch_command_test.cpp
   repo_fetch_pack_test.cpp
   repo_locator_test.cpp
+  repo_ls_refs_test.cpp
   repo_object_reader_test.cpp
   repo_records_test.cpp
   repo_repack_test.cpp
