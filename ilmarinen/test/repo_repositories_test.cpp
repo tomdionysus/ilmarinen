@@ -198,7 +198,7 @@ TEST_F(RepositoriesTest, RefsAreListedInPagesAtOneHead) {
   std::optional<dagda::heads::HeadIdentity> head;
   for (int pages = 0; pages < 10; ++pages) {
     const auto page =
-        call<Listed<std::pair<std::string, RefSlot>>>(world, [&](auto executor, auto done) { at(0).refs(a_repo(), from, 2, head, deadline, executor, done); });
+        call<Listing<std::pair<std::string, RefSlot>>>(world, [&](auto executor, auto done) { at(0).refs(a_repo(), from, 2, head, deadline, executor, done); });
     ASSERT_TRUE(page && page->finished) << (page ? page->why : "never answered");
     if (head) {
       EXPECT_EQ(page->at, *head);
@@ -211,7 +211,7 @@ TEST_F(RepositoriesTest, RefsAreListedInPagesAtOneHead) {
   }
   EXPECT_EQ(names, (std::vector<std::string>{"refs/heads/a", "refs/heads/b", "refs/heads/c", "refs/heads/main", "refs/tags/v1"}));
   // Another repository's refs are not among them.
-  const auto none = call<Listed<std::pair<std::string, RefSlot>>>(
+  const auto none = call<Listing<std::pair<std::string, RefSlot>>>(
       world, [&](auto executor, auto done) { at(0).refs(a_repo(9), std::nullopt, 10, std::nullopt, deadline, executor, done); });
   ASSERT_TRUE(none && none->finished && none->complete);
   EXPECT_TRUE(none->items.empty());
@@ -225,7 +225,7 @@ TEST_F(RepositoriesTest, APackAndTheMultiPackIndexAreReadBack) {
   index.bytes.fill(0x71);
   const auto added = commit(0, {AddPack{a_repo(), pack, {}}, SetMultiPackIndex{a_repo(), index}}, true);
   ASSERT_TRUE(added.done()) << added.why;
-  const auto packs = call<Listed<std::pair<PackId, PackSlot>>>(
+  const auto packs = call<Listing<std::pair<PackId, PackSlot>>>(
       world, [&](auto executor, auto done) { at(0).packs(a_repo(), std::nullopt, 10, std::nullopt, deadline, executor, done); });
   ASSERT_TRUE(packs && packs->finished) << (packs ? packs->why : "never answered");
   ASSERT_EQ(packs->items.size(), 1u);
