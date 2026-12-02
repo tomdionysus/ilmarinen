@@ -20,6 +20,7 @@ add_executable(ilmarinen_tests
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
   protocol_response_test.cpp
+  protocol_upload_pack_test.cpp
   protocol_v2_test.cpp
   repo_advertisement_test.cpp
   repo_fetch_command_test.cpp
