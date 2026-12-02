@@ -9,8 +9,16 @@
 # else is included from the repository root as "ilmarinen/<subsystem>/x.h".
 
 # The server, linked into ilmarinend and the tests; static, as no other program links it.
+# The OpenAPI document as written, carried into the library as it is (api/service.h).
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/api/openapi.json" ILMARINEN_OPENAPI_DOCUMENT)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/api/openapi.json")
+configure_file(api/openapi.cpp.in "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp" @ONLY)
+
 add_library(ilmarinen STATIC
+  "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp"
   access/access.cpp
+  api/model.cpp
+  api/service.cpp
   auth/authenticate.cpp
   auth/token.cpp
   directory/directory.cpp

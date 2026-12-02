@@ -1,0 +1,19 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Made by CMake from ilmarinen/api/openapi.json: the document as written.
+
+#include "ilmarinen/api/service.h"
+
+namespace ilmarinen::api {
+
+std::string_view openapi_document() {
+  static constexpr std::string_view document = R"openapi(@ILMARINEN_OPENAPI_DOCUMENT@)openapi";
+  return document;
+}
+
+}  // namespace ilmarinen::api

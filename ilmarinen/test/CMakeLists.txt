@@ -7,6 +7,8 @@
 
 add_executable(ilmarinen_tests
   access_test.cpp
+  api_model_test.cpp
+  api_service_test.cpp
   auth_token_test.cpp
   directory_records_test.cpp
   directory_test.cpp

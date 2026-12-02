@@ -129,5 +129,23 @@ TEST(AuthBasic, AnythingElseIsNoCredentials) {
   EXPECT_FALSE(parse_basic(basic(std::string(basic_field_max, 'a') + ":b")));
 }
 
+TEST(AuthToken, AdminIsAKnownScopeThatReachesNoRepository) {
+  for (const auto scope : {scope_repo_read, scope_repo_write, scope_admin}) EXPECT_TRUE(known_scope(scope)) << scope;
+  for (const char* scope : {"repo", "Admin", "repo:admin", ""}) EXPECT_FALSE(known_scope(scope)) << scope;
+  EXPECT_TRUE(grants_admin({std::string(scope_repo_read), std::string(scope_admin)}));
+  EXPECT_FALSE(grants_admin({std::string(scope_repo_write)}));
+  EXPECT_FALSE(scope_level({std::string(scope_admin)}));
+}
+
+TEST(AuthBearer, BearerIsTheSchemeInAnyCaseAndTheTokenAfterOneSpace) {
+  const auto read = parse_bearer("Bearer ilm_abc");
+  ASSERT_TRUE(read);
+  EXPECT_EQ(text_of(*read), "ilm_abc");
+  EXPECT_TRUE(parse_bearer("bEARER x"));
+  EXPECT_FALSE(parse_bearer("Basic YTpi"));
+  EXPECT_FALSE(parse_bearer("Bearer"));
+  EXPECT_FALSE(parse_bearer("Bearer " + std::string(basic_field_max, 'a')));
+}
+
 }  // namespace
 }  // namespace ilmarinen::auth

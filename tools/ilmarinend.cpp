@@ -14,14 +14,16 @@
 // Serving, it opens the directory and waits for the cluster's shard count (node/await_shards.h),
 // then opens the K shard spaces; until they are open its readiness check `ilmarinen.repos` is not
 // ready, saying why. Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
-// directory's opening, every git route answering 503 until the shard spaces are open; Dannan's
+// directory's opening, every git route answering 503 until the shard spaces are open, beside the
+// REST API (api/service.h), which makes repositories only once they are; Dannan's
 // GET /health on the same listener says the node's readiness to the load balancer. A reload
 // signal reloads the listener's certificate; the drain stops the server, waiting for the
 // exchanges in flight.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
-// (init.shards) and exits: 0 once the count stands, 1 otherwise, saying why.
+// (init.shards), makes the administrator (init.admin) and prints its token on standard output,
+// once, then exits: 0 once both stand, 1 otherwise, saying why.
 //
 // The blocking pool is an Asio thread pool of storage.blocking_threads: the pack store takes an
 // executor whose threads may block (repo/pack_store.h), each of its calls bounded by Dagda's control
@@ -30,6 +32,7 @@
 
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -47,6 +50,7 @@
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/listener.h"
 #include "dannan/supervise/node_program.h"
+#include "ilmarinen/api/service.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
@@ -124,6 +128,7 @@ int main(int argc, char** argv) {
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
   std::shared_ptr<http::GitService> git;
+  std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
@@ -139,6 +144,7 @@ int main(int argc, char** argv) {
       server.reset();
       listener.reset();
       git.reset();
+      api_service.reset();
       if (awaiting) awaiting->stop();
       awaiting.reset();
       {
@@ -170,7 +176,11 @@ int main(int argc, char** argv) {
     git_options.spool = settings.spool;
     git_options.idle = settings.https.idle;
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"));
+    api::ApiOptions api_options;
+    api_options.public_url = settings.https.public_url;
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"));
     dannan::http::Router router;
+    api_service->route(router);
     git->route(router);
     dannan::http::ServerOptions server_options;
     server_options.trusted_proxies = settings.https.trusted_proxies;
@@ -216,6 +226,7 @@ int main(int argc, char** argv) {
                                        return;
                                      }
                                      if (git) git->serve_repositories(repositories);
+                                     if (api_service) api_service->serve_repositories(repositories);
                                      {
                                        dannan::contract::Lock lock(serving.mutex);
                                        serving.repositories = std::move(repositories);
@@ -249,10 +260,22 @@ int main(int argc, char** argv) {
       store->context().require_version(dagda::context_version);
       log.info("making the cluster with " + std::to_string(settings.init_shards) + " shards");
       const auto names = open_directory(store->context(), program.io().get_executor());
-      const auto made =
-          wait_for<node::Initialised>([&](auto done) { node::initialise(names, settings.init_shards, init_deadline, program.io().get_executor(), done); });
+      const node::Administrator admin{settings.init_admin, static_cast<int64_t>(dannan::contract::system_wall_clock().unix_ms()) * 1'000'000};
+      const auto made = wait_for<node::Initialised>(
+          [&](auto done) { node::initialise(names, settings.init_shards, admin, init_deadline, program.io().get_executor(), done); });
       if (!made.finished) throw std::runtime_error("init: " + made.why);
       log.info(std::string(made.counted_before ? "the cluster's count was already " : "the cluster is made with ") + std::to_string(made.shards) + " shards");
+      if (made.token) {
+        // The one time the token's text exists outside the client: on standard output, never in
+        // the log.
+        const auto text = made.token->reveal();
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        std::fputc('\n', stdout);
+        std::fflush(stdout);
+        log.info("the administrator " + made.admin + " is made; its token is printed once, on standard output, and kept nowhere");
+      } else {
+        log.info("the administrator " + made.admin + " was made before; no token is made");
+      }
       program.stop();
     });
   };

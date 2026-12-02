@@ -28,7 +28,7 @@ std::optional<T> call(dannan::test::sim::World& world, Start&& start) {
   auto result = std::make_shared<std::optional<T>>();
   start(world.io.get_executor(), [result](T value) { *result = std::move(value); });
   if (!dagda::test::run_paced(world, [&] { return result->has_value(); })) return std::nullopt;
-  return *result;
+  return std::move(*result);
 }
 
 inline bool everyone_knows_everyone(dannan::test::sim::SimNodes& nodes) {
