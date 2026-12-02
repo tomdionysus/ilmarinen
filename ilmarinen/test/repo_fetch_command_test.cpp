@@ -25,6 +25,7 @@
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/fetch_command.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -35,62 +36,7 @@ using git::ObjectType;
 
 const auto sha1 = ObjectFormat::sha1;
 
-// c1 <- c2 <- c3, each adding a file, stored whole in one pack; beside it
-// an orphan branch `orphan` (no parent, newest) and `late` <- `old` <- c2,
-// where `old` is dated before every commit of the main line.
-struct Repository {
-  std::vector<std::pair<ObjectType, std::string>> objects;
-  ObjectId blob1 = ObjectId::null(sha1), blob2 = blob1, blob3 = blob1, t1 = blob1, t2 = blob1, t3 = blob1, c1 = blob1, c2 = blob1, c3 = blob1;
-  ObjectId orphan = blob1, old = blob1, late = blob1, tag = blob1;
-  std::vector<uint8_t> pack;
-  std::optional<git::PackIndex> index;
-  git::PackName name{};
-
-  ObjectId add(ObjectType type, const std::string& content) {
-    objects.emplace_back(type, content);
-    return git::object_id(sha1, type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
-  }
-
-  static std::string entry(const std::string& mode, const std::string& file, const ObjectId& id) {
-    return mode + " " + file + std::string(1, '\0') + std::string(reinterpret_cast<const char*>(id.raw().data()), id.raw().size());
-  }
-
-  std::string commit(const ObjectId& tree, const std::optional<ObjectId>& parent, int64_t time) {
-    std::string out = "tree " + tree.hex() + "\n";
-    if (parent) out += "parent " + parent->hex() + "\n";
-    const std::string who = "A U Thor <author@example.com> " + std::to_string(time) + " +0000\n";
-    return out + "author " + who + "committer " + who + "\nm\n";
-  }
-
-  Repository() {
-    name.fill(7);
-    blob1 = add(ObjectType::blob, "one\n");
-    blob2 = add(ObjectType::blob, "two\n");
-    blob3 = add(ObjectType::blob, "three\n");
-    t1 = add(ObjectType::tree, entry("100644", "a", blob1));
-    t2 = add(ObjectType::tree, entry("100644", "a", blob1) + entry("100644", "b", blob2));
-    t3 = add(ObjectType::tree, entry("100644", "a", blob1) + entry("100644", "b", blob2) + entry("100644", "c", blob3));
-    c1 = add(ObjectType::commit, commit(t1, std::nullopt, 1700000100));
-    c2 = add(ObjectType::commit, commit(t2, c1, 1700000200));
-    c3 = add(ObjectType::commit, commit(t3, c2, 1700000300));
-    orphan = add(ObjectType::commit, commit(t1, std::nullopt, 1700000400));
-    old = add(ObjectType::commit, commit(t2, c2, 1700000050));
-    late = add(ObjectType::commit, commit(t3, old, 1700000500));
-    tag = add(ObjectType::tag, "object " + c3.hex() + "\ntype commit\ntag v3\ntagger A U Thor <author@example.com> 1700000300 +0000\n\nt\n");
-    git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
-    for (const auto& [type, content] : objects)
-      writer.add_object(type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
-    writer.finish();
-    git::PackScanner scanner(sha1, {});
-    std::vector<git::PackEntry> entries;
-    scanner.feed(pack, entries);
-    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
-    index = git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{pack.size(), 1 << 24, {name}}));
-  }
-
-  Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
-  std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
-};
+using Repository = testing::StoredRepository;
 
 struct Response {
   std::vector<std::string> lines;  // every text line before the pack, "<delim>" and "<flush>" marked

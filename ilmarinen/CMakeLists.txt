@@ -28,6 +28,7 @@ add_library(ilmarinen STATIC
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
   repo/locator.cpp
+  repo/ls_refs.cpp
   repo/object_reader.cpp
   repo/records.cpp
   repo/repack.cpp
