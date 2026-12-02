@@ -168,10 +168,12 @@ TEST_F(ServeTest, ANodeCutOffFromItsPeersIsBehindUntilItHearsThem) {
 }
 
 TEST_F(ServeTest, APushIsAcknowledgedWithAnyOneNodeCutOff) {
-  // Pending Dagda: under SimStore, with one of three nodes cut off, a commit on
-  // the other two's side is not acknowledged by their majority for some of the
-  // three choices of node, and runs to its deadline (reported 2026-12-02).
-  GTEST_SKIP() << "pending Dagda: a majority commit with one of three nodes cut off";
+  // Design 4.5: the push's majority is any two of three, whichever node is cut.
+  // Pending Dagda: at b2d6ca3 (each peer offered the commit at once) the
+  // first two choices of node are acknowledged, and the third, node 2 cut
+  // and the commit on node 0, still runs to its deadline (reported
+  // 2026-12-02).
+  GTEST_SKIP() << "pending Dagda: a majority commit with node 2 of three cut off, at b2d6ca3";
   make();
   for (size_t i = 1; i < nodes.size(); ++i) ASSERT_TRUE(loaded(i));
   for (size_t cut = 0; cut < nodes.size(); ++cut) {
