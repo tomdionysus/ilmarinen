@@ -30,11 +30,13 @@ RestartSec=5s
 TimeoutStopSec=90s
 
 # /var/lib/ilmarinen, made by systemd, 0700: the node's identity, Dannan's and
-# Dagda's state, the push spool and, by default, the DATA directory. A DATA
-# directory elsewhere (an SSD's mount) is named here too, with a drop-in:
+# Dagda's state, the push spool and, by default, the DATA directory, made here
+# too because the store takes a missing one for a disk offline. A DATA
+# directory elsewhere (an SSD's mount) is made by the operator and named here
+# too, with a drop-in:
 #   [Service]
 #   ReadWritePaths=/srv/ilmarinen-data
-StateDirectory=ilmarinen
+StateDirectory=ilmarinen ilmarinen/data
 StateDirectoryMode=0700
 
 # The node's key custody opens with this credential, sealed once by the
