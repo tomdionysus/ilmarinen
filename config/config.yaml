@@ -21,6 +21,11 @@ cluster:
   bootstrap: []
   listen:
     port: 7437
+  # The node's key custody opens with this systemd credential, which the
+  # service loads (LoadCredentialEncrypted=ilmarinen-custody); it is sealed
+  # once when the custody is made (docs/install.md).
+  custody:
+    credential: ilmarinen-custody
 
 # Smart HTTP, always over TLS, behind the load balancer or not. The pair is
 # the operator's (ECDSA or Ed25519: RSA is refused), readable by the
