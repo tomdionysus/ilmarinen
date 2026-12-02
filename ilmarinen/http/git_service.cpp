@@ -170,7 +170,6 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     repo::load_snapshot(
         repositories, service->_packs, target.id, true, options().lookup, strand,
         [self = shared_from_this(), then = std::move(then)](repo::SnapshotLoaded loaded) {
-          if (loaded.behind) return self->unavailable("behind its shard's majority: " + loaded.why);
           if (!loaded.finished) return self->unavailable(loaded.why);
           if (!loaded.snapshot) return respond_text(self->exchange, Status::not_found, "repository not found");
           self->snapshot = std::move(loaded.snapshot);
@@ -377,7 +376,6 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   void push(std::shared_ptr<BodyReader> reader) {
     repo::Push::start(repositories, service->_packs, service->_blocking, target.id, options().spool, level >= AccessLevel::write, options().push_options,
                       options().lookup, strand, [self = shared_from_this(), reader](repo::PushStarted started) {
-                        if (started.behind) return self->unavailable("behind its shard's majority: " + started.why);
                         if (!started.finished) return self->unavailable(started.why);
                         if (!started.push) return respond_text(self->exchange, Status::not_found, "repository not found");
                         self->feed(reader, started.push);

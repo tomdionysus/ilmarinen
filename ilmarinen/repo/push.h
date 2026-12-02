@@ -10,10 +10,11 @@
 // One push to one repository, as receive-pack answers a stateless request
 // (smart HTTP; design, sections 4.1, 4.4 and 6.2): the store driver's push.
 //
-// It starts from a snapshot of the repository, loaded once this node is
-// caught up with its shard's majority, so the compare-and-swap of each
-// command is checked against a view that holds every push a majority has
-// acknowledged (design 4.3, 4.5). Then the request body is fed to it as it
+// It starts from a snapshot of the repository, loaded after the bounded
+// caught-up question (repo/snapshot.h), so the compare-and-swap of each
+// command is checked against a view that holds every push the peers it
+// hears hold; a node alone checks against its own (design 4.3, 4.5). Then
+// the request body is fed to it as it
 // arrives: its commands as pkt-lines (protocol/receive_pack.h), read a
 // packet at a time; then the pack, scanned as it comes (repo/received_pack.h)
 // and spooled to a file in the node's spool directory, never held whole
@@ -22,12 +23,13 @@
 // At the end of the body: the pack's outside bases and outside .gitmodules
 // blobs read from the repository's packs, the pack checked, written again
 // to a second file (completed when thin), cut into pieces written to Dagda
-// at `replicated`, and its index put and offered (repo/pack_store.h). Then
+// at `persisted`, and its index put and offered (repo/pack_store.h). Then
 // the push command (repo/push_command.h) checks each command, reading the
 // commits its fast-forward checks need from the stored packs and the new
 // one, the new one from its local file; its operations are one commit of the
-// repository's shard, acknowledged only once a majority holds it (design
-// 4.4); and the report is what the client reads. A pack refused, or one the
+// repository's shard, acknowledged once it is in this node's head (design
+// 4.4: every write is accepted, even by the only node working); and the
+// report is what the client reads. A pack refused, or one the
 // cluster could not store, is "unpacker error" for every command, and
 // nothing is committed. The spool files go when the push ends, either way.
 //
@@ -83,8 +85,6 @@ class Push;
 
 struct PushStarted {
   bool finished = false;
-  // Not caught up with the shard's majority: send the client elsewhere.
-  bool behind = false;
   // None for a repository that is not there.
   std::shared_ptr<Push> push;
   std::string why;

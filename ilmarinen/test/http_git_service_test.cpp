@@ -18,7 +18,7 @@
 //   the pack on side-band 1;
 // - a gzipped request body is inflated;
 // - a push: receive-pack's advertisement, then the commands and the pack,
-//   answered with report-status once a majority holds it, and seen by the
+//   answered with report-status once the node has committed it, and seen by the
 //   next ls-refs;
 // - who may: anonymous reads a public repository and is asked for
 //   credentials (401, a Basic challenge) for a private one or one that is not

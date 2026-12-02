@@ -304,7 +304,8 @@ TEST_F(RepoShardTest, ARepositoryHasOneShardOfTheCount) {
   EXPECT_EQ(shard_name(3), "ilmarinen.repos.3");
   const auto spec = owner.spec(5);
   EXPECT_EQ(spec.name, "ilmarinen.repos.5");
-  EXPECT_TRUE(spec.majority);
+  // Design 4.2, 4.4: a commit is accepted by the node that makes it.
+  EXPECT_FALSE(spec.majority);
 }
 
 TEST_F(RepoShardTest, OperationsPastTheBoundsAreRefusedBeforeAnyCommit) {

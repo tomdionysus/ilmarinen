@@ -10,8 +10,8 @@
 // The owner of a repository shard space (design, section 4.2): Ilmarinen's
 // codec, merge and mutation over a Dagda head space whose tree holds the
 // entries of records.h. A repository lives in shard `shard_of(id, K)` of K
-// spaces named `ilmarinen.repos.<n>`, each tree-shaped and each acknowledged
-// by a majority (SpaceSpec::majority), K fixed at `ilmarinend init`.
+// spaces named `ilmarinen.repos.<n>`, each tree-shaped, a commit accepted by
+// the node that makes it (design 4.4), K fixed at `ilmarinend init`.
 //
 // The merge folds two heads key by key over the tree's diff, each key by
 // records.h's merge: a pure function of the two heads, reading no base and
@@ -140,7 +140,7 @@ class ShardOwner {
   ShardOwner& operator=(const ShardOwner&) = delete;
 
   // The spec of shard `shard`: this owner's codec, merge, tree and founding,
-  // every node holding it, acknowledged by a majority.
+  // every node holding it, a commit accepted by the node that makes it.
   dagda::heads::SpaceSpec spec(uint32_t shard) const;
 
   const dagda::heads::Tree<Entry>& tree() const noexcept;

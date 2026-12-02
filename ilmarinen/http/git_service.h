@@ -26,9 +26,9 @@
 // refs are advertised (repo/ls_refs.h's v0 form) and the POST is one
 // stateless round of negotiation (repo/v0_fetch_command.h). A push is v0
 // always: its refs advertised, then one POST (repo/push.h). Every answer
-// that reads the repository is from a snapshot loaded after the fresh
-// caught-up query (design 4.5): a node behind its shard's majority answers
-// 503 with Retry-After, so the client or its load balancer goes elsewhere.
+// that reads the repository is from a snapshot loaded after the bounded
+// caught-up question (design 4.5, repo/snapshot.h): a node serves what it
+// has, and none refuses for being behind or alone.
 //
 // Bodies stream both ways (section 6.4): a request body is read in pieces,
 // inflated when gzipped (http/body.h); a fetch's answer is written as it is
