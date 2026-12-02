@@ -260,8 +260,8 @@ namespace {
 
 class Resolver {
  public:
-  Resolver(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const PackLimits& limits)
-      : _format(format), _entries(entries), _reader(reader), _limits(limits), _resolved(entries.size()) {
+  Resolver(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const PackLimits& limits, const ObjectVisitor& visitor)
+      : _format(format), _entries(entries), _reader(reader), _limits(limits), _visitor(visitor), _resolved(entries.size()) {
     for (size_t i = 0; i < entries.size(); ++i) {
       const auto& entry = entries[i];
       if (entry.kind == PackEntryKind::ofs_delta) {
@@ -282,8 +282,10 @@ class Resolver {
     for (size_t i = 0; i < _entries.size(); ++i) {
       if (_entries[i].is_delta()) continue;
       const auto& whole = *_resolved[i];
-      if (!has_children(&_entries[i].offset, whole.id)) continue;
+      const bool wanted = wants(whole.type, whole.id);
+      if (!wanted && !has_children(&_entries[i].offset, whole.id)) continue;
       const auto content = _reader(_entries[i]);
+      if (wanted) _visitor.visit(whole, content);
       descend(content, whole.type, &_entries[i].offset, whole.id, 0);
     }
     for (size_t i = 0; i < _entries.size(); ++i) {
@@ -310,6 +312,7 @@ class Resolver {
   }
 
  private:
+  bool wants(ObjectType type, const ObjectId& id) const { return _visitor.visit && (!_visitor.wants || _visitor.wants(type, id)); }
   bool has_children(const uint64_t* offset, const ObjectId& id) const { return (offset && _by_offset.contains(*offset)) || _by_id.contains(id); }
 
   // Every delta on `base`, then theirs: one chain of contents held at a time.
@@ -331,6 +334,7 @@ class Resolver {
       }
       const auto child_id = object_id(_format, type, content);
       _resolved[child] = ResolvedObject{entry.offset, type, content.size(), child_id, depth + 1};
+      if (wants(type, child_id)) _visitor.visit(*_resolved[child], content);
       descend(content, type, &entry.offset, child_id, depth + 1);
     }
   }
@@ -339,6 +343,7 @@ class Resolver {
   std::span<const PackEntry> _entries;
   const EntryReader& _reader;
   const PackLimits& _limits;
+  const ObjectVisitor& _visitor;
   std::vector<std::optional<ResolvedObject>> _resolved;
   std::map<uint64_t, std::vector<size_t>> _by_offset;
   std::map<ObjectId, std::vector<size_t>> _by_id;
@@ -461,8 +466,8 @@ ObjectId PackWriter::finish() {
 }
 
 ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits) {
-  return Resolver(format, entries, reader, limits).run(lookup);
+                            const PackLimits& limits, const ObjectVisitor& visitor) {
+  return Resolver(format, entries, reader, limits, visitor).run(lookup);
 }
 
 }  // namespace ilmarinen::git
