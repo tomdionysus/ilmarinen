@@ -1,0 +1,115 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/node/settings.h"
+
+#include <cctype>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "dannan/supervise/node_program.h"
+#include "ilmarinen/directory/records.h"
+
+namespace ilmarinen::node {
+
+namespace config = dannan::config;
+using Kind = config::Setting::Kind;
+
+namespace {
+
+// The flag and the variable made from the key, by Dannan's docs/config.md rule.
+config::Setting setting(std::string key, Kind kind, std::string what) {
+  std::string flag = "--";
+  std::string variable = std::string(settings_prefix) + "_";
+  for (const char c : key) {
+    flag += (c == '.' || c == '_') ? '-' : c;
+    variable += (c == '.' || c == '-') ? '_' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  return {std::move(key), kind, std::move(flag), std::move(variable), std::move(what)};
+}
+
+constexpr int64_t blocking_threads_max = 64;
+
+}  // namespace
+
+void add_settings(config::Reader& reader) {
+  for (auto s : {
+           setting("storage.data.path", Kind::value, "the store's DATA directory, where packs' bytes live"),
+           setting("storage.data.limit", Kind::value, "the most bytes the DATA directory holds"),
+           setting("storage.data.reserve_free", Kind::value, "free bytes the DATA directory's filesystem keeps"),
+           setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
+           setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
+           setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
+       })
+    reader.settings.push_back(std::move(s));
+}
+
+void require_node(const config::Settings& settings, const dannan::NodeConfig& node) {
+  if (node.state_path.empty()) throw config::ConfigError("cluster.state is required: the node's state directory");
+  if (!settings.find("cluster.key")) throw config::ConfigError("cluster.key is required: the store's key is derived from it");
+}
+
+NodeSettings node_settings(const config::Settings& settings, const dannan::NodeConfig& node) {
+  NodeSettings out;
+  if (const auto spool = settings.path_of("storage.spool.path"))
+    out.spool = *spool;
+  else
+    out.spool = node.state_path / "ilmarinen" / "spool";
+  if (const auto threads = settings.number("storage.blocking_threads", 1, blocking_threads_max)) out.blocking_threads = static_cast<size_t>(*threads);
+  out.init_shards = static_cast<uint32_t>(settings.number("init.shards", 1, directory::shards_max).value_or(repo::default_shards));
+  return out;
+}
+
+dagda::NodeOptions store_options(const config::Settings& settings, const dannan::NodeConfig& node) {
+  require_node(settings, node);
+  dagda::NodeOptions out;
+  out.state = node.state_path / "dagda";
+  out.key = std::make_shared<const dagda::domain::StorageKey>(dagda::domain::StorageKey::derive_v1(node.key));
+  out.heads = true;
+  constexpr int64_t most = std::numeric_limits<int64_t>::max();
+  const auto path = settings.path_of("storage.data.path");
+  const auto limit = settings.number("storage.data.limit", 1, most);
+  const auto reserve = settings.number("storage.data.reserve_free", 0, most);
+  if (!path) throw config::ConfigError("storage.data.path is required: packs' bytes live in the store's DATA directory");
+  if (!limit) throw config::ConfigError("storage.data.limit is required with storage.data.path");
+  out.pool.backends.push_back({*path, static_cast<uint64_t>(*limit), static_cast<uint64_t>(reserve.value_or(0))});
+  return out;
+}
+
+config::Reader program_reader(const config::Environment& environment) {
+  config::Reader reader;
+  dannan::supervise::add_program_settings(reader, std::string(settings_prefix));
+  add_settings(reader);
+  reader.config_variable = std::string(settings_prefix) + "_CONFIG";
+  reader.default_path = default_config;
+  reader.environment = &environment;
+  return reader;
+}
+
+std::optional<std::vector<std::string>> arguments_without(const config::Reader& reader, const std::vector<std::string>& arguments, const std::string& word) {
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    if (arguments[i] != word) continue;
+    auto rest = arguments;
+    rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
+    // A flag's value taken away leaves the flag without one, which the reader refuses.
+    try {
+      if (reader.read(rest).positional.empty()) return rest;
+    } catch (const config::ConfigError&) {
+    }
+  }
+  return std::nullopt;
+}
+
+repo::PackStoreOptions pack_options(const dagda::NodeOptions& store) {
+  repo::PackStoreOptions out;
+  out.piece_bytes = store.store.extent_size;
+  return out;
+}
+
+}  // namespace ilmarinen::node

@@ -17,6 +17,8 @@ add_executable(ilmarinen_tests
   git_pack_test.cpp
   git_ref_name_test.cpp
   git_tree_test.cpp
+  node_init_test.cpp
+  node_settings_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
   protocol_response_test.cpp

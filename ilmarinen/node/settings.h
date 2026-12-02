@@ -1,0 +1,89 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// ilmarinend's own settings. Its main is Dannan's node-program helper, which
+// reads cluster.*, log.* and node.* for every node program of the stack, in
+// the stack's pattern (Dannan's docs/config.md): defaults, the YAML file
+// (--config, $ILMARINEN_CONFIG, else /etc/ilmarinen/config.yaml if it
+// exists), secrets.yaml beside it, ILMARINEN_* variables, then flags.
+// Ilmarinen adds:
+//
+//   storage.data.path, storage.data.limit, storage.data.reserve_free: the
+//     node's Dagda store's DATA backend, where packs' bytes live (design
+//     4.1). Required: a node without one could hold no pack.
+//   storage.spool.path: where a push's pack is spooled before its pieces are
+//     written; default `<cluster.state>/ilmarinen/spool`.
+//   storage.blocking_threads: the threads Dagda's blocking CONTROL calls and
+//     the spool's reads run on (repo/pack_store.h), 1 to 64, default 4.
+//   init.shards: the shard count `ilmarinend init` makes the cluster with
+//     (design 4.2), 1 to 1024, default 16; read only by init, and fixed after.
+//
+// The Dagda store is the one Lir's is (its state in "dagda" under the node's
+// state directory, its key derived from the cluster key, heads on), with its
+// DATA backend required. Every refusal is a dannan::config::ConfigError
+// naming the key, so a setting that cannot be used stops the start (exit 2).
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "dagda/node.h"
+#include "dannan/config/config.h"
+#include "dannan/node.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/shard.h"
+
+namespace ilmarinen::node {
+
+inline constexpr std::string_view settings_prefix = "ILMARINEN";
+// Read when no file is named and it exists.
+inline constexpr const char* default_config = "/etc/ilmarinen/config.yaml";
+
+struct NodeSettings {
+  std::filesystem::path spool;
+  size_t blocking_threads = 4;
+  uint32_t init_shards = repo::default_shards;
+};
+
+// Adds Ilmarinen's own settings to the helper's reader.
+void add_settings(dannan::config::Reader& reader);
+
+// The reader the node-program helper reads ilmarinend's command line with:
+// Dannan's program settings and Ilmarinen's, under its prefix.
+dannan::config::Reader program_reader(const dannan::config::Environment& environment = dannan::config::process_environment());
+
+// `arguments` without the command word `word`, as `reader` finds it: the
+// first argument equal to the word whose removal leaves no positional word
+// (so a flag's value that happens to be the word is kept). None when there is
+// none. For a command that runs with a node (`ilmarinend init`): the helper
+// runs a command word before any node is built, so the command runs the
+// helper again without it.
+std::optional<std::vector<std::string>> arguments_without(const dannan::config::Reader& reader, const std::vector<std::string>& arguments,
+                                                          const std::string& word);
+
+// Ilmarinen's rule for a node, after Dannan's: a state directory, and a
+// cluster key, from which the store's key is derived.
+void require_node(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
+
+// Ilmarinen's settings, checked.
+NodeSettings node_settings(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
+
+// The node's Dagda store, as the header says.
+dagda::NodeOptions store_options(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
+
+// The pack store's options on this node: its pieces cut at the store's
+// extent size (design 4.1).
+repo::PackStoreOptions pack_options(const dagda::NodeOptions& store);
+
+}  // namespace ilmarinen::node
