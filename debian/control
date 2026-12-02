@@ -1,0 +1,42 @@
+Source: ilmarinen
+Section: vcs
+Priority: optional
+Maintainer: tomdionysus <tomdionysus@users.noreply.github.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-sequence-installsysusers,
+ cmake,
+ ninja-build,
+ libdannan-dev (>= 0.13.0),
+ libdannan-dev (<< 0.14~),
+ libdagda-dev (>= 0.6.0),
+ libdagda-dev (<< 0.6.1~),
+ libboost-dev (>= 1.83),
+ libssl-dev,
+ zlib1g-dev,
+ libyaml-cpp-dev,
+ libgtest-dev <!nocheck>,
+Standards-Version: 4.7.0
+Homepage: https://github.com/tomdionysus/ilmarinen
+Vcs-Git: https://github.com/tomdionysus/ilmarinen.git
+Vcs-Browser: https://github.com/tomdionysus/ilmarinen
+Rules-Requires-Root: no
+
+Package: ilmarinen
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+Recommends:
+ systemd,
+Description: distributed git server
+ Ilmarinen is a git server whose every node serves every repository to the
+ standard git client over smart HTTP, with users, organisations, public and
+ private repositories and personal access tokens. It is a hosted system on
+ Dannan, the network layer; what it keeps lives in Dagda, the store, which
+ each node runs. Every node is the same.
+ .
+ This package holds ilmarinend and its service, installed disabled: put the
+ cluster's key in /etc/ilmarinen/cluster.key and the TLS pair in
+ /etc/ilmarinen/tls, set /etc/ilmarinen/config.yaml, then enable
+ ilmarinen.service and run `ilmarinend init` once for the cluster.

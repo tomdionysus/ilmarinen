@@ -1,0 +1,60 @@
+# Ilmarinen: one node's settings (ilmarinend --help lists every one). Each key
+# may also be a flag (https.listen.port is --https-listen-port) or a variable
+# (ILMARINEN_HTTPS_LISTEN_PORT), which win over this file; secrets.yaml beside
+# it, in the same shape, is for what should not sit here.
+#
+# Every node of a cluster runs the same: there is no node of any other kind.
+# Once the first nodes are up, `ilmarinend init` on one of them (its service
+# stopped) makes the cluster: the shard count is fixed then (init.shards).
+
+# The node in Dannan's cluster (Dannan's docs/config.md, "cluster.*").
+cluster:
+  # The node's state: its identity, Dannan's and Dagda's. The service passes
+  # the same; it is here for `ilmarinend init` and --init-custody.
+  state: /var/lib/ilmarinen
+  # The cluster's shared key: the same file on every node. Put it here,
+  # readable by root and the ilmarinen group only.
+  key: /etc/ilmarinen/cluster.key
+  # Nodes already in the cluster to meet first, as HOST:PORT; none for the
+  # first node.
+  bootstrap: []
+  listen:
+    port: 7437
+
+# Smart HTTP, always over TLS, behind the load balancer or not. The pair is
+# the operator's (ECDSA or Ed25519: RSA is refused), readable by the
+# ilmarinen group; a reload signal (systemctl reload) takes a renewed pair.
+https:
+  listen:
+    address: 0.0.0.0
+    port: 8443
+  tls:
+    certificate: /etc/ilmarinen/tls/cert.pem
+    key: /etc/ilmarinen/tls/key.pem
+  # The load balancers, as addresses or CIDRs: their PROXY protocol v2 header
+  # is required and believed, and so are their forwarded fields. None: every
+  # peer is the client.
+  trusted_proxies: []
+  # A transfer that makes no progress for this long is ended. The load
+  # balancer's client and server timeouts must be at least this.
+  idle_ms: 120000
+
+# The node's Dagda store: its state under cluster.state, its key derived from
+# cluster.key. It needs the node's key custody (Dannan's cluster.custody.*,
+# made once by `ilmarinend --init-custody`). Packs' bytes live in the DATA
+# directory: put it on the node's SSD.
+storage:
+  data:
+    path: /var/lib/ilmarinen/data
+    # The most bytes it holds, and the free bytes its filesystem keeps.
+    limit: 107374182400
+    reserve_free: 10737418240
+  blocking_threads: 4
+
+# Read only by `ilmarinend init`.
+init:
+  shards: 16
+
+log:
+  level: info
+  format: text

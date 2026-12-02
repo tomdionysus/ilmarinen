@@ -66,12 +66,14 @@ set(ILMARINEN_DANNAN_VERSION "0.13.0")
 # feature/repo-store only: Dagda's feature/caught-up, 0.5.1 (Heads::lookup and list) with the
 # caught-up signal (contract 5). Merged only once this is the 0.6.0 tag.
 set(ILMARINEN_DAGDA_TAG "868fd765aecad27d24c3be9c02dfc219a96d14a5")
+# The installed Dagda this branch builds the package against: the tag it waits for.
+set(ILMARINEN_DAGDA_VERSION "0.6.0")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
   # matches its release exactly: no release promises another's ABI yet.
   find_package(dannan ${ILMARINEN_DANNAN_VERSION} CONFIG REQUIRED)
-  find_package(dagda ${ILMARINEN_DAGDA_TAG} EXACT CONFIG REQUIRED)
+  find_package(dagda ${ILMARINEN_DAGDA_VERSION} EXACT CONFIG REQUIRED)
 else()
   # One process, one Dannan: a build that already has it keeps its own.
   if(NOT TARGET dannan::dannan)
