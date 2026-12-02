@@ -35,8 +35,7 @@ void fail(const char* what) { throw std::logic_error(std::string("received pack:
 const std::string held_text(64, 'a');
 
 const git::ObjectId& held() {
-  static const auto id = git::object_id(ObjectFormat::sha1, ObjectType::blob,
-                                        std::span(reinterpret_cast<const uint8_t*>(held_text.data()), held_text.size()));
+  static const auto id = git::object_id(ObjectFormat::sha1, ObjectType::blob, std::span(reinterpret_cast<const uint8_t*>(held_text.data()), held_text.size()));
   return id;
 }
 
@@ -111,8 +110,7 @@ const dannan::fuzz::Registration registration("received_pack", check, [] {
   const auto blob_id = git::object_id(ObjectFormat::sha1, ObjectType::blob, bytes(held_text));
   std::string tree = std::string("100644 f") + '\0' + std::string(reinterpret_cast<const char*>(blob_id.raw().data()), 20);
   const auto tree_id = git::object_id(ObjectFormat::sha1, ObjectType::tree, bytes(tree));
-  const std::string commit = "tree " + tree_id.hex() +
-                             "\nauthor A <a@example.com> 1700000000 +0000\ncommitter C <c@example.com> 1700000000 +0000\n\nmessage\n";
+  const std::string commit = "tree " + tree_id.hex() + "\nauthor A <a@example.com> 1700000000 +0000\ncommitter C <c@example.com> 1700000000 +0000\n\nmessage\n";
   std::vector<uint8_t> whole;
   git::PackWriter a(ObjectFormat::sha1, 3, [&](std::span<const uint8_t> b) { whole.insert(whole.end(), b.begin(), b.end()); });
   a.add_object(ObjectType::commit, bytes(commit));
