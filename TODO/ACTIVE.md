@@ -64,10 +64,30 @@ documented route table. Then add the test holding `openapi.json` to the
 routes (no route undocumented, no documented path and method without a
 route); Ilmarinen never reads `Router::routes`.
 
-**Next:** item 12. Before any live change, settle with Tom the DNS record
-for the cluster's name, how its ECDSA certificate is issued, and how
-Ilmarinen's frontend sits beside what the cluster's HAProxy already serves
-(hosts in `CLAUDE.local.md`; read, not guessed).
+**Next: item 12**, with Tom's answers of 2026-12-02 (the nodes, what each
+already serves and the answers in full are in `CLAUDE.local.md`, read
+from the nodes, never committed):
+
+1. Install now, from a build against the pinned Dagda commit (not the
+   package, which waits on Dagda 0.6.0): `ilmarinend` under `/opt`, run by
+   the hardened unit, its own cluster port (the cluster's other service
+   holds Dannan's default), `https.listen.port` 8443, its DATA directory on
+   the node's SSD. Mind the smallest node's memory.
+2. Ports: only one site forwards Ilmarinen's cluster port and 8443 so far.
+   Find, by reading Dannan's docs, whether nodes that dial out to the one
+   reachable node form the cluster; if not, report to Tom before going on.
+3. DNS and the certificate are the DNS server's (Manannan's, on every
+   node): one A record per site for the cluster's name, and certbot DNS-01
+   through it. Ask the Manannan session how; do not touch DNS otherwise.
+4. HAProxy, SNI pass-through, each node, each with an armed revert: :443
+   becomes a TCP frontend that sends the cluster's name by SNI to
+   Ilmarinen's TLS with PROXY v2 and everything else, unchanged, to the
+   existing HTTPS frontend moved to an internal bind that accepts PROXY.
+   Prove every other service still answers (by its own name, its SNI rule,
+   no SNI) before the revert is cancelled.
+5. Then `ilmarinend init` on one node (the admin token kept as a secret),
+   the first accounts through the REST API, and the gates with the real
+   `git`: clone, push, fetch from another node, a node down.
 
 Decisions taken without Tom in item 10 (each reversible; recorded for him):
 - a fourth scope, `admin`: administers through the REST API for a user who
