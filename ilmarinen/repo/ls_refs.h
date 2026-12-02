@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/protocol/response.h"
 #include "ilmarinen/protocol/v2.h"
 #include "ilmarinen/repo/fetch_command.h"
 #include "ilmarinen/repo/locator.h"
@@ -37,6 +38,11 @@ class LsRefsCommand {
   // reader does.
   LsRefsCommand(git::ObjectFormat format, protocol::LsRefsArguments arguments, const Meta& meta, const std::vector<std::pair<std::string, RefSlot>>& refs,
                 const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, ReaderLimits limits = {});
+  // Protocol v0's advertisement in place of ls-refs' answer, every annotated
+  // tag peeled (protocol::encode_v0_advertisement).
+  LsRefsCommand(git::ObjectFormat format, protocol::V0Capabilities capabilities, bool version_1, const Meta& meta,
+                const std::vector<std::pair<std::string, RefSlot>>& refs, const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink,
+                ReaderLimits limits = {});
   ~LsRefsCommand();
   LsRefsCommand(const LsRefsCommand&) = delete;
   LsRefsCommand& operator=(const LsRefsCommand&) = delete;
@@ -46,6 +52,8 @@ class LsRefsCommand {
   bool finished() const noexcept;
 
  private:
+  void start(const Meta& meta, const std::vector<std::pair<std::string, RefSlot>>& refs, bool peel);
+
   struct State;
   std::unique_ptr<State> _state;
 };
