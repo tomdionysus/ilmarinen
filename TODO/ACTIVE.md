@@ -46,9 +46,10 @@ trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 The stack moved (2026-12-02): Dannan 0.13.0 and 0.13.1 are tagged; Dagda
 0.5.1 is on its develop and main (9f72886), waiting on its tag, and
 Dagda's `feature/caught-up` (868fd76) carries 0.5.1 merged with the
-caught-up signal (contract 5). So the pins move first, in a commit of
-their own: Dannan to the 0.13.0 tag, Dagda to 868fd76 (a sibling's
-branch, as a feature branch may; never its develop), then the driver.
+caught-up signal (contract 5). The pins moved (b368425): Dannan to the
+0.13.0 tag, Dagda to 868fd76 (a sibling's branch, as a feature branch
+may; never its develop); release on them 354 passed of 355 (1 skipped).
+build-3's Dannan and Dagda trees are synced to them. The driver is next.
 `feature/repo-store` merges to `develop` only at Dagda's tags.
 
 **The store driver, as read from Dagda 868fd76** (`dagda/context.h`,
