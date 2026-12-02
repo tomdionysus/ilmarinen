@@ -10,6 +10,7 @@
 #include <cctype>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -35,6 +36,8 @@ config::Setting setting(std::string key, Kind kind, std::string what) {
 }
 
 constexpr int64_t blocking_threads_max = 64;
+constexpr uint64_t https_idle_least = 1000;
+constexpr uint64_t https_idle_most = 3600000;
 
 }  // namespace
 
@@ -46,8 +49,11 @@ void add_settings(config::Reader& reader) {
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
+           setting("https.trusted_proxies", Kind::list, "load balancers (CIDRs) whose PROXY v2 header and forwarded fields are believed"),
+           setting("https.idle_ms", Kind::value, "a git transfer's no-progress deadline in milliseconds, 1000 to 3600000"),
        })
     reader.settings.push_back(std::move(s));
+  dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
 }
 
 void require_node(const config::Settings& settings, const dannan::NodeConfig& node) {
@@ -63,6 +69,15 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.spool = node.state_path / "ilmarinen" / "spool";
   if (const auto threads = settings.number("storage.blocking_threads", 1, blocking_threads_max)) out.blocking_threads = static_cast<size_t>(*threads);
   out.init_shards = static_cast<uint32_t>(settings.number("init.shards", 1, directory::shards_max).value_or(repo::default_shards));
+  out.https.listener = dannan::supervise::listener_settings(settings, "https", https_default_port);
+  for (const auto& text : settings.list("https.trusted_proxies")) {
+    try {
+      out.https.trusted_proxies.push_back(dannan::listen::Prefix::parse(text));
+    } catch (const std::invalid_argument&) {
+      throw settings.refuse("https.trusted_proxies", "a list of addresses or CIDRs");
+    }
+  }
+  if (const auto idle = settings.number("https.idle_ms", https_idle_least, https_idle_most)) out.https.idle = std::chrono::milliseconds(*idle);
   return out;
 }
 
