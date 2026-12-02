@@ -22,35 +22,27 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-**Paused (Tom, 2026-12-01 ~21:00Z, on token cost): only the critical-path
-sessions run. Resume only when Tom calls; start fresh, and before the
-context passes about 200k tokens write this handoff again and ask Tom for a
-/clear.**
+Resumed 2026-12-02 (Tom: "All agents: resume"). Before the context passes
+about 200k tokens, write this handoff again and ask Tom for a /clear.
 
-**State.** Branch `feature/repo-store`, last commit 593e7f6 (pushed);
-`develop` at its plan commit (pushed), the two plans identical. No claims
-held; nothing running on the build nodes.
+**State.** Branch `feature/repo-store`, pushed; `develop` at its plan
+commit. No claims held; nothing running on the build nodes. build-3's
+trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 
 - Gated and committed on `feature/repo-store`: the repository store, the
   whole fetch sans-IO (walk, locator, object reader, fetch pack, thin
-  packs, the v2 `fetch` command with git's ok_to_give_up), and
-  `advertised_refs` (2d67e5f). Last gate: release 273 passed and 1
-  skipped of 274, check clean.
-- **Uncommitted in the working tree, ungated** (staged, `ls_refs.cpp`
-  modified after staging): the `ls-refs` command (`repo/ls_refs.h/.cpp`,
-  peeling annotated tags through the object reader, every tag read kept so
-  a chain met twice is not read twice), its tests
-  (`test/repo_ls_refs_test.cpp`, 3), and the shared fixture
-  `test/fixtures/stored_repository.h` (moved out of
-  `repo_fetch_command_test.cpp`, which now uses it). Its stub run was
-  stopped before its result; on resuming: `git add -A ilmarinen`, run the
-  stub (`ls_refs.cpp` with requests/finished trivially done) to see the 3
-  fail, then the implementation (kept at `build/ref/ls_refs.cpp.impl`),
-  check and release on a claimed node, record in `COMPLETED.md`, commit.
+  packs, the v2 `fetch` command with git's ok_to_give_up and include-tag),
+  `advertised_refs`, and the `ls-refs` command. Last gate: release 279
+  passed of 280 (1 skipped), check clean.
+- Open finding (`COMPLETED.md`, 2026-12-02): a fetch wanting `orphan` with
+  `have c3` sends blob1, which is in c3's tree; git would not. Check it
+  against the walk's design before changing anything.
 
-**Next, in order** (the critical path below): finish item 5 (`ls-refs`
-above, include-tag, v0's advertisement), then item 6 (push, sans-IO).
-Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and Dannan 0.13.0.
+**Next, in order** (the critical path below): the rest of item 5, v0's
+upload-pack advertisement (its capabilities must be the v0 negotiation's
+that smart HTTP will serve; `protocol/receive_pack.h` has receive-pack's
+encoder), then item 6 (push, sans-IO). Item 7 onward waits on Dagda 0.5.1
+and 0.6.0 and Dannan 0.13.0.
 
 **Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
 `caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
@@ -70,7 +62,7 @@ that is not.
 | 2 | The directory (users, organisations, repositories, access, SSH keys, tokens) over Dagda's registers | done (`develop`) | |
 | 3 | The shard spaces (records, merge, mutation), `repo::Repositories` over Dagda heads | done on `feature/repo-store` | merge at Dagda 0.5.1's tag |
 | 4 | Fetch, sans-IO: walk (shallow, filters), lookup across packs, object reader, the pack sent (reuse, thin), upload-pack's v2 `fetch` with git's ready rule | done on `feature/repo-store` | |
-| 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | next | |
+| 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | ls-refs and include-tag done on `feature/repo-store`; v0 next | |
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, cut into pieces, its index, `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status | next | |
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | after 5 and 6 | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
