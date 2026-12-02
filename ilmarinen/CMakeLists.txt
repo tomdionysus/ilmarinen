@@ -37,6 +37,7 @@ add_library(ilmarinen STATIC
   repo/repack.cpp
   repo/repositories.cpp
   repo/shard.cpp
+  repo/v0_fetch_command.cpp
   repo/walk.cpp
   version.cpp
 )
