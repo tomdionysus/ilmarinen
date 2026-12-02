@@ -25,18 +25,26 @@ frontend, webhooks and repack come after (below).
 Resumed 2026-12-02 (Tom: "All agents: resume"). Before the context passes
 about 200k tokens, write this handoff again and ask Tom for a /clear.
 
-**State.** Branch `feature/repo-store`, pushed; `develop` at its plan
-commit. No claims held; nothing running on the build nodes. Neptune's
-trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
+**State.** Branch `feature/repo-store`, pushed (43fcd48); `develop` at its
+plan commit. No claims held; nothing running on the build nodes. Neptune's
+trees are current and its `build-ci/` warm.
 
-- Gated and committed on `feature/repo-store`: the repository store, the
-  whole fetch and push sans-IO, the store driver (items 3 to 7, see
-  COMPLETED.md), and now item 8, the daemon: `tools/ilmarinend.cpp` is the
-  composition root (the Dagda node, the pack store on an Asio blocking
-  pool, the spool, the directory, the wait for K, the K shard spaces), with
-  `node/settings.h`, `node/init.h` (`ilmarinend init` writes K once) and
-  `node/await_shards.h` (a node started before init waits on Dagda's
-  notices, readiness `ilmarinen.repos` not ready until the shards open).
+- Gated and committed on `feature/repo-store`: items 3 to 8 (see
+  COMPLETED.md), and now item 9, smart HTTP (f192ce4), and item 11's
+  files (43fcd48). Gate: release 406 passed of 408 (2 skipped), check clean.
+- Smart HTTP: `http/git_service.h` routes `info/refs`, `git-upload-pack`
+  and `git-receive-pack` on Dannan's `Router`; `auth/` reads Basic and
+  personal access tokens; `access/` is the one level rule; `http/body.h`
+  reads (and inflates) a body piece by piece; `http/outbox.h` streams an
+  answer and holds store reads while the client is behind. `ilmarinend`
+  serves it on the `https` listener (TLS required at start, reloaded on
+  SIGHUP, drained on stop), with Dannan's `/health`.
+- Packaging: `debian/` (the `ilmarinen` package, after Lir's), the
+  hardened unit `deploy/ilmarinen.service.in`, `config/config.yaml`,
+  `deploy/haproxy.cfg` (TCP pass-through, PROXY v2, `/health` checks),
+  `tools/build-deb.sh`, `docs/install.md`. Not built yet: it needs
+  `libdagda-dev` 0.6.0 installed, which waits on Dagda's tag. No man page
+  yet.
 - v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
   would feed `V0FetchCommand` round by round; that comes with SSH, after
   the cluster.
@@ -53,26 +61,40 @@ trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
   compared: Ilmarinen reads at `CaughtUp::at`, which stays right whatever
   Dagda decides (code or guide).
 
-**Next, in order** (the critical path below): item 9, smart HTTP, on
-Dannan's HTTP server, `dannan/http/server.h`, in the pinned 0.13.0 tag
-(the readings are in `../dannan/TODO/2026-11-29-http-core.md`). It takes the
-directory, the repositories, the pack store and the spool the root holds
-(`Serving` in `tools/ilmarinend.cpp`, today only the repositories). A read
-of a shard with no head here ("no head of this space is decoded here yet")
-is the node behind: 503, as a caught-up "no". Decisions taken without Tom:
-a push also starts with the fresh caught-up query, so its compare-and-swap
-is checked against a view holding every acknowledged push (design 4.3,
-4.5), a node behind answering it as a fetch (503); and `init` writes K
-only, no first commit into each shard (a shard commit needs a majority of
-nodes holding the space, which open it only once they read K; a shard is
-founded by its first repository's commit). `feature/repo-store` merges to
-`develop` only at Dagda's tags.
+**Next, in order** (the critical path below): item 10, the minimal REST
+API (`/api/v1`: users, tokens, repositories, the administrator token
+`ilmarinend init` prints once, `openapi.json` held to the routes by
+Dannan's `check_openapi`), on the same `Router` and the same `auth/` and
+`access/`. Then item 12, which starts by asking Tom one round of questions
+(hostnames, ports, TLS keys, HAProxy).
+
+Decisions taken without Tom in item 9 (each reversible; recorded for him):
+- a token's text is `ilm_` + its id (32 lowercase hex) + `_` + 32 random
+  bytes in unpadded base64url, 80 characters, one spelling only; the
+  record keeps the secret's SHA-256, compared in constant time;
+- scopes `repo:read` and `repo:write`; a token with neither reads only
+  what is public;
+- an organisation's member reads its repositories, its owners administer
+  them; a public repository is readable by all;
+- anonymous gets 401 (a Basic challenge) for a private repository and for
+  one that is not there alike; a signed-in user gets 404 where they cannot
+  read and 403 where they can read but not push;
+- a forced ref update needs write, as git's own servers have it;
+- a receive-pack request that does not parse is answered 400;
+- v2's `info/refs` is the capability advertisement alone, served without
+  loading a snapshot;
+- `ilmarinend` refuses to start without `https.tls.*`.
+
+Earlier decisions taken without Tom: a push also starts with the fresh
+caught-up query (design 4.3, 4.5), a node behind answering 503; `init`
+writes K only, no first commit into each shard. `feature/repo-store`
+merges to `develop` only at Dagda's tags.
 
 **Owed to others.** Nothing outstanding beyond the two Dagda items above,
 which are Dagda's. Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
 Ilmarinen's answers on the gate, sanitizer and ten-run rules.
 
-`ilmarinend` serves no git yet; nothing is installed on the cluster.
+`ilmarinend` serves git over HTTPS; nothing is installed on the cluster.
 
 ## The critical path
 
@@ -89,9 +111,9 @@ that is not.
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, its index (`repo/received_pack.h`); `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status (`repo/push_command.h`) | done on `feature/repo-store` | |
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (K written once to the directory), a node's wait for K on Dagda's notices, the composition root, logging | done on `feature/repo-store` | |
-| 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | after 8 | Dannan 0.13.0 (its HTTP server is on Dannan's develop, 74ce991) |
+| 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | done on `feature/repo-store` (f192ce4) | |
 | 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | after 9 | Dannan 0.13.0 |
-| 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | beside 9 | |
+| 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | written on `feature/repo-store` (43fcd48); the package not yet built | `libdagda-dev` 0.6.0 installed |
 | 12 | The first cluster: install on the three nodes, HAProxy, the gates with the real `git` (clone, push, fetch from another node, a node down, a split), then 0.1.0 with its full matrix once | last | Tom's answers on hostnames, ports and TLS keys, asked in one round before any live node is touched; every HAProxy or sshd change remote-safe (an armed revert, a proven fresh login) |
 
 **Blocked on the stack** (each session says when):
