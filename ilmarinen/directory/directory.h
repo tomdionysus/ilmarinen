@@ -168,6 +168,12 @@ class Directory {
   void token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Token> done) const;
   void remove_token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
 
+  // The cluster's shard count, written once: a conflict on shards_key()
+  // when it was already set, whatever to.
+  void set_shards(const Shards& shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The shard count: none before `ilmarinend init` set it.
+  void shards(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Shards> done) const;
+
   const dagda::heads::SpaceId& space() const noexcept { return _space; }
 
   // Use open().

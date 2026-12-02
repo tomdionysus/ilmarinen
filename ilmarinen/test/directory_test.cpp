@@ -11,7 +11,9 @@
 // split is held by one record after the fold, and the other reads as
 // needing a rename; a rename frees the old name; a repository is found by
 // its path, at one head; a key is held by one user; a register that is not
-// its kind's record fails the read, naming it. Every call is the
+// its kind's record fails the read, naming it. The cluster's shard count is
+// written once (design 4.2: fixed after `ilmarinend init`) and read on every
+// node. Every call is the
 // asynchronous form, the world stepped until it completes (Dagda's guide,
 // "Testing on simulated nodes").
 
@@ -394,6 +396,22 @@ TEST_F(DirectoryTest, ATokenIsAddedReadAndRemoved) {
   const auto gone = call<Found<Token>>(world, [&](auto executor, auto done) { at(0).token(token.id, deadline, executor, done); });
   ASSERT_TRUE(gone && gone->finished);
   EXPECT_FALSE(gone->value);
+}
+
+TEST_F(DirectoryTest, TheShardCountIsWrittenOnceAndReadOnEveryNode) {
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{16}, deadline, executor, done); }).done());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto read = eventually<Shards>(
+        i, [&](auto executor, auto done) { at(i).shards(deadline, executor, done); }, [](const Found<Shards>& found) { return found.value.has_value(); });
+    ASSERT_TRUE(read && read->value) << "node " << i << ": " << (read ? read->why : "never answered");
+    EXPECT_EQ(read->value->count, 16u);
+  }
+  // A second count, or the same one again, is a conflict on the count's register.
+  for (const uint32_t count : {8u, 16u}) {
+    const auto again = write(1, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{count}, deadline, executor, done); });
+    EXPECT_EQ(again.outcome, Written::Outcome::conflict) << count;
+    EXPECT_EQ(again.conflict, shards_key());
+  }
 }
 
 TEST_F(DirectoryTest, ARegisterThatIsNotItsKindsRecordFailsTheRead) {
