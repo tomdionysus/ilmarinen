@@ -23,6 +23,16 @@
 //     the spool's reads run on (repo/pack_store.h), 1 to 64, default 4.
 //   init.shards: the shard count `ilmarinend init` makes the cluster with
 //     (design 4.2), 1 to 1024, default 16; read only by init, and fixed after.
+//   https.listen.address, https.listen.port (default 443), https.tls.certificate,
+//     https.tls.key, https.tls.ca: the HTTPS listener smart HTTP is served on
+//     (design 6.1), named as Dannan's helper names every listener. TLS always:
+//     a node serving without a certificate and its key is refused at start.
+//   https.trusted_proxies: the load balancers (CIDRs) whose PROXY protocol v2
+//     header is required and believed, and whose forwarded fields are
+//     (design 6.4); empty by default.
+//   https.idle_ms: a git route's no-progress deadline, 1000 to 3600000,
+//     default 120000 (design 6.4); a load balancer's timeouts must be at least
+//     this.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -40,7 +50,9 @@
 
 #include "dagda/node.h"
 #include "dannan/config/config.h"
+#include "dannan/listen/limits.h"
 #include "dannan/node.h"
+#include "dannan/supervise/node_program.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/shard.h"
 
@@ -50,10 +62,19 @@ inline constexpr std::string_view settings_prefix = "ILMARINEN";
 // Read when no file is named and it exists.
 inline constexpr const char* default_config = "/etc/ilmarinen/config.yaml";
 
+struct HttpsSettings {
+  dannan::supervise::ListenerSettings listener;
+  std::vector<dannan::listen::Prefix> trusted_proxies;
+  std::chrono::milliseconds idle{120000};
+};
+
+inline constexpr uint16_t https_default_port = 443;
+
 struct NodeSettings {
   std::filesystem::path spool;
   size_t blocking_threads = 4;
   uint32_t init_shards = repo::default_shards;
+  HttpsSettings https;
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.

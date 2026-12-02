@@ -10,6 +10,9 @@
 
 # The server, linked into ilmarinend and the tests; static, as no other program links it.
 add_library(ilmarinen STATIC
+  access/access.cpp
+  auth/authenticate.cpp
+  auth/token.cpp
   directory/directory.cpp
   directory/records.cpp
   git/commit.cpp
@@ -20,6 +23,9 @@ add_library(ilmarinen STATIC
   git/pack_index.cpp
   git/ref_name.cpp
   git/tree.cpp
+  http/body.cpp
+  http/git_service.cpp
+  http/outbox.cpp
   node/await_shards.cpp
   node/init.cpp
   node/settings.cpp

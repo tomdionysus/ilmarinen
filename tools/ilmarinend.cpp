@@ -13,7 +13,11 @@
 //
 // Serving, it opens the directory and waits for the cluster's shard count (node/await_shards.h),
 // then opens the K shard spaces; until they are open its readiness check `ilmarinen.repos` is not
-// ready, saying why. Its git service is built on these step by step (TODO/ACTIVE.md).
+// ready, saying why. Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
+// directory's opening, every git route answering 503 until the shard spaces are open; Dannan's
+// GET /health on the same listener says the node's readiness to the load balancer. A reload
+// signal reloads the listener's certificate; the drain stops the server, waiting for the
+// exchanges in flight.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -39,8 +43,12 @@
 #include "dagda/context.h"
 #include "dagda/node.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/http/server.h"
+#include "dannan/listen/certificates.h"
+#include "dannan/listen/listener.h"
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/node/settings.h"
@@ -115,13 +123,22 @@ int main(int argc, char** argv) {
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
+  std::shared_ptr<http::GitService> git;
+  std::shared_ptr<dannan::listen::Certificates> certificates;
+  std::unique_ptr<dannan::listen::StreamListener> listener;
+  std::unique_ptr<dannan::http::Server> server;
 
   const auto serve = [&](dannan::supervise::Program& program) {
     auto& context = program.context();
     auto log = program.logger("ilmarinen.node");
-    // In this order before the node stops: the wait, then what serves, then the blocking pool,
-    // whose calls into the store end before the store under them closes.
+    // In this order before the node stops: the listener and the server, the wait, then what
+    // serves, then the blocking pool, whose calls into the store end before the store under them
+    // closes.
     program.on_stop([&] {
+      if (listener) listener->stop();
+      server.reset();
+      listener.reset();
+      git.reset();
       if (awaiting) awaiting->stop();
       awaiting.reset();
       {
@@ -143,9 +160,44 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     packs = repo::PackStore::make(store->context(), blocking->get_executor(), pack_options);
 
+    if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
     directory = open_directory(store->context(), program.io().get_executor());
-
     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
+
+    // Smart HTTP, answering 503 until the shard spaces are open.
+    http::GitServiceOptions git_options;
+    git_options.agent = std::string("ilmarinen/") + kVersion;
+    git_options.spool = settings.spool;
+    git_options.idle = settings.https.idle;
+    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"));
+    dannan::http::Router router;
+    git->route(router);
+    dannan::http::ServerOptions server_options;
+    server_options.trusted_proxies = settings.https.trusted_proxies;
+    server = std::make_unique<dannan::http::Server>(program.io().get_executor(), std::move(server_options), std::move(router), &context.readiness());
+    certificates = std::make_shared<dannan::listen::Certificates>(*settings.https.listener.tls);
+    dannan::listen::ListenerConfig https;
+    https.name = "https";
+    if (!settings.https.listener.address.empty()) https.host = settings.https.listener.address;
+    https.port = settings.https.listener.port;
+    https.certificates = certificates;
+    https.tls.alpn = {"http/1.1"};
+    https.proxies = settings.https.trusted_proxies;
+    listener = std::make_unique<dannan::listen::StreamListener>(program.io(), std::move(https));
+    server->serve(*listener);
+    log.info("serving smart HTTP on port " + std::to_string(listener->port()));
+    program.on_reload([&, log] {
+      try {
+        certificates->reload();
+        log.info("the HTTPS certificate is reloaded");
+      } catch (const std::exception& error) {
+        log.error(std::string("the HTTPS certificate could not be reloaded; the old one stays: ") + error.what());
+      }
+    });
+    program.on_drain([&](dannan::contract::Deadline, std::function<void()> done) {
+      if (!server) return done();
+      server->stop(std::move(done));
+    });
     auto* program_ptr = &program;
     awaiting = node::AwaitShards::start(
         store->context(), directory, open_deadline, program.io().get_executor(),
@@ -163,12 +215,13 @@ int main(int argc, char** argv) {
                                        program_ptr->stop();
                                        return;
                                      }
+                                     if (git) git->serve_repositories(repositories);
                                      {
                                        dannan::contract::Lock lock(serving.mutex);
                                        serving.repositories = std::move(repositories);
                                      }
                                      context.readiness().set(readiness_check, dannan::status::Health::ready);
-                                     log.info(std::to_string(shards) + " shard spaces open; no git service is built yet");
+                                     log.info(std::to_string(shards) + " shard spaces open; serving git");
                                    });
         });
   };
