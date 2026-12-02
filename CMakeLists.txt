@@ -59,14 +59,13 @@ endif()
 set(ILMARINEN_DANNAN_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dannan" CACHE STRING "Dannan's repository, a path or a URL")
 set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRING "Dagda's repository, a path or a URL")
 # Not cache variables: a moved pin must take effect in a build tree that already exists.
-# Dannan is pinned at a develop commit until 0.13.0 is tagged: its zlib and its SHA-1 with
-# collision detection, which packs need, are there and in no release yet. The version is the one
-# that commit builds, for a system package.
-set(ILMARINEN_DANNAN_TAG "9c650bfd0f1eeb9802843e12bc1c9e10be715642")
+# Dannan 0.13.0: its zlib and SHA-1 with collision detection, which packs need, and its HTTP
+# server.
+set(ILMARINEN_DANNAN_TAG "0.13.0")
 set(ILMARINEN_DANNAN_VERSION "0.13.0")
-# feature/repo-store only: Dagda's 0.5.1 branch, for Heads::lookup and list. Merged only once
-# this is the 0.5.1 tag.
-set(ILMARINEN_DAGDA_TAG "90bd1181341f3187cd39df588cdce51f99d638a0")
+# feature/repo-store only: Dagda's feature/caught-up, 0.5.1 (Heads::lookup and list) with the
+# caught-up signal (contract 5). Merged only once this is the 0.6.0 tag.
+set(ILMARINEN_DAGDA_TAG "868fd765aecad27d24c3be9c02dfc219a96d14a5")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
