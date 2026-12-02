@@ -181,12 +181,23 @@ struct ResolvedPack {
   std::vector<ObjectId> outside_bases;
 };
 
+// The contents resolve_deltas shows its caller as it resolves, so that a
+// push's checks read the pack once: each object of the pack that `wants`
+// asks for, by type and id, is given to `visit` once, in no set order. A
+// delta's content is in hand as its chain resolves; a whole object's is read
+// for it only when wanted or a base.
+struct ObjectVisitor {
+  std::function<bool(ObjectType type, const ObjectId& id)> wants;
+  std::function<void(const ResolvedObject& object, std::span<const uint8_t> content)> visit;
+};
+
 // Every object of a scanned pack with its id and type. Throws MalformedPack
 // for an ofs-delta base that is not an entry, a base the pack does not hold
 // and `lookup` does not give, a chain past the depth limit, a delta that
-// does not apply, and an id twice in the pack.
+// does not apply, and an id twice in the pack. What `visitor.visit` throws
+// passes through.
 ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits);
+                            const PackLimits& limits, const ObjectVisitor& visitor = {});
 
 // The reader over a whole pack in memory, as a test or a small pack holds it.
 EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);
