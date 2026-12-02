@@ -30,13 +30,13 @@ commit. No claims held; nothing running on the build nodes. build-3's
 trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 
 - Gated and committed on `feature/repo-store`: the repository store, the
-  whole fetch and push sans-IO (see COMPLETED.md), and now item 7, the
-  store driver: `repo/pack_store.h` (pieces and indexes in Dagda, bounded
-  caches), `repo/snapshot.h` (a repository at one head, after a fresh
-  caught-up query, read at the head that query compared),
-  `repo/serve.h` (any sans-IO command's ranges answered from a range
-  source; `read_objects`) and `repo/push.h` (one stateless push: body fed,
-  pack checked, stored, the push command run, one commit, the report).
+  whole fetch and push sans-IO, the store driver (items 3 to 7, see
+  COMPLETED.md), and now item 8, the daemon: `tools/ilmarinend.cpp` is the
+  composition root (the Dagda node, the pack store on an Asio blocking
+  pool, the spool, the directory, the wait for K, the K shard spaces), with
+  `node/settings.h`, `node/init.h` (`ilmarinend init` writes K once) and
+  `node/await_shards.h` (a node started before init waits on Dagda's
+  notices, readiness `ilmarinen.repos` not ready until the shards open).
 - v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
   would feed `V0FetchCommand` round by round; that comes with SSH, after
   the cluster.
@@ -53,25 +53,26 @@ trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
   compared: Ilmarinen reads at `CaughtUp::at`, which stays right whatever
   Dagda decides (code or guide).
 
-**Next, in order** (the critical path below): item 8, the daemon. Read
-`ilmarinend`'s present `main` and Dannan's node-program helper first. The
-composition root makes: the Dagda node on the data directory, the K shard
-spaces (`Repositories::open`), a `PackStore` with `piece_bytes` = the
-store's `extent_size` and a blocking pool (a Dannan `WorkerPool` of
-Ilmarinen's own on `gates()` and `threads()`, or an Asio thread pool:
-choose and say why), the spool directory under the data directory,
-`ilmarinend init` (each shard's first commit; a shard with no head answers
-reads "no head of this space is decoded here yet"). The decision taken
-here without Tom: a push also starts with the fresh caught-up query, so
-its compare-and-swap is checked against a view holding every acknowledged
-push (design 4.3, 4.5); a node behind answers it as a fetch (503).
-`feature/repo-store` merges to `develop` only at Dagda's tags.
+**Next, in order** (the critical path below): item 9, smart HTTP, on
+Dannan's HTTP server (its develop, 74ce991, until the 0.13.0 tag; the
+readings are in `../dannan/TODO/2026-11-29-http-core.md`). It takes the
+directory, the repositories, the pack store and the spool the root holds
+(`Serving` in `tools/ilmarinend.cpp`, today only the repositories). A read
+of a shard with no head here ("no head of this space is decoded here yet")
+is the node behind: 503, as a caught-up "no". Decisions taken without Tom:
+a push also starts with the fresh caught-up query, so its compare-and-swap
+is checked against a view holding every acknowledged push (design 4.3,
+4.5), a node behind answering it as a fetch (503); and `init` writes K
+only, no first commit into each shard (a shard commit needs a majority of
+nodes holding the space, which open it only once they read K; a shard is
+founded by its first repository's commit). `feature/repo-store` merges to
+`develop` only at Dagda's tags.
 
 **Owed to others.** Nothing outstanding beyond the two Dagda items above,
 which are Dagda's. Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
 Ilmarinen's answers on the gate, sanitizer and ten-run rules.
 
-`ilmarinend` still serves nothing; nothing is installed on the cluster.
+`ilmarinend` serves no git yet; nothing is installed on the cluster.
 
 ## The critical path
 
@@ -87,7 +88,7 @@ that is not.
 | 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | done on `feature/repo-store` | |
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, its index (`repo/received_pack.h`); `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status (`repo/push_command.h`) | done on `feature/repo-store` | |
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
-| 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
+| 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (K written once to the directory), a node's wait for K on Dagda's notices, the composition root, logging | done on `feature/repo-store` | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | after 8 | Dannan 0.13.0 (its HTTP server is on Dannan's develop, 74ce991) |
 | 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | after 9 | Dannan 0.13.0 |
 | 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | beside 9 | |

@@ -2,6 +2,38 @@
 
 The record, newest first.
 
+## 2026-12-02: the daemon (on `feature/repo-store`)
+
+Plan item 8 is done.
+
+- `directory`: `settings/shards`, the cluster's shard count K (1 to 1024),
+  written once (`set_shards`, conditional on none) and read (`shards`).
+- `node/settings.h`: ilmarinend's own settings (storage.data.* required,
+  storage.spool.path, storage.blocking_threads, init.shards), the Dagda
+  store's options as Lir's with DATA required, the pack store's pieces cut
+  at the store's extent size, the program's reader, and the command word
+  taken out of a command line as that reader finds it.
+- `node/init.h`: `ilmarinend init` writes K once; again with the same K it
+  succeeds, with another it is refused naming the cluster's. It writes
+  nothing into the shards: a first "mark" commit into each was built and
+  dropped, as a shard commit needs a majority of the nodes holding the
+  space, and the others open it only once they read K (the tests showed it:
+  "held by 1 of the 2 nodes a majority of 3 needs"). A shard is founded by
+  its first repository's commit.
+- `node/await_shards.h`: a node started before init waits for K on Dagda's
+  change notice and caught-up notice for the directory, converging before
+  each read on the latter. A node's first head moves no head it had, so
+  the change notice alone never told of it (proved with a probe: the
+  caught-up signal went false, then true, as the head arrived).
+- `tools/ilmarinend.cpp`: the composition root on Lir's pattern: the Dagda
+  node made in `prepare`, the spool made, an Asio blocking pool (the pack
+  store takes an executor; each call is bounded), the directory, the wait
+  for K, the K shard spaces, readiness `ilmarinen.repos`; the stop order
+  wait, services, pool, store. `ilmarinend init` runs the helper again
+  without the word, with a node.
+
+Gate on the branch: release 384 passed of 386 (2 skipped), check clean.
+
 ## 2026-12-02: the store driver (on `feature/repo-store`)
 
 Plan item 7 is done, one test skipped on Dagda's fix.

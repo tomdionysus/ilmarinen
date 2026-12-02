@@ -20,6 +20,9 @@ add_library(ilmarinen STATIC
   git/pack_index.cpp
   git/ref_name.cpp
   git/tree.cpp
+  node/await_shards.cpp
+  node/init.cpp
+  node/settings.cpp
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
   protocol/response.cpp
