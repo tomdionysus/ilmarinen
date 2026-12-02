@@ -62,6 +62,17 @@ answers are in `CLAUDE.local.md`, never committed.
    records nor DNS-01 today. Until then the nodes serve a temporary CA's
    certificate.
 
+**Found on the cluster (2026-12-02), waiting on Dagda:** a push taken by a
+node alone writes its pieces `persisted`, on that node only, and Dagda never
+copies them when its peers return (nothing records the owed copies; repair
+covers only a registered ReachabilityProvider's inventory). The ref spreads,
+the bytes do not: with that node down, a clone from another fails "the piece
+... unavailable". Dagda calls it a hole for every hosted system and takes a
+durable record of owed copies, with a per-object copy count, to its
+maintainer. Asked: whether a ReachabilityProvider naming every claimed piece
+is the intended way meanwhile. The split case (a conflicted ref) is not yet
+proved on the cluster: it stopped on this.
+
 **Waiting on Dagda:** 0.6.0 (caught-up) for this branch to merge and for
 the package; then the nodes move from the `/opt` build to the package.
 
