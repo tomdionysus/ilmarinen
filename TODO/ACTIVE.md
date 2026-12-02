@@ -51,6 +51,35 @@ their own: Dannan to the 0.13.0 tag, Dagda to 868fd76 (a sibling's
 branch, as a feature branch may; never its develop), then the driver.
 `feature/repo-store` merges to `develop` only at Dagda's tags.
 
+**The store driver, as read from Dagda 868fd76** (`dagda/context.h`,
+`dagda/store/distributed_store.h`; not yet built, so a plan, not a fact):
+- Pack pieces are DATA objects: `Context::Objects::write` (async, at
+  `Durability::replicated`, SHA-256 named), each at most the node's
+  `extent_size` (DistributedStore options, default 16 MiB): that is
+  `PackBytes::piece_bytes`. The pack index (ILPX) is a CONTROL object:
+  `Context::Control::put` here, then `offer`; claims come with the commit,
+  `AddPack` introducing the index (CONTROL) and pieces (DATA) under the
+  commit's dot (`repo/shard.h`, `Introduced`, as the shard tests show).
+- Push: the body read as pkt-lines by `PushReader`, the pack fed to
+  `ReceivedPack` and spooled to a file in the node's data directory
+  (the SpoolReader is synchronous, so a local file, never Dagda); outside
+  bases and outside .gitmodules read through an `ObjectReader` over the
+  repository's packs; `write` to a second local file, then cut into pieces
+  written to Dagda asynchronously (bounded in flight); the index made and
+  put; `PushCommand` answered by an `ObjectReader` whose `Locator` and
+  `PackLayouts` include the new pack (its ranges read from the local
+  file); `Repositories::commit`; the report. The spool files go when the
+  push ends, either way.
+- Fetch: `Heads::caught_up(space, Freshness::fresh)` first (not caught
+  up: HTTP 503 with Retry-After, design 4.5); then meta, refs and packs at
+  one head (`Repositories`); indexes read (`Objects::read` for an index
+  not held here: `Control::ensure_local` then `get`) into a bounded cache
+  holding at least one whole index (discipline 5); `Locator`; the
+  `FetchCommand`'s ranges answered by reading pieces (`Objects::read`),
+  through a bounded piece cache.
+- Tests: on Dagda's in-process fixtures as `repo_repositories_test.cpp`
+  uses them.
+
 **Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
 `caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
 0.7.0 pin is on 63ddb41; the coordinator has Ilmarinen's answers on the
