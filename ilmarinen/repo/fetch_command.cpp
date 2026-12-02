@@ -8,6 +8,7 @@
 #include "ilmarinen/repo/fetch_command.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
@@ -20,7 +21,7 @@
 namespace ilmarinen::repo {
 
 struct FetchCommand::State {
-  enum class Phase : uint8_t { ready, walk, pack, done };
+  enum class Phase : uint8_t { ready, walk, tags, pack, done };
   // git's ok_to_give_up, in steps: the haves read, the wants peeled to
   // commits, each want's ancestry searched for what the client has.
   enum class Step : uint8_t { haves, peel, reach };
@@ -53,6 +54,16 @@ struct FetchCommand::State {
   std::unique_ptr<Walk> walk;
   std::unique_ptr<FetchPack> pack;
   std::vector<uint8_t> buffer;
+
+  // include-tag: the tag refs, each chain being followed (the tags met so
+  // far, the last the one to read), and every tag read with what it names
+  // (nothing when it would not parse).
+  std::vector<git::ObjectId> tag_refs;
+  std::vector<std::vector<git::ObjectId>> chains;
+  std::map<git::ObjectId, std::optional<git::ObjectId>> read_tags;
+  std::set<git::ObjectId> sent;
+  std::set<git::ObjectId> wanted_tags;
+  std::vector<Listed> listed;
 
   // What starting the walk needs, kept until the ready check passes.
   std::vector<git::ObjectId> wants;
@@ -234,6 +245,21 @@ struct FetchCommand::State {
           continue;
         }
         if (!walk->finished()) return;
+        start_tags();
+        continue;
+      }
+      if (phase == Phase::tags) {
+        for (auto& [id, looked] : reader.take()) {
+          std::optional<git::ObjectId> target;
+          if (looked && looked->type == git::ObjectType::tag) {
+            try {
+              target = git::parse_tag(format, looked->content).object;
+            } catch (const git::MalformedObject&) {
+            }
+          }
+          read_tags[id] = target;
+        }
+        if (!follow_chains()) return;
         start_pack();
         continue;
       }
@@ -246,6 +272,55 @@ struct FetchCommand::State {
       }
       return;
     }
+  }
+
+  bool is_tag(const git::ObjectId& id) const {
+    const auto found = locator->find(id);
+    return found && found->type == git::ObjectType::tag;
+  }
+
+  void start_tags() {
+    listed = walk->listed();
+    phase = Phase::tags;
+    if (!arguments.include_tag) return;
+    for (const auto& item : listed) sent.insert(item.id);
+    std::set<git::ObjectId> seen;
+    for (const auto& id : tag_refs)
+      if (!sent.count(id) && is_tag(id) && seen.insert(id).second) chains.push_back({id});
+  }
+
+  // Each chain followed through the tags read; true once every chain is
+  // settled, its tags added to the list when it ends at an object sent.
+  bool follow_chains() {
+    bool owed = false;
+    for (auto it = chains.begin(); it != chains.end();) {
+      auto& chain = *it;
+      bool settled = false;
+      for (;;) {
+        const auto read = read_tags.find(chain.back());
+        if (read == read_tags.end()) {
+          if (wanted_tags.insert(chain.back()).second) reader.want(chain.back(), false);
+          owed = true;
+          break;
+        }
+        if (!read->second || chain.size() > limits.reader.max_delta_depth) {
+          settled = true;
+          break;
+        }
+        if (is_tag(*read->second) && !sent.count(*read->second)) {
+          chain.push_back(*read->second);
+          continue;
+        }
+        if (sent.count(*read->second)) {
+          for (const auto& tag : chain)
+            if (sent.insert(tag).second) listed.push_back({tag, git::ObjectType::tag});
+        }
+        settled = true;
+        break;
+      }
+      it = settled ? chains.erase(it) : std::next(it);
+    }
+    return !owed && chains.empty();
   }
 
   void start_pack() {
@@ -263,16 +338,17 @@ struct FetchCommand::State {
       options.client_has = [walked](const git::ObjectId& id) { return walked->client_has(id); };
     }
     phase = Phase::pack;
-    pack = std::make_unique<FetchPack>(format, walk->listed(), *locator, packs, [this](std::span<const uint8_t> bytes) { emit(bytes); }, options);
+    pack = std::make_unique<FetchPack>(format, std::move(listed), *locator, packs, [this](std::span<const uint8_t> bytes) { emit(bytes); }, options);
   }
 };
 
-FetchCommand::FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const Locator& locator,
-                           std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits)
+FetchCommand::FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const std::vector<git::ObjectId>& tags,
+                           const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits)
     : _state(std::make_unique<State>(format, locator, std::move(packs), limits)) {
   State& s = *_state;
   s.sink = std::move(sink);
   s.arguments = std::move(arguments);
+  s.tag_refs = tags;
   s.wants = s.arguments.wants;
   for (const auto& name : s.arguments.want_refs) {
     const auto id = refs(name);
@@ -311,14 +387,14 @@ FetchCommand::~FetchCommand() = default;
 
 std::vector<Range> FetchCommand::requests() {
   State& s = *_state;
-  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk) return s.reader.requests();
+  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk || s.phase == State::Phase::tags) return s.reader.requests();
   if (s.phase == State::Phase::pack) return s.pack->requests();
   return {};
 }
 
 void FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) {
   State& s = *_state;
-  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk) {
+  if (s.phase == State::Phase::ready || s.phase == State::Phase::walk || s.phase == State::Phase::tags) {
     s.reader.supply(range, bytes);
   } else if (s.phase == State::Phase::pack) {
     s.pack->supply(range, bytes);

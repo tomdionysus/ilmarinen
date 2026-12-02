@@ -10,7 +10,8 @@
 // A small repository stored whole in one pack, with its index and a Locator
 // over it, for the commands over stored packs (fetch_command.h, ls_refs.h):
 //
-//   c1 <- c2 <- c3, each adding a file; an annotated tag `tag` on c3;
+//   c1 <- c2 <- c3, each adding a file; an annotated tag `tag` on c3, and
+//   `tag2` on `tag`;
 //   an orphan branch `orphan` (no parent, newest);
 //   late <- old <- c2, where `old` is dated before every commit of the main line.
 
@@ -32,7 +33,7 @@ struct StoredRepository {
 
   std::vector<std::pair<git::ObjectType, std::string>> objects;
   git::ObjectId blob1 = git::ObjectId::null(sha1), blob2 = blob1, blob3 = blob1, t1 = blob1, t2 = blob1, t3 = blob1, c1 = blob1, c2 = blob1, c3 = blob1;
-  git::ObjectId orphan = blob1, old = blob1, late = blob1, tag = blob1;
+  git::ObjectId orphan = blob1, old = blob1, late = blob1, tag = blob1, tag2 = blob1;
   std::vector<uint8_t> pack;
   std::optional<git::PackIndex> index;
   git::PackName name{};
@@ -68,6 +69,7 @@ struct StoredRepository {
     old = add(git::ObjectType::commit, commit(t2, c2, 1700000050));
     late = add(git::ObjectType::commit, commit(t3, old, 1700000500));
     tag = add(git::ObjectType::tag, "object " + c3.hex() + "\ntype commit\ntag v3\ntagger A U Thor <author@example.com> 1700000300 +0000\n\nt\n");
+    tag2 = add(git::ObjectType::tag, "object " + tag.hex() + "\ntype tag\ntag v3-again\ntagger A U Thor <author@example.com> 1700000300 +0000\n\nt\n");
     git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
     for (const auto& [type, content] : objects)
       writer.add_object(type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
