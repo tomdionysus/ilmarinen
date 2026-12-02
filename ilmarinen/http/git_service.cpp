@@ -402,6 +402,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
         self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
         return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
       }
+      if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
       if (pushed.committed && !pushed.committed->done()) self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
       respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
     });

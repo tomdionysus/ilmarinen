@@ -80,6 +80,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   std::optional<std::string> refused;
   ReceivedPack received;
   std::optional<std::string> unpack_error;
+  std::string unstored_why;  // what the store said, when it refused the pack
   std::filesystem::path spool_path;
   std::ofstream spool_out;
   uint64_t spooled = 0;
@@ -356,6 +357,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     packs->write_pieces(stored_path, length, *rest, executor, [self = shared_from_this()](PiecesWritten pieces) {
       if (!pieces.finished) {
         self->unpack_error = unstored;
+        self->unstored_why = "its pieces: " + pieces.why;
         return self->run_command();
       }
       std::vector<uint8_t> index;
@@ -370,6 +372,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       self->packs->write_index(index, *left_now, self->executor, [self, pieces = std::move(pieces)](IndexWritten written) {
         if (!written.finished) {
           self->unpack_error = unstored;
+          self->unstored_why = "its index: " + written.why;
           return self->run_command();
         }
         AddPack add{self->snapshot->repo, written.id, {}};
@@ -432,6 +435,11 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     });
   }
 
+  std::string pack_refused() const {
+    if (!unpack_error) return {};
+    return unstored_why.empty() ? *unpack_error : *unpack_error + " (" + unstored_why + ")";
+  }
+
   void commit() {
     std::vector<Operation> operations;
     try {
@@ -443,6 +451,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       Pushed out;
       out.finished = true;
       out.report = command->report(std::nullopt);
+      out.pack_refused = pack_refused();
       return end(std::move(out));
     }
     const auto rest = left();
@@ -451,6 +460,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       Pushed out;
       out.finished = true;
       out.report = self->command->report(committed);
+      out.pack_refused = self->pack_refused();
       out.committed = std::move(committed);
       self->end(std::move(out));
     });
