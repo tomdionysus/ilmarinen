@@ -69,8 +69,11 @@ covers only a registered ReachabilityProvider's inventory). The ref spreads,
 the bytes do not: with that node down, a clone from another fails "the piece
 ... unavailable". Dagda calls it a hole for every hosted system and takes a
 durable record of owed copies, with a per-object copy count, to its
-maintainer. Asked: whether a ReachabilityProvider naming every claimed piece
-is the intended way meanwhile. The split case (a conflicted ref) is not yet
+maintainer, and will name the release. Not to be built here: a
+ReachabilityProvider is the node owner's, one per domain, and its inventory
+also drives the collector, so an Ilmarinen-only one would mark every other
+hosted system's objects unreferenced (Dagda, 2026-12-02). With its peers up a
+push's pieces reach their copies as before. The split case (a conflicted ref) is not yet
 proved on the cluster: it stopped on this.
 
 **Waiting on Dagda:** 0.6.0 (caught-up) for this branch to merge and for
