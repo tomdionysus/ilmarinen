@@ -6,6 +6,8 @@
 #
 
 add_executable(ilmarinen_tests
+  access_test.cpp
+  auth_token_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp
@@ -17,6 +19,7 @@ add_executable(ilmarinen_tests
   git_pack_test.cpp
   git_ref_name_test.cpp
   git_tree_test.cpp
+  http_git_service_test.cpp
   node_init_test.cpp
   node_settings_test.cpp
   protocol_pkt_line_test.cpp
