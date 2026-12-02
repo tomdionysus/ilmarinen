@@ -2,6 +2,45 @@
 
 The record, newest first.
 
+## 2026-12-02: v0's upload-pack exchange (on `feature/repo-store`)
+
+Plan item 5 is done: fetch over v0 for the clients that do not ask for v2.
+
+- The finding recorded with include-tag is closed: git 2.56's pack-objects
+  (sparse or not) sends blob1 too, for `want orphan`, `have c3`, since it
+  marks only the trees of the sent commits' uninteresting parents and an
+  orphan has none. Pinned by
+  `FetchCommandTest.AnOrphanWantSendsWhatItSharesWithAnUnrelatedHaveAsGitDoes`.
+- `repo/walk.h`: a walk may be built with `haves_later`, settle its shallow
+  answer, then take its haves (`give_haves`), since v0 writes the shallow
+  lines before it negotiates. A walk that lists nothing below the commits
+  reads no tree.
+- `protocol/upload_pack.h`: `UploadRequestReader`, the stateless v0
+  request. Each line becomes the v2 fetch argument of the same name and is
+  checked by `parse_fetch` as it comes; capabilities not advertised, or
+  another object format, are refused. Fuzz target `upload_request`.
+- `repo/ready_check.h`: git's got_oid and ok_to_give_up, moved out of
+  `FetchCommand`. It records haves in order, says which are new to
+  have_obj, and may be checked again as haves arrive.
+- `repo/pack_sender.h`: what follows a settled fetch (include-tag,
+  FetchPack, side-band 1 and a flush, or a raw pack), moved out of
+  `FetchCommand`.
+- `repo/v0_fetch_command.h`: `V0FetchCommand`, one stateless request
+  answered as `git upload-pack --stateless-rpc` answers it. A want not
+  advertised must be reachable from an advertised ref (check_non_tip) or is
+  refused, "not our ref". Shallow lines (no LF) and a flush come first.
+  multi_ack_detailed's "common" and "ready" (a ready also after a have not
+  held), the plain ACK while have_obj holds one object, NAK, the final ACK
+  with done or with no-done after a ready. The pack goes on side-band-64k
+  or raw, with no progress. Each expected answer was taken from git 2.56's
+  own for the same request, probed locally.
+- `LsRefsCommand` gained a v0 constructor: every annotated tag peeled, and
+  `encode_v0_advertisement` in place of ls-refs' answer.
+
+Tests first, each seen failing against a stub (walk 3, reader 8, ready
+check 8, v0 command 15, advertisement 1). Gate on the branch: release 320
+passed of 321 (1 skipped), check clean.
+
 ## 2026-12-02: v0's upload-pack advertisement (on `feature/repo-store`)
 
 - `protocol/response.h`: `encode_v0_advertisement`, the ref advertisement
