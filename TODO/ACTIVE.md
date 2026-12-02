@@ -25,60 +25,75 @@ frontend, webhooks and repack come after (below).
 Resumed 2026-12-02 (Tom: "All agents: resume"). Before the context passes
 about 200k tokens, write this handoff again and ask Tom for a /clear.
 
-**State.** Branch `feature/repo-store`, pushed (e48cd65); `develop` at its
-plan commit. No claims held; nothing running on the build nodes. build-3's
-trees are current and its `build-ci/` warm.
+**State.** Branch `feature/repo-store`: the Dagda pin moved to b2d6ca3
+(9bb4d40) and item 10, the REST API (committed after it; see COMPLETED.md
+for its gate). Both are committed locally; the push was refused by the
+session's permission check and waits on Tom. `develop` at its plan commit.
+No claims held.
 
-- Gated and committed on `feature/repo-store`: items 3 to 8 (see
-  COMPLETED.md), and now item 9, smart HTTP (e5750ca), and item 11's
-  files (e48cd65). Gate: release 406 passed of 408 (2 skipped), check clean.
-- Smart HTTP: `http/git_service.h` routes `info/refs`, `git-upload-pack`
-  and `git-receive-pack` on Dannan's `Router`; `auth/` reads Basic and
-  personal access tokens; `access/` is the one level rule; `http/body.h`
-  reads (and inflates) a body piece by piece; `http/outbox.h` streams an
-  answer and holds store reads while the client is behind. `ilmarinend`
-  serves it on the `https` listener (TLS required at start, reloaded on
-  SIGHUP, drained on stop), with Dannan's `/health`.
-- Packaging: `debian/` (the `ilmarinen` package, after Lir's), the
-  hardened unit `deploy/ilmarinen.service.in`, `config/config.yaml`,
-  `deploy/haproxy.cfg` (TCP pass-through, PROXY v2, `/health` checks),
-  `tools/build-deb.sh`, `docs/install.md`. Not built yet: it needs
-  `libdagda-dev` 0.6.0 installed, which waits on Dagda's tag. No man page
-  yet.
-- v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
-  would feed `V0FetchCommand` round by round; that comes with SSH, after
-  the cluster.
+- Gated and committed on `feature/repo-store`: items 3 to 9, item 11's
+  files, and now item 10.
+- The REST API (`api/service.h`, `api/model.h`): users, tokens (made and
+  revoked), repositories (made and read), `GET /api/v1/openapi.json`
+  served as written in `ilmarinen/api/openapi.json`; `docs/api.md`.
+  `ilmarinend init` makes the administrator (`init.admin`) with one
+  `admin` token, printed once on standard output. `https.public_url` gives
+  the clone URLs.
+- Smart HTTP and packaging as before (`http/`, `auth/`, `access/`,
+  `debian/`, `deploy/`, `docs/install.md`). The package is not built yet:
+  it needs `libdagda-dev` 0.6.0.
 
-**Waiting on Dagda** (told 2026-12-02, both acknowledged):
-- A majority commit with one of three nodes cut off runs to its deadline
-  when the cut-off peer ranks first in Dagda's offer order (its
-  `Exchange::confirm` offers one peer at a time, each under a 5-minute call
-  deadline; also why `RepositoriesTest`'s split test takes 300 s). Dagda
-  fixes it on its develop with a SimStore test and names the commit; then
-  unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`
-  (`ilmarinen/test/repo_serve_test.cpp`) and move the pin to it.
-- A fresh `caught_up` true while the current view lags the head it
-  compared: Ilmarinen reads at `CaughtUp::at`, which stays right whatever
-  Dagda decides (code or guide).
+**Waiting on Dagda:**
+- The push with one of three nodes cut off: at b2d6ca3 two of the three
+  cases are acknowledged; the third (node 2 cut, the commit on node 0)
+  still runs to the 300 s call deadline. Dagda reads it as maintenance's
+  survey of the peers, made one peer at a time under the space's mutation
+  lock; its fix (`feature/bounded-survey`, every survey asks all peers at
+  once, 2.5 s each) is building. Dagda names the develop commit; then move
+  the pin, unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`
+  (`ilmarinen/test/repo_serve_test.cpp`) and gate. If it still hangs, give
+  Dagda the seed (23).
+- A `caught_up` true will make the node's current view follow (the
+  maintainer's decision, for 0.6.0); Ilmarinen reads at `CaughtUp::at`
+  meanwhile, which stays right.
+- Dagda 0.5.1 is tagged; this branch needs 0.6.0 (caught-up) to merge.
 
-**Next, in order** (the critical path below): item 10, the minimal REST
-API (`/api/v1`: users, tokens, repositories, the administrator token
-`ilmarinend init` prints once, `openapi.json` held to the routes by
-Dannan's `check_openapi`), on the same `Router` and the same `auth/` and
-`access/`. Then item 12: Tom answered its questions (2026-12-02; hosts in
-`CLAUDE.local.md`): the cluster Macha runs on, its existing HAProxy, a
-public ECDSA certificate for a name not yet in DNS. Before any live change,
-settle with Tom the DNS record, how the certificate is issued, and how
-Ilmarinen's frontend sits beside what that HAProxy already serves.
+**Waiting on Dannan 0.14.0** (mid-December, Tom's yes to Dannan): the
+OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
+documented route table. Then add the test holding `openapi.json` to the
+routes (no route undocumented, no documented path and method without a
+route); Ilmarinen never reads `Router::routes`.
 
-**First, before item 10:** Dagda fixed the majority-offer finding on its
-develop (b2d6ca3, for 0.6.0): a majority commit is offered to every peer at
-once, each offer bounded at 2.5 s. Move the Dagda pin to b2d6ca3 (if it
-holds `feature/caught-up`'s contract 5; else ask Dagda), sync Dagda with
-`.git` to the node, unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`,
-and gate. Still open in Dagda: maintenance's repair survey and lease
-acquires' converged reads ask a cut peer with no bound while holding the
-space's mutation lock; Dagda will say when that lands.
+**Next:** item 12. Before any live change, settle with Tom the DNS record
+for the cluster's name, how its ECDSA certificate is issued, and how
+Ilmarinen's frontend sits beside what the cluster's HAProxy already serves
+(hosts in `CLAUDE.local.md`; read, not guessed).
+
+Decisions taken without Tom in item 10 (each reversible; recorded for him):
+- a fourth scope, `admin`: administers through the REST API for a user who
+  is an administrator, reaches no repository through git; given only to an
+  administrator's token;
+- init makes the administrator `admin` (or `init.admin`) with one `admin`
+  token of no expiry, printed once on standard output, never logged; run
+  again it makes no second token. A lost token has no recovery yet (an
+  administrator's other admin token can make another);
+- only an administrator's admin token makes users and tokens; a user may
+  revoke its own tokens and read itself; a repository is made by its owner
+  or an owner of its organisation with `repo:write`, or by an
+  administrator;
+- the REST API takes the token as Bearer or as HTTP Basic; anonymous is
+  told 401 with a Bearer challenge; 404 hides what the caller may not see;
+- a repository is founded in its shard (majority held) before the
+  directory names it, so a name always leads to a repository; a naming
+  that then fails leaves an unnamed shard entry;
+- times are RFC 3339 UTC to the second, one spelling; ids 32 lower-case
+  hex; request bodies at most 64 KiB, unknown members refused (422).
+
+Found, not yet acted on: an owner named `api` with a repository `v1` would
+have its git paths under `/api/v1/...`; the API's routes are matched first,
+and no API path ends in `info/refs` or `git-*-pack`, so they do not collide
+today, but reserving owner names (`api`, and what the frontend will use)
+is for Tom.
 
 Decisions taken without Tom in item 9 (each reversible; recorded for him):
 - a token's text is `ilm_` + its id (32 lowercase hex) + `_` + 32 random
@@ -124,7 +139,7 @@ that is not.
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (K written once to the directory), a node's wait for K on Dagda's notices, the composition root, logging | done on `feature/repo-store` | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | done on `feature/repo-store` (e5750ca) | |
-| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | after 9 | Dannan 0.13.0 |
+| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | done on `feature/repo-store`, but for the OpenAPI test | Dannan 0.14.0 for `check_openapi` |
 | 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | written on `feature/repo-store` (e48cd65); the package not yet built | `libdagda-dev` 0.6.0 installed |
 | 12 | The first cluster: install on the three nodes, HAProxy, the gates with the real `git` (clone, push, fetch from another node, a node down, a split), then 0.1.0 with its full matrix once | last | Tom's answers on hostnames, ports and TLS keys, asked in one round before any live node is touched; every HAProxy or sshd change remote-safe (an armed revert, a proven fresh login) |
 
@@ -136,7 +151,7 @@ that is not.
 | Dagda 0.6.0 (contract 5: `caught_up(space, Freshness::fresh)`, `watch_caught_up`) | built on Dagda's `feature/caught-up` (d9fe219), on 0.5.1 | 7: each fetch starts with a fresh query, so a fetch meets the majority that acknowledged a push (design 4.5) |
 | Dannan 0.13.0 (HTTP server, PROXY v2 at the listener, HTTP client) | HTTP server on Dannan's develop (74ce991); its interface was read and Ilmarinen's eight points taken (`../dannan/TODO/2026-11-29-http-core.md`, "readings") | 9; the pin then moves from 9c650bf to the tag |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
-| Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH, after the cluster |
+| Dannan 0.14.0 and 0.15.0 | mid-December, about January | SSH, after the cluster; 0.14.0 also `check_openapi`, for item 10's OpenAPI test |
 
 ## After the cluster
 
@@ -162,7 +177,9 @@ that is not.
 ## Waiting on Tom
 
 - For item 12: the DNS record for the cluster's name, and how its ECDSA
-  certificate is issued (asked when item 12 starts, after item 10).
+  certificate is issued (asked now that item 10 is done).
+- Pushing `feature/repo-store`: the session's permission check refused
+  `git push` (2026-12-02); the commits wait locally.
 
 ## Decisions
 
