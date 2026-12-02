@@ -30,61 +30,46 @@ commit. No claims held; nothing running on the build nodes. build-3's
 trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 
 - Gated and committed on `feature/repo-store`: the repository store, the
-  whole fetch sans-IO over v2 and v0 (walk, locator, object reader, ready
-  check, pack sender, the v2 `fetch` and `ls-refs` commands, v0's request
-  reader, exchange and advertisement), and push sans-IO: the received
-  pack (`repo/received_pack.h`: scan, thin bases, fsck, connectivity,
-  .gitmodules, --fix-thin completion, index) and the push command
-  (`repo/push_command.h`: each command checked, one commit, report-status).
-  Last gate: release 354 passed of 355 (1 skipped), check clean.
-- The orphan finding is closed: git sends the same objects.
+  whole fetch and push sans-IO (see COMPLETED.md), and now item 7, the
+  store driver: `repo/pack_store.h` (pieces and indexes in Dagda, bounded
+  caches), `repo/snapshot.h` (a repository at one head, after a fresh
+  caught-up query, read at the head that query compared),
+  `repo/serve.h` (any sans-IO command's ranges answered from a range
+  source; `read_objects`) and `repo/push.h` (one stateless push: body fed,
+  pack checked, stored, the push command run, one commit, the report).
 - v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
   would feed `V0FetchCommand` round by round; that comes with SSH, after
   the cluster.
 
-**Next, in order** (the critical path below): item 7, the store driver.
-The stack moved (2026-12-02): Dannan 0.13.0 and 0.13.1 are tagged; Dagda
-0.5.1 is on its develop and main (9f72886), waiting on its tag, and
-Dagda's `feature/caught-up` (868fd76) carries 0.5.1 merged with the
-caught-up signal (contract 5). The pins moved (b368425): Dannan to the
-0.13.0 tag, Dagda to 868fd76 (a sibling's branch, as a feature branch
-may; never its develop); release on them 354 passed of 355 (1 skipped).
-build-3's Dannan and Dagda trees are synced to them. The driver is next.
+**Waiting on Dagda** (told 2026-12-02, both acknowledged):
+- A majority commit with one of three nodes cut off runs to its deadline
+  when the cut-off peer ranks first in Dagda's offer order (its
+  `Exchange::confirm` offers one peer at a time, each under a 5-minute call
+  deadline; also why `RepositoriesTest`'s split test takes 300 s). Dagda
+  fixes it on its develop with a SimStore test and names the commit; then
+  unskip `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff`
+  (`ilmarinen/test/repo_serve_test.cpp`) and move the pin to it.
+- A fresh `caught_up` true while the current view lags the head it
+  compared: Ilmarinen reads at `CaughtUp::at`, which stays right whatever
+  Dagda decides (code or guide).
+
+**Next, in order** (the critical path below): item 8, the daemon. Read
+`ilmarinend`'s present `main` and Dannan's node-program helper first. The
+composition root makes: the Dagda node on the data directory, the K shard
+spaces (`Repositories::open`), a `PackStore` with `piece_bytes` = the
+store's `extent_size` and a blocking pool (a Dannan `WorkerPool` of
+Ilmarinen's own on `gates()` and `threads()`, or an Asio thread pool:
+choose and say why), the spool directory under the data directory,
+`ilmarinend init` (each shard's first commit; a shard with no head answers
+reads "no head of this space is decoded here yet"). The decision taken
+here without Tom: a push also starts with the fresh caught-up query, so
+its compare-and-swap is checked against a view holding every acknowledged
+push (design 4.3, 4.5); a node behind answers it as a fetch (503).
 `feature/repo-store` merges to `develop` only at Dagda's tags.
 
-**The store driver, as read from Dagda 868fd76** (`dagda/context.h`,
-`dagda/store/distributed_store.h`; not yet built, so a plan, not a fact):
-- Pack pieces are DATA objects: `Context::Objects::write` (async, at
-  `Durability::replicated`, SHA-256 named), each at most the node's
-  `extent_size` (DistributedStore options, default 16 MiB): that is
-  `PackBytes::piece_bytes`. The pack index (ILPX) is a CONTROL object:
-  `Context::Control::put` here, then `offer`; claims come with the commit,
-  `AddPack` introducing the index (CONTROL) and pieces (DATA) under the
-  commit's dot (`repo/shard.h`, `Introduced`, as the shard tests show).
-- Push: the body read as pkt-lines by `PushReader`, the pack fed to
-  `ReceivedPack` and spooled to a file in the node's data directory
-  (the SpoolReader is synchronous, so a local file, never Dagda); outside
-  bases and outside .gitmodules read through an `ObjectReader` over the
-  repository's packs; `write` to a second local file, then cut into pieces
-  written to Dagda asynchronously (bounded in flight); the index made and
-  put; `PushCommand` answered by an `ObjectReader` whose `Locator` and
-  `PackLayouts` include the new pack (its ranges read from the local
-  file); `Repositories::commit`; the report. The spool files go when the
-  push ends, either way.
-- Fetch: `Heads::caught_up(space, Freshness::fresh)` first (not caught
-  up: HTTP 503 with Retry-After, design 4.5); then meta, refs and packs at
-  one head (`Repositories`); indexes read (`Objects::read` for an index
-  not held here: `Control::ensure_local` then `get`) into a bounded cache
-  holding at least one whole index (discipline 5); `Locator`; the
-  `FetchCommand`'s ranges answered by reading pieces (`Objects::read`),
-  through a bounded piece cache.
-- Tests: on Dagda's in-process fixtures as `repo_repositories_test.cpp`
-  uses them.
-
-**Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
-`caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
-0.7.0 pin is on 63ddb41; the coordinator has Ilmarinen's answers on the
-gate, sanitizer and ten-run rules.
+**Owed to others.** Nothing outstanding beyond the two Dagda items above,
+which are Dagda's. Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
+Ilmarinen's answers on the gate, sanitizer and ten-run rules.
 
 `ilmarinend` still serves nothing; nothing is installed on the cluster.
 
@@ -101,7 +86,7 @@ that is not.
 | 4 | Fetch, sans-IO: walk (shallow, filters), lookup across packs, object reader, the pack sent (reuse, thin), upload-pack's v2 `fetch` with git's ready rule | done on `feature/repo-store` | |
 | 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | done on `feature/repo-store` | |
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, its index (`repo/received_pack.h`); `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status (`repo/push_command.h`) | done on `feature/repo-store` | |
-| 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | after 5 and 6 | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
+| 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | after 8 | Dannan 0.13.0 (its HTTP server is on Dannan's develop, 74ce991) |
 | 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | after 9 | Dannan 0.13.0 |

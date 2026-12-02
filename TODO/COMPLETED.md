@@ -2,6 +2,41 @@
 
 The record, newest first.
 
+## 2026-12-02: the store driver (on `feature/repo-store`)
+
+Plan item 7 is done, one test skipped on Dagda's fix.
+
+- `repo/pack_store.h`: a pack's bytes cut at the node's extent size,
+  each piece a DATA object at `replicated`, at most `pieces_in_flight` in
+  flight; its index put as a CONTROL object and offered, taken only once
+  `index_holders` nodes hold it; ranges read back by piece through a
+  bounded piece cache, indexes through a bounded cache that keeps one whole
+  (`repo/byte_cache.h`); two reads of one piece or index at once are one.
+  Dagda's blocking CONTROL calls and file reads run on an injected
+  executor whose threads may block.
+- `repo/snapshot.h`: a repository at one head: a fresh caught-up query
+  first (not caught up: `behind`, for HTTP 503), then meta, refs, packs
+  (newest first by stamp) and multi-pack indexes at the head that query
+  compared, every pack's index loaded. `Repositories::caught_up` added.
+- `repo/serve.h`: any sans-IO command's ranges answered from a range
+  source (`stored_ranges` over a snapshot), and `read_objects` over an
+  ObjectReader.
+- `repo/push.h`: one stateless push: the body fed a packet at a time, the
+  pack scanned and spooled, outside bases and .gitmodules read, checked,
+  written again, stored, the push command's ancestry read from the stored
+  packs and the new one's local file, one commit, the report; spool files
+  removed either way. A push starts with the fresh caught-up query too.
+- Findings, told to Dagda and acknowledged: (1) a majority commit with one
+  of three nodes cut off runs to its deadline when that node ranks first in
+  `Exchange::confirm`'s one-at-a-time offers (also why the repositories'
+  split test takes 300 s): Dagda fixes it;
+  `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff` is skipped until
+  then. (2) After a fresh caught-up "true", the current view may not yet
+  hold the head the query compared; reading at `CaughtUp::at` does (seen
+  failing first in `PushTest.ASecondPushNamesWhatTheRepositoryHolds`).
+
+Gate on the branch: release 369 passed of 371 (2 skipped), check clean.
+
 ## 2026-12-02: the push command (on `feature/repo-store`)
 
 Plan item 6 is done: push, sans-IO.
