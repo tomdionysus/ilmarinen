@@ -78,6 +78,9 @@ struct Pushed {
   std::string report;
   // What came of the commit, none when there was none.
   std::optional<Committed> committed;
+  // Why the pack was refused, for the node's log, when it was: the client's
+  // report says only "unpacker error".
+  std::string pack_refused;
   std::string why;
 };
 

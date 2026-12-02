@@ -166,6 +166,7 @@ TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
   ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ng refs/heads/main non-fast-forward", "<flush>"}));
   EXPECT_FALSE(pushed->committed);
+  EXPECT_TRUE(pushed->pack_refused.empty());
 }
 
 TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
@@ -178,6 +179,7 @@ TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
   EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
   EXPECT_EQ(lines[2], "ng refs/heads/dev unpacker error");
   EXPECT_FALSE(pushed->committed);
+  EXPECT_EQ("unpack " + pushed->pack_refused, lines[0]) << "the node's log says why";
 }
 
 TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {
