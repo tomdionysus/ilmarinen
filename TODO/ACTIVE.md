@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-01. `COMPLETED.md` is the record. The design, with
+Last updated: 2026-12-02. `COMPLETED.md` is the record. The design, with
 every design decision and its reason, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -30,24 +30,21 @@ commit. No claims held; nothing running on the build nodes. build-3's
 trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 
 - Gated and committed on `feature/repo-store`: the repository store, the
-  whole fetch sans-IO (walk, locator, object reader, fetch pack, thin
-  packs, the v2 `fetch` command with git's ok_to_give_up and include-tag),
-  `advertised_refs`, the `ls-refs` command, and v0's advertisement encoder.
-  Last gate: release 282 passed of 283 (1 skipped), check clean.
-- Open finding (`COMPLETED.md`, 2026-12-02): a fetch wanting `orphan` with
-  `have c3` sends blob1, which is in c3's tree; git would not. Check it
-  against the walk's design before changing anything.
+  whole fetch sans-IO over v2 and v0 (walk, locator, object reader, ready
+  check, pack sender, the v2 `fetch` and `ls-refs` commands, v0's request
+  reader, exchange and advertisement). Last gate: release 320 passed of
+  321 (1 skipped), check clean.
+- The orphan finding is closed: git sends the same objects.
+- v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
+  would feed `V0FetchCommand` round by round; that comes with SSH, after
+  the cluster.
 
-**Next, in order** (the critical path below): the rest of item 5, the v0
-upload-pack exchange the advertisement promises (want lines with their
-capabilities, shallow and deepen lines, haves answered with
-multi_ack_detailed's "ACK <id> common" and "ACK <id> ready", no-done over
-smart HTTP's stateless rounds, then the pack on side-band-64k), a sans-IO
-command beside `FetchCommand` that reuses its ready check, walk and pack.
-`LsRefsCommand` encodes v2 only: the v0 path needs its peeled entries
-handed to `encode_v0_advertisement`, a small change to make with it. Then
-item 6 (push, sans-IO). Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and
-Dannan 0.13.0.
+**Next, in order** (the critical path below): item 6, push sans-IO:
+receive-pack's request (`PushReader` is written), the pack checked and a
+thin pack completed from stored bases, cut into pieces, its index,
+`AddPack` and the ref updates in one commit with git's compare-and-swap,
+report-status. Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and Dannan
+0.13.0.
 
 **Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
 `caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
@@ -67,7 +64,7 @@ that is not.
 | 2 | The directory (users, organisations, repositories, access, SSH keys, tokens) over Dagda's registers | done (`develop`) | |
 | 3 | The shard spaces (records, merge, mutation), `repo::Repositories` over Dagda heads | done on `feature/repo-store` | merge at Dagda 0.5.1's tag |
 | 4 | Fetch, sans-IO: walk (shallow, filters), lookup across packs, object reader, the pack sent (reuse, thin), upload-pack's v2 `fetch` with git's ready rule | done on `feature/repo-store` | |
-| 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | ls-refs, include-tag and v0's advertisement done on `feature/repo-store`; the v0 exchange next | |
+| 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | done on `feature/repo-store` | |
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, cut into pieces, its index, `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status | next | |
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | after 5 and 6 | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
