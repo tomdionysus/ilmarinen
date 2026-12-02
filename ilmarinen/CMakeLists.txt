@@ -23,6 +23,7 @@ add_library(ilmarinen STATIC
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
   protocol/response.cpp
+  protocol/upload_pack.cpp
   protocol/v2.cpp
   repo/advertisement.cpp
   repo/fetch_command.cpp
