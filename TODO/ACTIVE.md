@@ -32,19 +32,26 @@ trees (Ilmarinen, Dagda with `.git`) are current and its `build-ci/` warm.
 - Gated and committed on `feature/repo-store`: the repository store, the
   whole fetch sans-IO over v2 and v0 (walk, locator, object reader, ready
   check, pack sender, the v2 `fetch` and `ls-refs` commands, v0's request
-  reader, exchange and advertisement). Last gate: release 320 passed of
-  321 (1 skipped), check clean.
+  reader, exchange and advertisement), and push's received pack
+  (`repo/received_pack.h`: scan, thin bases, fsck, connectivity,
+  .gitmodules, --fix-thin completion, index). Last gate: release 334
+  passed of 335 (1 skipped), check clean.
 - The orphan finding is closed: git sends the same objects.
 - v0 is stateless only (smart HTTP). A stateful v0 session (SSH, git://)
   would feed `V0FetchCommand` round by round; that comes with SSH, after
   the cluster.
 
-**Next, in order** (the critical path below): item 6, push sans-IO:
-receive-pack's request (`PushReader` is written), the pack checked and a
-thin pack completed from stored bases, cut into pieces, its index,
-`AddPack` and the ref updates in one commit with git's compare-and-swap,
-report-status. Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and Dannan
-0.13.0.
+**Next, in order** (the critical path below): item 6's second half, the
+push command, sans-IO: `PushReader`'s request and a `ReceivedPack`
+(written) brought together; each command checked (a new tip in the pack
+or the repository, a delete with no pack, a non-fast-forward refused
+unless the caller says the principal may force, through a walk of stored
+commits as the fetch walk reads them); the operations (`AddPack` when
+the pack holds anything, an `UpdateRef` per command) as one commit,
+atomic when asked; report-status (v1 and v2) from `Committed`'s
+outcomes, "cluster could not confirm the update" when it failed (design
+4.4). Cutting the stored pack into pieces is the store driver's (item 7).
+Item 7 onward waits on Dagda 0.5.1 and 0.6.0 and Dannan 0.13.0.
 
 **Owed to others.** Nothing outstanding. Dagda knows Ilmarinen will use
 `caught_up(space, Freshness::fresh, ...)` at each fetch's start; Lugh's
@@ -65,7 +72,7 @@ that is not.
 | 3 | The shard spaces (records, merge, mutation), `repo::Repositories` over Dagda heads | done on `feature/repo-store` | merge at Dagda 0.5.1's tag |
 | 4 | Fetch, sans-IO: walk (shallow, filters), lookup across packs, object reader, the pack sent (reuse, thin), upload-pack's v2 `fetch` with git's ready rule | done on `feature/repo-store` | |
 | 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | done on `feature/repo-store` | |
-| 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, cut into pieces, its index, `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status | next | |
+| 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, its index (done: `repo/received_pack.h`); `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status | half done; the push command next | |
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | after 5 and 6 | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (the first commit of each space), the composition root, logging | after 7 | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | after 8 | Dannan 0.13.0 (its HTTP server is on Dannan's develop, 74ce991) |
@@ -97,7 +104,10 @@ that is not.
   no RSA.
 - **Repack and gc** under the repository's lease: the geometric choice and
   the multi-pack index's build are written; the repack itself, the
-  `ReachabilityProvider`, the claims released.
+  `ReachabilityProvider`, the claims released. Repack must keep every
+  object a kept pack's objects name, or rewrite that pack too: a push's
+  connectivity check trusts the repository's objects to be closed under
+  their links (`repo/received_pack.h`; COMPLETED, 2026-12-02).
 - **The optional Lugh plugin** (web sign-on, Lugh access tokens for git
   over HTTP).
 

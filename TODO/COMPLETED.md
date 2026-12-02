@@ -2,6 +2,39 @@
 
 The record, newest first.
 
+## 2026-12-02: the received pack (on `feature/repo-store`)
+
+Plan item 6, its first half: the pack a push sends, checked and made ready
+to store (design 4.1 and 6.2).
+
+- `git/pack.h`: `resolve_deltas` takes an `ObjectVisitor`, which sees each
+  object it wants once, with its content, as the deltas resolve; a whole
+  object is read only when wanted or a base.
+- `repo/received_pack.h`: `ReceivedPack`, sans-IO. The pack is scanned as
+  it arrives while the caller spools it (never held whole); a thin pack's
+  candidate bases (ref-delta bases no whole object of the pack is) are
+  read by the caller and given, within `max_outside_bytes`. `check` resolves
+  every delta, runs git's fsck on every commit, tree and tag (an error
+  refuses, a warning does not, as receive.fsckObjects), checks a .gitmodules
+  blob in the pack at once and lists one the repository holds for the
+  caller to read and give (git's fsck_finish), and checks the pack's links
+  as index-pack --strict: every object named in the pack or the repository,
+  of the type named, gitlinks not followed. `write` stores the pack as it
+  came, or as git's --fix-thin completes it (count, bases after the entries
+  as whole objects, checksum made again over the spool); `index` once the
+  caller says where the bytes went. Refusals are `UnpackError`, whose
+  message is report-status's unpack reason.
+- Fuzz target `received_pack`.
+- Finding, for repack: the connectivity check trusts that what the
+  repository holds is closed under its links, since each pack was checked
+  when it came. A geometric repack that keeps a large pack and drops, as
+  unreachable, an object a kept object names would break that; repack must
+  keep what kept packs name (recorded under "After the cluster").
+
+Tests first, each seen failing against a stub (visitor 1, received pack
+13). Gate on the branch: release 334 passed of 335 (1 skipped), check
+clean.
+
 ## 2026-12-02: v0's upload-pack exchange (on `feature/repo-store`)
 
 Plan item 5 is done: fetch over v0 for the clients that do not ask for v2.
