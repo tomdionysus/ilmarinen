@@ -66,7 +66,7 @@ struct Found {
 // reached its end; otherwise it stopped at its limit or deadline (`stopped`
 // says which), and `next` is the cursor to go on from.
 template <class T>
-struct Listed {
+struct Listing {
   bool finished = false;
   std::vector<T> items;
   bool complete = false;
@@ -101,7 +101,7 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   template <class T>
   using Read = std::function<void(Found<T>)>;
   template <class T>
-  using Page = std::function<void(Listed<T>)>;
+  using Page = std::function<void(Listing<T>)>;
 
   // Opens or joins the `shards` shard spaces on this node; `done` is given
   // the repositories, or none and why not. `context` outlives them. Throws
