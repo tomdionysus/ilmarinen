@@ -2,6 +2,43 @@
 
 The record, newest first.
 
+## 2026-12-02: smart HTTP and the package's files (on `feature/repo-store`)
+
+Plan item 9 is done (e5750ca); item 11's files are written (e48cd65).
+
+- `auth/token.h`: personal access tokens, `ilm_<id hex>_<secret base64url>`,
+  one spelling, the record holding the secret's SHA-256, checked in
+  constant time, expiry inclusive; scopes `repo:read` and `repo:write`.
+- `auth/authenticate.h`: HTTP Basic (RFC 7617, canonical base64, bounded),
+  the token's password checked against the directory, the user active and
+  holding its name; no field is anonymous, anything else is refused.
+- `access/access.h`: one level rule (public read, owner, administrator,
+  organisation owner and member, grant), capped by the token's scope, and
+  `resolve` over the directory's reads.
+- `http/body.h` and `http/outbox.h`: a body read piece by piece, gzip
+  inflated to a limit; an answer streamed with a high-water mark that holds
+  store reads while the client is behind.
+- `http/git_service.h`: `info/refs`, `git-upload-pack` (v2 `ls-refs` and
+  `fetch`, v0/v1 stateless rounds) and `git-receive-pack`, the
+  `Git-Protocol` header, 401 with a Basic challenge, 403, 404, 415, 413,
+  and 503 with `Retry-After` until the shard spaces open or while the node
+  is behind. An error after a v2 pack has started goes on side-band 3.
+- `node/settings.h`: `https.listen.*`, `https.tls.*` (Dannan's listener
+  settings), `https.trusted_proxies`, `https.idle_ms`. `ilmarinend` serves
+  on the `https` listener with Dannan's `/health`, TLS required at start,
+  reloaded on SIGHUP, the server stopped on drain.
+- Tests: tokens, Basic and the level rule as units; and end to end over an
+  in-memory connection to Dannan's server on three simulated nodes: a v2
+  clone and a v0 round, a gzipped request, a push reported and then
+  fetched, private-repository refusals, bad tokens, 503 before the shard
+  spaces open.
+- Packaging (not yet built: `libdagda-dev` 0.6.0): `debian/` after Lir's,
+  the hardened unit, `config/config.yaml`, `deploy/haproxy.cfg`,
+  `tools/build-deb.sh`, `docs/install.md`. The installed Dagda is found by
+  `ILMARINEN_DAGDA_VERSION`, not the fetched commit.
+
+Gate on the branch: release 406 passed of 408 (2 skipped), check clean.
+
 ## 2026-12-02: the daemon (on `feature/repo-store`)
 
 Plan item 8 is done.
