@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -134,6 +135,29 @@ TEST(GitPack, ResolvesRefDeltasAsGitDoes) {
   EXPECT_EQ(entries[8].length, 36u);
   EXPECT_EQ(entries[9].offset, 936u);
   expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, false);
+}
+
+// A push's checks see each object they want once, with the content its id
+// hashes: here every commit, tag and tree, and the one blob whose id is
+// asked for, a delta at depth 1, but not the blobs not asked for.
+TEST(GitPack, ShowsTheVisitorEachObjectItWantsOnce) {
+  const auto pack = fixture("ofs.pack");
+  const auto entries = scan(pack, pack.size());
+  const auto delta_blob = id("1a97f5ed1f4c7ddb3d59bd461e8ead75c28332ef");
+  std::map<ObjectId, int> seen;
+  ObjectVisitor visitor{[&](ObjectType type, const ObjectId& object) { return type != ObjectType::blob || object == delta_blob; },
+                        [&](const ResolvedObject& object, std::span<const uint8_t> content) {
+                          EXPECT_EQ(object_id(ObjectFormat::sha1, object.type, content), object.id);
+                          EXPECT_EQ(content.size(), object.size);
+                          ++seen[object.id];
+                        }};
+  resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}, visitor);
+  std::map<ObjectId, int> expected;
+  for (const auto& row : ofs_pack) {
+    if (row.type != ObjectType::blob) expected[id(row.id)] = 1;
+  }
+  expected[delta_blob] = 1;
+  EXPECT_EQ(seen, expected);
 }
 
 TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
