@@ -17,28 +17,21 @@
 // "acknowledgments" and, when the server can give up as git's
 // ok_to_give_up does, "ready" and the pack in the same response; otherwise
 // only the acknowledgments and a flush, and it goes on. Giving up is
-// git's can_all_from_reach_with_flag: every have the repository holds and
-// each have commit's parents are the client's; every wanted commit (a tag
-// peeled; a tree or blob says nothing) must reach one of them through
-// commits no older than the oldest have. Never under wait-for-done, never
-// with nothing in common. With "done", the pack at once.
+// repo/ready_check.h's, over every have the repository holds. Never under
+// wait-for-done, never with nothing in common. With "done", the pack at once.
 //
-// The pack is the walk's list (repo/walk.h) built by FetchPack, the walk's
-// lookups answered by an ObjectReader, everything read through byte ranges of
-// stored packs: the caller answers `requests()` with `supply()`, as for each
-// of those. The response goes to the sink as it is made: the sections,
-// "packfile", the pack on side-band 1 in packets of at most 65515 bytes, and
-// a flush.
+// The pack is the walk's list (repo/walk.h) sent by a PackSender
+// (repo/pack_sender.h), the walk's lookups answered by an ObjectReader,
+// everything read through byte ranges of stored packs: the caller answers
+// `requests()` with `supply()`, as for each of those. The response goes to the
+// sink as it is made: the sections, "packfile", the pack on side-band 1 in
+// packets of at most 65515 bytes, and a flush.
 //
 // A request that cannot be answered throws: protocol::ProtocolError for a
 // ref it names that is not there, WalkError, StoredPackError. Once
 // `pack_started()`, the caller ends the stream with an error on side-band 3;
 // before it, with an ERR packet. One thread at a time; waits on nothing.
-//
-// "include-tag" is git's pack-objects --include-tag (add_ref_tag,
-// add_tag_chain): each tag ref's annotated tag whose chain of tags peels to
-// an object the pack sends goes with it, with every tag of that chain. A tag
-// that will not parse, or a chain past the reader's depth bound, is left out.
+// "include-tag" is the PackSender's, its chains bounded by the reader's depth.
 
 #include <functional>
 #include <memory>
