@@ -13,9 +13,10 @@ behind their HAProxy, the Dagda store on their SSDs, and the real `git`
 client able to:
 
 - clone and fetch any repository from any node, over smart HTTP;
-- push to any node, the push acknowledged only once a majority holds it,
-  and seen by a fetch from another node straight after;
-- keep working with one node down.
+- push to any node, the push acknowledged by that node and seen by a
+  fetch from another node straight after;
+- keep working with any nodes down: no node is special, and the only node
+  working accepts every write (Tom, 2026-12-02).
 
 Tests may run on those nodes under a user made for them. SSH, the admin
 frontend, webhooks and repack come after (below).
@@ -237,9 +238,15 @@ design document has the detail and the reasons.
   repository, geometric repack under a lease. Repositories are records in K
   tree-shaped shard spaces with majority acknowledgement, K chosen at
   `ilmarinend init` (default 16) and fixed after.
-- **Honesty of answers.** No push is accepted before Dagda's majority
-  acknowledgement exists, and a node serves no fetch until it is caught up.
-  A ref moved on both sides of a split is a conflicted ref: its first
+- **No special nodes; every write accepted** (Tom, 2026-12-02, replacing
+  the majority acknowledgement and the refused fetch of 2026-11-29). A push
+  is acknowledged once its objects are `persisted` and its commit is in the
+  node's head, then spreads; a fetch asks the bounded caught-up question,
+  catches up from the peers it hears, and serves what the node has, alone
+  included (design 4.4, 4.5). Given up knowingly: a push acknowledged by a
+  node whose disk is lost before it spread is lost.
+- **Honesty of answers.** A ref moved on both sides of a split is a
+  conflicted ref: its first
   candidate advertised under its name, all of them under
   `refs/ilmarinen/conflicts/`. A name taken twice across a split blocks the
   loser until an administrator renames it.

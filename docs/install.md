@@ -1,9 +1,12 @@
 # Installing a cluster
 
-An Ilmarinen cluster is three or more nodes, every one the same, each running
+An Ilmarinen cluster is one or more nodes, every one the same, each running
 `ilmarinend` from the `ilmarinen` Debian package (Debian trixie, x86-64 or
-arm64), with a TCP load balancer in front. A majority of the nodes must be up
-for a push to be acknowledged.
+arm64), with a TCP load balancer in front. No node is special: every node
+accepts every push and serves every fetch, even when it is the only one
+working. A push is acknowledged once the node that took it has stored it,
+and spreads to the others from there; a push to the same ref on two nodes
+that could not reach each other becomes a conflicted ref when they meet.
 
 ## Building the package
 
@@ -109,6 +112,37 @@ The token's `token` member is shown once. git uses it as the password of
 connection through to any node, prefixed with a PROXY protocol v2 header, and
 keeps a node in rotation while its `GET /health` answers 200. Its client and
 server timeouts are at least the nodes' `https.idle_ms`.
+
+Where HAProxy on a node already terminates HTTPS for other services on the
+same address and port, Ilmarinen shares it by SNI. Port 443 becomes a TCP
+frontend that reads the TLS hello's server name, sends the cluster's name to
+the local `ilmarinend` and everything else, unchanged, to the existing HTTPS
+frontend, moved to an internal `abns@` bind that accepts PROXY, so client
+addresses and `forwardfor` stay right:
+
+```
+frontend site_tls
+    mode tcp
+    option tcplog
+    bind <address>:443
+    tcp-request inspect-delay 5s
+    tcp-request content accept if { req.ssl_hello_type 1 }
+    use_backend ilmarinen if { req.ssl_sni -i git.example.org }
+    default_backend site_https_internal
+backend site_https_internal
+    mode tcp
+    server https abns@site_https send-proxy-v2
+backend ilmarinen
+    mode tcp
+    server ilmarinen 127.0.0.1:8443 send-proxy-v2
+
+frontend site_https
+    bind abns@site_https accept-proxy ssl crt ... alpn h2,http/1.1
+    ...
+```
+
+`https.trusted_proxies` then names `127.0.0.1/32`. A client with no SNI goes
+to the existing frontend, as before.
 
 ## Operating
 

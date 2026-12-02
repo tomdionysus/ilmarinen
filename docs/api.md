@@ -33,9 +33,9 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
 
 `admin` is given only to a token of an administrator, and a token's
-`expires_at` must be in the future. A repository is made in its shard space,
-held by a majority of its nodes, before its name is given, so a name always
-leads to a repository that is there.
+`expires_at` must be in the future. A repository is made in its shard space
+before its name is given, so a name always leads to a repository that is
+there.
 
 ## Bodies and answers
 
