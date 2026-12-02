@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-02: v0's upload-pack advertisement (on `feature/repo-store`)
+
+- `protocol/response.h`: `encode_v0_advertisement`, the ref advertisement
+  for clients that do not ask for v2 (gitprotocol-pack, "Reference
+  Discovery"): the first ref's line carries the capabilities after a NUL,
+  "symref=HEAD:<branch>" when HEAD is born; each annotated tag followed by
+  its "^{}" line; "<zero id> capabilities^{}" with nothing to list; "version
+  1" first when asked. The capabilities promise what the v0 negotiation is
+  to serve: multi_ack_detailed, thin-pack, side-band-64k, ofs-delta,
+  shallow, deepen-since/-not/-relative, no-progress, include-tag, filter,
+  no-done over a stateless exchange; no allow-*-sha1-in-want.
+
+Tests first, the 3 seen failing against a stub. Gate on the branch:
+release 282 passed of 283 (1 skipped), check clean.
+
 ## 2026-12-02: ls-refs and include-tag (on `feature/repo-store`)
 
 - `repo/ls_refs.h`: `LsRefsCommand`, upload-pack's v2 `ls-refs` over a
