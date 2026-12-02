@@ -71,6 +71,10 @@ TokenVerdict check_token(const directory::Token& record, const TokenText& presen
   return TokenVerdict::good;
 }
 
+bool known_scope(std::string_view scope) noexcept { return scope == scope_repo_read || scope == scope_repo_write || scope == scope_admin; }
+
+bool grants_admin(const std::vector<std::string>& scopes) noexcept { return std::find(scopes.begin(), scopes.end(), scope_admin) != scopes.end(); }
+
 std::optional<directory::AccessLevel> scope_level(const std::vector<std::string>& scopes) {
   std::optional<directory::AccessLevel> out;
   for (const auto& scope : scopes) {

@@ -41,7 +41,8 @@ std::pair<int, std::string> run(const std::string& arguments) {
 TEST(Ilmarinend, HelpListsIlmarinensSettings) {
   const auto [code, printed] = run("--help");
   EXPECT_EQ(code, 0) << printed;
-  for (const char* flag : {"--storage-data-path", "--storage-spool-path", "--storage-blocking-threads", "--init-shards", "--cluster-state"})
+  for (const char* flag :
+       {"--storage-data-path", "--storage-spool-path", "--storage-blocking-threads", "--init-shards", "--init-admin", "--https-public-url", "--cluster-state"})
     EXPECT_NE(printed.find(flag), std::string::npos) << flag;
 }
 
