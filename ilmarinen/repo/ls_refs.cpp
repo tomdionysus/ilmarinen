@@ -7,9 +7,11 @@
 
 #include "ilmarinen/repo/ls_refs.h"
 
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
+#include <string>
 
 #include "ilmarinen/git/commit.h"
 #include "ilmarinen/protocol/response.h"
@@ -31,7 +33,8 @@ struct LsRefsCommand::State {
   ObjectReader reader;
   ReaderLimits limits;
   ResponseSink sink;
-  protocol::LsRefsArguments arguments;
+  // ls-refs' answer, or v0's advertisement, once every entry is peeled.
+  std::function<std::string(const std::vector<protocol::LsRefsEntry>&)> encode;
   std::vector<protocol::LsRefsEntry> entries;
   // Per entry being peeled: the tag it has reached, and how many deep.
   std::map<size_t, std::pair<git::ObjectId, uint32_t>> chasing;
@@ -85,7 +88,7 @@ struct LsRefsCommand::State {
       it = settled ? chasing.erase(it) : std::next(it);
     }
     if (chasing.empty() && !done) {
-      sink(protocol::encode_ls_refs(entries, arguments));
+      sink(encode(entries));
       done = true;
     }
   }
@@ -95,11 +98,29 @@ LsRefsCommand::LsRefsCommand(git::ObjectFormat format, protocol::LsRefsArguments
                              const std::vector<std::pair<std::string, RefSlot>>& refs, const Locator& locator, std::vector<git::IndexedPack> packs,
                              ResponseSink sink, ReaderLimits limits)
     : _state(std::make_unique<State>(format, locator, std::move(packs), limits)) {
+  _state->sink = std::move(sink);
+  const bool peel = arguments.peel;
+  _state->encode = [arguments = std::move(arguments)](const std::vector<protocol::LsRefsEntry>& entries) {
+    return protocol::encode_ls_refs(entries, arguments);
+  };
+  start(meta, refs, peel);
+}
+
+LsRefsCommand::LsRefsCommand(git::ObjectFormat format, protocol::V0Capabilities capabilities, bool version_1, const Meta& meta,
+                             const std::vector<std::pair<std::string, RefSlot>>& refs, const Locator& locator, std::vector<git::IndexedPack> packs,
+                             ResponseSink sink, ReaderLimits limits)
+    : _state(std::make_unique<State>(format, locator, std::move(packs), limits)) {
+  _state->sink = std::move(sink);
+  _state->encode = [capabilities = std::move(capabilities), version_1](const std::vector<protocol::LsRefsEntry>& entries) {
+    return protocol::encode_v0_advertisement(entries, capabilities, version_1);
+  };
+  start(meta, refs, true);
+}
+
+void LsRefsCommand::start(const Meta& meta, const std::vector<std::pair<std::string, RefSlot>>& refs, bool peel) {
   State& s = *_state;
-  s.sink = std::move(sink);
-  s.arguments = std::move(arguments);
   s.entries = advertised_refs(meta, refs);
-  if (s.arguments.peel) {
+  if (peel) {
     for (size_t at = 0; at < s.entries.size(); ++at) {
       const auto& id = s.entries[at].id;
       if (!id || !s.is_tag(*id)) continue;
