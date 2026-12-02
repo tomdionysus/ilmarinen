@@ -91,6 +91,12 @@ void Repositories::open(dagda::Context& context, uint32_t shards, std::chrono::m
 
 const dagda::heads::SpaceId& Repositories::space_of(const RepoId& repo) const { return _spaces.at(shard_of(repo, shards())); }
 
+void Repositories::caught_up(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                             std::function<void(dagda::CaughtUp)> done) const {
+  _context.heads().caught_up(space_of(repo), dagda::heads::Freshness::fresh, deadline, std::move(executor),
+                             [self = shared_from_this(), done = std::move(done)](dagda::CaughtUp answer) { done(std::move(answer)); });
+}
+
 void Repositories::commit(std::vector<Operation> operations, bool atomic, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                           Wrote done) const {
   if (operations.empty()) throw std::invalid_argument("repositories: a commit of no operations");

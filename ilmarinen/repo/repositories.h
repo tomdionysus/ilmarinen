@@ -132,6 +132,12 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // The multi-pack index: none before the first repack.
   void multi_pack_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
                         boost::asio::any_io_executor executor, Read<MidxSlot> done) const;
+  // Whether this node is caught up with its peers in the shard holding
+  // `repo`, asked fresh (Dagda's Freshness::fresh): every commit a majority
+  // accepted before the call is covered here, or the answer is no by the
+  // deadline (design 4.5). Dagda's evidence as it gives it.
+  void caught_up(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 std::function<void(dagda::CaughtUp)> done) const;
 
   Repositories(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::shared_ptr<const ShardOwner> owner)
       : _context(context), _spaces(std::move(spaces)), _owner(std::move(owner)) {}
