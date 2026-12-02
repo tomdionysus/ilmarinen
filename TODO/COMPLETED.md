@@ -2,6 +2,38 @@
 
 The record, newest first.
 
+## 2026-12-02: the minimal REST API (on `feature/repo-store`)
+
+Plan item 10 is done but for its OpenAPI test, which waits on Dannan
+0.14.0's `check_openapi`. The Dagda pin moved to b2d6ca3 first (9cef58e).
+
+- `api/model.h`: the request bodies (a new user, token, repository) read as
+  untrusted input: one JSON object of at most 64 KiB, every member known,
+  typed and within the directory's bounds, refusals naming the member
+  only; RFC 3339 times in one spelling; records as the API shows them.
+  Fuzz target `api_body`.
+- `api/service.h`: `POST /api/v1/users`, `GET /api/v1/users/{id}`,
+  `POST /api/v1/users/{id}/tokens` (the text shown once),
+  `DELETE /api/v1/users/{id}/tokens/{token}`, `POST /api/v1/repos`
+  (founded in its shard, majority held, then named), `GET
+  /api/v1/repos/{id}`, and `GET /api/v1/openapi.json`, the document written
+  in `ilmarinen/api/openapi.json` and carried into the library as it is.
+  Errors are `{"error": {"code", "message"}}`.
+- `auth/`: Bearer tokens beside Basic; a fourth scope, `admin`, which
+  administers through the API for an administrator and reaches no
+  repository through git. `access::resolve` by repository id.
+- `directory`: a user and its first token in one commit.
+- `node/init.h`: init makes the administrator (`init.admin`, default
+  `admin`) with one `admin` token, printed once on standard output; run
+  again it makes none; a name held by anyone else is refused.
+- `node/settings.h`: `init.admin`, `https.public_url` (clone URLs).
+- `docs/api.md`; `docs/install.md` and `config/config.yaml` for init's
+  token and the first accounts.
+
+Gate on the branch: release 429 passed of 431 (2 skipped: Dagda's list
+clock, and the push with node 2 of three cut off, pending Dagda's survey
+fix), check clean. 23 new tests and one fuzz target.
+
 ## 2026-12-02: smart HTTP and the package's files (on `feature/repo-store`)
 
 Plan item 9 is done (f192ce4); item 11's files are written (43fcd48).
