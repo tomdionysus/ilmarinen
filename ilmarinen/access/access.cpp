@@ -62,31 +62,41 @@ struct Resolving {
   }
 };
 
+// The rest, once the repository is read.
+void from_repo(const std::shared_ptr<Resolving>& state, directory::Found<directory::Entry<directory::Repo>> found) {
+  if (!found.finished) return state->fail("the repository could not be read: " + found.why);
+  state->out.finished = true;
+  if (!found.value) return state->done(std::move(state->out));
+  state->out.repo = std::move(found.value);
+  if (!state->user) return state->decide(std::nullopt);
+  const auto& record = state->out.repo->record;
+  state->directory->access(record.id, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Access> given) {
+    if (!given.finished) return state->fail("the repository's access could not be read: " + given.why);
+    state->grant = given.value;
+    const auto& held = state->out.repo->record;
+    if (held.owner.kind != directory::OwnerKind::org) return state->decide(std::nullopt);
+    directory::OrgId org;
+    org.bytes = held.owner.id;
+    state->directory->member(org, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Member> member) {
+      if (!member.finished) return state->fail("the organisation's membership could not be read: " + member.why);
+      state->decide(member.value);
+    });
+  });
+}
+
 }  // namespace
 
 void resolve(std::shared_ptr<const directory::Directory> directory, std::string owner, std::string name, std::optional<directory::User> user,
              std::optional<AccessLevel> scope, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Resolved)> done) {
   auto state = std::make_shared<Resolving>(Resolving{directory, std::move(user), scope, deadline, executor, std::move(done), {}, {}});
-  directory->repo_at_path(owner, name, deadline, executor, [state](directory::Found<directory::Entry<directory::Repo>> found) {
-    if (!found.finished) return state->fail("the repository could not be read: " + found.why);
-    state->out.finished = true;
-    if (!found.value) return state->done(std::move(state->out));
-    state->out.repo = std::move(found.value);
-    if (!state->user) return state->decide(std::nullopt);
-    const auto& record = state->out.repo->record;
-    state->directory->access(record.id, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Access> given) {
-      if (!given.finished) return state->fail("the repository's access could not be read: " + given.why);
-      state->grant = given.value;
-      const auto& held = state->out.repo->record;
-      if (held.owner.kind != directory::OwnerKind::org) return state->decide(std::nullopt);
-      directory::OrgId org;
-      org.bytes = held.owner.id;
-      state->directory->member(org, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Member> member) {
-        if (!member.finished) return state->fail("the organisation's membership could not be read: " + member.why);
-        state->decide(member.value);
-      });
-    });
-  });
+  directory->repo_at_path(owner, name, deadline, executor,
+                          [state](directory::Found<directory::Entry<directory::Repo>> found) { from_repo(state, std::move(found)); });
+}
+
+void resolve(std::shared_ptr<const directory::Directory> directory, const directory::RepoId& repo, std::optional<directory::User> user,
+             std::optional<AccessLevel> scope, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Resolved)> done) {
+  auto state = std::make_shared<Resolving>(Resolving{directory, std::move(user), scope, deadline, executor, std::move(done), {}, {}});
+  directory->repo(repo, deadline, executor, [state](directory::Found<directory::Entry<directory::Repo>> found) { from_repo(state, std::move(found)); });
 }
 
 }  // namespace ilmarinen::access

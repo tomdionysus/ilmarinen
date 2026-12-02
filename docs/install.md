@@ -53,14 +53,39 @@ service stopped:
 
 ```sh
 systemctl stop ilmarinen
-sudo -u ilmarinen ilmarinend init
+sudo -u ilmarinen ilmarinend init > admin-token
 systemctl start ilmarinen
 ```
 
 `init` writes the cluster's shard count (`init.shards`, default 16), which is
 fixed from then on. Until it is written, every node reports itself not ready
-and answers git with 503. Running `init` again changes nothing and says the
-count already standing.
+and answers git with 503.
+
+It also makes the first user, the cluster's administrator (`init.admin`,
+default `admin`), and prints that user's personal access token, scoped
+`admin`, on standard output. The token is printed once and kept nowhere:
+store it as a secret. Running `init` again changes nothing, says the count
+and the administrator already standing, and prints no token.
+
+## Users, tokens and repositories
+
+Accounts are made through the REST API (`docs/api.md`), with the
+administrator's token as a Bearer token. For example, a user, a token for git,
+and a repository:
+
+```sh
+api=https://git.example.org/api/v1
+auth="Authorization: Bearer $(cat admin-token)"
+curl -sf -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"name":"ada","email":"ada@example.org"}' $api/users
+curl -sf -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"name":"laptop","scopes":["repo:write"]}' $api/users/<id>/tokens
+curl -sf -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"owner":"ada","name":"engine"}' $api/repos
+```
+
+The token's `token` member is shown once. git uses it as the password of
+`https://git.example.org/ada/engine.git`, with any user name.
 
 ## The load balancer
 

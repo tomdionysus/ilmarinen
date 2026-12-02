@@ -23,6 +23,8 @@
 //     the spool's reads run on (repo/pack_store.h), 1 to 64, default 4.
 //   init.shards: the shard count `ilmarinend init` makes the cluster with
 //     (design 4.2), 1 to 1024, default 16; read only by init, and fixed after.
+//   init.admin: the name of the administrator `ilmarinend init` makes, default
+//     `admin`; read only by init.
 //   https.listen.address, https.listen.port (default 443), https.tls.certificate,
 //     https.tls.key, https.tls.ca: the HTTPS listener smart HTTP is served on
 //     (design 6.1), named as Dannan's helper names every listener. TLS always:
@@ -33,6 +35,9 @@
 //   https.idle_ms: a git route's no-progress deadline, 1000 to 3600000,
 //     default 120000 (design 6.4); a load balancer's timeouts must be at least
 //     this.
+//   https.public_url: what the cluster is called by its clients (design 6.4),
+//     `https://<host>[:<port>]` with no path, as the REST API's clone URLs
+//     give it; none: no clone URL is given.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -66,6 +71,7 @@ struct HttpsSettings {
   dannan::supervise::ListenerSettings listener;
   std::vector<dannan::listen::Prefix> trusted_proxies;
   std::chrono::milliseconds idle{120000};
+  std::optional<std::string> public_url;
 };
 
 inline constexpr uint16_t https_default_port = 443;
@@ -74,6 +80,7 @@ struct NodeSettings {
   std::filesystem::path spool;
   size_t blocking_threads = 4;
   uint32_t init_shards = repo::default_shards;
+  std::string init_admin = "admin";
   HttpsSettings https;
 };
 
@@ -96,6 +103,11 @@ std::optional<std::vector<std::string>> arguments_without(const dannan::config::
 // Ilmarinen's rule for a node, after Dannan's: a state directory, and a
 // cluster key, from which the store's key is derived.
 void require_node(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
+
+// Whether `url` is a public URL as https.public_url takes it: "https://", a
+// host of letters, digits, '-' and '.', or a bracketed address, an optional
+// port, and nothing after.
+bool valid_public_url(std::string_view url) noexcept;
 
 // Ilmarinen's settings, checked.
 NodeSettings node_settings(const dannan::config::Settings& settings, const dannan::NodeConfig& node);

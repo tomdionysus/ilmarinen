@@ -92,6 +92,22 @@ TEST(NodeSettings, TheBlockingThreadsAndInitsShardCountAreBounded) {
   for (const char* bad : {"0", "65"}) EXPECT_THROW((void)node_settings(read({"--storage-blocking-threads", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
+  const auto defaults = node_settings(read({}), a_node());
+  EXPECT_EQ(defaults.init_admin, "admin");
+  EXPECT_FALSE(defaults.https.public_url);
+  EXPECT_EQ(node_settings(read({"--init-admin", "root"}), a_node()).init_admin, "root");
+  for (const char* bad : {"-root", "ro ot", ""}) EXPECT_THROW((void)node_settings(read({"--init-admin", bad}), a_node()), config::ConfigError) << bad;
+
+  EXPECT_EQ(node_settings(read({"--https-public-url", "https://git.example.org"}), a_node()).https.public_url, "https://git.example.org");
+  for (const char* good : {"https://git.example.org:8443", "https://[2001:db8::1]", "https://[2001:db8::1]:443", "https://localhost"})
+    EXPECT_TRUE(valid_public_url(good)) << good;
+  for (const char* bad : {"http://git.example.org", "https://", "https://git.example.org/", "https://git.example.org/x", "https://git.example.org:0",
+                          "https://git.example.org:65536", "https://git.example.org:", "https://user@git.example.org", "https://[]", "git.example.org"})
+    EXPECT_FALSE(valid_public_url(bad)) << bad;
+  EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
+}
+
 TEST(NodeSettings, TheCommandWordIsTakenOutAsTheReaderFindsIt) {
   const auto r = reader();
   EXPECT_EQ(arguments_without(r, {"init", "--init-shards", "4"}, "init"), (std::vector<std::string>{"--init-shards", "4"}));

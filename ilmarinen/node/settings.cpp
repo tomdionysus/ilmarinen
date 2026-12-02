@@ -41,6 +41,37 @@ constexpr uint64_t https_idle_most = 3600000;
 
 }  // namespace
 
+bool valid_public_url(std::string_view url) noexcept {
+  constexpr std::string_view scheme = "https://";
+  if (!url.starts_with(scheme) || url.size() > 253 + scheme.size() + 6) return false;
+  auto rest = url.substr(scheme.size());
+  if (rest.empty()) return false;
+  if (rest.front() == '[') {
+    const auto close = rest.find(']');
+    if (close == std::string_view::npos || close == 1) return false;
+    for (const char c : rest.substr(1, close - 1))
+      if (!std::isxdigit(static_cast<unsigned char>(c)) && c != ':' && c != '.') return false;
+    rest.remove_prefix(close + 1);
+  } else {
+    size_t host = 0;
+    while (host < rest.size() && rest[host] != ':') {
+      const char c = rest[host];
+      if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '.') return false;
+      ++host;
+    }
+    if (host == 0) return false;
+    rest.remove_prefix(host);
+  }
+  if (rest.empty()) return true;
+  if (rest.front() != ':' || rest.size() < 2 || rest.size() > 6) return false;
+  uint32_t port = 0;
+  for (const char c : rest.substr(1)) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) return false;
+    port = port * 10 + static_cast<uint32_t>(c - '0');
+  }
+  return port >= 1 && port <= 65535;
+}
+
 void add_settings(config::Reader& reader) {
   for (auto s : {
            setting("storage.data.path", Kind::value, "the store's DATA directory, where packs' bytes live"),
@@ -49,6 +80,8 @@ void add_settings(config::Reader& reader) {
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
+           setting("init.admin", Kind::value, "the name of the administrator `ilmarinend init` makes; default admin"),
+           setting("https.public_url", Kind::value, "the cluster's URL as its clients call it, https://<host>[:<port>]"),
            setting("https.trusted_proxies", Kind::list, "load balancers (CIDRs) whose PROXY v2 header and forwarded fields are believed"),
            setting("https.idle_ms", Kind::value, "a git transfer's no-progress deadline in milliseconds, 1000 to 3600000"),
        })
@@ -69,6 +102,14 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.spool = node.state_path / "ilmarinen" / "spool";
   if (const auto threads = settings.number("storage.blocking_threads", 1, blocking_threads_max)) out.blocking_threads = static_cast<size_t>(*threads);
   out.init_shards = static_cast<uint32_t>(settings.number("init.shards", 1, directory::shards_max).value_or(repo::default_shards));
+  if (const auto admin = settings.text("init.admin")) {
+    if (!directory::valid_owner_name(*admin)) throw settings.refuse("init.admin", "a user name: letters, digits and single hyphens, 1 to 39");
+    out.init_admin = *admin;
+  }
+  if (const auto url = settings.text("https.public_url")) {
+    if (!valid_public_url(*url)) throw settings.refuse("https.public_url", "https://<host>[:<port>], with no path");
+    out.https.public_url = *url;
+  }
   out.https.listener = dannan::supervise::listener_settings(settings, "https", https_default_port);
   for (const auto& text : settings.list("https.trusted_proxies")) {
     try {

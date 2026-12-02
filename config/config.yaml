@@ -5,7 +5,8 @@
 #
 # Every node of a cluster runs the same: there is no node of any other kind.
 # Once the first nodes are up, `ilmarinend init` on one of them (its service
-# stopped) makes the cluster: the shard count is fixed then (init.shards).
+# stopped) makes the cluster: the shard count is fixed then (init.shards), and
+# the administrator (init.admin) is made, its token printed once.
 
 # The node in Dannan's cluster (Dannan's docs/config.md, "cluster.*").
 cluster:
@@ -38,6 +39,9 @@ https:
   # A transfer that makes no progress for this long is ended. The load
   # balancer's client and server timeouts must be at least this.
   idle_ms: 120000
+  # What clients call the cluster, https://<host>[:<port>] with no path: the
+  # REST API's clone URLs. Unset, it gives none.
+  # public_url: https://git.example.org
 
 # The node's Dagda store: its state under cluster.state, its key derived from
 # cluster.key. It needs the node's key custody (Dannan's cluster.custody.*,
@@ -54,6 +58,7 @@ storage:
 # Read only by `ilmarinend init`.
 init:
   shards: 16
+  admin: admin
 
 log:
   level: info

@@ -7,9 +7,10 @@
 
 #pragma once
 
-// Who a request is (design, sections 5 and 6.1): no Authorization field is
+// Who a request is (design, sections 5, 6.1 and 7): no Authorization field is
 // anonymous; HTTP Basic (RFC 7617) whose password is a personal access token
-// (auth/token.h) is that token's user, the user name ignored, as GitHub's.
+// (auth/token.h) is that token's user, the user name ignored, as GitHub's;
+// so is a Bearer token (RFC 6750), as the REST API is called.
 // The token is read from the directory by its id and checked; its user must
 // be active and hold its name (a user whose name was taken twice across a
 // split is refused sign-in until renamed, section 5).
@@ -50,12 +51,19 @@ struct BasicCredentials {
 // a field past basic_field_max, base64 that is not canonical, or no colon.
 std::optional<BasicCredentials> parse_basic(std::string_view field);
 
+// An Authorization field's Bearer token: the scheme case-insensitive, one
+// space, the token's text. Nothing for any other scheme or a field past
+// basic_field_max.
+std::optional<dannan::identity::Secret> parse_bearer(std::string_view field);
+
 struct Authenticated {
   enum class Result : uint8_t { anonymous, user, refused, failed };
   Result result = Result::failed;
   // With `user`: the user and the most the token's scopes allow.
   std::optional<directory::User> user;
   std::optional<directory::AccessLevel> scope;
+  // The user is an administrator and the token's scopes hold `admin`.
+  bool administer = false;
   std::string why;
 };
 

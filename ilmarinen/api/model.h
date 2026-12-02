@@ -1,0 +1,116 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// The REST API's bodies (design, section 7): what a request asks for, read
+// from its JSON, and the directory's records as the API shows them.
+//
+// A request body is untrusted input. It is one JSON object of at most
+// body_max bytes, read by Dannan's parser (Boost.JSON: UTF-8 checked, depth
+// bounded); every member is known, of its type and within the directory's
+// bounds, and anything else is refused with what was wrong, never guessed at.
+// A refusal names the member, never echoes its value.
+//
+// Ids are the directory's, 32 lower-case hex digits. Times are RFC 3339 in
+// UTC to the second ("2026-12-02T10:00:00Z"), read in that one spelling only.
+//
+// Pure: waits on nothing; thread-safe.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "dannan/json/json.h"
+#include "ilmarinen/directory/records.h"
+
+namespace ilmarinen::api {
+
+namespace json = dannan::json;
+
+// The most bytes a request body may hold.
+inline constexpr uint64_t body_max = 64 * 1024;
+
+// Why a request was refused: an error's code and message, as the API sends
+// them ({"error": {"code", "message"}}).
+struct Problem {
+  std::string code;
+  std::string message;
+  bool operator==(const Problem&) const = default;
+};
+
+// The codes.
+inline constexpr std::string_view code_malformed = "malformed";                 // 400: not one JSON object
+inline constexpr std::string_view code_invalid = "invalid";                     // 422: a member is wrong
+inline constexpr std::string_view code_unauthenticated = "unauthenticated";     // 401
+inline constexpr std::string_view code_forbidden = "forbidden";                 // 403
+inline constexpr std::string_view code_not_found = "not_found";                 // 404
+inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
+inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
+inline constexpr std::string_view code_unavailable = "unavailable";             // 503
+
+// POST /api/v1/users.
+struct NewUser {
+  std::string name;
+  std::string full_name;
+  std::string email;
+  bool admin = false;
+  bool operator==(const NewUser&) const = default;
+};
+
+// POST /api/v1/users/{id}/tokens.
+struct NewToken {
+  std::string name;
+  std::vector<std::string> scopes;
+  // Wall-clock nanoseconds since the Unix epoch; none: it never expires.
+  std::optional<int64_t> expires_ns;
+  bool operator==(const NewToken&) const = default;
+};
+
+// POST /api/v1/repos.
+struct NewRepo {
+  // The owner's name, a user's or an organisation's.
+  std::string owner;
+  std::string name;
+  directory::Visibility visibility = directory::Visibility::private_;
+  std::string description;
+  std::string default_branch = "main";
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+  bool operator==(const NewRepo&) const = default;
+};
+
+template <class T>
+using Read = std::variant<T, Problem>;
+
+// The bodies: `name` (required), `full_name`, `email`, `admin`.
+Read<NewUser> read_new_user(std::string_view body);
+// `name` (required), `scopes` (required, at least one, each known and once),
+// `expires_at` (a time, or null).
+Read<NewToken> read_new_token(std::string_view body);
+// `owner` and `name` (required), `visibility` ("private" or "public"),
+// `description`, `default_branch`, `object_format` ("sha1" or "sha256").
+Read<NewRepo> read_new_repo(std::string_view body);
+
+// A time as RFC 3339 in UTC to the second; nanoseconds past it are dropped.
+std::string rfc3339(int64_t ns);
+// "YYYY-MM-DDTHH:MM:SSZ", a real date and time in years 1970 to 9999, as
+// nanoseconds since the Unix epoch; nothing for any other text.
+std::optional<int64_t> parse_rfc3339(std::string_view text);
+
+// A user as the API shows it; `holds_name` false shows it needs a rename.
+json::value user_json(const directory::User& user, bool holds_name);
+// A token as the API shows it, never its secret.
+json::value token_json(const directory::Token& token);
+// A repository, under its owner's name; with a public URL, its clone URL.
+json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// {"error": {"code", "message"}}.
+json::value error_json(const Problem& problem);
+
+}  // namespace ilmarinen::api

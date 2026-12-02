@@ -15,9 +15,11 @@
 // (`token/<id>`), so the text is shown once, when the token is made, and
 // a token is checked by its id's record, the hash compared in constant time.
 //
-// Scopes say what the token may do beyond what its user may: `repo:read`
-// fetches, `repo:write` pushes and fetches. A token holds at most its user's
-// access; with neither scope it reaches no repository.
+// Scopes say what the token may do of what its user may: `repo:read`
+// fetches, `repo:write` pushes and fetches; `admin` administers the cluster
+// through the REST API, for a user who is an administrator, and reaches no
+// repository by itself. A token holds at most its user's access; with
+// neither repo scope it reaches no repository.
 //
 // Pure: waits on nothing; thread-safe. The secret parts are Dannan's Secret,
 // in locked memory, never text.
@@ -41,6 +43,12 @@ inline constexpr size_t token_text_length = 80;
 
 inline constexpr std::string_view scope_repo_read = "repo:read";
 inline constexpr std::string_view scope_repo_write = "repo:write";
+inline constexpr std::string_view scope_admin = "admin";
+
+// Whether `scope` is one of the three.
+bool known_scope(std::string_view scope) noexcept;
+// Whether the scopes hold `admin`.
+bool grants_admin(const std::vector<std::string>& scopes) noexcept;
 
 // A token's text, read: its id and its secret.
 struct TokenText {

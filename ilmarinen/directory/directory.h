@@ -123,6 +123,9 @@ class Directory {
   // moves it to a new name, on condition that the user is as `read` found
   // it, and releases the old name if the user held it.
   void create_user(const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The user and its first token, in one commit: neither stands without the
+  // other. Throws std::invalid_argument for a token of another user.
+  void create_user(const User& user, const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void user(const UserId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<User>> done) const;
   void rename_user(const Named<User>& read, std::string name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // Replaces the user's record, keeping its id and name, on condition that

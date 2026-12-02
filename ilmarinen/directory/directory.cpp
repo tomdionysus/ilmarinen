@@ -150,6 +150,14 @@ void Directory::create_user(const User& user, Deadline deadline, Executor execut
          deadline, std::move(executor), std::move(done));
 }
 
+void Directory::create_user(const User& user, const Token& token, Deadline deadline, Executor executor, Wrote done) const {
+  if (token.user != user.id) throw std::invalid_argument("create_user: the token is not the user's");
+  commit({RegisterOp::put(owner_name_key(user.name), encode(OwnerName{Owner::of(user.id)}), {}, {}, RegisterExpect::absent()),
+          RegisterOp::put(user_key(user.id), encode(user), {}, {}, RegisterExpect::absent()),
+          RegisterOp::put(token_key(token.id), encode(token), {}, {}, RegisterExpect::absent())},
+         deadline, std::move(executor), std::move(done));
+}
+
 void Directory::user(const UserId& id, Deadline deadline, Executor executor, Read<Named<User>> done) const {
   named<User>(user_key(id), deadline, std::move(executor), std::move(done));
 }

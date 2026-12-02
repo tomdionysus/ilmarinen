@@ -12,6 +12,10 @@
 // after init. A node started before init
 // waits on the directory's change notice, saying why, and finds the count once init has run on
 // another node, with no read on a timer.
+//
+// Init also makes the first user, the administrator (section 5), with one token scoped `admin`
+// whose text it gives back once (Tom, 2026-12-01); run again it finds the administrator and
+// makes no second token; a name held by a user who is not an administrator is refused.
 
 #include <gtest/gtest.h>
 
@@ -23,6 +27,7 @@
 #include <vector>
 
 #include "dagda/test/fixtures/sim_nodes.h"
+#include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/init.h"
@@ -54,10 +59,10 @@ class NodeInitTest : public ::testing::Test {
     return out;
   }
 
-  std::optional<Initialised> init(size_t i, uint32_t count) {
+  std::optional<Initialised> init(size_t i, uint32_t count, std::string admin = "admin") {
     const auto names = directory_on(i);
     if (!names) return std::nullopt;
-    return call<Initialised>(world, [&](auto executor, auto done) { initialise(names, count, deadline, executor, done); });
+    return call<Initialised>(world, [&](auto executor, auto done) { initialise(names, count, Administrator{admin, 5}, deadline, executor, done); });
   }
 
   // Node `i`'s directory, opened once: a space opens once on a node.
@@ -172,11 +177,62 @@ TEST_F(NodeInitTest, ANodeStartedBeforeInitWaitsAndFindsTheCountOnceItRuns) {
   awaiting->stop();
 }
 
-TEST_F(NodeInitTest, AShardCountOfZeroOrPastTheBoundIsRefusedBeforeAnythingStarts) {
+TEST_F(NodeInitTest, AShardCountOfZeroOrPastTheBoundOrABadNameIsRefusedBeforeAnythingStarts) {
   const auto names = directory_on(0);
   ASSERT_TRUE(names);
-  EXPECT_THROW(initialise(names, 0, deadline, world.io.get_executor(), [](Initialised) {}), std::invalid_argument);
-  EXPECT_THROW(initialise(names, directory::shards_max + 1, deadline, world.io.get_executor(), [](Initialised) {}), std::invalid_argument);
+  EXPECT_THROW(initialise(names, 0, {}, deadline, world.io.get_executor(), [](Initialised) {}), std::invalid_argument);
+  EXPECT_THROW(initialise(names, directory::shards_max + 1, {}, deadline, world.io.get_executor(), [](Initialised) {}), std::invalid_argument);
+  EXPECT_THROW(initialise(names, shards, Administrator{"-admin", 0}, deadline, world.io.get_executor(), [](Initialised) {}), std::invalid_argument);
+}
+
+TEST_F(NodeInitTest, InitMakesTheAdministratorWithOneAdminTokenShownOnce) {
+  const auto made = init(0, shards, "root");
+  ASSERT_TRUE(made && made->finished) << (made ? made->why : "never answered");
+  EXPECT_EQ(made->admin, "root");
+  EXPECT_FALSE(made->admin_before);
+  ASSERT_TRUE(made->token);
+  const auto text = made->token->reveal();
+  const auto parsed = auth::parse_token(std::string_view(reinterpret_cast<const char*>(text.data()), text.size()));
+  ASSERT_TRUE(parsed);
+
+  const auto names = directory_on(0);
+  const auto token = call<directory::Found<directory::Token>>(world, [&](auto executor, auto done) { names->token(parsed->id, deadline, executor, done); });
+  ASSERT_TRUE(token && token->finished && token->value);
+  EXPECT_EQ(auth::check_token(*token->value, *parsed, 6), auth::TokenVerdict::good);
+  EXPECT_EQ(token->value->scopes, std::vector<std::string>{"admin"});
+  EXPECT_FALSE(token->value->expires_ns);
+  const auto user = call<directory::Found<directory::Named<directory::User>>>(
+      world, [&](auto executor, auto done) { names->user(token->value->user, deadline, executor, done); });
+  ASSERT_TRUE(user && user->finished && user->value);
+  EXPECT_TRUE(user->value->holds_name);
+  EXPECT_TRUE(user->value->entry.record.admin);
+  EXPECT_EQ(user->value->entry.record.name, "root");
+  EXPECT_EQ(user->value->entry.record.state, directory::UserState::active);
+}
+
+TEST_F(NodeInitTest, InitRunAgainFindsTheAdministratorAndMakesNoSecondToken) {
+  const auto made = init(0, shards);
+  ASSERT_TRUE(made && made->finished && made->token) << (made ? made->why : "never answered");
+  const auto again = init(0, shards);
+  ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
+  EXPECT_TRUE(again->counted_before);
+  EXPECT_TRUE(again->admin_before);
+  EXPECT_FALSE(again->token);
+}
+
+TEST_F(NodeInitTest, ANameHeldByAUserWhoIsNotAnAdministratorIsRefused) {
+  const auto names = directory_on(0);
+  ASSERT_TRUE(names);
+  directory::User user;
+  user.id = directory::UserId::random();
+  user.name = "admin";
+  const auto written = call<directory::Written>(world, [&](auto executor, auto done) { names->create_user(user, deadline, executor, done); });
+  ASSERT_TRUE(written && written->done());
+  const auto made = init(0, shards);
+  ASSERT_TRUE(made);
+  EXPECT_FALSE(made->finished);
+  EXPECT_FALSE(made->token);
+  EXPECT_NE(made->why.find("not an administrator"), std::string::npos) << made->why;
 }
 
 }  // namespace
