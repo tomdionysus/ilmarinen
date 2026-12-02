@@ -30,6 +30,7 @@ add_executable(ilmarinen_tests
   repo_object_reader_test.cpp
   repo_pack_store_test.cpp
   repo_push_command_test.cpp
+  repo_push_test.cpp
   repo_ready_check_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
