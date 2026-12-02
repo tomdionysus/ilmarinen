@@ -33,8 +33,8 @@ struct Opening {
 // A page of `prefix`'s entries as items, each kept only when `item` gives
 // one; an entry not of the kind fails the page.
 template <class T, class Make>
-Listed<T> page_of(dagda::HeadListing<Entry>&& got, const std::string& prefix, Make item) {
-  Listed<T> out;
+Listing<T> page_of(dagda::HeadListing<Entry>&& got, const std::string& prefix, Make item) {
+  Listing<T> out;
   out.at = got.at;
   if (!got.finished) {
     out.why = std::move(got.why);
