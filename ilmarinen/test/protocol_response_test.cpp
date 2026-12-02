@@ -68,6 +68,37 @@ TEST(LsRefs, AnUnbornHeadOnlyWhenAsked) {
   EXPECT_EQ(encode_ls_refs(empty, arguments), encode_data("unborn HEAD symref-target:refs/heads/main\n") + encode_flush());
 }
 
+// upload-pack's v0 and v1 advertisement (gitprotocol-pack, "Reference
+// Discovery"; gitprotocol-capabilities): the first ref's line carries the
+// capabilities after a NUL, HEAD's branch as "symref=HEAD:<branch>"; an
+// annotated tag's line is followed by "<peeled> <name>^{}"; with no refs, or
+// only an unborn HEAD, one "<zero id> capabilities^{}" line; "version 1"
+// first when the client asked for it; "no-done" only over a stateless
+// exchange.
+const std::string v0_caps = "thin-pack side-band-64k ofs-delta shallow deepen-since deepen-not deepen-relative no-progress include-tag multi_ack_detailed";
+
+TEST(V0Advertisement, TheFirstRefCarriesTheCapabilitiesAndTagsArePeeled) {
+  EXPECT_EQ(encode_v0_advertisement(refs(), {git::ObjectFormat::sha1, "ilmarinen/0.1.0", false}),
+            encode_data(a + " HEAD" + std::string(1, '\0') + v0_caps + " symref=HEAD:refs/heads/main object-format=sha1 filter agent=ilmarinen/0.1.0\n") +
+                encode_data(a + " refs/heads/main\n") + encode_data(b + " refs/tags/v1\n") + encode_data(a + " refs/tags/v1^{}\n") + encode_flush());
+}
+
+TEST(V0Advertisement, NoDoneOnlyOverAStatelessExchangeAndVersionOneWhenAsked) {
+  const std::vector<LsRefsEntry> main{{"refs/heads/main", id(a), std::nullopt, std::nullopt}};
+  EXPECT_EQ(encode_v0_advertisement(main, {git::ObjectFormat::sha1, "ilmarinen/0.1.0", true}, true),
+            encode_data("version 1\n") +
+                encode_data(a + " refs/heads/main" + std::string(1, '\0') + v0_caps + " no-done object-format=sha1 filter agent=ilmarinen/0.1.0\n") +
+                encode_flush());
+}
+
+TEST(V0Advertisement, NoRefsOrAnUnbornHeadIsTheCapabilitiesLineAlone) {
+  const std::string zero(40, '0');
+  const std::string line = encode_data(zero + " capabilities^{}" + std::string(1, '\0') + v0_caps + " object-format=sha1 filter agent=ilmarinen/0.1.0\n");
+  EXPECT_EQ(encode_v0_advertisement({}, {git::ObjectFormat::sha1, "ilmarinen/0.1.0", false}), line + encode_flush());
+  const std::vector<LsRefsEntry> unborn{{"HEAD", std::nullopt, "refs/heads/main", std::nullopt}};
+  EXPECT_EQ(encode_v0_advertisement(unborn, {git::ObjectFormat::sha1, "ilmarinen/0.1.0", false}), line + encode_flush());
+}
+
 // fetch's response sections (gitprotocol-v2, "fetch", "Response"):
 // "acknowledgments" with "NAK" or "ACK <id>" lines and "ready"; a flush while
 // negotiating, a delimiter before the pack; "shallow-info" with "shallow"
