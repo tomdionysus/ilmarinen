@@ -88,5 +88,26 @@ TEST(LsRefsTest, OnlyTheRefsUnderAPrefix) {
   EXPECT_EQ(run.lines, (std::vector<std::string>{r.c1.hex() + " refs/tags/light", r.tag.hex() + " refs/tags/v3 peeled:" + r.c3.hex(), "<flush>"}));
 }
 
+// Protocol v0's advertisement from the same view (gitprotocol-pack,
+// "Reference Discovery"): every annotated tag peeled, its "^{}" line after it.
+TEST(LsRefsTest, TheV0AdvertisementPeelsEveryAnnotatedTag) {
+  Repository r;
+  std::string bytes;
+  const auto locator = r.locator();
+  const Meta meta{sha1, "refs/heads/main"};
+  const std::vector<std::pair<std::string, RefSlot>> refs{{"refs/heads/main", at(r.c3)}, {"refs/tags/v3", at(r.tag)}, {"refs/tags/light", at(r.c1)}};
+  protocol::V0Capabilities capabilities;
+  capabilities.agent = "ilmarinen/test";
+  capabilities.stateless = true;
+  LsRefsCommand command(sha1, capabilities, false, meta, refs, locator, r.packs(), [&](std::string_view b) { bytes.append(b); });
+  r.run(command);
+  ASSERT_TRUE(command.finished());
+  const std::vector<protocol::LsRefsEntry> expected{{"HEAD", r.c3, "refs/heads/main", std::nullopt},
+                                                    {"refs/heads/main", r.c3, std::nullopt, std::nullopt},
+                                                    {"refs/tags/light", r.c1, std::nullopt, std::nullopt},
+                                                    {"refs/tags/v3", r.tag, std::nullopt, r.c3}};
+  EXPECT_EQ(bytes, protocol::encode_v0_advertisement(expected, capabilities, false));
+}
+
 }  // namespace
 }  // namespace ilmarinen::repo
