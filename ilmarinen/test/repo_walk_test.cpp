@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
@@ -76,17 +77,20 @@ class Store {
     for (int round = 0; round < 100000; ++round) {
       const auto ids = walk.requests();
       if (ids.empty()) break;
-      for (const auto& id : ids) {
-        ++_lookups[id];
-        auto found = _objects.find(id);
-        if (found == _objects.end()) {
-          walk.supply(id, std::nullopt);
-        } else {
-          Looked looked = found->second;
-          if (looked.type == ObjectType::blob) looked.content.clear();
-          walk.supply(id, std::move(looked));
-        }
-      }
+      for (const auto& id : ids) answer(walk, id);
+    }
+  }
+
+  // Answers one request.
+  void answer(Walk& walk, const ObjectId& id) {
+    ++_lookups[id];
+    auto found = _objects.find(id);
+    if (found == _objects.end()) {
+      walk.supply(id, std::nullopt);
+    } else {
+      Looked looked = found->second;
+      if (looked.type == ObjectType::blob) looked.content.clear();
+      walk.supply(id, std::move(looked));
     }
   }
 
@@ -146,6 +150,24 @@ TEST(WalkTest, AWantWithNoHavesListsEverythingItReachesOnce) {
   EXPECT_EQ(ids_of(walk.listed()), expected);
   EXPECT_EQ(walk.listed().size(), expected.size());
   EXPECT_TRUE(walk.common().empty());
+}
+
+// The count a fetch's "Enumerating objects" line shows (repo/progress.h)
+// grows while the walk is under way, as git's does during rev-list's
+// traversal, so a long walk sends progress before its list is complete.
+TEST(WalkTest, TheCountOfObjectsFoundGrowsBeforeTheWalkFinishes) {
+  Line line;
+  Walk walk(ObjectFormat::sha1, {line.c3}, {});
+  uint64_t before_finish = 0;
+  for (int round = 0; round < 1000; ++round) {
+    const auto ids = walk.requests();
+    if (ids.empty()) break;
+    for (const auto& id : ids) line.store.answer(walk, id);
+    if (!walk.finished()) before_finish = std::max(before_finish, walk.found());
+  }
+  ASSERT_TRUE(walk.finished());
+  EXPECT_GE(before_finish, 3u) << "the three commits are counted before the trees are walked";
+  EXPECT_EQ(walk.found(), walk.listed().size());
 }
 
 TEST(WalkTest, CommitsComeFirstNewestFirstWithTheirTypes) {

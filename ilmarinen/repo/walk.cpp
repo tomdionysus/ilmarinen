@@ -761,6 +761,13 @@ bool Walk::finished() const noexcept { return _state->phase == State::Phase::don
 
 const std::vector<Listed>& Walk::listed() const noexcept { return _state->listed; }
 
+uint64_t Walk::found() const noexcept {
+  const State& s = *_state;
+  if (s.phase == State::Phase::done) return s.listed.size();
+  const size_t commits = s.phase <= State::Phase::commits ? s.popped.size() : s.commits_out.size();
+  return commits + s.tags_out.size() + s.objects_out.size();
+}
+
 const std::vector<git::ObjectId>& Walk::common() const noexcept { return _state->common; }
 
 const std::vector<git::ObjectId>& Walk::shallow() const noexcept { return _state->shallow_out; }
