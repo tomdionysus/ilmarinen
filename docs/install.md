@@ -144,6 +144,27 @@ frontend site_https
 `https.trusted_proxies` then names `127.0.0.1/32`. A client with no SNI goes
 to the existing frontend, as before.
 
+Where each site of the cluster has its own HAProxy, each falls back to the
+others' nodes when its own is not ready. The local node is checked on its
+own address, which is no trusted proxy, so the check carries no PROXY
+header; the other sites' nodes are reached directly on their HTTPS port, as
+plain clients, never through their HAProxy, so nothing loops:
+
+```
+backend ilmarinen
+    mode tcp
+    option httpchk GET /health
+    http-check expect status 200
+    option allbackups
+    default-server check check-ssl verify none check-sni git.example.org inter 5s fall 2 rise 2
+    server local 127.0.0.1:8443 send-proxy-v2 addr <this node's address> port 8443
+    server site-b <site b's address>:8443 backup
+    server site-c <site c's address>:8443 backup
+```
+
+A client served by another site's node appears in that node's log with the
+forwarding site's address.
+
 ## Operating
 
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
