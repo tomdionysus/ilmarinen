@@ -1,0 +1,118 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// A Git LFS object stored in Dagda (design, sections 4.7 and 6.5): the store
+// driver's half of an upload. The client names the object's SHA-256 and
+// length; its bytes are fed in the order they arrive, spooled to this node's
+// disk while their hash is computed, and stored only when both match: the
+// spool written as pieces through the pack store, at `persisted` as a pack's
+// are, then named by one AddLfsObject commit, which claims them. Anything
+// else is refused and nothing is written. An object of length zero has no
+// pieces and no spool.
+//
+// Reading needs nothing of its own: Repositories::lfs finds the slot,
+// `served_bytes` chooses its candidate, and PackStore::read reads its bytes.
+//
+// Contract. Each call takes the caller's executor and completes there, once,
+// never inline. `feed` is called again only once the last feed completed,
+// and `finish` once, after the last; a feed past the object's length is
+// refused, and so is the finish after it. `finish` takes a deadline and is
+// failed when it passes (the commit may yet land). The spool file is removed
+// when the upload ends or is dropped.
+//
+// Waits: the spool's writes on `blocking`, then as PackStore::write_pieces
+// and Repositories::commit do. One call at a time, as above; kept alive by
+// each call it starts.
+
+#include <boost/asio/any_io_executor.hpp>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "dannan/identity/crypto.h"
+#include "dannan/sched/work.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/repositories.h"
+
+namespace ilmarinen::repo {
+
+// What an upload came to.
+struct LfsStored {
+  enum class Result : uint8_t {
+    stored,   // committed in this node's head
+    refused,  // its length or hash is not what the client named: nothing written
+    failed    // it could not happen, or past the deadline
+  };
+  Result result = Result::failed;
+  std::optional<Committed> committed;
+  std::string why;
+};
+
+class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
+ public:
+  static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::single_owner;
+
+  using Fed = std::function<void(std::optional<std::string> refused)>;
+  using Finished = std::function<void(LfsStored)>;
+
+  // An upload of the object `oid`, `size` bytes, to `repo`, spooled under
+  // `spool`. `blocking`'s threads may block.
+  static std::shared_ptr<LfsUpload> start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs,
+                                          boost::asio::any_io_executor blocking, const RepoId& repo, const LfsOid& oid, uint64_t size,
+                                          std::filesystem::path spool);
+
+  // The next `bytes`; `done` is given the reason when they are refused.
+  void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done);
+  // Checks, writes and commits the object.
+  void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done);
+
+  LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
+            const LfsOid& oid, uint64_t size, std::filesystem::path spool);
+  ~LfsUpload();
+  LfsUpload(const LfsUpload&) = delete;
+  LfsUpload& operator=(const LfsUpload&) = delete;
+
+ private:
+  using Clock = std::chrono::steady_clock;
+
+  void end(LfsStored out);
+  void commit(LfsValue bytes);
+  std::optional<std::chrono::milliseconds> left() const;
+
+  const std::shared_ptr<const Repositories> _repositories;
+  const std::shared_ptr<PackStore> _packs;
+  const boost::asio::any_io_executor _blocking;
+  const RepoId _repo;
+  const LfsOid _oid;
+  const uint64_t _size;
+  const std::filesystem::path _spool_path;
+
+  // Touched on `blocking` by one feed or the finish at a time.
+  std::ofstream _spool_out;
+  dannan::identity::Sha256Hasher _hasher;
+  uint64_t _spooled = 0;
+  std::optional<std::string> _refused;
+
+  // The finish's, on its executor.
+  boost::asio::any_io_executor _executor;
+  Clock::time_point _deadline{};
+  Finished _done;
+};
+
+// The candidate an object is served from: the first, in the cluster's order,
+// whose pieces are what its length takes; none if no candidate's are.
+std::optional<LfsValue> served_bytes(const LfsSlot& slot);
+
+}  // namespace ilmarinen::repo

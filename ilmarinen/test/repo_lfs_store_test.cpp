@@ -1,0 +1,187 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// A Git LFS object stored in Dagda (design, sections 4.7 and 6.5) on three
+// simulated nodes. An upload fed to one node in pieces is spooled while its
+// SHA-256 is computed, its bytes written as pieces, and named by an
+// AddLfsObject commit; another node then finds it and reads the same bytes.
+// An upload whose hash or length differs from what the client named is
+// refused and nothing is written; bytes past the length are refused at the
+// feed. An object of length zero has no pieces. An upload to a repository
+// that does not exist fails. The spool is left empty every time.
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <string>
+#include <vector>
+
+#include "dagda/test/fixtures/sim_nodes.h"
+#include "dannan/identity/crypto.h"
+#include "ilmarinen/repo/lfs_store.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using testing::call;
+
+const auto sha1 = git::ObjectFormat::sha1;
+
+RepoId a_repo() {
+  RepoId repo;
+  repo.bytes.fill(1);
+  return repo;
+}
+
+std::vector<uint8_t> content_of(size_t length) {
+  std::vector<uint8_t> out(length);
+  for (size_t i = 0; i < length; ++i) out[i] = static_cast<uint8_t>((i * 131 + 7) & 0xff);
+  return out;
+}
+
+LfsOid oid_of(const std::vector<uint8_t>& bytes) { return dannan::identity::sha256(bytes).bytes; }
+
+class LfsStoreTest : public testing::SimRepositories {
+ protected:
+  void SetUp() override {
+    ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done());
+    for (size_t i = 1; i < nodes.size(); ++i) converge(i, a_repo());
+  }
+
+  std::shared_ptr<LfsUpload> started(size_t i, const RepoId& repo, const LfsOid& oid, uint64_t size) {
+    return LfsUpload::start(repositories.at(i), packs.at(i), blocking.get_executor(), repo, oid, size, spool);
+  }
+
+  // Feeds `bytes` in pieces of `piece`; the first feed refused stops it,
+  // and its reason is kept.
+  std::optional<std::string> feed(LfsUpload& upload, const std::vector<uint8_t>& bytes, size_t piece = 333) {
+    for (size_t at = 0; at < bytes.size(); at += piece) {
+      std::vector<uint8_t> part(bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                                bytes.begin() + static_cast<std::ptrdiff_t>(std::min(bytes.size(), at + piece)));
+      const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { upload.feed(std::move(part), executor, done); });
+      if (!fed) return std::string("never answered");
+      if (*fed) return *fed;
+    }
+    return std::nullopt;
+  }
+
+  std::optional<LfsStored> finish(LfsUpload& upload) {
+    return call<LfsStored>(world, [&](auto executor, auto done) { upload.finish(deadline, executor, done); });
+  }
+
+  std::optional<LfsStored> upload(size_t i, const LfsOid& oid, uint64_t size, const std::vector<uint8_t>& bytes, const RepoId& repo = a_repo()) {
+    auto uploading = started(i, repo, oid, size);
+    if (const auto refused = feed(*uploading, bytes)) {
+      ADD_FAILURE() << "feed: " << *refused;
+      return std::nullopt;
+    }
+    return finish(*uploading);
+  }
+
+  // Where node `i` finds the object once it has caught up: none if it never
+  // does.
+  std::optional<LfsValue> found(size_t i, const LfsOid& oid) {
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      converge(i, a_repo());
+      const auto got =
+          call<Found<LfsSlot>>(world, [&](auto executor, auto done) { repositories.at(i)->lfs(a_repo(), oid, std::nullopt, deadline, executor, done); });
+      if (got && got->finished && got->value) return served_bytes(*got->value);
+      dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+    }
+    return std::nullopt;
+  }
+
+  std::vector<uint8_t> read(size_t i, const LfsValue& where) {
+    if (where.length == 0) return {};
+    const auto got = call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(where, 0, where.length, deadline, executor, done); });
+    if (!got || !got->finished) {
+      ADD_FAILURE() << "read: " << (got ? got->why : "never answered");
+      return {};
+    }
+    return got->bytes;
+  }
+};
+
+TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
+  const auto bytes = content_of(2500);  // three pieces of 1000
+  const auto uploaded = upload(1, oid_of(bytes), bytes.size(), bytes);
+  ASSERT_TRUE(uploaded);
+  ASSERT_EQ(uploaded->result, LfsStored::Result::stored) << uploaded->why;
+  ASSERT_TRUE(uploaded->committed && uploaded->committed->done());
+  const auto where = found(2, oid_of(bytes));
+  ASSERT_TRUE(where) << "node 2 never found the object";
+  EXPECT_EQ(where->length, bytes.size());
+  EXPECT_EQ(where->pieces.size(), 3u);
+  EXPECT_EQ(read(2, *where), bytes);
+  EXPECT_TRUE(std::filesystem::is_empty(spool));
+}
+
+TEST_F(LfsStoreTest, AHashOrLengthThatDiffersIsRefusedWithNothingWritten) {
+  const auto bytes = content_of(1200);
+  auto wrong = oid_of(bytes);
+  wrong[0] ^= 1;
+  const auto other = upload(0, wrong, bytes.size(), bytes);
+  ASSERT_TRUE(other);
+  EXPECT_EQ(other->result, LfsStored::Result::refused);
+  EXPECT_FALSE(other->committed);
+  EXPECT_FALSE(found(0, wrong));
+  // Short of its length.
+  const auto shorter = upload(0, oid_of(bytes), bytes.size() + 1, bytes);
+  ASSERT_TRUE(shorter);
+  EXPECT_EQ(shorter->result, LfsStored::Result::refused);
+  EXPECT_FALSE(found(0, oid_of(bytes)));
+  // Past its length: the feed refuses, and so does the finish.
+  auto longer = started(0, a_repo(), oid_of(bytes), bytes.size() - 1);
+  EXPECT_TRUE(feed(*longer, bytes));
+  const auto ended = finish(*longer);
+  ASSERT_TRUE(ended);
+  EXPECT_EQ(ended->result, LfsStored::Result::refused);
+  EXPECT_FALSE(found(0, oid_of(bytes)));
+  longer.reset();
+  EXPECT_TRUE(std::filesystem::is_empty(spool));
+}
+
+TEST_F(LfsStoreTest, AnObjectOfLengthZeroHasNoPieces) {
+  const std::vector<uint8_t> none;
+  const auto uploaded = upload(0, oid_of(none), 0, none);
+  ASSERT_TRUE(uploaded);
+  ASSERT_EQ(uploaded->result, LfsStored::Result::stored) << uploaded->why;
+  const auto where = found(1, oid_of(none));
+  ASSERT_TRUE(where);
+  EXPECT_EQ(where->length, 0u);
+  EXPECT_TRUE(where->pieces.empty());
+  EXPECT_TRUE(whole(*where));
+}
+
+TEST_F(LfsStoreTest, AnUploadToNoSuchRepositoryFails) {
+  RepoId nowhere;
+  nowhere.bytes.fill(9);
+  const auto bytes = content_of(10);
+  const auto uploaded = upload(0, oid_of(bytes), bytes.size(), bytes, nowhere);
+  ASSERT_TRUE(uploaded);
+  EXPECT_EQ(uploaded->result, LfsStored::Result::failed);
+  EXPECT_FALSE(uploaded->why.empty());
+  EXPECT_TRUE(std::filesystem::is_empty(spool));
+}
+
+TEST_F(LfsStoreTest, TheFirstWholeCandidateServes) {
+  LfsSlot slot;
+  LfsValue broken{2500, 1000, {}};
+  LfsValue good{10, 1000, {}};
+  good.pieces.resize(1);
+  slot.candidates.push_back({broken, {{}, 1}, 0});
+  slot.candidates.push_back({good, {{}, 2}, 0});
+  const auto chosen = served_bytes(slot);
+  ASSERT_TRUE(chosen);
+  EXPECT_EQ(chosen->length, 10u);
+  slot.candidates.pop_back();
+  EXPECT_FALSE(served_bytes(slot));
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo

@@ -34,6 +34,7 @@ add_library(ilmarinen STATIC
   http/body.cpp
   http/git_service.cpp
   http/outbox.cpp
+  lfs/batch.cpp
   node/await_shards.cpp
   node/init.cpp
   node/settings.cpp
@@ -46,6 +47,7 @@ add_library(ilmarinen STATIC
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
   repo/locator.cpp
+  repo/lfs_store.cpp
   repo/ls_refs.cpp
   repo/object_reader.cpp
   repo/pack_sender.cpp

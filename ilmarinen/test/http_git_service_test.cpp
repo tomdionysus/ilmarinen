@@ -26,7 +26,16 @@
 //   not push 403, a token of read scope too; a token that does not check is
 //   401;
 // - smart HTTP only (no service is 403); the wrong content type is 415;
-// - until the shard spaces are open, 503 with Retry-After.
+// - until the shard spaces are open, 503 with Retry-After;
+// - Git LFS (design 6.5; git-lfs's docs/api): a batch names, per object, its
+//   upload or download action at the repository's info/lfs/objects, with the
+//   batch's Authorization; an upload PUT is stored once its SHA-256 and
+//   length are what it was named with (422 otherwise, and nothing held), is
+//   then held to a second batch and to verify, and is downloaded whole; LFS
+//   is admitted as git is (download read, upload and verify write); an
+//   object past the bound is 413, in the batch and at the PUT; the wrong
+//   content type is 415, a body that is no batch 422; the locks API is not
+//   served.
 
 #include <gtest/gtest.h>
 
@@ -43,6 +52,8 @@
 #include "dannan/encoding/base.h"
 #include "dannan/encoding/zlib.h"
 #include "dannan/http/server.h"
+#include "dannan/identity/crypto.h"
+#include "dannan/json/json.h"
 #include "dannan/listen/listener.h"
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/sim/world.h"
@@ -209,6 +220,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.lookup = deadline;
     options.fetch = std::chrono::milliseconds(60000);
     options.push = std::chrono::milliseconds(60000);
+    options.lfs_max_object_bytes = lfs_max;
     git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options,
                            dannan::status::ScopedLogger(dannan::status::null_sink(), "http"), &wall);
     if (open) git->serve_repositories(repositories.at(0));
@@ -287,6 +299,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   directory::User alice, bob, carol;
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
+  uint64_t lfs_max = uint64_t{2} << 30;
   std::shared_ptr<GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
@@ -447,6 +460,166 @@ TEST_F(HttpGitServiceTest, UntilTheShardSpacesAreOpenEveryGitRouteIs503) {
   EXPECT_EQ(answer.status, 503u);
   EXPECT_EQ(answer.header("Retry-After"), "1");
   EXPECT_EQ(post("public", "git-upload-pack", ls_refs_request(), {v2}).status, 503u);
+}
+
+// --- Git LFS ----------------------------------------------------------------------------------------
+
+const std::pair<std::string, std::string> lfs_type{"Content-Type", "application/vnd.git-lfs+json"};
+
+std::string lfs_content(size_t length) {
+  std::string out(length, '\0');
+  for (size_t i = 0; i < length; ++i) out[i] = static_cast<char>((i * 37 + 11) & 0xff);
+  return out;
+}
+
+std::string lfs_oid(const std::string& content) {
+  return dannan::encoding::hex(dannan::identity::sha256(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size())).bytes);
+}
+
+class HttpLfsTest : public HttpGitServiceTest {
+ protected:
+  Answer batch(const std::string& repo, const std::string& operation, const std::string& oid, uint64_t size,
+               std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.push_back(lfs_type);
+    fields.emplace_back("Accept", "application/vnd.git-lfs+json");
+    return exchange(bhttp::verb::post, "/alice/" + repo + ".git/info/lfs/objects/batch", std::move(fields),
+                    R"({"operation":")" + operation + R"(","transfers":["basic"],"objects":[{"oid":")" + oid + R"(","size":)" + std::to_string(size) + "}]}");
+  }
+
+  // The batch answer's one object, parsed.
+  static dannan::json::object object_in(const Answer& answer) {
+    std::string why;
+    const auto value = dannan::json::parse(answer.body, &why);
+    if (!value || !value->is_object()) {
+      ADD_FAILURE() << "not JSON: " << why << ": " << answer.body;
+      return {};
+    }
+    const auto& objects = value->as_object().at("objects").as_array();
+    if (objects.size() != 1) {
+      ADD_FAILURE() << answer.body;
+      return {};
+    }
+    return objects[0].as_object();
+  }
+
+  static std::string text(const dannan::json::value& value) { return std::string(value.as_string().data(), value.as_string().size()); }
+
+  Answer put(const std::string& repo, const std::string& oid, std::string content, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.emplace_back("Content-Type", "application/octet-stream");
+    return exchange(bhttp::verb::put, "/alice/" + repo + ".git/info/lfs/objects/" + oid, std::move(fields), std::move(content));
+  }
+
+  Answer get(const std::string& repo, const std::string& oid, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    return exchange(bhttp::verb::get, "/alice/" + repo + ".git/info/lfs/objects/" + oid, std::move(fields));
+  }
+
+  Answer verify(const std::string& repo, const std::string& oid, uint64_t size, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.push_back(lfs_type);
+    return exchange(bhttp::verb::post, "/alice/" + repo + ".git/info/lfs/objects/verify", std::move(fields),
+                    R"({"oid":")" + oid + R"(","size":)" + std::to_string(size) + "}");
+  }
+};
+
+TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
+  serve();
+  const auto content = lfs_content(5000);  // five pieces of the fixture's 1000
+  const auto oid = lfs_oid(content);
+  const auto asked = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(asked.status, 200u) << asked.body;
+  EXPECT_EQ(asked.header("Content-Type"), "application/vnd.git-lfs+json");
+  auto object = object_in(asked);
+  ASSERT_TRUE(object.contains("actions")) << asked.body;
+  const auto& upload = object.at("actions").as_object().at("upload").as_object();
+  EXPECT_EQ(text(upload.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
+  EXPECT_EQ(text(upload.at("header").as_object().at("Authorization")), alice_token);
+  EXPECT_EQ(text(object.at("actions").as_object().at("verify").as_object().at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/verify");
+
+  const auto uploaded = put("public", oid, content, {{"Authorization", alice_token}});
+  ASSERT_EQ(uploaded.status, 200u) << uploaded.body;
+  EXPECT_EQ(verify("public", oid, content.size(), {{"Authorization", alice_token}}).status, 200u);
+  EXPECT_EQ(verify("public", oid, content.size() + 1, {{"Authorization", alice_token}}).status, 404u);
+
+  // Held: a second upload batch has no action.
+  const auto again = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(again.status, 200u) << again.body;
+  EXPECT_FALSE(object_in(again).contains("actions")) << again.body;
+
+  // A public repository's objects download anonymously, without a header.
+  const auto download = batch("public", "download", oid, content.size());
+  ASSERT_EQ(download.status, 200u) << download.body;
+  object = object_in(download);
+  const auto& action = object.at("actions").as_object().at("download").as_object();
+  EXPECT_EQ(text(action.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
+  EXPECT_FALSE(action.contains("header"));
+  const auto got = get("public", oid);
+  ASSERT_EQ(got.status, 200u) << got.body;
+  EXPECT_EQ(got.header("Content-Type"), "application/octet-stream");
+  EXPECT_EQ(got.body, content);
+}
+
+TEST_F(HttpLfsTest, AnUploadThatIsNotItsOidIsRefusedAndNotHeld) {
+  serve();
+  const auto content = lfs_content(1500);
+  const auto oid = lfs_oid(content);
+  auto other = content;
+  other[700] ^= 1;
+  EXPECT_EQ(put("public", oid, other, {{"Authorization", alice_token}}).status, 422u);
+  EXPECT_EQ(get("public", oid).status, 404u);
+  EXPECT_EQ(verify("public", oid, content.size(), {{"Authorization", alice_token}}).status, 404u);
+  const auto download = batch("public", "download", oid, content.size());
+  ASSERT_EQ(download.status, 200u) << download.body;
+  const auto object = object_in(download);
+  ASSERT_TRUE(object.contains("error")) << download.body;
+  EXPECT_EQ(object.at("error").as_object().at("code").as_int64(), 404);
+  // An object of length zero is stored and downloaded empty.
+  const auto none = lfs_oid("");
+  EXPECT_EQ(put("public", none, "", {{"Authorization", alice_token}}).status, 200u);
+  const auto empty = get("public", none);
+  EXPECT_EQ(empty.status, 200u);
+  EXPECT_TRUE(empty.body.empty());
+}
+
+TEST_F(HttpLfsTest, LfsIsAdmittedAsGitIs) {
+  serve();
+  const auto content = lfs_content(10);
+  const auto oid = lfs_oid(content);
+  ASSERT_EQ(put("secret", oid, content, {{"Authorization", alice_token}}).status, 200u);
+  // Anonymous: asked for credentials to upload anywhere, and to read a private repository.
+  EXPECT_EQ(batch("public", "upload", oid, 10).status, 401u);
+  EXPECT_EQ(batch("secret", "download", oid, 10).status, 401u);
+  EXPECT_EQ(get("secret", oid).status, 401u);
+  EXPECT_EQ(put("public", oid, content).status, 401u);
+  // A signed-in user without access is told not found; one with read may not write.
+  EXPECT_EQ(batch("secret", "download", oid, 10, {{"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(get("secret", oid, {{"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(batch("secret", "upload", oid, 10, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(put("secret", oid, content, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(verify("secret", oid, 10, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(put("public", oid, content, {{"Authorization", alice_read_token}}).status, 403u);
+  // bob reads it.
+  const auto got = get("secret", oid, {{"Authorization", bob_token}});
+  EXPECT_EQ(got.status, 200u);
+  EXPECT_EQ(got.body, content);
+  // An object is its repository's: the same oid is not in another.
+  EXPECT_EQ(get("public", oid).status, 404u);
+}
+
+TEST_F(HttpLfsTest, BoundsContentTypesAndTheLocksApi) {
+  lfs_max = 100;
+  serve();
+  const auto content = lfs_content(101);
+  const auto oid = lfs_oid(content);
+  const auto past = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(past.status, 200u) << past.body;
+  EXPECT_EQ(object_in(past).at("error").as_object().at("code").as_int64(), 413);
+  EXPECT_EQ(put("public", oid, content, {{"Authorization", alice_token}}).status, 413u);
+  EXPECT_EQ(get("public", oid).status, 404u);
+  EXPECT_EQ(put("public", "not-an-oid", "x", {{"Authorization", alice_token}}).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {{"Content-Type", "text/plain"}}, "{}").status, 415u);
+  const auto malformed = exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {lfs_type}, R"({"operation":"delete","objects":[]})");
+  EXPECT_EQ(malformed.status, 422u);
+  EXPECT_EQ(malformed.header("Content-Type"), "application/vnd.git-lfs+json");
+  EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/locks/verify", {lfs_type, {"Authorization", alice_token}}, "{}").status, 404u);
 }
 
 }  // namespace

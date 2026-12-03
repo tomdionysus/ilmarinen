@@ -171,6 +171,11 @@ void Repositories::multi_pack_index(const RepoId& repo, std::optional<dagda::hea
   slot<MidxSlot>(repo, midx_key(repo), at, deadline, std::move(executor), std::move(done));
 }
 
+void Repositories::lfs(const RepoId& repo, const LfsOid& oid, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
+                       boost::asio::any_io_executor executor, Read<LfsSlot> done) const {
+  slot<LfsSlot>(repo, lfs_key(repo, oid), at, deadline, std::move(executor), std::move(done));
+}
+
 void Repositories::refs(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
                         std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::pair<std::string, RefSlot>> done) const {
   if (limit == 0) throw std::invalid_argument("repositories: a page of no refs");
