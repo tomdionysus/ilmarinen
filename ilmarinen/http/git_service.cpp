@@ -454,6 +454,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       }
       if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
       if (pushed.committed && !pushed.committed->done()) self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
+      // Speculative work, never waited for (law 2): the indexes catch up
+      // after the client has its answer.
+      if (pushed.committed && pushed.committed->done() && self->service->_maintenance)
+        self->service->_maintenance->after_push(self->repositories, self->target.id);
       respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
     });
   }
@@ -635,21 +639,23 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
 std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                              boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
-                                             dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall) {
+                                             dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall,
+                                             std::shared_ptr<repo::Maintenance> maintenance) {
   return std::make_shared<GitService>(std::move(directory), std::move(packs), std::move(executor), std::move(blocking), std::move(options), std::move(log),
-                                      wall);
+                                      wall, std::move(maintenance));
 }
 
 GitService::GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
                        boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log,
-                       const dannan::contract::WallClock* wall)
+                       const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance)
     : _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
       _blocking(std::move(blocking)),
       _options(std::move(options)),
       _log(std::move(log)),
-      _wall(wall) {}
+      _wall(wall),
+      _maintenance(std::move(maintenance)) {}
 
 void GitService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories) {
   dannan::contract::Lock lock(_mutex);
