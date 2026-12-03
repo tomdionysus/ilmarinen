@@ -111,6 +111,15 @@ proved on the cluster: it stopped on this.
 **Waiting on Dagda:** 0.6.0 (caught-up) for this branch to merge and for
 the package; then the nodes move from the `/opt` build to the package.
 
+**Tom's order (2026-12-03, through the Lir session):** the stack's single
+focus is an operational Ilmarinen on the first cluster; scheduler priority
+Dagda, Ilmarinen, Manannan. Dagda 0.6.0 puts first what Ilmarinen needs
+(owed copies, the copy count, caught-up) and also takes the lease-bound
+secret; Manannan 0.5.0 (the name and certificates) ships straight after
+it. Build against Dagda's branch the moment it has owed copies and prove
+the minority and split cases there. The OpenAPI test does not block
+calling the cluster operational.
+
 **Waiting on Dannan 0.14.0** (mid-December, Tom's yes to Dannan): the
 OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
 documented route table. Then add the test holding `openapi.json` to the
