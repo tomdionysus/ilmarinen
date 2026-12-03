@@ -2,6 +2,29 @@
 
 The record, newest first.
 
+## 2026-12-03: the fetch streamed, the stopgaps removed (on `feature/repo-store`)
+
+Lir for Tom: "Remove the keepalive and fix the real problem. We're not
+writing a toy", and strip the node cap on piece loads.
+
+- The node cap on pieces loading and its 120 s per-piece bound removed
+  (23fc001); the fetch keepalive removed (e64680a). Tests removed with
+  them: PiecesAreLoadedAFewAtATimeHoweverManyReadsAsk,
+  NoPiecesLoadingAtOnceIsRefused,
+  APackfileOpensBeforeTheWalkAndAQuietOneIsKeptAlive,
+  AQuietWalkOnSideBandIsKeptAliveAfterTheNak.
+- PackWriter copies a stored entry's stream in parts (6af3b6b).
+- The design's streamed fetch, progress lines and reachability index
+  (0311dcd, design 4.5).
+- FetchPack streams in stored order (a6a8893): header at once, entries
+  oldest pack first by offset, spans within a piece, two in flight; a delta
+  whose base comes later is read again after it; the header prepass gone.
+  New tests: the header before any read, stored-order spans within pieces
+  answered out of order, a delta stored before its base.
+- Dannan sent the reproduction of control traffic starved by reassembly;
+  its fix ships in 0.14.0.
+- Gate at a6a8893 (corvus-venus): release 455 passed, check passed.
+
 ## 2026-12-02: the first cluster, and no special nodes (on `feature/repo-store`)
 
 Plan item 12, steps 1 to 3 (details of the nodes in `CLAUDE.local.md`).
