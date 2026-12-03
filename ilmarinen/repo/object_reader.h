@@ -23,7 +23,10 @@
 // with `supply()`, as the walk and the fetch pack are. Several objects are read
 // at once, at most `in_flight`; one range asked by two of them is asked once,
 // and an entry read lately is kept, within `cache_bytes`, for the next chain
-// through it.
+// through it. The store reads a whole piece for any range in it, so the
+// ranges outstanding touch at most `pieces_in_flight` distinct pieces: a
+// range waits until its pieces are already being read or there is room
+// (discipline 5). A range wider than the bound goes alone.
 // One thread at a time; waits on nothing.
 
 #include <cstddef>
@@ -72,6 +75,10 @@ class PackLayouts {
   // not given, and StoredPackError for an offset that is no entry's.
   Entry at(const git::PackName& pack, uint64_t offset);
 
+  // The size of `pack`'s pieces, as its index records them. Throws
+  // std::invalid_argument for a pack not given.
+  uint64_t piece_bytes(const git::PackName& pack) const;
+
  private:
   struct Layout {
     const git::PackIndex* index;
@@ -86,6 +93,8 @@ struct ReaderLimits {
   uint32_t max_delta_depth = 50;
   // Objects read at once.
   size_t in_flight = 64;
+  // Distinct stored pieces the outstanding ranges touch (at least one).
+  size_t pieces_in_flight = 2;
   // Entries kept once read, most recent first, for the chains that share
   // them: at most this many bytes (discipline 5).
   size_t cache_bytes = size_t{32} << 20;

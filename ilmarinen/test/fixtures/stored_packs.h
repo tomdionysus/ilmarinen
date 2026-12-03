@@ -14,6 +14,7 @@
 //   older: b0, a whole blob of 3000 bytes, and d1, an ofs-delta on it;
 //   newer: d2, a ref-delta on d1 (in the older pack), and t, a whole tree.
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -107,5 +108,42 @@ struct StoredPacks {
     }
   }
 };
+
+// One pack of `entries` written by `write`, indexed as cut into pieces of
+// `piece_bytes`, as a pushed pack is stored.
+struct OnePack {
+  static constexpr git::ObjectFormat sha1 = git::ObjectFormat::sha1;
+
+  git::PackName name;
+  std::vector<uint8_t> bytes;
+  std::optional<git::PackIndex> index;
+
+  OnePack(uint8_t n, uint32_t entries, uint64_t piece_bytes, const std::function<void(git::PackWriter&)>& write) : name(pack_name(n)) {
+    git::PackWriter writer(sha1, entries, [&](std::span<const uint8_t> b) { bytes.insert(bytes.end(), b.begin(), b.end()); });
+    write(writer);
+    writer.finish();
+    git::PackScanner scanner(sha1, {});
+    std::vector<git::PackEntry> scanned;
+    scanner.feed(bytes, scanned);
+    const auto resolved = git::resolve_deltas(sha1, scanned, git::memory_reader(bytes, sha1, 1 << 20), {}, {});
+    std::vector<git::PackName> pieces((bytes.size() + piece_bytes - 1) / piece_bytes);
+    for (size_t i = 0; i < pieces.size(); ++i) pieces[i] = pack_name(static_cast<uint8_t>(100 + i));
+    index = git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{bytes.size(), piece_bytes, pieces}));
+  }
+  Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
+  std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
+};
+
+// `count` blobs of `size` bytes each that deflate poorly, so each entry is
+// about `size` bytes stored.
+inline std::vector<std::string> varied_blobs(int count, int size) {
+  std::vector<std::string> out;
+  for (int i = 0; i < count; ++i) {
+    std::string text;
+    for (int j = 0; j < size; ++j) text.push_back(static_cast<char>((i * 7919 + j * j * 31 + j) % 251));
+    out.push_back(text);
+  }
+  return out;
+}
 
 }  // namespace ilmarinen::repo::testing

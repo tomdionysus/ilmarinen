@@ -200,37 +200,11 @@ TEST(FetchPackTest, ThePacksHeaderGoesOutBeforeAnythingIsRead) {
   EXPECT_EQ(pack.written(), 0u);
 }
 
-// A pack of `entries` written by `write`, indexed at `piece_bytes`, as a
-// pushed pack is stored.
-struct OnePack {
-  git::PackName name;
-  std::vector<uint8_t> bytes;
-  std::optional<PackIndex> index;
-
-  OnePack(uint8_t n, uint32_t entries, uint64_t piece_bytes, const std::function<void(git::PackWriter&)>& write) : name(testing::pack_name(n)) {
-    git::PackWriter writer(sha1, entries, [&](std::span<const uint8_t> b) { bytes.insert(bytes.end(), b.begin(), b.end()); });
-    write(writer);
-    writer.finish();
-    git::PackScanner scanner(sha1, {});
-    std::vector<git::PackEntry> scanned;
-    scanner.feed(bytes, scanned);
-    const auto resolved = git::resolve_deltas(sha1, scanned, git::memory_reader(bytes, sha1, 1 << 20), {}, {});
-    std::vector<PackName> pieces((bytes.size() + piece_bytes - 1) / piece_bytes);
-    for (size_t i = 0; i < pieces.size(); ++i) pieces[i] = testing::pack_name(static_cast<uint8_t>(100 + i));
-    index = PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{bytes.size(), piece_bytes, pieces}));
-  }
-  Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
-  std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
-};
+using testing::OnePack;
 
 TEST(FetchPackTest, EntriesAreReadInStoredOrderInSpansThatNeverCrossAPiece) {
-  // Twelve blobs of 400 incompressible-ish bytes, in pieces of 1000 bytes.
-  std::vector<std::string> contents;
-  for (int i = 0; i < 12; ++i) {
-    std::string text;
-    for (int j = 0; j < 400; ++j) text.push_back(static_cast<char>((i * 7919 + j * j * 31 + j) % 251));
-    contents.push_back(text);
-  }
+  // Twelve blobs of 400 bytes that deflate poorly, in pieces of 1000 bytes.
+  const auto contents = testing::varied_blobs(12, 400);
   const OnePack stored(9, 12, 1000, [&](git::PackWriter& w) {
     for (const auto& text : contents) w.add_object(ObjectType::blob, as_bytes(text));
   });
