@@ -19,7 +19,9 @@
 //
 // Framed on side-band 1 in packets of at most 65515 bytes, then a flush, as
 // both protocols send it with side-band-64k; or raw, as v0 sends it without,
-// with nothing after. Sans-IO as what it uses: the caller answers
+// with nothing after. Progress, when given, goes on band 2 between the
+// pack's packets: the count as entries are written, the "Total" line before
+// the flush. Sans-IO as what it uses: the caller answers
 // `requests()` with `supply()`. One thread at a time; waits on nothing.
 
 #include <cstdint>
@@ -34,6 +36,7 @@
 #include "ilmarinen/repo/fetch_pack.h"
 #include "ilmarinen/repo/locator.h"
 #include "ilmarinen/repo/object_reader.h"
+#include "ilmarinen/repo/progress.h"
 #include "ilmarinen/repo/walk.h"
 
 namespace ilmarinen::repo {
@@ -48,6 +51,9 @@ struct PackSenderOptions {
   uint32_t max_chain = 50;
   // Side-band 1 and a closing flush; raw otherwise.
   bool sideband = true;
+  // The fetch's progress (repo/progress.h), which outlives this: "Counting
+  // objects" as the pack is written, then "Total". None without.
+  Progress* progress = nullptr;
 };
 
 class PackSender {

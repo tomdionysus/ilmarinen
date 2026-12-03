@@ -54,6 +54,9 @@ struct V0FetchCommand::State {
   std::unique_ptr<Walk> walk;
   std::unique_ptr<ReadyCheck> ready;
   std::unique_ptr<PackSender> sender;
+  std::unique_ptr<Progress> progress;
+  // The last acknowledgment is sent: what follows is the pack's stream.
+  bool started = false;
 
   // get_common_commits: the next have to answer; have_obj's count; whether a
   // have was held, or not; a ready sent; the last held have; whether the
@@ -163,6 +166,7 @@ struct V0FetchCommand::State {
   void start_walk() {
     walk->give_haves(held);
     phase = Phase::walk;
+    started = true;
   }
 
   void start_pack() {
@@ -174,6 +178,8 @@ struct V0FetchCommand::State {
     options.tag_refs = tag_refs;
     options.max_chain = limits.reader.max_delta_depth;
     options.sideband = request.side_band_64k;
+    options.progress = progress.get();
+    progress->enumerated(walk->listed().size());
     phase = Phase::pack;
     sender = std::make_unique<PackSender>(format, *walk, reader, *locator, packs, sink, std::move(options));
   }
@@ -217,7 +223,10 @@ struct V0FetchCommand::State {
           if (exchange(*ready)) continue;
           return;
         case Phase::walk:
-          if (exchange(*walk)) continue;
+          if (exchange(*walk)) {
+            progress->enumerating(walk->listed().size());
+            continue;
+          }
           if (!walk->finished()) return;
           start_pack();
           continue;
@@ -239,6 +248,8 @@ V0FetchCommand::V0FetchCommand(git::ObjectFormat format, protocol::UploadRequest
   s.sink = std::move(sink);
   s.request = std::move(request);
   s.tag_refs = tags;
+  // Progress only on side-band: without it the stream is the raw pack.
+  s.progress = std::make_unique<Progress>(s.sink, s.request.side_band_64k && !s.request.arguments.no_progress);
   const auto& arguments = s.request.arguments;
   if (arguments.wants.empty()) return;
   s.deepen.shallows = arguments.shallows;
@@ -300,6 +311,6 @@ void V0FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) 
 
 bool V0FetchCommand::finished() const noexcept { return _state->phase == State::Phase::done; }
 
-bool V0FetchCommand::pack_started() const noexcept { return _state->sender != nullptr; }
+bool V0FetchCommand::pack_started() const noexcept { return _state->started; }
 
 }  // namespace ilmarinen::repo

@@ -17,6 +17,7 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/pack_sender.h"
+#include "ilmarinen/repo/progress.h"
 #include "ilmarinen/repo/ready_check.h"
 
 namespace ilmarinen::repo {
@@ -47,6 +48,7 @@ struct FetchCommand::State {
   bool started = false;
   std::unique_ptr<Walk> walk;
   std::unique_ptr<PackSender> sender;
+  std::unique_ptr<Progress> progress;
 
   // What starting the walk needs, kept until the ready check passes.
   std::vector<git::ObjectId> wants;
@@ -84,9 +86,24 @@ struct FetchCommand::State {
     }
   }
 
+  bool shallow_section() const { return arguments.deepen || arguments.deepen_since || !arguments.deepen_not.empty() || !arguments.shallows.empty(); }
+
+  // The sections before "packfile", then "packfile". Without shallow-info
+  // it goes as the walk starts, as git's upload-pack sends it before
+  // pack-objects walks, so the walk's progress has its side-band.
+  void send_head() {
+    std::optional<protocol::Acknowledgments> acknowledgments;
+    if (!arguments.done) acknowledgments = protocol::Acknowledgments{common, true};
+    std::optional<protocol::ShallowInfo> shallow;
+    if (shallow_section()) shallow = protocol::ShallowInfo{walk->shallow(), walk->unshallow()};
+    sink(protocol::encode_fetch_pack_head(acknowledgments, shallow, wanted_refs));
+    started = true;
+  }
+
   void start_walk() {
     walk = std::make_unique<Walk>(format, wants, arguments.haves, arguments.filter, limits.walk, deepen);
     phase = Phase::walk;
+    if (!shallow_section()) send_head();
   }
 
   void pump() {
@@ -100,6 +117,7 @@ struct FetchCommand::State {
         auto read = reader.take();
         if (!read.empty()) {
           for (auto& [id, looked] : read) walk->supply(id, std::move(looked));
+          if (started) progress->enumerating(walk->listed().size());
           continue;
         }
         if (!walk->finished()) return;
@@ -113,13 +131,8 @@ struct FetchCommand::State {
 
   // The sections the request calls for, "packfile", then the pack.
   void start_pack() {
-    std::optional<protocol::Acknowledgments> acknowledgments;
-    if (!arguments.done) acknowledgments = protocol::Acknowledgments{common, true};
-    std::optional<protocol::ShallowInfo> shallow;
-    if (arguments.deepen || arguments.deepen_since || !arguments.deepen_not.empty() || !arguments.shallows.empty())
-      shallow = protocol::ShallowInfo{walk->shallow(), walk->unshallow()};
-    sink(protocol::encode_fetch_pack_head(acknowledgments, shallow, wanted_refs));
-    started = true;
+    if (!started) send_head();
+    progress->enumerated(walk->listed().size());
     PackSenderOptions options;
     options.pack = limits.pack;
     options.pack.ofs_delta = arguments.ofs_delta;
@@ -127,6 +140,7 @@ struct FetchCommand::State {
     options.include_tag = arguments.include_tag;
     options.tag_refs = tag_refs;
     options.max_chain = limits.reader.max_delta_depth;
+    options.progress = progress.get();
     phase = Phase::pack;
     sender = std::make_unique<PackSender>(format, *walk, reader, *locator, packs, sink, std::move(options));
   }
@@ -139,6 +153,7 @@ FetchCommand::FetchCommand(git::ObjectFormat format, protocol::FetchArguments ar
   s.sink = std::move(sink);
   s.arguments = std::move(arguments);
   s.tag_refs = tags;
+  s.progress = std::make_unique<Progress>(s.sink, !s.arguments.no_progress);
   s.wants = s.arguments.wants;
   for (const auto& name : s.arguments.want_refs) {
     const auto id = refs(name);

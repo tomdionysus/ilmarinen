@@ -33,7 +33,10 @@
 //
 // The pack is the walk's (repo/walk.h, its haves given after its shallow
 // answer) sent by a PackSender: on side-band 1 and a flush with
-// side-band-64k, raw without. No progress is sent.
+// side-band-64k, raw without. With side-band-64k and without no-progress,
+// git's progress lines (repo/progress.h) go on band 2 from the last
+// acknowledgment on: "Enumerating objects" while the walk lists, "Counting
+// objects" while the pack is written, then "Total".
 //
 // Sans-IO as FetchCommand is: the caller answers `requests()` with
 // `supply()`. A request that cannot be answered throws, from the constructor
@@ -72,7 +75,7 @@ class V0FetchCommand {
 
   // Whether the whole response has gone to the sink.
   bool finished() const noexcept;
-  // Whether the pack has begun.
+  // Whether the last acknowledgment is sent and the pack's stream begun.
   bool pack_started() const noexcept;
 
  private:
