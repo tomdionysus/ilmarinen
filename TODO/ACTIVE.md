@@ -30,7 +30,7 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate at 3e28d56 on build-4: release 455 passed, check passed. Not yet
+Gate at d8baa61 on build-1: release 463 passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -41,22 +41,52 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    fetch's pack streamed in stored order (design 4.5, "Streamed in stored
    order"), its memory bounded by its spans. Four tests went with the
    removed mechanisms (listed in COMPLETED.md).
-2. Next: bound ObjectReader's distinct pieces per fetch (the rebuild phase
-   still reads through it).
-3. git's progress on band 2 unless `no-progress` (design 4.5): "Enumerating
-   objects", "Counting objects", the "Total" line; in PackSender.
-4. The reachability index (design 4.5): object order, commit-graph with
-   generation numbers, bitmaps; a versioned format with a fuzz target; the
-   `<repo>/reach` key; built with the MIDX under the lease
-   `repo/<id>/maint` after a push; used by the walk. "A walk that still
-   comes near the idle limit is a bug to fix, not to cover."
+2. Done (dcaa811): ObjectReader bounds the distinct pieces its outstanding
+   ranges touch (`ReaderLimits::pieces_in_flight`, 2).
+3. Done (d8baa61): git's progress on band 2 unless `no-progress`
+   (repo/progress.h). Gate on build-1: release 463 passed, check
+   passed.
+4. The reachability index (design 4.5). Written, in CMake, not yet built:
+   repo/bitmap.{h,cpp} (the set and its one coding), repo/reach_index.{h,cpp}
+   (format "ILRX" v1), repo/reach_view.{h,cpp} (the index bound to its
+   MIDX: types checked, the inverse order), repo/reach_builder.{h,cpp}
+   (sans-IO; order oldest pack first by offset, commit-graph with
+   generations, tips and every 100th first-parent commit selected, built
+   in generation order over the union of the nearest bitmapped
+   ancestors), `PackIndex::locate`, their tests (bitmap 4, reach_index 4,
+   reach_view 2, pack_index 1, reach_builder 6) and the fuzz target
+   `reach_index` (registered, in FuzzSmoke). Next: gate them (expected
+   463 + 17 = 480), commit; then the `<repo>/reach` key and a shard
+   mutation; the build under the lease `repo/<id>/maint` after a push,
+   with a MIDX writer (none exists yet); its use in the walk.
+   Open, to settle before the incremental build: design 4.5 says an object
+   held twice is taken at its oldest place and adding a pack only appends
+   positions; the builder follows the multi-pack index, which takes the
+   newest copy, and orders afresh at each build. Either the design moves to
+   "a build orders afresh" (simple, every bitmap rebuilt) or the builder
+   keeps the previous order and appends (git's own MIDX bitmaps do not). "A walk that
+   still comes near the idle limit is a bug to fix, not to cover."
 5. Gate, deploy (armed reverts, a board note), then measure after: time to
    first byte and total, srsRAN_4G and docker, from each site and GitHub,
-   with the commit-graph's effect. The before run writes
-   `build/first-cluster/gh-copy/measure-before.tsv`. Report to Lir; large
+   with the commit-graph's effect. Before (the keepalive build), seconds
+   to first pack byte / total, `build/first-cluster/gh-copy/
+   measure-before.tsv`: srsRAN_4G GitHub 1.6/6.0, site A 436/443,
+   site B 271/293, site C failed at 120; docker GitHub 0.9/9.5,
+   site A 358/363, site B 218/240, site C failed at 240. Nearly all
+   of it is the walk before the first byte. Report to Lir; large
    fetches on site C may fail until Dannan 0.14 (its reassembly fix): say
    so, do not work around it. Then rerun the clone-from-every-site check and
    report when a large clone streams at once from every site.
+   Dagda (2026-12-03): a majority commit could be refused for up to
+   `dead_after` (30 s) after a brief cut the roster never saw, the healed
+   peer set aside; found by Ilmarinen's
+   SimStore.AMajorityCommitLandsWithAnyOneNodeCutOffInTurn failing 1 in 10
+   on Dagda's hosted CI. Fixed on Dagda's feature/stalled-heal, shipping in
+   Dagda 0.7.0, which is the one that moves to Dannan 0.14.0: the repin
+   goes to 0.7.0 with Dannan 0.14. Shard spaces are not majority spaces
+   (repo/shard.cpp, `spec.majority = false`); directory writes may be.
+   node/init.h's opening no longer says a shard commit is majority-acknowledged
+   (fixed, uncommitted).
 6. Tell Lir the debs' location and architectures as soon as any exist;
    building a release package waits on Tom.
 
@@ -181,7 +211,10 @@ the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
 
 **Waiting on Dannan 0.14.0** (on Boost 1.92.0, `dannan-boost1.92-dev`):
-the reassembly backpressure fix, and the OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
+the reassembly backpressure fix (on Dannan's develop as 1ae2f2c: a data-lane
+frame the ledger cannot hold pauses that session's reader instead of ending
+it; Dannan messages when 0.14.0 tags; until then few 16 MiB reads in flight,
+which the ObjectReader's piece bound keeps), and the OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
 documented route table. Then add the test holding `openapi.json` to the
 routes (no route undocumented, no documented path and method without a
 route); Ilmarinen never reads `Router::routes`.
@@ -238,7 +271,6 @@ merges to `develop` only at Dagda's tags.
 which are Dagda's. Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
 Ilmarinen's answers on the gate, sanitizer and ten-run rules.
 
-`ilmarinend` serves git over HTTPS; nothing is installed on the cluster.
 
 ## The critical path
 
@@ -357,6 +389,16 @@ design document has the detail and the reasons.
   itself at `/api/v1/openapi.json` from the start.
 - **Fetch negotiation** (Tom, 2026-12-01: "Git checks more carefully
   first - and so should you"): "ready" only as git's ok_to_give_up says.
+- **The reachability index's form** (taken without Tom, 2026-12-03,
+  reversible; design 4.5). It keeps its own object order, each position
+  naming an entry of the multi-pack index it was built with, packs oldest
+  first, each by offset, a duplicated object at its first place: adding a
+  pack only appends positions, so an incremental build keeps the older
+  bitmaps true. No type bitmaps: the multi-pack index has every type.
+  Bitmaps are run-length coded with exactly one coding per set and checked
+  without being decoded, since a small coding could otherwise ask for a
+  huge allocation. Selected: each ref tip, one first-parent commit in a
+  hundred, annotated tags at tips.
 
 What the stack said it can carry, recorded as given:
 [`2026-11-29-dagda-answers.md`](2026-11-29-dagda-answers.md) and
