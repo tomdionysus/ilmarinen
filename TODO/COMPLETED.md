@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-03: the indexes stored and maintained (c07c482, daac461, 468340c)
+
+- The `<repo>/reach` key and `SetReachIndex`, named beside
+  `SetMultiPackIndex` in one commit; `Repositories::reach_index`;
+  repo/reach_command.h, the builder fed through an ObjectReader (2 tests).
+  Gate on build-1: release 485 passed (480 + 5), check passed.
+- repo/maintenance.h: the build under the lease `repo/<id>/maint`, with
+  re-reads after its commit and its release (design 4.5 amended), builds
+  and takings bounded by `rounds`; `after_push` one at a time per node,
+  bounded wait; wired into GitService's committed push and ilmarinend
+  (6 tests).
+- Found in the gate: a claim `lost` because this node had not yet heard
+  the standing record (another's claim, or a release) was ended short; it
+  is now read by what stands.
+- Gate on build-4: release 491 passed (485 + 6), check passed. Not
+  deployed. Fetches do not use the index yet.
+
 ## 2026-12-03: the reachability index, built (98fe7c0, 623f41d)
 
 - `PackIndex::locate`: an id's entry number (git_pack_index_test, 1).
