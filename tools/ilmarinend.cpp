@@ -175,6 +175,11 @@ int main(int argc, char** argv) {
     git_options.agent = std::string("ilmarinen/") + kVersion;
     git_options.spool = settings.spool;
     git_options.idle = settings.https.idle;
+    git_options.public_url = settings.https.public_url;
+    git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
+    if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
+      throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
+                                        std::to_string(pack_options.piece_bytes) + " bytes, hold");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"));
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;

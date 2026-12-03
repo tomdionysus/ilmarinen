@@ -22,6 +22,7 @@ add_executable(ilmarinen_tests
   git_ref_name_test.cpp
   git_tree_test.cpp
   http_git_service_test.cpp
+  lfs_batch_test.cpp
   node_init_test.cpp
   node_settings_test.cpp
   protocol_pkt_line_test.cpp
@@ -33,6 +34,7 @@ add_executable(ilmarinen_tests
   repo_fetch_command_test.cpp
   repo_fetch_pack_test.cpp
   repo_locator_test.cpp
+  repo_lfs_store_test.cpp
   repo_ls_refs_test.cpp
   repo_object_reader_test.cpp
   repo_pack_store_test.cpp

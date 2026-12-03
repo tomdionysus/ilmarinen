@@ -14,9 +14,10 @@
 //
 // A repository is several keys under its id, so a push rewrites only the
 // refs it moves: `<repo>/meta` (the object format and HEAD), `<repo>/ref/
-// <name>` per ref, `<repo>/pack/<index id>` per pack, and `<repo>/midx` (the
+// <name>` per ref, `<repo>/pack/<index id>` per pack, `<repo>/midx` (the
 // multi-pack index's object id, written by each repack, section 4.1), apart
-// from the meta so a repack and a change of HEAD never conflict.
+// from the meta so a repack and a change of HEAD never conflict, and
+// `<repo>/lfs/<sha256>` per Git LFS object (section 4.7): where its bytes are.
 //
 // Every key holds a slot: a multi-value register. Each write is a candidate
 // tagged with the dot of the commit that made it, and the slot carries every
@@ -55,6 +56,7 @@
 #include "dannan/identity/node_id.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/git/object_id.h"
+#include "ilmarinen/git/pack_index.h"
 
 namespace ilmarinen::repo {
 
@@ -74,6 +76,9 @@ class MalformedEntry : public std::runtime_error {
 inline constexpr size_t ref_name_max = 1024;
 inline constexpr size_t authors_max = 4096;
 inline constexpr size_t candidates_max = 4096;
+// The most pieces one LFS object's bytes are cut into: 128 GiB at the
+// default 16 MiB piece, and 256 KiB of names, within an entry's bound.
+inline constexpr size_t lfs_pieces_max = 8192;
 // How long a slot holding only a deletion is kept: Dagda's tombstone window.
 inline constexpr int64_t deletion_window_ns = int64_t{30} * 24 * 3600 * 1000000000;
 
@@ -133,10 +138,18 @@ using PackSlot = Slot<PackValue>;
 // serves a lookup, since the present packs it does not name are searched
 // after it, and the next repack supersedes them all.
 using MidxSlot = Slot<PackId>;
+// A Git LFS object's id: the SHA-256 of its content.
+using LfsOid = std::array<uint8_t, 32>;
+// Where an LFS object's bytes are, as a pack's are: its length, the piece
+// size it was cut at and its pieces, none for an object of length zero. Two
+// nodes storing one object apart leave two candidates; any one serves, the
+// bytes being the same by their hash.
+using LfsValue = git::PackBytes;
+using LfsSlot = Slot<LfsValue>;
 
 // What one key of a shard holds.
 struct Entry {
-  std::variant<MetaSlot, RefSlot, PackSlot, MidxSlot> slot;
+  std::variant<MetaSlot, RefSlot, PackSlot, MidxSlot, LfsSlot> slot;
   bool operator==(const Entry&) const = default;
 };
 
@@ -154,6 +167,10 @@ std::string ref_key(const RepoId& repo, std::string_view name);
 std::string pack_prefix(const RepoId& repo);
 std::string pack_key(const RepoId& repo, const PackId& pack);
 std::string midx_key(const RepoId& repo);
+// `<repo hex>/lfs/`.
+std::string lfs_prefix(const RepoId& repo);
+// `<repo hex>/lfs/<oid hex>`.
+std::string lfs_key(const RepoId& repo, const LfsOid& oid);
 // A ref name of at most ref_name_max bytes, valid by git's rules.
 bool valid_ref(std::string_view name) noexcept;
 
@@ -194,6 +211,10 @@ bool present(const PackSlot& pack) noexcept;
 // A slot holding only a removal (a deleted ref, a removed pack) whose newest
 // candidate is older than the deletion window at `now_ns`.
 bool lapsed(const Entry& entry, int64_t now_ns) noexcept;
+// Whether `bytes` names the pieces its length takes: none for length zero
+// (and a piece size of zero), otherwise a piece size and length / piece
+// size pieces rounded up, at most lfs_pieces_max.
+bool whole(const LfsValue& bytes) noexcept;
 
 // ---- Encoding ---------------------------------------------------------------
 

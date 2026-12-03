@@ -9,7 +9,8 @@
 // three of Dagda's simulated nodes, two shards: a repository made on one node
 // is read on another; a push moves refs with git's compare-and-swap, a stale
 // one refused with nothing committed; the refs are listed in pages at one
-// head; a pack and the multi-pack index are read back. Across a split, each
+// head; a pack and the multi-pack index are read back, and so is a Git LFS
+// object stored, on another node. Across a split, each
 // side's push is acknowledged, the side alone's too (design 4.4), and the
 // two pushes fold into a conflicted ref on every node, which a later push
 // from one of its candidates resolves. A commit of two repositories is
@@ -219,6 +220,35 @@ TEST_F(RepositoriesTest, APackAndTheMultiPackIndexAreReadBack) {
   const auto midx = call<Found<MidxSlot>>(world, [&](auto executor, auto done) { at(0).multi_pack_index(a_repo(), std::nullopt, deadline, executor, done); });
   ASSERT_TRUE(midx && midx->value);
   EXPECT_EQ(values(*midx->value), std::vector<PackId>{index});
+}
+
+TEST_F(RepositoriesTest, AnLfsObjectStoredIsReadBackOnAnotherNode) {
+  make();
+  LfsOid oid{};
+  oid.fill(0x50);
+  // The commit claims the pieces it names: pieces no node holds are refused.
+  git::PackName piece{};
+  piece.fill(0x51);
+  EXPECT_FALSE(commit(0, {AddLfsObject{a_repo(), oid, LfsValue{5, 4, {piece, piece}}}}).done());
+  // An object of length zero names none (pieces written: repo_lfs_store_test).
+  const LfsValue bytes{};
+  const auto stored = commit(0, {AddLfsObject{a_repo(), oid, bytes}});
+  ASSERT_TRUE(stored.done()) << stored.why;
+  std::optional<Found<LfsSlot>> got;
+  for (int attempt = 0; attempt < 200; ++attempt) {
+    converge(2);
+    got = call<Found<LfsSlot>>(world, [&](auto executor, auto done) { at(2).lfs(a_repo(), oid, std::nullopt, deadline, executor, done); });
+    if (got && got->value) break;
+    dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  ASSERT_TRUE(got && got->value) << "node 2 never read the object";
+  EXPECT_EQ(values(*got->value), std::vector<LfsValue>{bytes});
+  // An object never stored is a finished read with no value.
+  LfsOid other{};
+  other.fill(0x52);
+  const auto absent = call<Found<LfsSlot>>(world, [&](auto executor, auto done) { at(2).lfs(a_repo(), other, std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(absent && absent->finished);
+  EXPECT_FALSE(absent->value);
 }
 
 TEST_F(RepositoriesTest, PushesAcrossASplitFoldIntoAConflictedRefThatAPushResolves) {
