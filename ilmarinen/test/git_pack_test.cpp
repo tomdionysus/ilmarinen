@@ -382,6 +382,27 @@ TEST(GitPackWriter, CopyingGitsStoredStreamsGivesBackGitsPack) {
   }
 }
 
+TEST(GitPackWriter, AStreamCopiedInPartsIsTheStreamCopiedWhole) {
+  for (const auto* name : {"ofs.pack", "ref.pack"}) {
+    SCOPED_TRACE(name);
+    const auto pack = fixture(name);
+    const auto entries = scan(pack, pack.size());
+    std::vector<uint8_t> written;
+    PackWriter writer(ObjectFormat::sha1, static_cast<uint32_t>(entries.size()),
+                      [&](std::span<const uint8_t> bytes) { written.insert(written.end(), bytes.begin(), bytes.end()); });
+    EXPECT_THROW(writer.copy_more(std::vector<uint8_t>{1}), std::logic_error);  // no entry begun
+    for (const auto& entry : entries) {
+      EXPECT_EQ(writer.begin_copy(entry.kind, entry.size, entry.base_offset, entry.base_id), entry.offset);
+      const auto stream = stream_of(pack, entry);
+      for (size_t at = 0; at < stream.size(); at += 7) writer.copy_more(std::span<const uint8_t>(stream).subspan(at, std::min<size_t>(7, stream.size() - at)));
+    }
+    EXPECT_EQ(writer.written(), pack.size() - 20);
+    writer.finish();
+    EXPECT_EQ(written, pack);
+    EXPECT_THROW(writer.copy_more(std::vector<uint8_t>{1}), std::logic_error);
+  }
+}
+
 TEST(GitPackWriter, WritesWholeObjectsAndBothDeltasThatReadBack) {
   for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
     const std::string base(3000, 'a');
