@@ -98,7 +98,12 @@ struct PackSender::State {
       pack_options.client_has = [walked](const git::ObjectId& id) { return walked->client_has(id); };
     }
     pack = std::make_unique<FetchPack>(format, std::move(listed), *locator, packs, [this](std::span<const uint8_t> bytes) { emit(bytes); }, pack_options);
+    count();
     finish_if_done();
+  }
+
+  void count() {
+    if (options.progress) options.progress->counting(pack->written(), pack->total());
   }
 
   // The pack's bytes, on side-band 1 in full packets as they fill, or raw.
@@ -119,6 +124,11 @@ struct PackSender::State {
     if (options.sideband) {
       if (!buffer.empty()) sink(protocol::encode_sideband(protocol::Band::data, buffer));
       buffer.clear();
+      if (options.progress) {
+        count();
+        const uint64_t reused_deltas = pack->reused_deltas();
+        options.progress->total(pack->total(), reused_deltas, pack->total() - pack->rebuilt(), reused_deltas);
+      }
       sink(protocol::encode_flush());
     }
     done = true;
@@ -158,6 +168,7 @@ void PackSender::supply(const Range& range, std::span<const uint8_t> bytes) {
   State& s = *_state;
   if (s.pack) {
     s.pack->supply(range, bytes);
+    s.count();
     s.finish_if_done();
     return;
   }

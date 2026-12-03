@@ -14,10 +14,12 @@
 // <id>" with no-done or done; "ACK <id>" while have_obj holds one object
 // without multi_ack; shallow and unshallow lines without an LF, then a flush;
 // a want neither advertised nor reachable from what is, refused; the pack on
-// side-band 1 and a flush, or raw.
+// side-band 1 and a flush, or raw; git's progress on band 2 with side-band
+// unless no-progress.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <vector>
@@ -42,6 +44,7 @@ struct Response {
   // Every packet before the pack as sent, LF included; "<flush>" marked.
   std::vector<std::string> lines;
   std::vector<uint8_t> pack;
+  std::vector<std::string> progress;  // each band-2 packet's text
   bool sideband = false;
   bool ended = false;  // a flush after a side-band pack
 };
@@ -66,6 +69,10 @@ Response parse(const std::string& bytes) {
     if (payload[0] == '\1') {
       out.sideband = true;
       out.pack.insert(out.pack.end(), payload.begin() + 1, payload.end());
+      continue;
+    }
+    if (payload[0] == '\2') {
+      out.progress.push_back(payload.substr(1));
       continue;
     }
     out.lines.push_back(payload);
@@ -206,6 +213,27 @@ TEST(V0FetchCommandTest, WithoutSideBandThePackIsRawWithNothingAfter) {
   EXPECT_EQ(response.lines, (std::vector<std::string>{ack(r.c2, "common"), ack(r.c2)}));
   EXPECT_FALSE(response.sideband);
   EXPECT_EQ(ids_in(response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+}
+
+// git's progress on band 2 after the last acknowledgment, with side-band
+// only and not with no-progress: the enumeration, the count to 100%, "Total".
+TEST(V0FetchCommandTest, ProgressGoesOnBandTwoWithSideBandUnlessTheClientSaysNoProgress) {
+  Repository r;
+  const auto response = fetch(r, {{want(r.c3, detailed)}, {"done"}});
+  EXPECT_EQ(response.lines, (std::vector<std::string>{"NAK\n", "<flush>"}));
+  ASSERT_GE(response.progress.size(), 3u);
+  EXPECT_EQ(response.progress.front(), "Enumerating objects: 9, done.\n");
+  EXPECT_NE(std::find(response.progress.begin(), response.progress.end(), "Counting objects: 100% (9/9), done.\n"), response.progress.end());
+  EXPECT_EQ(response.progress.back().rfind("Total 9 (delta ", 0), 0u) << response.progress.back();
+
+  const auto quiet = fetch(r, {{want(r.c3, detailed + " no-progress")}, {"done"}});
+  EXPECT_TRUE(quiet.progress.empty());
+  EXPECT_EQ(quiet.pack, response.pack);
+
+  const auto raw = fetch(r, {{want(r.c3, "multi_ack_detailed ofs-delta")}, {"done"}});
+  EXPECT_FALSE(raw.sideband);
+  EXPECT_TRUE(raw.progress.empty());
+  EXPECT_EQ(ids_in(raw.pack).size(), 9u);
 }
 
 TEST(V0FetchCommandTest, IncludeTagSendsATagWhoseTargetIsSent) {
