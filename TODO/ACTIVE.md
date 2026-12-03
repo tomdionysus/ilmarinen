@@ -54,9 +54,12 @@ answers are in `CLAUDE.local.md`, never committed.
    the Mac), a user and a repository through the REST API, and the real
    `git`: clone, push to each node, fetch from the others, a node down, a
    restarted node catching up. All passed on the old (majority) binary.
-4. Next: put the no-special-nodes build on the three nodes and rerun the
-   gates, with the minority case: a node alone accepts a push and serves
-   fetches, and the push reaches the others when they return.
+4. Done: the no-special-nodes build (66bf490) on all three nodes and the
+   gates rerun: clone, push and fetch across nodes; a node alone accepts a
+   push and serves a clone, and the push reaches the others on their
+   return. Owed to Dagda 0.6.0 (build against its branch as soon as the
+   owed-copies record is on one, not waiting for the tag): a push taken
+   alone, that node then down, cloned from another; and the split case.
 5. The cluster's name (Tom, 2026-12-03, with Manannan): a zone delegated
    to Manannan 0.5.0 on the three nodes, the name a multivalue A set, one
    address per site, TTL 60, no AAAA. In 0.5.0 a site whose Manannan node
