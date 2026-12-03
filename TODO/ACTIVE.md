@@ -92,6 +92,46 @@ answers are in `CLAUDE.local.md`, never committed.
    site C's router cannot forward 53, so its Manannan cannot serve the
    name there; site B waits on Tom. Port 53 at site A was tested from
    both other sites, UDP and TCP both ways.
+7. A one-time copy of every repository of Tom's GitHub account (Tom,
+   2026-12-03, through Lir; gh used only to list and mirror-clone his own
+   repositories, private ones after the privacy proof, mirrors only under
+   `build/`). Copied, then cloned back from each site and compared ref by
+   ref. From site A all but two matched; srsRAN_4G and docker failed with
+   "unexpected eof ... expected 'packfile'". Found: a large repository's
+   walk sends nothing for longer than Dannan's route idle
+   (`https.idle_ms`, 120 s), which closes the connection. Fixed by a
+   keepalive (`repo/keepalive.h`): an empty side-band-1 packet every 5 s
+   while the walk is quiet, v2 sending "packfile" early when there is no
+   shallow-info. Limits, recorded: the keepalive ticks only when a supply
+   arrives; a deepen walk sends nothing; a v0 client without side-band has
+   no keepalive. Also found, not yet acted on: on site A a SIGSEGV at
+   shutdown after the drain timed out.
+   From site C (Tom: "It absolutely HAS to be accurate from all connected
+   nodes, under normal operation"), srsRAN_4G and then ten small
+   repositories after it failed or hung. Found, with site C at debug: a
+   large fetch fills the node's retained-memory budget (`memory_bytes`,
+   384 MiB there, half the others'), Dannan refuses inbound reassembly
+   ("process retained-memory reassembly saturated") and closes the control
+   channel to site A every few seconds, so caught-up questions and
+   metadata pushes time out and later fetches wait. The cause is
+   Ilmarinen's: a fetch keeps up to 64 range reads in flight, each loads a
+   whole 16 MiB piece (a Dagda read holds its bytes on that budget), and
+   nothing bounded the distinct pieces loading at once; each piece read
+   also took the fetch's 6 h deadline, so one that stalled held every later
+   reader of that piece. Fixed in the pack store: at most `pieces_loading`
+   (2) pieces read from the store at once per node, the rest in turn, and
+   each piece read bounded by `piece_read_bound` (120 s) (discipline 5,
+   law 2). Proved on site C before the fix: a restart cleared it, and one
+   abandoned srsRAN_4G clone brought the saturation back for two minutes.
+8. Git LFS over HTTPS (Tom, 2026-12-03, through Lir; design 4.7, 6.5): the
+   batch API with the basic adapter, objects stored in Dagda as pack pieces
+   and named by an `AddLfsObject` commit, checked on upload by SHA-256 and
+   length. Then miach's LFS objects re-copied from GitHub and an LFS clone
+   checked from each site. Written; to be gated and installed.
+9. Then SSH (design 6.3): the `git` user, AuthorizedKeysCommand to the local
+   ilmarinend, a forced command, LFS over SSH. A host-key recommendation
+   (Ed25519 only) goes to Tom before any host key changes; Tom's public key
+   is asked of him if the directory does not have it.
 
 **Found on the cluster (2026-12-02), waiting on Dagda:** a push taken by a
 node alone writes its pieces `persisted`, on that node only, and Dagda never
