@@ -12,8 +12,7 @@
 // none is there. Every node waits for it (node/await_shards.h) and then opens
 // the K shard spaces; a shard is founded by its first repository's commit,
 // made once every node has the spaces open, so init writes nothing into them
-// (it could not: a shard commit is acknowledged by a majority of the nodes
-// holding the space, and the others open it only once they read K).
+// (a node opens the spaces only once it reads K).
 //
 // Run again with the same K it succeeds, saying the count was set before; a
 // count set to another K is refused, saying what it is: K is fixed after
