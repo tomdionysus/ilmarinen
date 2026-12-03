@@ -46,6 +46,13 @@ by both fetch commands (Lir accepted); gating on build-4. Then deploy
 e1968aa plus this fix, fetch the large repositories to build their
 indexes, rerun 4b and the timings, and report 4b for all three sites
 together with the timings (Lir).
+site C, from 22:55:59Z during its 4b run: the control lane to site A
+redialled about 22 times a minute (867 in 40 minutes, matched inbound on
+site A, none on site B), and three clones were cut (ramdisk,
+srsepc_hss_ue_store, fmc). The close reason is not logged at info, so
+this is NOT yet shown to be Dannan 0.13's fixed bug. Dannan asked for the
+close reason, the lane, the ledger figures and pieces_in_flight (2); I
+asked which level carries them, to run site C at it for the next 4b.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
 keepalive and fix the real problem. We're not writing a toy." In order:
@@ -384,7 +391,13 @@ that is not.
   Dannan release. Ask Tom then about one name meeting three host keys.
 - **The REST API in full and the admin frontend** (`admin/`, on
   `@lugh/admin-ui` at Lugh 0.7.0, its commit pinned): every page backed by
-  `/api/v1`, Vitest 4.1.12 as Lugh's.
+  `/api/v1`, Vitest 4.1.12 as Lugh's. Its scope (Tom, 2026-12-03): public
+  and private repositories, pull requests and issues, laid out to
+  approximate GitHub's interface (its own name and look, no GitHub
+  branding). Pull requests and issues are new nouns: each needs its
+  records in Dagda, its `/api/v1` routes in the OpenAPI document, and
+  tests from the design before its pages; the design gains a section for
+  them first, sent to Tom with a recommendation.
 - **Webhooks** on Dannan's HTTPS client, `ClientOptions::refused` on by
   default for internal addresses. Whether a webhook may opt into RSA
   (Dannan 0.13.0's `ClientTls::allow_rsa`, for a receiver that forces it)
@@ -421,6 +434,10 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **The admin interface's scope** (Tom, 2026-12-03): public and private
+  repositories, pull requests and issues, approximating GitHub's
+  interface. It keeps its place in the order of work (after the working
+  cluster); see "The REST API in full and the admin frontend".
 - **A reach index that cannot be used never fails a load** (Ilmarinen,
   2026-12-03, from design 4.5: "the index only speeds the walk"). One that
   cannot be read in `reach_load`, is refused, names no multi-pack index the
