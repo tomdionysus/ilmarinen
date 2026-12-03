@@ -14,7 +14,12 @@
 //   `tag2` on `tag`;
 //   an orphan branch `orphan` (no parent, newest);
 //   late <- old <- c2, where `old` is dated before every commit of the main line.
+//
+// Its reachability index (repo/reach_view.h), bitmaps at every ref's id, and
+// the pack with some entries' bytes zeroed, so that reading them fails.
 
+#include <algorithm>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -25,6 +30,9 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/locator.h"
+#include "ilmarinen/repo/reach_builder.h"
+#include "ilmarinen/repo/reach_view.h"
+#include "ilmarinen/repo/walk.h"
 
 namespace ilmarinen::repo::testing {
 
@@ -83,6 +91,46 @@ struct StoredRepository {
 
   Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
   std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
+
+  std::optional<Looked> looked(const git::ObjectId& id) const {
+    for (const auto& [type, content] : objects) {
+      const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+      if (git::object_id(sha1, type, bytes) == id) return Looked{type, bytes.size(), std::vector<uint8_t>(bytes.begin(), bytes.end())};
+    }
+    return std::nullopt;
+  }
+
+  // The reachability index over the pack, its bitmaps at every ref's id,
+  // bound to the multi-pack index of the one pack.
+  std::shared_ptr<const ReachView> reach() const {
+    const auto indexed = packs();
+    auto midx = std::make_shared<const git::PackIndex>(git::PackIndex::parse(git::multi_pack_index_of(sha1, indexed)));
+    git::PackName midx_name{};
+    midx_name.fill(9);
+    ReachBuilder builder(midx.get(), midx_name, {c3, late, orphan, tag, tag2});
+    for (int round = 0; round < 1000; ++round) {
+      const auto ids = builder.requests();
+      if (ids.empty()) break;
+      for (const auto& id : ids) builder.supply(id, looked(id));
+    }
+    return std::make_shared<const ReachView>(builder.index(), midx, midx_name);
+  }
+
+  // The pack with every byte of the entries of `ids` zeroed.
+  std::vector<uint8_t> without(const std::vector<git::ObjectId>& ids) const {
+    std::vector<uint64_t> starts;
+    for (size_t at = 0; at < index->size(); ++at) starts.push_back(index->entry(at).offset);
+    // The trailer's checksum ends the last entry.
+    starts.push_back(pack.size() - git::raw_size(sha1));
+    std::sort(starts.begin(), starts.end());
+    std::vector<uint8_t> out = pack;
+    for (const auto& id : ids) {
+      const uint64_t start = index->find(id)->offset;
+      const uint64_t end = *std::upper_bound(starts.begin(), starts.end(), start);
+      std::fill(out.begin() + static_cast<ptrdiff_t>(start), out.begin() + static_cast<ptrdiff_t>(end), 0);
+    }
+    return out;
+  }
 
   // Answers every range a command asks for until it asks for none.
   template <class Command>

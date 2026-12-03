@@ -22,7 +22,6 @@ namespace ilmarinen::repo {
 
 struct PackSender::State {
   git::ObjectFormat format;
-  const Walk* walk;
   ObjectReader* reader;
   const Locator* locator;
   std::vector<git::IndexedPack> packs;
@@ -93,10 +92,7 @@ struct PackSender::State {
 
   void start_pack() {
     FetchPackOptions pack_options = options.pack;
-    if (options.thin) {
-      const Walk* walked = walk;
-      pack_options.client_has = [walked](const git::ObjectId& id) { return walked->client_has(id); };
-    }
+    if (options.thin) pack_options.client_has = options.client_has;
     pack = std::make_unique<FetchPack>(format, std::move(listed), *locator, packs, [this](std::span<const uint8_t> bytes) { emit(bytes); }, pack_options);
     count();
     finish_if_done();
@@ -135,18 +131,18 @@ struct PackSender::State {
   }
 };
 
-PackSender::PackSender(git::ObjectFormat format, const Walk& walk, ObjectReader& reader, const Locator& locator, std::vector<git::IndexedPack> packs,
+PackSender::PackSender(git::ObjectFormat format, std::vector<Listed> listed, ObjectReader& reader, const Locator& locator, std::vector<git::IndexedPack> packs,
                        std::function<void(std::string_view)> sink, PackSenderOptions options)
     : _state(std::make_unique<State>()) {
   State& s = *_state;
+  if (options.thin && !options.client_has) throw std::invalid_argument("pack sender: a thin pack without client_has");
   s.format = format;
-  s.walk = &walk;
   s.reader = &reader;
   s.locator = &locator;
   s.packs = std::move(packs);
   s.sink = std::move(sink);
   s.options = std::move(options);
-  s.listed = walk.listed();
+  s.listed = std::move(listed);
   if (s.options.include_tag) {
     for (const auto& item : s.listed) s.sent.insert(item.id);
     std::set<git::ObjectId> seen;

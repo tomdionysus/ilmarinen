@@ -15,12 +15,17 @@
 // without multi_ack; shallow and unshallow lines without an LF, then a flush;
 // a want neither advertised nor reachable from what is, refused; the pack on
 // side-band 1 and a flush, or raw; git's progress on band 2 with side-band
-// unless no-progress.
+// unless no-progress. With the reachability index (design, section 4.5),
+// the pack is what the wants reach less what the haves reach, a bitmapped
+// have's trees and blobs unread; without it, the walk's pack, which may
+// hold more of what the client has.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -97,7 +102,8 @@ struct Exchange {
   std::vector<std::string> haves;  // have lines, and "done" last for done
 };
 
-Response fetch(Repository& r, const Exchange& exchange, const std::vector<ObjectId>& tags = {}) {
+Response fetch(Repository& r, const Exchange& exchange, const std::vector<ObjectId>& tags = {}, std::shared_ptr<const ReachView> reach = {},
+               const std::vector<uint8_t>* served = nullptr) {
   protocol::V0Capabilities advertised;
   advertised.agent = "ilmarinen/test";
   advertised.stateless = true;
@@ -123,8 +129,16 @@ Response fetch(Repository& r, const Exchange& exchange, const std::vector<Object
   };
   std::string bytes;
   const auto locator = r.locator();
-  V0FetchCommand command(sha1, *request, resolve, refs, tags, locator, r.packs(), [&](std::string_view b) { bytes.append(b); });
-  r.run(command);
+  V0FetchCommand command(sha1, *request, resolve, refs, tags, locator, r.packs(), [&](std::string_view b) { bytes.append(b); }, {}, std::move(reach));
+  if (served) {
+    for (int round = 0; round < 10000 && !command.finished(); ++round) {
+      const auto ranges = command.requests();
+      if (ranges.empty()) break;
+      for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(*served).subspan(range.offset, range.length));
+    }
+  } else {
+    r.run(command);
+  }
   EXPECT_TRUE(command.finished());
   return parse(bytes);
 }
@@ -267,6 +281,30 @@ TEST(V0FetchCommandTest, ARequestWithNoWantIsAnsweredWithNothing) {
   const auto response = fetch(r, {{}, {}});
   EXPECT_TRUE(response.lines.empty());
   EXPECT_TRUE(response.pack.empty());
+}
+
+TEST(V0FetchCommandTest, WithTheIndexThePackIsWhatTheClientLacksAndABitmappedHavesTreesAreUnread) {
+  Repository r;
+  const auto reach = r.reach();
+  const auto damaged = r.without({r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3});
+  const Exchange exchange{{want(r.orphan, detailed)}, {have(r.c3), "done"}};
+  const auto walked = fetch(r, exchange);
+  EXPECT_ANY_THROW(fetch(r, exchange, {}, nullptr, &damaged));
+  const auto selected = fetch(r, exchange, {}, reach, &damaged);
+  EXPECT_EQ(selected.lines, walked.lines);
+  // The orphan's tree is c1's: the client has it, which the walk, marking
+  // only the have's own tree, does not see.
+  EXPECT_EQ(ids_in(selected.pack), (std::set<ObjectId>{r.orphan}));
+  EXPECT_EQ(ids_in(walked.pack), (std::set<ObjectId>{r.orphan, r.t1, r.blob1}));
+  for (const Exchange& each : std::vector<Exchange>{{{want(r.c3, detailed)}, {"done"}},
+                                                    {{want(r.c3, no_done)}, {have(r.c2)}},
+                                                    {{want(r.c3, detailed + " include-tag")}, {have(r.c2), "done"}},
+                                                    {{want(r.c3, detailed), "deepen 1"}, {"done"}}}) {
+    const auto with = fetch(r, each, {r.tag}, reach);
+    const auto without = fetch(r, each, {r.tag});
+    EXPECT_EQ(with.lines, without.lines);
+    EXPECT_EQ(ids_in(with.pack), ids_in(without.pack));
+  }
 }
 
 }  // namespace

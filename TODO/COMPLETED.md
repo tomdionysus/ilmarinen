@@ -2,6 +2,33 @@
 
 The record, newest first.
 
+## 2026-12-03: the fetch answered from the reachability index
+
+- repo/reach_select.h, `ReachSelect`. A fetch whose wants all have
+  bitmaps sends the union of their bitmaps less the haves'. A have without
+  a bitmap is walked back over the commit-graph to bitmapped commits, and
+  the passed commits' trees are read for what no bitmap covers. A have
+  tree is read the same way. blob:none drops unwanted blobs. It is sans-IO
+  through the fetch's ObjectReader, and bounded by `max_objects`. A
+  shallow fetch, any other filter, or a want without a bitmap walks.
+- PackSender takes a listed vector and a `client_has`, from the walk or
+  the selection. FetchCommand and V0FetchCommand take the snapshot's view,
+  which GitService passes.
+- Found in the gate, before commit: the first form marked only the gap
+  commits' root trees. It sent again every object introduced between a
+  have and its nearest bitmap; the fixture's have c2 got blob1 and blob2
+  back. Design 4.5 is amended to read those trees, as git's pack-bitmap.c
+  does.
+- The reach-history fixture moved out of the builder test unchanged (its
+  own commit).
+- Tests:
+  - repo_reach_select_test: 8, exact against a plain walk's reach, reads
+    only uncovered trees;
+  - fetch: 3, including a pack whose have-side trees and blobs are
+    unreadable, served only with the index;
+  - v0: 1.
+- Gate on build-4: release 506 passed (494 + 12), check passed.
+
 ## 2026-12-03: the snapshot loads the reachability index
 
 - `PackStore::reach`: read, parsed and bound to the multi-pack index it
