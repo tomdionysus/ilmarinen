@@ -401,10 +401,12 @@ that is not.
   judged by the same rule; (2) `system_wall_clock()` as a default
   argument in `http/git_service.h:157` and `api/service.h:75`: the process
   clock reached outside the composition root; (3) no IoC check test, as
-  Lugh's `node_ioc_check_test.cpp`. The ports proposed for the separation
-  below stand only where the forge's tests need a fake for what touches
-  Dagda; otherwise they are the forge depending on the concrete git-side
-  classes. This step comes first, with the separation.
+  Lugh's `node_ioc_check_test.cpp`; (4) `directory::Directory` and
+  `repo::Repositories` reach Dagda (network and files) as concrete classes,
+  with no port and no fake: by T.O.M.S's rule (`toms/TODO/ioc-migration.md`)
+  each is a port with a real adapter and a fake. The domain (walk, pack
+  parsing, protocol) is not abstracted. This step comes first, with the
+  separation below, whose ports are these.
 - **The git server and the forge separated** (Tom, 2026-12-03), a step of
   its own after the commit-graph and the repin and before the full REST API,
   pull requests and issues, so those are built on the ports from the start.
