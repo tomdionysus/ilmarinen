@@ -38,6 +38,11 @@ ReachView::ReachView(ReachIndex index, const git::PackIndex* midx, const git::Pa
   }
 }
 
+ReachView::ReachView(ReachIndex index, std::shared_ptr<const git::PackIndex> midx, const git::PackName& midx_name)
+    : ReachView(std::move(index), midx.get(), midx_name) {
+  _held = std::move(midx);
+}
+
 std::optional<uint32_t> ReachView::position(const git::ObjectId& id) const {
   const auto entry = _midx->locate(id);
   if (!entry) return std::nullopt;

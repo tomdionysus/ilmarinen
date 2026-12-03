@@ -15,6 +15,12 @@
 // to it. A repository with no packs, or none at all, needs nothing. After a
 // push, repositories are maintained one at a time on a node, each waiting
 // once, and one past the bound on waiting is dropped (discipline 5).
+//
+// A snapshot holds the index the build named, bound to its multi-pack index,
+// on every node, one view shared between loads; none before a build. The
+// index is used only while every pack it covers is present; one covering a
+// removed pack, or one whose bytes are no index, is not used, and the load
+// still finishes, the walk running without it.
 
 #include <gtest/gtest.h>
 
@@ -181,6 +187,67 @@ TEST_F(MaintenanceTest, WhileAnotherNodeHoldsTheLeaseTheWorkIsLeftToIt) {
   ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
   EXPECT_TRUE(ran->held_elsewhere);
   EXPECT_EQ(ran->built, 0u);
+}
+
+TEST_F(MaintenanceTest, EveryNodesSnapshotHoldsTheBuiltIndexBoundToItsMultiPackIndex) {
+  make();
+  const auto before = loaded(1);
+  ASSERT_TRUE(before);
+  EXPECT_FALSE(before->reach);
+  EXPECT_EQ(before->reach_why, "");
+
+  ASSERT_EQ(maintain(0)->built, 1u);
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot);
+    ASSERT_TRUE(snapshot->reach) << "node " << i << ": " << snapshot->reach_why;
+    ASSERT_EQ(snapshot->multis.size(), 1u);
+    const auto midx_slot =
+        call<Found<MidxSlot>>(world, [&](auto executor, auto done) { repositories.at(i)->multi_pack_index(a_repo(), snapshot->at, deadline, executor, done); });
+    ASSERT_TRUE(midx_slot && midx_slot->value);
+    EXPECT_EQ(snapshot->reach->midx(), name_of(values(*midx_slot->value).front()));
+    const auto bitmap = snapshot->reach->bitmap(*snapshot->reach->position(r.c3));
+    ASSERT_TRUE(bitmap);
+    EXPECT_EQ(bitmap->count(), 9u);  // c1 to c3, t1 to t3, blob1 to blob3
+  }
+  // A second load is served the view the first bound.
+  EXPECT_EQ(loaded(2)->reach.get(), loaded(2)->reach.get());
+}
+
+TEST_F(MaintenanceTest, AnIndexCoveringAPackNoLongerPresentIsNotUsed) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto first = loaded(0);
+  ASSERT_TRUE(first && first->reach);
+  const auto covered = object_of(first->packs.front().name);
+  push_c4(0);
+  ASSERT_TRUE(commit(0, {RemovePack{a_repo(), covered}}).done());
+
+  const auto snapshot = loaded(1);
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(snapshot->packs.size(), 1u);
+  EXPECT_FALSE(snapshot->reach);
+  EXPECT_NE(snapshot->reach_why.find("no longer present"), std::string::npos) << snapshot->reach_why;
+}
+
+TEST_F(MaintenanceTest, AnIndexThatIsNoIndexLeavesTheLoadFinishedToWalk) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto written = call<IndexWritten>(world, [&](auto executor, auto done) {
+    packs.at(0)->write_index(std::vector<uint8_t>{'n', 'o', 't', ' ', 'I', 'L', 'R', 'X'}, deadline, executor, done);
+  });
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  ASSERT_TRUE(commit(0, {SetReachIndex{a_repo(), written->id}}).done());
+  const auto found =
+      call<Found<ReachSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(found && found->value);
+  ASSERT_EQ(values(*found->value).size(), 1u);
+
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(snapshot->packs.size(), 1u);
+  EXPECT_FALSE(snapshot->reach);
+  EXPECT_NE(snapshot->reach_why, "");
 }
 
 TEST_F(MaintenanceTest, ARepositoryWithNoPacksOrNoneAtAllNeedsNothing) {
