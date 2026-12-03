@@ -171,6 +171,11 @@ void Repositories::multi_pack_index(const RepoId& repo, std::optional<dagda::hea
   slot<MidxSlot>(repo, midx_key(repo), at, deadline, std::move(executor), std::move(done));
 }
 
+void Repositories::reach_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
+                               boost::asio::any_io_executor executor, Read<ReachSlot> done) const {
+  slot<ReachSlot>(repo, reach_key(repo), at, deadline, std::move(executor), std::move(done));
+}
+
 void Repositories::lfs(const RepoId& repo, const LfsOid& oid, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
                        boost::asio::any_io_executor executor, Read<LfsSlot> done) const {
   slot<LfsSlot>(repo, lfs_key(repo, oid), at, deadline, std::move(executor), std::move(done));

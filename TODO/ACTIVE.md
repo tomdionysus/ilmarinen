@@ -49,13 +49,26 @@ keepalive and fix the real problem. We're not writing a toy." In order:
 4. The reachability index (design 4.5). Done (cb38b1a, 2d8ae4c): the
    bitmap and its one coding, the "ILRX" v1 format with its fuzz target,
    ReachView, and ReachBuilder; gate on corvus-jupiter: release 480
-   passed, check passed. In progress (uncommitted, repo/records.h and
-   .cpp): the `<repo>/reach` key (`ReachValue`, `ReachSlot`, entry kind 6)
-   and then a `SetReachIndex` shard operation claiming the index CONTROL,
-   mirroring `SetMultiPackIndex` at each site it is handled (records,
-   repositories, shard, snapshot, their tests, the repo_entry fuzz smoke).
-   Then: the build under the lease `repo/<id>/maint` after a push,
-   with a MIDX writer (none exists yet); its use in the walk.
+   passed, check passed. Done (gate on corvus-jupiter: release
+   485 passed, check passed): the `<repo>/reach` key (`ReachValue`, `ReachSlot`,
+   entry kind 6); the `SetReachIndex` shard operation claiming the index
+   CONTROL beside `SetMultiPackIndex`, so one commit names both;
+   `Repositories::reach_index`; and `ReachCommand` (repo/reach_command.h),
+   the builder fed through an ObjectReader so `serve(stored_ranges)` runs
+   it, with its test against the builder fed directly.
+   Next: the build under the lease `repo/<id>/maint` after a push
+   (acquire; a fresh snapshot; skip when the MIDX and reach index cover
+   the present packs; `multi_pack_index_of` and `write_index`; ReachCommand;
+   `encode_reach_index` and `write_index`; check standing; commit both;
+   re-read the packs and build again, a bounded number of rounds, when a
+   pack arrived meanwhile; release), started from the git service's push
+   completion when `committed` is done; then the snapshot loads the reach
+   index and the walk uses it.
+   Finding, to amend in design 4.5 with the build: "pushes made meanwhile
+   leave the next build to whoever takes the lease after them" leaves the
+   last push of a burst unindexed; the holder re-checks after its commit
+   (above). The objects' lifetime (design 4.6) is their commit's claim; the
+   reachability provider, when written, names the MIDX and reach index.
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
    positions; the builder follows the multi-pack index, which takes the

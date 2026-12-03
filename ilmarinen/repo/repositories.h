@@ -131,6 +131,9 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // The multi-pack index: none before the first repack.
   void multi_pack_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
                         boost::asio::any_io_executor executor, Read<MidxSlot> done) const;
+  // The reachability index (design 4.5): none before the first build.
+  void reach_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                   Read<ReachSlot> done) const;
   // Where a Git LFS object's bytes are (design 4.7): none for an object the
   // repository has never stored.
   void lfs(const RepoId& repo, const LfsOid& oid, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,

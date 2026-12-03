@@ -43,6 +43,7 @@ add_executable(ilmarinen_tests
   repo_push_command_test.cpp
   repo_push_test.cpp
   repo_reach_builder_test.cpp
+  repo_reach_command_test.cpp
   repo_reach_index_test.cpp
   repo_reach_view_test.cpp
   repo_ready_check_test.cpp

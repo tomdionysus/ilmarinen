@@ -93,6 +93,14 @@ struct SetMultiPackIndex {
   PackId index;
 };
 
+// Names a repository's reachability index (design 4.5), as the build after
+// a push does in one commit with the multi-pack index it was built over,
+// claiming the index (CONTROL) under the commit's dot.
+struct SetReachIndex {
+  RepoId repo;
+  PackId index;
+};
+
 // Names a Git LFS object in a repository (design 4.7), claiming its pieces
 // (DATA) under the commit's dot. A second store of one object supersedes
 // the first's candidate, as any write does; either serves.
@@ -102,7 +110,7 @@ struct AddLfsObject {
   LfsValue bytes;
 };
 
-using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, AddLfsObject>;
+using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, SetReachIndex, AddLfsObject>;
 
 // What became of one operation on the parent it was checked against.
 enum class Outcome : uint8_t {

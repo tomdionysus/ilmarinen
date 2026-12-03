@@ -16,8 +16,10 @@
 // refs it moves: `<repo>/meta` (the object format and HEAD), `<repo>/ref/
 // <name>` per ref, `<repo>/pack/<index id>` per pack, `<repo>/midx` (the
 // multi-pack index's object id, written by each repack, section 4.1), apart
-// from the meta so a repack and a change of HEAD never conflict, and
-// `<repo>/lfs/<sha256>` per Git LFS object (section 4.7): where its bytes are.
+// from the meta so a repack and a change of HEAD never conflict,
+// `<repo>/reach` (the reachability index's object id, section 4.5, written
+// by the build after a push), and `<repo>/lfs/<sha256>` per Git LFS object
+// (section 4.7): where its bytes are.
 //
 // Every key holds a slot: a multi-value register. Each write is a candidate
 // tagged with the dot of the commit that made it, and the slot carries every
@@ -146,10 +148,19 @@ using LfsOid = std::array<uint8_t, 32>;
 // bytes being the same by their hash.
 using LfsValue = git::PackBytes;
 using LfsSlot = Slot<LfsValue>;
+// The reachability index (design 4.5): its control object, built with one
+// multi-pack index, which it names. Two builds made apart leave two
+// candidates; one naming a multi-pack index the record does not name, or
+// a pack no longer present, is not used.
+struct ReachValue {
+  PackId index;
+  bool operator==(const ReachValue&) const = default;
+};
+using ReachSlot = Slot<ReachValue>;
 
 // What one key of a shard holds.
 struct Entry {
-  std::variant<MetaSlot, RefSlot, PackSlot, MidxSlot, LfsSlot> slot;
+  std::variant<MetaSlot, RefSlot, PackSlot, MidxSlot, LfsSlot, ReachSlot> slot;
   bool operator==(const Entry&) const = default;
 };
 
@@ -167,6 +178,7 @@ std::string ref_key(const RepoId& repo, std::string_view name);
 std::string pack_prefix(const RepoId& repo);
 std::string pack_key(const RepoId& repo, const PackId& pack);
 std::string midx_key(const RepoId& repo);
+std::string reach_key(const RepoId& repo);
 // `<repo hex>/lfs/`.
 std::string lfs_prefix(const RepoId& repo);
 // `<repo hex>/lfs/<oid hex>`.
