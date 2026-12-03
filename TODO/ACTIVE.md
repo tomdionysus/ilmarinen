@@ -71,8 +71,15 @@ answers are in `CLAUDE.local.md`, never committed.
 6. HAProxy fallback (Tom, 2026-12-03, both this and the DNS above): each
    site's HAProxy checks its own Ilmarinen's `/health` and falls back to the
    other sites' Ilmarinen directly (their HTTPS port, never their HAProxy,
-   so it cannot loop). Waits on Tom forwarding that port at the two sites
-   without it; then each site behind an armed revert.
+   so it cannot loop). Installed on all three sites (2026-12-03), each
+   behind an armed revert, and proved on each by taking its own Ilmarinen
+   out of rotation: `/health` through :443 answered 200 from a peer.
+   Reachable today: macnessa and dunfaire; inverbeg's port is not yet
+   forwarded, so the others hold it as a backup that stays down.
+   For now macnessa is the cluster's only public site (Tom, 2026-12-03):
+   dunfaire's router cannot forward 53, so its Manannan cannot serve the
+   name there; inverbeg waits on Tom. Port 53 at macnessa was tested from
+   both other sites, UDP and TCP both ways.
 
 **Found on the cluster (2026-12-02), waiting on Dagda:** a push taken by a
 node alone writes its pieces `persisted`, on that node only, and Dagda never
