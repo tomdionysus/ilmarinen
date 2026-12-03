@@ -72,8 +72,7 @@ class V0FetchCommand {
 
   // Whether the whole response has gone to the sink.
   bool finished() const noexcept;
-  // Whether the pack has begun, or, on side-band, the walk before it, which
-  // keepalives (repo/keepalive.h) may already have reached.
+  // Whether the pack has begun.
   bool pack_started() const noexcept;
 
  private:

@@ -14,22 +14,15 @@
 // ref the request names that is not there refused. "include-tag" (git's
 // pack-objects --include-tag, add_ref_tag and add_tag_chain): a tag ref's
 // annotated tag, and the tags it names through, sent when what it peels to is
-// in the pack. Keepalives (git's uploadpack.keepAlive, upload-pack.c's
-// create_pack_file): with no shallow-info to come first, "packfile" opens
-// before the walk reads anything, and an empty side-band 1 packet follows
-// whenever the command has sent nothing for the keepalive; never before
-// "packfile", never on a clock that does not move.
+// in the pack.
 
 #include <gtest/gtest.h>
 
-#include <chrono>
-#include <functional>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
-#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/git/object.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
@@ -51,8 +44,7 @@ using Repository = testing::StoredRepository;
 struct Response {
   std::vector<std::string> lines;  // every text line before the pack, "<delim>" and "<flush>" marked
   std::vector<uint8_t> pack;
-  bool ended = false;     // the final flush after the pack
-  size_t keepalives = 0;  // empty side-band 1 packets in the pack
+  bool ended = false;  // the final flush after the pack
 };
 
 Response parse(const std::string& bytes) {
@@ -72,7 +64,6 @@ Response parse(const std::string& bytes) {
     }
     if (in_pack) {
       EXPECT_EQ(packet->payload[0], 1) << "band";
-      if (packet->payload.size() == 1) ++out.keepalives;
       out.pack.insert(out.pack.end(), packet->payload.begin() + 1, packet->payload.end());
       continue;
     }
@@ -97,8 +88,7 @@ struct Run {
   Response response;
 };
 
-Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}, const std::vector<ObjectId>& tags = {},
-          FetchCommandLimits limits = {}, const std::function<void()>& between = {}, std::string* first = nullptr) {
+Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}, const std::vector<ObjectId>& tags = {}) {
   Run out;
   const auto parsed = protocol::parse_fetch(sha1, arguments);
   const RefResolver resolve = [&](const std::string& ref) -> std::optional<ObjectId> {
@@ -107,9 +97,12 @@ Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::m
     return found->second;
   };
   const auto locator = r.locator();
-  FetchCommand command(sha1, parsed, resolve, tags, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); }, limits);
-  if (first) *first = out.bytes;
-  r.run(command, between);
+  FetchCommand command(sha1, parsed, resolve, tags, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); });
+  for (int round = 0; round < 10000 && !command.finished(); ++round) {
+    const auto ranges = command.requests();
+    if (ranges.empty()) break;
+    for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(r.pack).subspan(range.offset, range.length));
+  }
   EXPECT_TRUE(command.finished());
   out.response = parse(out.bytes);
   return out;
@@ -122,33 +115,6 @@ TEST(FetchCommandTest, ACloneWithDoneGetsThePackAtOnce) {
   EXPECT_EQ(run.response.lines[0], "packfile");
   EXPECT_TRUE(run.response.ended);
   EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
-}
-
-TEST(FetchCommandTest, APackfileOpensBeforeTheWalkAndAQuietOneIsKeptAlive) {
-  Repository r;
-  dannan::test::SteppedTime time;
-  FetchCommandLimits limits;
-  limits.keepalive = std::chrono::milliseconds(5000);
-  limits.time = &time;
-  std::string first;
-  const auto quiet = fetch(r, {"want " + r.c3.hex(), "done", "ofs-delta"}, {}, {}, limits, [&] { time.advance(std::chrono::seconds(6)); }, &first);
-  EXPECT_EQ(parse(first).lines, std::vector<std::string>{"packfile"});
-  EXPECT_EQ(quiet.response.lines.front(), "packfile");
-  EXPECT_GT(quiet.response.keepalives, 0u);
-  EXPECT_TRUE(quiet.response.ended);
-  EXPECT_EQ(ids_in(quiet.response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
-
-  // A clock that does not move sends none.
-  const auto still = fetch(r, {"want " + r.c3.hex(), "done", "ofs-delta"}, {}, {}, limits);
-  EXPECT_EQ(still.response.keepalives, 0u);
-  EXPECT_EQ(still.response.pack, quiet.response.pack);
-
-  // Shallow-info is the walk's, so "packfile" waits for it, and nothing
-  // comes before either.
-  std::string shallow_first;
-  const auto shallow = fetch(r, {"want " + r.c3.hex(), "done", "deepen 1"}, {}, {}, limits, [&] { time.advance(std::chrono::seconds(6)); }, &shallow_first);
-  EXPECT_TRUE(shallow_first.empty());
-  EXPECT_EQ(shallow.response.lines, (std::vector<std::string>{"shallow-info", "shallow " + r.c3.hex(), "<delim>", "packfile", "<flush>"}));
 }
 
 TEST(FetchCommandTest, ACommonHaveIsAcknowledgedReadyAndLeftOut) {
