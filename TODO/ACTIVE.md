@@ -60,6 +60,10 @@ answers are in `CLAUDE.local.md`, never committed.
    return. Owed to Dagda 0.6.0 (build against its branch as soon as the
    owed-copies record is on one, not waiting for the tag): a push taken
    alone, that node then down, cloned from another; and the split case.
+   What "operational" means, check by check, and the cutover from the
+   `/opt` build to the package: `TODO/2026-12-03-operational.md`. The
+   package also waits on Dannan 0.13's packages in the stack's apt
+   repository (it holds 0.12.4).
 5. The cluster's name (Tom, 2026-12-03, with Manannan): a zone delegated
    to Manannan 0.5.0 on the three nodes, the name a multivalue A set, one
    address per site, TTL 60, no AAAA. In 0.5.0 a site whose Manannan node
