@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-02. `COMPLETED.md` is the record. The design, with
+Last updated: 2026-12-03. `COMPLETED.md` is the record. The design, with
 every design decision and its reason, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -23,13 +23,42 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-Resumed 2026-12-02. Tom has set autocompact for this session; the old rule
-of a handoff and /clear before 200k tokens is suspended while it lasts.
+Updated 2026-12-03. Auto-compaction at 200k is now the rule for every
+session (the maintainer, through Lir): at the hook, rationalise this file
+and carry on.
 
-**State.** Branch `feature/repo-store`, pushed; `develop` at its plan
-commit. Dagda pinned at fc97bdc (every survey bounded). Gate at 2186d13
-(the cut test unskipped, the no-special-nodes change): check passed, release
-432 run, 431 passed, 1 skipped (DirectoryTest.MembersAreListedInPages).
+**State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
+pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
+to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
+Gate at 3e28d56 on build-4: release 455 passed, check passed. Not yet
+deployed to the cluster: the nodes still run the keepalive build.
+
+**In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
+keepalive and fix the real problem. We're not writing a toy." In order:
+
+1. Done (d37858d, d4712a9, 1e60845, 8319ce1, 3e28d56): the keepalive and the
+   node cap on pieces loading (with its 120 s per-piece bound) removed; the
+   fetch's pack streamed in stored order (design 4.5, "Streamed in stored
+   order"), its memory bounded by its spans. Four tests went with the
+   removed mechanisms (listed in COMPLETED.md).
+2. Next: bound ObjectReader's distinct pieces per fetch (the rebuild phase
+   still reads through it).
+3. git's progress on band 2 unless `no-progress` (design 4.5): "Enumerating
+   objects", "Counting objects", the "Total" line; in PackSender.
+4. The reachability index (design 4.5): object order, commit-graph with
+   generation numbers, bitmaps; a versioned format with a fuzz target; the
+   `<repo>/reach` key; built with the MIDX under the lease
+   `repo/<id>/maint` after a push; used by the walk. "A walk that still
+   comes near the idle limit is a bug to fix, not to cover."
+5. Gate, deploy (armed reverts, a board note), then measure after: time to
+   first byte and total, srsRAN_4G and docker, from each site and GitHub,
+   with the commit-graph's effect. The before run writes
+   `build/first-cluster/gh-copy/measure-before.tsv`. Report to Lir; large
+   fetches on site C may fail until Dannan 0.14 (its reassembly fix): say
+   so, do not work around it. Then rerun the clone-from-every-site check and
+   report when a large clone streams at once from every site.
+6. Tell Lir the debs' location and architectures as soon as any exist;
+   building a release package waits on Tom.
 
 - Items 3 to 11 gated and committed. Item 12 is under way (below).
 - No special nodes (Tom, 2026-12-02; design 4.4, 4.5): shards are not
@@ -96,33 +125,17 @@ answers are in `CLAUDE.local.md`, never committed.
    2026-12-03, through Lir; gh used only to list and mirror-clone his own
    repositories, private ones after the privacy proof, mirrors only under
    `build/`). Copied, then cloned back from each site and compared ref by
-   ref. From site A all but two matched; srsRAN_4G and docker failed with
-   "unexpected eof ... expected 'packfile'". Found: a large repository's
-   walk sends nothing for longer than Dannan's route idle
-   (`https.idle_ms`, 120 s), which closes the connection. Fixed by a
-   keepalive (`repo/keepalive.h`): an empty side-band-1 packet every 5 s
-   while the walk is quiet, v2 sending "packfile" early when there is no
-   shallow-info. Limits, recorded: the keepalive ticks only when a supply
-   arrives; a deepen walk sends nothing; a v0 client without side-band has
-   no keepalive. Also found, not yet acted on: on site A a SIGSEGV at
+   ref. From site A all but two matched; srsRAN_4G and docker failed: a
+   large repository's walk and pack sent nothing for longer than Dannan's
+   route idle (120 s). From site C (Tom: "It absolutely HAS to be
+   accurate from all connected nodes, under normal operation") a large
+   fetch filled the node's retained-memory budget (384 MiB), Dannan refused
+   inbound reassembly and dropped the control channel, and later fetches
+   hung. Both first got stopgaps (a keepalive; a node cap on pieces
+   loading); Lir for Tom ordered them removed and the real causes fixed:
+   that is "In progress" above. Dannan has the reproduction; its fix ships
+   in 0.14.0. Also found, not yet acted on: on site A a SIGSEGV at
    shutdown after the drain timed out.
-   From site C (Tom: "It absolutely HAS to be accurate from all connected
-   nodes, under normal operation"), srsRAN_4G and then ten small
-   repositories after it failed or hung. Found, with site C at debug: a
-   large fetch fills the node's retained-memory budget (`memory_bytes`,
-   384 MiB there, half the others'), Dannan refuses inbound reassembly
-   ("process retained-memory reassembly saturated") and closes the control
-   channel to site A every few seconds, so caught-up questions and
-   metadata pushes time out and later fetches wait. The cause is
-   Ilmarinen's: a fetch keeps up to 64 range reads in flight, each loads a
-   whole 16 MiB piece (a Dagda read holds its bytes on that budget), and
-   nothing bounded the distinct pieces loading at once; each piece read
-   also took the fetch's 6 h deadline, so one that stalled held every later
-   reader of that piece. Fixed in the pack store: at most `pieces_loading`
-   (2) pieces read from the store at once per node, the rest in turn, and
-   each piece read bounded by `piece_read_bound` (120 s) (discipline 5,
-   law 2). Proved on site C before the fix: a restart cleared it, and one
-   abandoned srsRAN_4G clone brought the saturation back for two minutes.
 8. Git LFS over HTTPS (Tom, 2026-12-03, through Lir; design 4.7, 6.5): the
    batch API with the basic adapter, objects stored in Dagda as pack pieces
    and named by an `AddLfsObject` commit, checked on upload by SHA-256 and
@@ -167,8 +180,8 @@ when its gate passes, never scheduled. Build against Dagda's branch the moment i
 the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
 
-**Waiting on Dannan 0.14.0** (mid-December, Tom's yes to Dannan): the
-OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
+**Waiting on Dannan 0.14.0** (on Boost 1.92.0, `dannan-boost1.92-dev`):
+the reassembly backpressure fix, and the OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
 documented route table. Then add the test holding `openapi.json` to the
 routes (no route undocumented, no documented path and method without a
 route); Ilmarinen never reads `Router::routes`.
@@ -283,10 +296,10 @@ that is not.
 
 ## Waiting on Tom
 
-- For item 12: the DNS record for the cluster's name, and how its ECDSA
-  certificate is issued (asked now that item 10 is done).
-- Pushing `feature/repo-store`: the session's permission check refused
-  `git push` (2026-12-02); the commits wait locally.
+- SSH (item 12, step 9): the host-key recommendation (Ed25519 only) and
+  his public key, when SSH is reached.
+- Building and publishing Ilmarinen's release packages (Lir asks for their
+  location as soon as they exist).
 
 ## Decisions
 
