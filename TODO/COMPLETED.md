@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-03: the snapshot loads the reachability index
+
+- `PackStore::reach`: read, parsed and bound to the multi-pack index it
+  names, cached within `reach_cache_bytes`, one read per id at once;
+  ReachView may hold its multi-pack index. `Snapshot::reach` and
+  `reach_why`: candidates at the snapshot's head, at most
+  `reach_candidates`, each within `reach_load`, used only while every pack
+  covered is present; one that cannot be used leaves the fetch walking.
+- Three tests (repo_maintenance_test): every node's snapshot holds the
+  built index, one view shared; an index covering a removed pack is not
+  used; bytes that are no index leave the load finished.
+- Gate on corvus-venus: release 494 passed (491 + 3), check passed. The
+  walk does not use it yet.
+
 ## 2026-12-03: the indexes stored and maintained (4e766bb, face92e, 5e4a9c3)
 
 - The `<repo>/reach` key and `SetReachIndex`, named beside

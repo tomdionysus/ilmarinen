@@ -30,7 +30,8 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate at 05a1498 on corvus-venus: release 491 passed, check passed. Not yet
+Gate on corvus-venus with the snapshot's reach index: release 494
+passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -70,10 +71,17 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    most `waiting` (1024) repositories; GitService calls it when a push's
    commit is done, and ilmarinend makes it (`ilmarinen.maint`). Design 4.5
    amended for the holder's re-checks.
-   Next: the snapshot loads the reach index (a PackStore loader for its
-   bytes, cached as indexes are), and the walk uses it (design 4.5: only
-   while every covered pack is present; a want's bitmap union less the
-   haves'; otherwise walk).
+   Done (gate on corvus-venus: release 494 passed, check passed): the
+   snapshot loads the reach index at its head (`Snapshot::reach`,
+   `reach_why`): `PackStore::reach` reads, parses and binds it to the
+   multi-pack index it names, cached within `reach_cache_bytes`; candidates
+   in the cluster's order, at most `reach_candidates` (4), each read within
+   `reach_load` (10 s); used only when every pack its multi-pack index
+   names is present. Three tests in repo_maintenance_test.
+   Next: the walk uses it (design 4.5): wants all bitmapped, the union of
+   their bitmaps less the haves'; a have without one walked back over the
+   commit-graph to bitmapped commits; shallow, or a filter other than
+   `blob:none`, walks, the commit-graph answering its commits.
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
    positions; the builder follows the multi-pack index, which takes the
@@ -363,6 +371,11 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **A reach index that cannot be used never fails a load** (Ilmarinen,
+  2026-12-03, from design 4.5: "the index only speeds the walk"). One that
+  cannot be read in `reach_load`, is refused, names no multi-pack index the
+  snapshot holds, or covers a pack no longer present leaves the snapshot
+  without it, saying why, and the fetch walks.
 - **Standards.** The stack dialect; tagline "The Forge"; GPLv3; hosted on
   Dannan and Dagda, fetched at pinned tags.
 - **Laws.** Ilmarinen states the principles and laws for itself, without
