@@ -14,13 +14,16 @@
 // ref the request names that is not there refused. "include-tag" (git's
 // pack-objects --include-tag, add_ref_tag and add_tag_chain): a tag ref's
 // annotated tag, and the tags it names through, sent when what it peels to is
-// in the pack.
+// in the pack. git's progress on band 2 unless no-progress, with "packfile"
+// sent before the walk when no shallow-info has to come first.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ilmarinen/git/object.h"
@@ -44,7 +47,8 @@ using Repository = testing::StoredRepository;
 struct Response {
   std::vector<std::string> lines;  // every text line before the pack, "<delim>" and "<flush>" marked
   std::vector<uint8_t> pack;
-  bool ended = false;  // the final flush after the pack
+  std::vector<std::string> progress;  // each band-2 packet's text
+  bool ended = false;                 // the final flush after the pack
 };
 
 Response parse(const std::string& bytes) {
@@ -63,6 +67,10 @@ Response parse(const std::string& bytes) {
       continue;
     }
     if (in_pack) {
+      if (packet->payload[0] == 2) {
+        out.progress.emplace_back(packet->payload.begin() + 1, packet->payload.end());
+        continue;
+      }
       EXPECT_EQ(packet->payload[0], 1) << "band";
       out.pack.insert(out.pack.end(), packet->payload.begin() + 1, packet->payload.end());
       continue;
@@ -176,6 +184,44 @@ TEST(FetchCommandTest, AShallowFetchSaysWhereTheClientIsNowShallow) {
   const std::vector<std::string> head(run.response.lines.begin(), run.response.lines.begin() + 4);
   EXPECT_EQ(head, (std::vector<std::string>{"shallow-info", "shallow " + r.c3.hex(), "<delim>", "packfile"}));
   EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob1, r.blob2, r.blob3}));
+}
+
+// git's progress on band 2 inside the packfile section: the enumeration,
+// the count to 100%, then "Total"; none with no-progress.
+TEST(FetchCommandTest, ProgressGoesOnBandTwoUnlessTheClientSaysNoProgress) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c3.hex(), "done", "ofs-delta"});
+  ASSERT_GE(run.response.progress.size(), 3u);
+  EXPECT_EQ(run.response.progress.front(), "Enumerating objects: 9, done.\n");
+  EXPECT_NE(std::find(run.response.progress.begin(), run.response.progress.end(), "Counting objects: 100% (9/9), done.\n"), run.response.progress.end());
+  EXPECT_EQ(run.response.progress.back().rfind("Total 9 (delta ", 0), 0u) << run.response.progress.back();
+  EXPECT_EQ(run.response.progress.back().back(), '\n');
+  EXPECT_EQ(ids_in(run.response.pack).size(), 9u);
+
+  const auto quiet = fetch(r, {"want " + r.c3.hex(), "done", "ofs-delta", "no-progress"});
+  EXPECT_TRUE(quiet.response.progress.empty());
+  EXPECT_EQ(quiet.response.pack, run.response.pack);
+}
+
+// git's upload-pack sends "packfile" before pack-objects walks, so the walk's
+// progress has its band; shallow-info, which only the walk answers, holds it
+// back until the walk ends.
+TEST(FetchCommandTest, PackfileGoesBeforeTheWalkUnlessShallowInfoMustComeFirst) {
+  Repository r;
+  const auto locator = r.locator();
+  const RefResolver none = [](const std::string&) -> std::optional<ObjectId> { return std::nullopt; };
+  const auto before_any_read = [&](const std::vector<std::string>& arguments) {
+    std::string bytes;
+    FetchCommand command(sha1, protocol::parse_fetch(sha1, arguments), none, {}, locator, r.packs(), [&](std::string_view b) { bytes.append(b); });
+    EXPECT_FALSE(command.requests().empty());
+    return std::make_pair(parse(bytes).lines, command.pack_started());
+  };
+  const auto [lines, started] = before_any_read({"want " + r.c3.hex(), "done"});
+  EXPECT_EQ(lines, (std::vector<std::string>{"packfile"}));
+  EXPECT_TRUE(started);
+  const auto [shallow_lines, shallow_started] = before_any_read({"want " + r.c3.hex(), "deepen 1", "done"});
+  EXPECT_TRUE(shallow_lines.empty());
+  EXPECT_FALSE(shallow_started);
 }
 
 TEST(FetchCommandTest, AWantRefIsResolvedAndNamedBack) {

@@ -25,7 +25,12 @@
 // everything read through byte ranges of stored packs: the caller answers
 // `requests()` with `supply()`, as for each of those. The response goes to the
 // sink as it is made: the sections, "packfile", the pack on side-band 1 in
-// packets of at most 65515 bytes, and a flush.
+// packets of at most 65515 bytes, and a flush. Without shallow-info,
+// "packfile" goes as the walk starts, as git's upload-pack sends it before
+// pack-objects walks; with it, once the walk has the answer. Unless the
+// client sent no-progress, git's progress lines (repo/progress.h) go on
+// band 2 inside the section: "Enumerating objects" while the walk lists,
+// "Counting objects" while the pack is written, then "Total".
 //
 // A request that cannot be answered throws: protocol::ProtocolError for a
 // ref it names that is not there, WalkError, StoredPackError. Once

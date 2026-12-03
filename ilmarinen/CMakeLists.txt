@@ -52,6 +52,7 @@ add_library(ilmarinen STATIC
   repo/object_reader.cpp
   repo/pack_sender.cpp
   repo/pack_store.cpp
+  repo/progress.cpp
   repo/push.cpp
   repo/push_command.cpp
   repo/ready_check.cpp
