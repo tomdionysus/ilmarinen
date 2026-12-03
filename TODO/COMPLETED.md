@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-03: the reachability index, built (98fe7c0, 623f41d)
+
+- `PackIndex::locate`: an id's entry number (git_pack_index_test, 1).
+- repo/bitmap.h: the set and its one greedy run-length coding, checked
+  without decoding (4 tests). repo/reach_index.h: "ILRX" v1, its parser
+  bounded and refusing (4 tests), fuzz target `reach_index` (registered,
+  in FuzzSmoke). repo/reach_view.h: the index bound to its multi-pack
+  index (2 tests). repo/reach_builder.h: sans-IO builder (6 tests, every
+  bitmap checked against a plain walk).
+- Found in the gate: one test case was wrong (an empty set of 7 codes as
+  one of 6, so it was a valid set); the case now sets a bit past the
+  objects.
+- Gate on build-1 at 623f41d: release 480 passed (463 + 17), check
+  passed. Nothing stores or uses the index yet.
+
 ## 2026-12-03: the piece bound and progress (dcaa811, d8baa61, b2d30b7)
 
 - ObjectReader holds ranges so its outstanding ones touch at most
