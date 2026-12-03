@@ -143,7 +143,7 @@ struct FetchCommand::State {
         auto read = reader.take();
         if (!read.empty()) {
           for (auto& [id, looked] : read) walk->supply(id, std::move(looked));
-          if (started) progress->enumerating(walk->listed().size());
+          if (started) progress->enumerating(walk->found());
           continue;
         }
         if (!walk->finished()) return;

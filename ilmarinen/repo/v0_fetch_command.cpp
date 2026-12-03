@@ -249,7 +249,7 @@ struct V0FetchCommand::State {
           continue;
         case Phase::walk:
           if (exchange(*walk)) {
-            progress->enumerating(walk->listed().size());
+            progress->enumerating(walk->found());
             continue;
           }
           if (!walk->finished()) return;

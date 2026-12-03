@@ -145,6 +145,11 @@ class Walk {
   // The objects to send: commits newest first, then tags, trees and blobs
   // level by level. Complete once finished.
   const std::vector<Listed>& listed() const noexcept;
+  // The objects found to send so far, for progress: the commits walked,
+  // then the commits, tags, trees and blobs listed as each level is read.
+  // It may fall once, when commits walked turn out to be the client's;
+  // once finished it is listed().size().
+  uint64_t found() const noexcept;
   // The haves the repository holds, in the order given: what a negotiation
   // acknowledges.
   const std::vector<git::ObjectId>& common() const noexcept;
