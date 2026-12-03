@@ -8,23 +8,29 @@
 #pragma once
 
 // The pack a fetch sends (design, section 4.5: "reusing stored deltas where
-// the base goes too", streamed, never held whole), from the walk's list
-// (repo/walk.h) and the repository's stored packs, as `git pack-objects`
-// reuses what is packed.
+// the base goes too", streamed in stored order, never held whole), from the
+// walk's list (repo/walk.h) and the repository's stored packs, as `git
+// pack-objects` reuses what is packed.
 //
-// Every object's entry is found by the Locator and its header read first, in
-// bounded batches. A stored whole object is copied verbatim; so is a stored
-// delta whose base goes in this pack, written after its base, as an ofs-delta
-// when the client takes them and a ref-delta otherwise. Any other delta is
-// rebuilt from its chain, one chain at a time, and written whole: a client is
-// never sent a delta on a base it may not hold. A thin pack is the one
-// exception git allows: a delta on a base the client holds goes as it is.
+// The pack's header goes to the sink at construction: the count is all it
+// holds. The listed entries are then read as they are stored, oldest pack
+// first and by offset within each, in spans of at most `span_bytes` that
+// never cross a piece of the pack, entries less than `gap_bytes` apart read
+// through, at most `spans_in_flight` spans asked for at once. Each entry is
+// copied to the sink as its bytes arrive, however many spans it takes, so a
+// fetch holds its spans in flight and no more (discipline 5).
+//
+// A stored whole object is copied verbatim; so is a stored delta whose base
+// is already written (an ofs-delta when the client takes them, a ref-delta
+// otherwise) or, for a thin pack, one whose base the client holds. A delta
+// whose base is listed but comes later is read again after the stream, once
+// its base is out, bases first; one whose base is not going, or whose chain
+// in the pack would pass `max_delta_depth`, is rebuilt whole from its chain.
+// A client is never sent a delta on a base it may not hold.
 //
 // It reads nothing itself, as the walk does not: its caller asks `requests()`
-// for the byte ranges of stored packs it needs, reads them (a pack index's
-// PackBytes maps an offset to its piece), and answers each with `supply()`.
-// The pack goes to the sink as it is made. One thread at a time; waits on
-// nothing.
+// for the byte ranges of stored packs it needs, reads them, and answers each
+// with `supply()`, in any order. One thread at a time; waits on nothing.
 
 #include <cstddef>
 #include <cstdint>
@@ -57,8 +63,13 @@ struct FetchPackOptions {
   // (Walk::client_has). A stored delta on a base it holds goes as a
   // ref-delta on that base, outside the pack.
   std::function<bool(const git::ObjectId&)> client_has{};
-  // Headers asked for at once.
-  size_t batch = 256;
+  // The most bytes one span reads, the spans asked for at once, and the
+  // most bytes between two listed entries read through rather than skipped.
+  uint64_t span_bytes = uint64_t{2} << 20;
+  size_t spans_in_flight = 2;
+  uint64_t gap_bytes = uint64_t{64} << 10;
+  // Objects rebuilt from their chains at once.
+  size_t rebuilds_in_flight = 8;
   // Every object's size and every delta's, and the longest chain rebuilt.
   uint64_t max_object_size = uint64_t{1} << 28;
   uint32_t max_delta_depth = 50;
@@ -67,9 +78,10 @@ struct FetchPackOptions {
 class FetchPack {
  public:
   // `objects`: the walk's list. `locator`: where each is. `packs`: the own
-  // index of every pack the locator may name (its entries' offsets give each
-  // entry's length). Both outlive this. Throws std::invalid_argument for a
-  // pack's index missing or a multi-pack index among them.
+  // index of every pack the locator may name, newest first as the snapshot
+  // holds them (their entries' offsets give each entry's length). Both
+  // outlive this. Throws std::invalid_argument for a pack's index missing, a
+  // multi-pack index among them, or a span size or spans in flight of zero.
   FetchPack(git::ObjectFormat format, std::vector<Listed> objects, const Locator& locator, std::vector<git::IndexedPack> packs, git::PackSink sink,
             FetchPackOptions options = {});
   ~FetchPack();
@@ -90,6 +102,9 @@ class FetchPack {
   // rebuilt whole from a chain: the reuse a fetch got.
   size_t reused_deltas() const noexcept;
   size_t rebuilt() const noexcept;
+  // Entries written so far, and in all: for progress.
+  size_t written() const noexcept;
+  size_t total() const noexcept;
 
  private:
   struct State;
