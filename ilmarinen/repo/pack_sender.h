@@ -8,7 +8,8 @@
 #pragma once
 
 // The pack upload-pack sends once a fetch is settled, in either protocol: the
-// walk's list (repo/walk.h), include-tag's tags added, built by FetchPack
+// objects the walk (repo/walk.h) or the reachability index
+// (repo/reach_select.h) lists, include-tag's tags added, built by FetchPack
 // (repo/fetch_pack.h), framed for the stream.
 //
 // "include-tag" is git's pack-objects --include-tag (add_ref_tag,
@@ -43,8 +44,9 @@ namespace ilmarinen::repo {
 
 struct PackSenderOptions {
   FetchPackOptions pack;
-  // Send deltas on what the walk found the client to hold.
+  // Send deltas on what the client holds, as `client_has` answers.
   bool thin = false;
+  std::function<bool(const git::ObjectId&)> client_has;
   // Add the tags of `tag_refs` as include-tag does.
   bool include_tag = false;
   std::vector<git::ObjectId> tag_refs;
@@ -58,9 +60,11 @@ struct PackSenderOptions {
 
 class PackSender {
  public:
-  // `walk` is finished; it, `reader`, `locator` and `packs` (every pack's own
-  // index) outlive this. The stream's bytes go to `sink`, in order.
-  PackSender(git::ObjectFormat format, const Walk& walk, ObjectReader& reader, const Locator& locator, std::vector<git::IndexedPack> packs,
+  // `listed` is what to send, each object once. `reader`, `locator` and
+  // `packs` (every pack's own index) outlive this. The stream's bytes go to
+  // `sink`, in order. Throws std::invalid_argument for a thin pack without
+  // `client_has`.
+  PackSender(git::ObjectFormat format, std::vector<Listed> listed, ObjectReader& reader, const Locator& locator, std::vector<git::IndexedPack> packs,
              std::function<void(std::string_view)> sink, PackSenderOptions options);
   ~PackSender();
   PackSender(const PackSender&) = delete;
