@@ -20,6 +20,8 @@ Type=simple
 ExecStart=@ILMARINEND_BINARY@ \
     --config @ILMARINEN_CONFDIR@/config.yaml \
     --cluster-state /var/lib/ilmarinen
+# `systemctl reload` reloads the HTTPS certificate (certbot's deploy hook runs it).
+ExecReload=/bin/kill -HUP $MAINPID
 
 User=ilmarinen
 Group=ilmarinen
