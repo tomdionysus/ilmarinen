@@ -88,9 +88,18 @@ On each node in turn, the next only once the last answers its checks:
 ## What the package waits on
 
 `debian/control` pins Dannan 0.13 and Dagda 0.6.0. The nodes take both from
-the stack's apt repository, which holds Dannan up to 0.12.4 and Dagda up to
-0.5.0 (read 2026-12-03). The package builds once `libdannan-dev` 0.13 and
-`libdagda-dev` 0.6.0 are there, and the nodes install it once their runtime
-packages are (`libdannan0.13`, `libdagda0.6.0`). Ilmarinen's own `.deb` is
+the stack's apt repository, which holds Dannan 0.13.1 (take it; 0.13.0's
+ABI) and Dagda up to 0.5.0; Dagda 0.6.0's packages go there at its tag, the
+maintainer's step. The package builds once `libdagda-dev` 0.6.0 is there,
+and the nodes install it beside `libdannan0.13` and `libdagda0.6.0`.
+
+The certificate's deploy hook, `deploy/certbot-deploy-hook.sh`, is
+installed on each node as `/etc/letsencrypt/renewal-hooks/deploy/ilmarinen`:
+it refuses a pair with anything RSA in it, installs it whole into
+`/etc/ilmarinen/tls` and reloads the service. On site A certbot sends its
+updates to the DNS listener's LAN address (in `CLAUDE.local.md`); the
+other sites to dns1's public address. The
+challenge is proved first on a throwaway delegated name against Let's
+Encrypt's staging, then the real name is delegated. Ilmarinen's own `.deb` is
 copied to the nodes and installed from the file; putting it in the
 repository is publishing, which waits on Tom.
