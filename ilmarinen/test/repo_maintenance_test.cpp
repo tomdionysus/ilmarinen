@@ -14,13 +14,17 @@
 // build. While another node holds the repository's lease, the work is left
 // to it. A repository with no packs, or none at all, needs nothing. After a
 // push, repositories are maintained one at a time on a node, each waiting
-// once, and one past the bound on waiting is dropped (discipline 5).
+// once, and one past the bound on waiting is dropped (discipline 5). A fetch
+// that finds the indexes behind the packs asks for the build the same way;
+// one whose build ended short is not built again for a fetch until a push
+// asks (discipline 2).
 //
 // A snapshot holds the index the build named, bound to its multi-pack index,
 // on every node, one view shared between loads; none before a build. The
 // index is used only while every pack it covers is present; one covering a
 // removed pack, or one whose bytes are no index, is not used, and the load
-// still finishes, the walk running without it.
+// still finishes, the walk running without it. A snapshot's indexes are
+// behind its packs before a build and after a push, never with no packs.
 
 #include <gtest/gtest.h>
 
@@ -286,6 +290,65 @@ TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) 
     EXPECT_TRUE(got.finished) << got.why;
     EXPECT_EQ(got.built, 1u);
   }
+}
+
+TEST_F(MaintenanceTest, ASnapshotSaysWhenItsIndexesAreBehindItsPacks) {
+  ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done());
+  const auto empty = loaded(0);
+  ASSERT_TRUE(empty);
+  EXPECT_FALSE(empty->indexes_behind());
+
+  const auto pack = store_pack(0, a_repo(), r.pack);
+  ASSERT_TRUE(pack);
+  ASSERT_TRUE(commit(0, {*pack, UpdateRef{a_repo(), "refs/heads/main", null, r.c3}}, true).done());
+  const auto unbuilt = loaded(1);
+  ASSERT_TRUE(unbuilt);
+  EXPECT_TRUE(unbuilt->indexes_behind());
+
+  ASSERT_EQ(maintain(0)->built, 1u);
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto built = loaded(i);
+    ASSERT_TRUE(built && built->reach) << "node " << i;
+    EXPECT_FALSE(built->indexes_behind()) << "node " << i;
+  }
+
+  push_c4(2);
+  const auto pushed = loaded(0);
+  ASSERT_TRUE(pushed && pushed->reach);
+  EXPECT_EQ(pushed->packs.size(), 2u);
+  EXPECT_TRUE(pushed->indexes_behind());
+}
+
+TEST_F(MaintenanceTest, AFetchFindingTheIndexesBehindHasThemBuilt) {
+  make();
+  std::optional<Maintained> got;
+  EXPECT_TRUE(maintenance.at(1)->after_fetch(repositories.at(1), a_repo(), [&](Maintained m) { got = std::move(m); }));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got.has_value(); }));
+  EXPECT_TRUE(got->finished) << got->why;
+  EXPECT_EQ(got->built, 1u);
+  const auto snapshot = loaded(2);
+  ASSERT_TRUE(snapshot);
+  EXPECT_FALSE(snapshot->indexes_behind());
+}
+
+TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks) {
+  make();
+  MaintenanceOptions options;
+  options.reach.reader.max_object_size = 1;  // every object past the bound: the build cannot read one
+  auto failing =
+      Maintenance::make(stores.api(0), packs.at(0), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  std::vector<Maintained> ended;
+  const auto told = [&ended](Maintained got) { ended.push_back(std::move(got)); };
+
+  EXPECT_TRUE(failing->after_fetch(repositories.at(0), a_repo(), told));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; }));
+  EXPECT_FALSE(ended[0].finished);
+
+  EXPECT_FALSE(failing->after_fetch(repositories.at(0), a_repo(), told));
+  EXPECT_TRUE(failing->after_push(repositories.at(0), a_repo(), told));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
+  EXPECT_FALSE(ended[1].finished);
+  EXPECT_FALSE(failing->after_fetch(repositories.at(0), a_repo(), told));
 }
 
 }  // namespace
