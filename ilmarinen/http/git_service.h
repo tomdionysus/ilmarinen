@@ -55,6 +55,10 @@
 // once the client took the last, and closes the connection if a read fails
 // once begun. The locks API is not served (404).
 //
+// A push committed is told to `maintenance`, when there is one, which
+// brings the repository's indexes up to its packs after the client has its
+// answer (repo/maintenance.h).
+//
 // Each git route has its body limit and no-progress deadline (`idle`), with
 // no total, so a slow transfer still moving is not cut off. Until the shard
 // spaces are open (serve_repositories), every git route answers 503.
@@ -82,6 +86,7 @@
 #include "ilmarinen/protocol/upload_pack.h"
 #include "ilmarinen/protocol/v2.h"
 #include "ilmarinen/repo/fetch_command.h"
+#include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/repositories.h"
@@ -145,10 +150,12 @@ class GitService : public std::enable_shared_from_this<GitService> {
  public:
   // `wall` stamps the time a token's expiry is compared with; `executor`
   // runs the handlers' continuations; `blocking`, the pack store's and the
-  // push's blocking work.
+  // push's blocking work. `maintenance`, when given, is told of every push
+  // committed, to bring the repository's indexes up to its packs.
   static std::shared_ptr<GitService> make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                           boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
-                                          dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock());
+                                          dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock(),
+                                          std::shared_ptr<repo::Maintenance> maintenance = nullptr);
 
   // The shard spaces, once open: until then every git route answers 503.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories);
@@ -158,7 +165,8 @@ class GitService : public std::enable_shared_from_this<GitService> {
   struct Call;
 
   GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
-             boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall);
+             boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall,
+             std::shared_ptr<repo::Maintenance> maintenance);
 
  private:
   friend struct Call;
@@ -171,6 +179,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
   const GitServiceOptions _options;
   const dannan::status::ScopedLogger _log;
   const dannan::contract::WallClock* const _wall;
+  const std::shared_ptr<repo::Maintenance> _maintenance;
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
 };
