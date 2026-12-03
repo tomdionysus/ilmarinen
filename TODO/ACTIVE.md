@@ -56,28 +56,24 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    `Repositories::reach_index`; and `ReachCommand` (repo/reach_command.h),
    the builder fed through an ObjectReader so `serve(stored_ranges)` runs
    it, with its test against the builder fed directly.
-   In progress, uncommitted: the build under the lease `repo/<id>/maint`
-   (repo/maintenance.h and .cpp, test/repo_maintenance_test.cpp, six
-   tests; not yet in CMake, built or gated). `Maintenance::maintain` takes
-   the lease (scope `ilmarinen`), loads fresh, skips when a MIDX names every
-   present pack beside a reach index, else writes the MIDX, runs
-   ReachCommand, writes the reach index, checks standing and commits both
-   atomically; loads again after its commit, and again after release,
-   taking the lease again for a pack that landed meanwhile; builds and
-   takings each at most `rounds` (4). `after_push` queues per node, one run
-   at a time on a strand of the blocking pool, at most `waiting` (1024)
-   repositories, one entry each; past it dropped with a log line. A failed
-   build is not retried; the next push asks again (discipline 2).
-   Next: CMake, gate; wire `after_push` into GitService's push finish
-   (`committed->done()`, a new last `make` parameter) and ilmarinend
-   (`ilmarinen.maint` logger, reset before packs on stop); gate, commit,
-   push; amend design 4.5's "pushes made meanwhile" sentence; then the
-   snapshot loads the reach index and the walk uses it.
-   Finding, to amend in design 4.5 with the build: "pushes made meanwhile
-   leave the next build to whoever takes the lease after them" leaves the
-   last push of a burst unindexed; the holder re-checks after its commit
-   (above). The objects' lifetime (design 4.6) is their commit's claim; the
-   reachability provider, when written, names the MIDX and reach index.
+   Done (gate on corvus-venus: release 491 passed, check passed): the
+   build under the lease `repo/<id>/maint` (repo/maintenance.h, six tests).
+   `Maintenance::maintain` takes the lease (scope `ilmarinen`), loads
+   fresh, skips when a MIDX names every present pack beside a reach index,
+   else writes the MIDX, runs ReachCommand, writes the reach index, checks
+   standing and commits both atomically; loads again after its commit, and
+   again after release, taking the lease again for a pack that landed
+   meanwhile; builds and takings each at most `rounds` (4). A claim `lost`
+   to a record this node had not heard is read by what stands: another's
+   claim is held elsewhere, a release is asked for again. `after_push`
+   queues per node, one run at a time on a strand of the blocking pool, at
+   most `waiting` (1024) repositories; GitService calls it when a push's
+   commit is done, and ilmarinend makes it (`ilmarinen.maint`). Design 4.5
+   amended for the holder's re-checks.
+   Next: the snapshot loads the reach index (a PackStore loader for its
+   bytes, cached as indexes are), and the walk uses it (design 4.5: only
+   while every covered pack is present; a want's bitmap union less the
+   haves'; otherwise walk).
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
    positions; the builder follows the multi-pack index, which takes the
