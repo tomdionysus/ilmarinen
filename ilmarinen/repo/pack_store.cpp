@@ -129,13 +129,6 @@ PackStore::PackStore(dagda::Context& context, boost::asio::any_io_executor block
     : _context(context), _blocking(std::move(blocking)), _options(options), _indexes(options.index_cache_bytes), _pieces(options.piece_cache_bytes) {
   if (_options.piece_bytes == 0) throw std::invalid_argument("pack store: pieces of no bytes");
   if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
-  if (_options.pieces_loading == 0) throw std::invalid_argument("pack store: no pieces loading");
-  if (_options.piece_read_bound.count() <= 0) throw std::invalid_argument("pack store: a piece read bound that is not positive");
-}
-
-PackStoreStats PackStore::stats() const {
-  dannan::contract::Lock lock(_mutex);
-  return {_reading_pieces, _waiting_loads.size(), _peak_reading, _peak_waiting};
 }
 
 // Writing: each piece read from the spool on `blocking`, then written, at
@@ -309,7 +302,6 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
     }
     done(std::move(piece), std::move(why));
   };
-  const auto until = Clock::now() + deadline;
   {
     dannan::contract::Lock lock(_mutex);
     if (auto held = _pieces.find(id)) {
@@ -320,49 +312,25 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
     auto& waiting = _loading_pieces[id];
     waiting.push_back(std::move(waiter));
     if (waiting.size() > 1) return;
-    // Its turn waits while pieces_loading are being read (discipline 5).
-    if (_reading_pieces >= _options.pieces_loading) {
-      _waiting_loads.push_back({id, until, executor});
-      _peak_waiting = std::max(_peak_waiting, _waiting_loads.size());
-      return;
-    }
-    _peak_reading = std::max(_peak_reading, ++_reading_pieces);
   }
-  load_piece(id, until, std::move(executor));
-}
-
-void PackStore::load_piece(const dagda::store::ObjectId& id, std::chrono::steady_clock::time_point until, boost::asio::any_io_executor executor) {
-  // A turn that came after its callers' deadline still asks, for a moment,
-  // so it ends through the store as every other read does.
-  const auto left = std::chrono::ceil<std::chrono::milliseconds>(until - Clock::now());
   dagda::store::ReadOptions options;
   options.frame = dannan::sched::FrameType::foreground;
-  _context.objects().read(id, options, std::clamp(left, std::chrono::milliseconds{1}, _options.piece_read_bound), executor,
-                          [self = shared_from_this(), id](dagda::store::ReadResult result) {
-                            std::shared_ptr<const Piece> piece;
-                            std::string why;
-                            if (result.end == dagda::store::ReadEnd::served && result.object)
-                              piece = result.object;
-                            else
-                              why = "the piece " + text_of(id) + ": " + end_name(result.end);
-                            std::vector<PieceDone> waiting;
-                            std::optional<WaitingLoad> next;
-                            {
-                              dannan::contract::Lock lock(self->_mutex);
-                              if (piece) self->_pieces.put(id, piece, piece->bytes.size());
-                              waiting = std::move(self->_loading_pieces[id]);
-                              self->_loading_pieces.erase(id);
-                              // The next waiting piece takes this one's turn.
-                              if (self->_waiting_loads.empty()) {
-                                --self->_reading_pieces;
-                              } else {
-                                next = std::move(self->_waiting_loads.front());
-                                self->_waiting_loads.pop_front();
-                              }
-                            }
-                            for (auto& each : waiting) each(piece, why);
-                            if (next) self->load_piece(next->id, next->until, std::move(next->executor));
-                          });
+  _context.objects().read(id, options, deadline, std::move(executor), [self = shared_from_this(), id](dagda::store::ReadResult result) {
+    std::shared_ptr<const Piece> piece;
+    std::string why;
+    if (result.end == dagda::store::ReadEnd::served && result.object)
+      piece = result.object;
+    else
+      why = "the piece " + text_of(id) + ": " + end_name(result.end);
+    std::vector<PieceDone> waiting;
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      if (piece) self->_pieces.put(id, piece, piece->bytes.size());
+      waiting = std::move(self->_loading_pieces[id]);
+      self->_loading_pieces.erase(id);
+    }
+    for (auto& each : waiting) each(piece, why);
+  });
 }
 
 // Reading: the pieces the range spans, at most pieces_in_flight asked at
