@@ -30,7 +30,7 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate at 4e766bb on corvus-jupiter: release 485 passed, check passed. Not yet
+Gate at 05a1498 on corvus-venus: release 491 passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
