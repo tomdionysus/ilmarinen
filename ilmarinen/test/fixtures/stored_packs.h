@@ -90,7 +90,8 @@ struct StoredPacks {
   }
 
   Locator locator() const { return Locator(sha1, {newer, older}, {}, {{newer, &indexes[1]}, {older, &indexes[0]}}); }
-  std::vector<git::IndexedPack> packs() const { return {{older, &indexes[0]}, {newer, &indexes[1]}}; }
+  // Newest first, as the snapshot holds them.
+  std::vector<git::IndexedPack> packs() const { return {{newer, &indexes[1]}, {older, &indexes[0]}}; }
 
   // Answers every range a reader asks for until it asks for none.
   template <class Reader>

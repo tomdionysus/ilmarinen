@@ -9,11 +9,15 @@
 // listed object once, in a pack git reads (gitformat-pack), with no base
 // outside it; stored deltas reused where their base goes too, written after
 // it, as ofs-deltas only for a client that takes them; any other delta
-// rebuilt whole from its chain, within the chain's bound.
+// rebuilt whole from its chain, within the chain's bound. Streamed in stored
+// order: the header at once, then spans that never cross a piece, a bounded
+// number at once, whatever order they are answered in.
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -182,6 +186,117 @@ TEST(FetchPackTest, AnEmptyListIsAnEmptyPack) {
   s.run(pack);
   ASSERT_TRUE(pack.finished());
   EXPECT_TRUE(read_back(out).ids.empty());
+}
+
+TEST(FetchPackTest, ThePacksHeaderGoesOutBeforeAnythingIsRead) {
+  Stored s;
+  const auto locator = s.locator();
+  std::vector<uint8_t> out;
+  FetchPack pack(sha1, listed(s, {s.t, s.d2, s.d1, s.b0}), locator, s.packs(), [&](auto b) { out.insert(out.end(), b.begin(), b.end()); });
+  ASSERT_EQ(out.size(), 12u);
+  EXPECT_EQ(std::string(out.begin(), out.begin() + 4), "PACK");
+  EXPECT_EQ(out[11], 4);  // the count
+  EXPECT_EQ(pack.total(), 4u);
+  EXPECT_EQ(pack.written(), 0u);
+}
+
+// A pack of `entries` written by `write`, indexed at `piece_bytes`, as a
+// pushed pack is stored.
+struct OnePack {
+  git::PackName name;
+  std::vector<uint8_t> bytes;
+  std::optional<PackIndex> index;
+
+  OnePack(uint8_t n, uint32_t entries, uint64_t piece_bytes, const std::function<void(git::PackWriter&)>& write) : name(testing::pack_name(n)) {
+    git::PackWriter writer(sha1, entries, [&](std::span<const uint8_t> b) { bytes.insert(bytes.end(), b.begin(), b.end()); });
+    write(writer);
+    writer.finish();
+    git::PackScanner scanner(sha1, {});
+    std::vector<git::PackEntry> scanned;
+    scanner.feed(bytes, scanned);
+    const auto resolved = git::resolve_deltas(sha1, scanned, git::memory_reader(bytes, sha1, 1 << 20), {}, {});
+    std::vector<PackName> pieces((bytes.size() + piece_bytes - 1) / piece_bytes);
+    for (size_t i = 0; i < pieces.size(); ++i) pieces[i] = testing::pack_name(static_cast<uint8_t>(100 + i));
+    index = PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{bytes.size(), piece_bytes, pieces}));
+  }
+  Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
+  std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
+};
+
+TEST(FetchPackTest, EntriesAreReadInStoredOrderInSpansThatNeverCrossAPiece) {
+  // Twelve blobs of 400 incompressible-ish bytes, in pieces of 1000 bytes.
+  std::vector<std::string> contents;
+  for (int i = 0; i < 12; ++i) {
+    std::string text;
+    for (int j = 0; j < 400; ++j) text.push_back(static_cast<char>((i * 7919 + j * j * 31 + j) % 251));
+    contents.push_back(text);
+  }
+  const OnePack stored(9, 12, 1000, [&](git::PackWriter& w) {
+    for (const auto& text : contents) w.add_object(ObjectType::blob, as_bytes(text));
+  });
+  const auto locator = stored.locator();
+  std::vector<Listed> list;
+  for (auto it = contents.rbegin(); it != contents.rend(); ++it) list.push_back({git::object_id(sha1, ObjectType::blob, as_bytes(*it)), ObjectType::blob});
+  std::vector<uint8_t> out;
+  FetchPackOptions options;
+  options.span_bytes = 300;
+  options.spans_in_flight = 2;
+  FetchPack pack(sha1, list, locator, stored.packs(), [&](auto b) { out.insert(out.end(), b.begin(), b.end()); }, options);
+  std::vector<Range> all;
+  for (int round = 0; round < 1000; ++round) {
+    const auto ranges = pack.requests();
+    if (ranges.empty()) break;
+    EXPECT_LE(ranges.size(), 2u);
+    for (const auto& range : ranges) {
+      EXPECT_LE(range.length, 300u);
+      EXPECT_EQ(range.offset / 1000, (range.offset + range.length - 1) / 1000) << "a span across a piece";
+      all.push_back(range);
+    }
+    // Answered last first: the pack still comes out in order.
+    for (auto it = ranges.rbegin(); it != ranges.rend(); ++it) pack.supply(*it, std::span<const uint8_t>(stored.bytes).subspan(it->offset, it->length));
+  }
+  ASSERT_TRUE(pack.finished());
+  // One stretch, read in order from the first entry to the checksum.
+  ASSERT_FALSE(all.empty());
+  EXPECT_EQ(all.front().offset, 12u);
+  for (size_t i = 1; i < all.size(); ++i) EXPECT_EQ(all[i].offset, all[i - 1].offset + all[i - 1].length);
+  EXPECT_EQ(all.back().offset + all.back().length, stored.bytes.size() - 20);
+  EXPECT_EQ(pack.written(), 12u);
+  // Stored order is written order: the pack is the stored pack, byte for byte.
+  EXPECT_EQ(out, stored.bytes);
+  EXPECT_EQ(read_back(out).ids.size(), 12u);
+}
+
+TEST(FetchPackTest, ADeltaStoredBeforeItsBaseGoesAfterItAsADelta) {
+  // As index-pack --fix-thin leaves a pushed pack: the bases appended last.
+  Stored s;
+  const auto delta = *git::create_delta(as_bytes(s.v1), as_bytes(s.v2), 1000);
+  const OnePack stored(9, 2, 1 << 20, [&](git::PackWriter& w) {
+    w.add_ref_delta(s.d1, delta);
+    w.add_object(ObjectType::blob, as_bytes(s.v1));
+  });
+  const auto locator = stored.locator();
+  for (const bool ofs : {false, true}) {
+    SCOPED_TRACE(ofs);
+    std::vector<uint8_t> out;
+    FetchPack pack(sha1, {{s.d2, ObjectType::blob}, {s.d1, ObjectType::blob}}, locator, stored.packs(),
+                   [&](auto b) { out.insert(out.end(), b.begin(), b.end()); }, {.ofs_delta = ofs});
+    std::map<std::pair<uint64_t, uint64_t>, int> asked;
+    for (int round = 0; round < 100 && !pack.finished(); ++round) {
+      for (const auto& range : pack.requests()) {
+        ++asked[{range.offset, range.length}];
+        pack.supply(range, std::span<const uint8_t>(stored.bytes).subspan(range.offset, range.length));
+      }
+    }
+    ASSERT_TRUE(pack.finished());
+    EXPECT_EQ(pack.reused_deltas(), 1u);
+    EXPECT_EQ(pack.rebuilt(), 0u);
+    const auto read = read_back(out);
+    EXPECT_EQ(read.ids, (std::set<ObjectId>{s.d1, s.d2}));
+    ASSERT_EQ(read.entries.size(), 2u);
+    EXPECT_EQ(read.entries[0].kind, git::PackEntryKind::blob);
+    EXPECT_EQ(read.entries[1].kind, ofs ? git::PackEntryKind::ofs_delta : git::PackEntryKind::ref_delta);
+  }
 }
 
 TEST(FetchPackTest, WhatCannotBeMadeIsRefused) {
