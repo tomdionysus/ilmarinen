@@ -21,7 +21,13 @@
 // reads each piece through Objects::read, and keeps the pieces read lately
 // within `piece_cache_bytes`; indexes are kept within `index_cache_bytes`,
 // always at least one whole (discipline 5). Two reads of one piece or one
-// index at once are one read of the store.
+// index at once are one read of the store. However many reads ask, at most
+// `pieces_loading` pieces are read from the store at once on this node, the
+// rest waiting their turn in the order asked: a piece read holds its bytes on
+// the node's retained-memory budget, and a fetch asks for many ranges at
+// once, so unbounded it would take the room the control lane needs
+// (discipline 5, law 2). Each piece read ends by `piece_read_bound`, whatever
+// its caller's deadline, so one that stalls frees its turn and its waiters.
 //
 // Dagda's CONTROL calls block their caller's thread (Control::put, offer,
 // get, ensure_local), and so do the spool file's reads: they run on
@@ -45,6 +51,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -72,6 +79,18 @@ struct PackStoreOptions {
   size_t index_holders = 1;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;
+  // Pieces read from the store at once on this node, by every call together.
+  size_t pieces_loading = 2;
+  // The longest one piece's read from the store may take.
+  std::chrono::milliseconds piece_read_bound{120000};
+};
+
+// The piece loads now and the most at once since the store was made.
+struct PackStoreStats {
+  size_t pieces_loading = 0;
+  size_t pieces_waiting = 0;
+  size_t peak_pieces_loading = 0;
+  size_t peak_pieces_waiting = 0;
 };
 
 // A pack's pieces as written: where its bytes are, to make its index from.
@@ -115,11 +134,13 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using Read = std::function<void(RangeRead)>;
 
   // `context` outlives this; `blocking`'s threads may block. Throws
-  // std::invalid_argument for a piece size of zero or no pieces in flight. A
+  // std::invalid_argument for a piece size of zero, no pieces in flight or
+  // loading, or a piece read bound that is not positive. A
   // piece size past this node's extent size fails each write, saying so.
   static std::shared_ptr<PackStore> make(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options = {});
 
   const PackStoreOptions& options() const noexcept { return _options; }
+  PackStoreStats stats() const;
 
   // The `length` bytes of the pack spooled to `file`, written as pieces at
   // `persisted`. Throws for a length of zero.
@@ -149,6 +170,17 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // One piece, from the cache or the store, `expected` bytes long; `done` on
   // `executor`'s thread or the store's completion, not posted.
   void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
+  // Reads a piece whose turn has come from the store, then gives the next
+  // waiting piece its turn.
+  void load_piece(const dagda::store::ObjectId& id, std::chrono::steady_clock::time_point until, boost::asio::any_io_executor executor);
+
+  // A piece waiting its turn to be read: by when its first caller must have
+  // it, and that caller's executor.
+  struct WaitingLoad {
+    dagda::store::ObjectId id;
+    std::chrono::steady_clock::time_point until;
+    boost::asio::any_io_executor executor;
+  };
 
   dagda::Context& _context;
   const boost::asio::any_io_executor _blocking;
@@ -160,6 +192,12 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // The loads under way, each with the callers waiting on it.
   std::map<PackId, std::vector<IndexDone>> _loading_indexes DANNAN_GUARDED_BY(_mutex);
   std::map<dagda::store::ObjectId, std::vector<PieceDone>> _loading_pieces DANNAN_GUARDED_BY(_mutex);
+  // Of _loading_pieces, those waiting their turn, oldest first; the rest are
+  // being read.
+  std::deque<WaitingLoad> _waiting_loads DANNAN_GUARDED_BY(_mutex);
+  size_t _reading_pieces DANNAN_GUARDED_BY(_mutex) = 0;
+  size_t _peak_reading DANNAN_GUARDED_BY(_mutex) = 0;
+  size_t _peak_waiting DANNAN_GUARDED_BY(_mutex) = 0;
 };
 
 }  // namespace ilmarinen::repo
