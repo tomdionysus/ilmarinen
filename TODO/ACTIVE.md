@@ -389,6 +389,28 @@ that is not.
   `AuthorizedKeysCommand` asking the local `ilmarinend` for the key's user,
   a forced command carrying git's session to it (design 6.3). Waits on no
   Dannan release. Ask Tom then about one name meeting three host keys.
+- **The git server and the forge separated** (Tom, 2026-12-03), a step of
+  its own after the commit-graph and the repin and before the full REST API,
+  pull requests and issues, so those are built on the ports from the start.
+  The forge (the REST API beyond git's needs, the admin interface, pull
+  requests, issues) may become a project of its own later. Found 2026-12-03:
+  the git side never includes `api/`, and the API is one `route()` call in
+  the composition root, but (1) `api/service.cpp:289` founds a repository
+  in its shard itself and keeps the shard-then-name order the git store
+  owns; (2) `directory::Directory` and `repo::Repositories` are concrete
+  Dagda-backed classes, so nothing can be substituted for them; (3) the
+  directory holds the git store's shard layout (`set_shards`, `shards`).
+  The work: two CMake targets, `ilmarinen_git` (git, protocol, repo, lfs,
+  smart HTTP, and identity and access as a layer it exposes) and
+  `ilmarinen_forge`, linking the first and never the reverse; two abstract
+  ports the forge depends on, `RepositoryHost` (found and remove a
+  repository, refs, objects, diff, merge-base, a merge moving a ref under
+  compare-and-swap) and `Identity` (users, orgs, tokens, access decisions),
+  implemented on the git side; the forge's records in its own Dagda spaces;
+  the shard layout moved to the git side. How a split-out forge reaches the
+  git server (a linked library, or a hosted system needing an exception to
+  "hosted systems never address one another") is decided at the split
+  (Tom); the ports stay neutral to both.
 - **The REST API in full and the admin frontend** (`admin/`, on
   `@lugh/admin-ui` at Lugh 0.7.0, its commit pinned): every page backed by
   `/api/v1`, Vitest 4.1.12 as Lugh's. Its scope (Tom, 2026-12-03): public
@@ -438,6 +460,10 @@ design document has the detail and the reasons.
   repositories, pull requests and issues, approximating GitHub's
   interface. It keeps its place in the order of work (after the working
   cluster); see "The REST API in full and the admin frontend".
+- **The git server and the forge are separated inside Ilmarinen**
+  (Tom, 2026-12-03), behind abstract ports, before pull requests and
+  issues are built, so the forge can become its own project later. How a
+  split forge reaches the git server is decided at the split.
 - **A reach index that cannot be used never fails a load** (Ilmarinen,
   2026-12-03, from design 4.5: "the index only speeds the walk"). One that
   cannot be read in `reach_load`, is refused, names no multi-pack index the
