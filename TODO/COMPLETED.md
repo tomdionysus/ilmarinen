@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-03: the piece bound and progress (dcaa811, d8baa61, b2d30b7)
+
+- ObjectReader holds ranges so its outstanding ones touch at most
+  `ReaderLimits::pieces_in_flight` (2) distinct pieces: a fetch's memory is
+  bounded by its reader, the node cap gone. Test
+  TheRangesOutstandingTouchAtMostTheBoundOfPieces.
+- git's progress on band 2 (repo/progress.h, 4 tests), unless the client
+  sends `no-progress` or takes no side-band; v2's "packfile" sent as the
+  walk starts unless shallow-info comes first; three command tests.
+- node/init.h no longer says a shard commit is majority-acknowledged.
+- Gate on build-1 at the tree of d8baa61: release 463 passed (455 +
+  8), check passed.
+
 ## 2026-12-03: the fetch streamed, the stopgaps removed (on `feature/repo-store`)
 
 Lir for Tom: "Remove the keepalive and fix the real problem. We're not
