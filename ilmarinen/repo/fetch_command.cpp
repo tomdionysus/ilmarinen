@@ -16,7 +16,6 @@
 #include "ilmarinen/git/commit.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/response.h"
-#include "ilmarinen/repo/keepalive.h"
 #include "ilmarinen/repo/pack_sender.h"
 #include "ilmarinen/repo/ready_check.h"
 
@@ -25,16 +24,13 @@ namespace ilmarinen::repo {
 struct FetchCommand::State {
   enum class Phase : uint8_t { ready, walk, pack, done };
 
-  State(git::ObjectFormat with_format, const Locator& with_locator, std::vector<git::IndexedPack> with_packs, FetchCommandLimits with_limits,
-        ResponseSink with_sink)
+  State(git::ObjectFormat with_format, const Locator& with_locator, std::vector<git::IndexedPack> with_packs, FetchCommandLimits with_limits)
       : format(with_format),
         locator(&with_locator),
         packs(with_packs),
         limits(with_limits),
         layouts(with_format, with_packs),
-        reader(with_format, with_locator, layouts, with_limits.reader),
-        keepalive(with_limits.keepalive, with_limits.time, std::move(with_sink)),
-        sink([this](std::string_view bytes) { keepalive.send(bytes); }) {}
+        reader(with_format, with_locator, layouts, with_limits.reader) {}
 
   git::ObjectFormat format;
   const Locator* locator;
@@ -42,8 +38,7 @@ struct FetchCommand::State {
   FetchCommandLimits limits;
   PackLayouts layouts;
   ObjectReader reader;
-  Keepalive keepalive;
-  ResponseSink sink;  // through the keepalive
+  ResponseSink sink;
   protocol::FetchArguments arguments;
   std::vector<protocol::WantedRef> wanted_refs;
   std::vector<git::ObjectId> common;
@@ -89,23 +84,9 @@ struct FetchCommand::State {
     }
   }
 
-  bool shallow_info() const { return arguments.deepen || arguments.deepen_since || !arguments.deepen_not.empty() || !arguments.shallows.empty(); }
-
   void start_walk() {
     walk = std::make_unique<Walk>(format, wants, arguments.haves, arguments.filter, limits.walk, deepen);
     phase = Phase::walk;
-    // Nothing the walk finds comes before "packfile": open it now, so the walk can be kept alive.
-    if (!shallow_info()) send_head();
-  }
-
-  void send_head() {
-    std::optional<protocol::Acknowledgments> acknowledgments;
-    if (!arguments.done) acknowledgments = protocol::Acknowledgments{common, true};
-    std::optional<protocol::ShallowInfo> shallow;
-    if (shallow_info()) shallow = protocol::ShallowInfo{walk->shallow(), walk->unshallow()};
-    sink(protocol::encode_fetch_pack_head(acknowledgments, shallow, wanted_refs));
-    started = true;
-    keepalive.arm();
   }
 
   void pump() {
@@ -130,9 +111,15 @@ struct FetchCommand::State {
     }
   }
 
-  // The sections the request calls for and "packfile", if not yet sent, then the pack.
+  // The sections the request calls for, "packfile", then the pack.
   void start_pack() {
-    if (!started) send_head();
+    std::optional<protocol::Acknowledgments> acknowledgments;
+    if (!arguments.done) acknowledgments = protocol::Acknowledgments{common, true};
+    std::optional<protocol::ShallowInfo> shallow;
+    if (arguments.deepen || arguments.deepen_since || !arguments.deepen_not.empty() || !arguments.shallows.empty())
+      shallow = protocol::ShallowInfo{walk->shallow(), walk->unshallow()};
+    sink(protocol::encode_fetch_pack_head(acknowledgments, shallow, wanted_refs));
+    started = true;
     PackSenderOptions options;
     options.pack = limits.pack;
     options.pack.ofs_delta = arguments.ofs_delta;
@@ -147,8 +134,9 @@ struct FetchCommand::State {
 
 FetchCommand::FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const std::vector<git::ObjectId>& tags,
                            const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits)
-    : _state(std::make_unique<State>(format, locator, std::move(packs), limits, std::move(sink))) {
+    : _state(std::make_unique<State>(format, locator, std::move(packs), limits)) {
   State& s = *_state;
+  s.sink = std::move(sink);
   s.arguments = std::move(arguments);
   s.tag_refs = tags;
   s.wants = s.arguments.wants;
@@ -204,7 +192,6 @@ void FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) {
     throw std::logic_error("fetch command: a range once answered");
   }
   s.pump();
-  if (s.phase == State::Phase::walk || s.phase == State::Phase::pack) s.keepalive.tick();
 }
 
 bool FetchCommand::finished() const noexcept { return _state->phase == State::Phase::done; }
