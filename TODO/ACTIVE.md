@@ -49,8 +49,12 @@ keepalive and fix the real problem. We're not writing a toy." In order:
 4. The reachability index (design 4.5). Done (cb38b1a, 2d8ae4c): the
    bitmap and its one coding, the "ILRX" v1 format with its fuzz target,
    ReachView, and ReachBuilder; gate on corvus-jupiter: release 480
-   passed, check passed. Next: the `<repo>/reach` key and a shard
-   mutation; the build under the lease `repo/<id>/maint` after a push,
+   passed, check passed. In progress (uncommitted, repo/records.h and
+   .cpp): the `<repo>/reach` key (`ReachValue`, `ReachSlot`, entry kind 6)
+   and then a `SetReachIndex` shard operation claiming the index CONTROL,
+   mirroring `SetMultiPackIndex` at each site it is handled (records,
+   repositories, shard, snapshot, their tests, the repo_entry fuzz smoke).
+   Then: the build under the lease `repo/<id>/maint` after a push,
    with a MIDX writer (none exists yet); its use in the walk.
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
@@ -79,7 +83,7 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    goes to 0.7.0 with Dannan 0.14. Shard spaces are not majority spaces
    (repo/shard.cpp, `spec.majority = false`); directory writes may be.
    node/init.h's opening no longer says a shard commit is majority-acknowledged
-   (fixed, uncommitted).
+   (e1001a3).
 6. Tell Lir the debs' location and architectures as soon as any exist;
    building a release package waits on Tom.
 
