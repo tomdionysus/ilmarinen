@@ -30,7 +30,7 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate at 68fa8bc on corvus-jupiter: release 463 passed, check passed. Not yet
+Gate at 2d8ae4c on corvus-jupiter: release 480 passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -46,17 +46,10 @@ keepalive and fix the real problem. We're not writing a toy." In order:
 3. Done (68fa8bc): git's progress on band 2 unless `no-progress`
    (repo/progress.h). Gate on corvus-jupiter: release 463 passed, check
    passed.
-4. The reachability index (design 4.5). Written, in CMake, not yet built:
-   repo/bitmap.{h,cpp} (the set and its one coding), repo/reach_index.{h,cpp}
-   (format "ILRX" v1), repo/reach_view.{h,cpp} (the index bound to its
-   MIDX: types checked, the inverse order), repo/reach_builder.{h,cpp}
-   (sans-IO; order oldest pack first by offset, commit-graph with
-   generations, tips and every 100th first-parent commit selected, built
-   in generation order over the union of the nearest bitmapped
-   ancestors), `PackIndex::locate`, their tests (bitmap 4, reach_index 4,
-   reach_view 2, pack_index 1, reach_builder 6) and the fuzz target
-   `reach_index` (registered, in FuzzSmoke). Next: gate them (expected
-   463 + 17 = 480), commit; then the `<repo>/reach` key and a shard
+4. The reachability index (design 4.5). Done (cb38b1a, 2d8ae4c): the
+   bitmap and its one coding, the "ILRX" v1 format with its fuzz target,
+   ReachView, and ReachBuilder; gate on corvus-jupiter: release 480
+   passed, check passed. Next: the `<repo>/reach` key and a shard
    mutation; the build under the lease `repo/<id>/maint` after a push,
    with a MIDX writer (none exists yet); its use in the walk.
    Open, to settle before the incremental build: design 4.5 says an object
