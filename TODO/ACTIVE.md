@@ -30,7 +30,7 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate at 2d8ae4c on corvus-jupiter: release 480 passed, check passed. Not yet
+Gate at 4e766bb on corvus-jupiter: release 485 passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -56,14 +56,23 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    `Repositories::reach_index`; and `ReachCommand` (repo/reach_command.h),
    the builder fed through an ObjectReader so `serve(stored_ranges)` runs
    it, with its test against the builder fed directly.
-   Next: the build under the lease `repo/<id>/maint` after a push
-   (acquire; a fresh snapshot; skip when the MIDX and reach index cover
-   the present packs; `multi_pack_index_of` and `write_index`; ReachCommand;
-   `encode_reach_index` and `write_index`; check standing; commit both;
-   re-read the packs and build again, a bounded number of rounds, when a
-   pack arrived meanwhile; release), started from the git service's push
-   completion when `committed` is done; then the snapshot loads the reach
-   index and the walk uses it.
+   In progress, uncommitted: the build under the lease `repo/<id>/maint`
+   (repo/maintenance.h and .cpp, test/repo_maintenance_test.cpp, six
+   tests; not yet in CMake, built or gated). `Maintenance::maintain` takes
+   the lease (scope `ilmarinen`), loads fresh, skips when a MIDX names every
+   present pack beside a reach index, else writes the MIDX, runs
+   ReachCommand, writes the reach index, checks standing and commits both
+   atomically; loads again after its commit, and again after release,
+   taking the lease again for a pack that landed meanwhile; builds and
+   takings each at most `rounds` (4). `after_push` queues per node, one run
+   at a time on a strand of the blocking pool, at most `waiting` (1024)
+   repositories, one entry each; past it dropped with a log line. A failed
+   build is not retried; the next push asks again (discipline 2).
+   Next: CMake, gate; wire `after_push` into GitService's push finish
+   (`committed->done()`, a new last `make` parameter) and ilmarinend
+   (`ilmarinen.maint` logger, reset before packs on stop); gate, commit,
+   push; amend design 4.5's "pushes made meanwhile" sentence; then the
+   snapshot loads the reach index and the walk uses it.
    Finding, to amend in design 4.5 with the build: "pushes made meanwhile
    leave the next build to whoever takes the lease after them" leaves the
    last push of a burst unindexed; the holder re-checks after its commit
@@ -342,6 +351,16 @@ that is not.
   his public key, when SSH is reached.
 - Building and publishing Ilmarinen's release packages (Lir asks for their
   location as soon as they exist).
+- The reach index's object order (step 4): design 4.5 says an object held
+  twice takes its oldest place and a new pack only appends; the builder
+  follows the MIDX's newest copy and orders afresh each build.
+  Recommendation: the design moves to "each build orders afresh" (as git's
+  own MIDX bitmaps do); appending is an optimisation for later, measured.
+- No work-class scheduler yet (law 2): the index build, speculative work,
+  runs one per node on a strand of the blocking pool, never the io threads,
+  but shares the pack store's piece cache and the disks with clients.
+  Recommendation: accept this for the first cluster, and add the scheduler
+  with repack, which needs it more.
 
 ## Decisions
 
