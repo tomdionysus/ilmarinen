@@ -37,6 +37,7 @@ add_executable(ilmarinen_tests
   repo_locator_test.cpp
   repo_lfs_store_test.cpp
   repo_ls_refs_test.cpp
+  repo_maintenance_test.cpp
   repo_object_reader_test.cpp
   repo_pack_store_test.cpp
   repo_progress_test.cpp
