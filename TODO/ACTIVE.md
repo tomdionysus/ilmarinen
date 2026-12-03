@@ -389,6 +389,22 @@ that is not.
   `AuthorizedKeysCommand` asking the local `ilmarinend` for the key's user,
   a forced command carrying git's session to it (design 6.3). Waits on no
   Dannan release. Ask Tom then about one name meeting three host keys.
+- **IoC conformance** (Tom, 2026-12-03: IoC is a hard requirement, the
+  rules now in his user-level CLAUDE.md: constructor injection, one
+  composition root, no globals, singletons or service locator, no
+  factories, no interface without a second implementation or a fake for
+  hardware, files or sockets). Found 2026-12-03, not yet fixed:
+  (1) static `make()` factories on `api::ApiService`
+  (`api/service.h:74`), `http::GitService` (`http/git_service.h`),
+  `repo::PackStore` (`repo/pack_store.h`) and `repo::Maintenance`
+  (`repo/maintenance.h`); `Directory::open` and `Repositories::open` to be
+  judged by the same rule; (2) `system_wall_clock()` as a default
+  argument in `http/git_service.h:157` and `api/service.h:75`: the process
+  clock reached outside the composition root; (3) no IoC check test, as
+  Lugh's `node_ioc_check_test.cpp`. The ports proposed for the separation
+  below stand only where the forge's tests need a fake for what touches
+  Dagda; otherwise they are the forge depending on the concrete git-side
+  classes. This step comes first, with the separation.
 - **The git server and the forge separated** (Tom, 2026-12-03), a step of
   its own after the commit-graph and the repin and before the full REST API,
   pull requests and issues, so those are built on the ports from the start.
