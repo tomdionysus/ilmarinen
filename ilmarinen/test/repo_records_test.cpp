@@ -173,6 +173,27 @@ TEST(RepoRecords, TheMultiPackIndexIsARegisterOfItsId) {
   EXPECT_FALSE(lapsed(Entry{written}, deletion_window_ns * 2));
 }
 
+TEST(RepoRecords, TheReachabilityIndexIsARegisterOfItsId) {
+  // Design 4.5: `<repo>/reach` is a multi-value register of the index's
+  // object id, as the multi-pack index's is.
+  const auto reach = [](uint8_t n) {
+    ReachValue out;
+    out.index.bytes.fill(n);
+    return out;
+  };
+  const auto written = write<ReachValue>(std::nullopt, reach(0x41), {author(1), 1}, 100);
+  // The next build's index supersedes the one it saw.
+  const auto rebuilt = write<ReachValue>(written, reach(0x42), {author(2), 1}, 200);
+  EXPECT_EQ(values(merge(written, rebuilt)), std::vector<ReachValue>{reach(0x42)});
+  // Two builds made apart both stand, the newer first.
+  const auto apart = write<ReachValue>(written, reach(0x43), {author(3), 1}, 150);
+  EXPECT_EQ(values(merge(rebuilt, apart)), (std::vector<ReachValue>{reach(0x42), reach(0x43)}));
+  EXPECT_EQ(values(merge(apart, rebuilt)), (std::vector<ReachValue>{reach(0x42), reach(0x43)}));
+  EXPECT_FALSE(lapsed(Entry{written}, deletion_window_ns * 2));
+  // It is its own kind: never merged with the multi-pack index's.
+  EXPECT_THROW((void)merge(Entry{written}, Entry{write<PackId>(std::nullopt, reach(0x41).index, {author(1), 1}, 100)}), MalformedEntry);
+}
+
 TEST(RepoRecords, AnLfsObjectIsARegisterOfWhereItsBytesAre) {
   const auto here = write<LfsValue>(std::nullopt, lfs_bytes(10, 1), {author(1), 1}, 100);
   // The same object stored apart: its bytes are the same by their hash, so
@@ -260,8 +281,8 @@ TEST(RepoRecords, EveryEntryRoundTrips) {
   midx.bytes.fill(0x5a);
   for (const auto& entry :
        {a_meta(), Entry{base()}, Entry{conflicted_ref}, Entry{write<PackValue>(std::nullopt, true, {author(1), 1}, -4)},
-        Entry{write<PackId>(std::nullopt, midx, {author(2), 9}, 77)}, Entry{write<LfsValue>(std::nullopt, lfs_bytes(9, 3), {author(4), 2}, 8)},
-        Entry{write<LfsValue>(std::nullopt, lfs_bytes(0, 0), {author(4), 3}, 9)}}) {
+        Entry{write<PackId>(std::nullopt, midx, {author(2), 9}, 77)}, Entry{write<ReachValue>(std::nullopt, ReachValue{midx}, {author(3), 7}, 78)},
+        Entry{write<LfsValue>(std::nullopt, lfs_bytes(9, 3), {author(4), 2}, 8)}, Entry{write<LfsValue>(std::nullopt, lfs_bytes(0, 0), {author(4), 3}, 9)}}) {
     const auto bytes = encode(entry);
     EXPECT_EQ(decode_entry(bytes), entry);
     EXPECT_EQ(encode(decode_entry(bytes)), bytes);
@@ -334,6 +355,7 @@ TEST(RepoRecords, KeysNameTheRepositoryById) {
   EXPECT_EQ(pack_prefix(repo), hex + "/pack/");
   EXPECT_EQ(pack_key(repo, pack), hex + "/pack/" + pack_hex);
   EXPECT_EQ(midx_key(repo), hex + "/midx");
+  EXPECT_EQ(reach_key(repo), hex + "/reach");
   LfsOid oid{};
   oid.fill(0xcd);
   std::string oid_hex;
