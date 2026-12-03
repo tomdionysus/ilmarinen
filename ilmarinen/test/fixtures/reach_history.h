@@ -77,8 +77,9 @@ class Store {
     return git::PackIndex::parse(git::encode_multi_pack_index(ObjectFormat::sha1, packs, entries));
   }
 
-  // Answers every request; counts reads by id.
-  void run(ReachBuilder& builder, bool answer = true) {
+  // Answers every request of a builder or a selection; counts reads by id.
+  template <class Reading>
+  void run(Reading& builder, bool answer = true) {
     for (int round = 0; round < 100000; ++round) {
       const auto ids = builder.requests();
       if (ids.empty()) break;

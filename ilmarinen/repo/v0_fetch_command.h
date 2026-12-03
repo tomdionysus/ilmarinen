@@ -32,7 +32,8 @@
 // round. A request with no want is answered with nothing.
 //
 // The pack is the walk's (repo/walk.h, its haves given after its shallow
-// answer) sent by a PackSender: on side-band 1 and a flush with
+// answer), or the reachability index's selection when it can answer
+// (repo/reach_select.h), sent by a PackSender: on side-band 1 and a flush with
 // side-band-64k, raw without. With side-band-64k and without no-progress,
 // git's progress lines (repo/progress.h) go on band 2 from the last
 // acknowledgment on: "Enumerating objects" while the walk lists, "Counting
@@ -63,9 +64,10 @@ class V0FetchCommand {
   // `advertised`: every advertised ref's id, read at the same view as
   // `refs`, which resolves deepen-not. `tags`: the ids of the refs under
   // refs/tags/. `locator` and `packs` (every pack's own index) outlive this.
+  // `reach`: as FetchCommand takes it.
   V0FetchCommand(git::ObjectFormat format, protocol::UploadRequest request, const RefResolver& refs, const std::vector<git::ObjectId>& advertised,
                  const std::vector<git::ObjectId>& tags, const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink,
-                 FetchCommandLimits limits = {});
+                 FetchCommandLimits limits = {}, std::shared_ptr<const ReachView> reach = {});
   ~V0FetchCommand();
   V0FetchCommand(const V0FetchCommand&) = delete;
   V0FetchCommand& operator=(const V0FetchCommand&) = delete;

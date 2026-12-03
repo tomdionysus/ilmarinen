@@ -15,12 +15,16 @@
 // pack-objects --include-tag, add_ref_tag and add_tag_chain): a tag ref's
 // annotated tag, and the tags it names through, sent when what it peels to is
 // in the pack. git's progress on band 2 unless no-progress, with "packfile"
-// sent before the walk when no shallow-info has to come first.
+// sent before the walk when no shallow-info has to come first. With the
+// reachability index (design, section 4.5), a fetch it can answer sends
+// what the wants reach less what the haves reach and reads nothing the
+// client has; one it cannot answer walks, with the same answer.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -96,7 +100,9 @@ struct Run {
   Response response;
 };
 
-Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}, const std::vector<ObjectId>& tags = {}) {
+Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::map<std::string, ObjectId>& refs = {}, const std::vector<ObjectId>& tags = {},
+          std::shared_ptr<const ReachView> reach = {}, const std::vector<uint8_t>* served = nullptr) {
+  const auto& bytes = served ? *served : r.pack;
   Run out;
   const auto parsed = protocol::parse_fetch(sha1, arguments);
   const RefResolver resolve = [&](const std::string& ref) -> std::optional<ObjectId> {
@@ -105,11 +111,11 @@ Run fetch(Repository& r, const std::vector<std::string>& arguments, const std::m
     return found->second;
   };
   const auto locator = r.locator();
-  FetchCommand command(sha1, parsed, resolve, tags, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); });
+  FetchCommand command(sha1, parsed, resolve, tags, locator, r.packs(), [&](std::string_view b) { out.bytes.append(b); }, {}, std::move(reach));
   for (int round = 0; round < 10000 && !command.finished(); ++round) {
     const auto ranges = command.requests();
     if (ranges.empty()) break;
-    for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(r.pack).subspan(range.offset, range.length));
+    for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(bytes).subspan(range.offset, range.length));
   }
   EXPECT_TRUE(command.finished());
   out.response = parse(out.bytes);
@@ -290,6 +296,54 @@ TEST(FetchCommandTest, WhatCannotBeAnsweredIsRefused) {
         }
       },
       WalkError);
+}
+
+TEST(FetchCommandTest, AFetchTheIndexAnswersReadsNothingTheClientHas) {
+  Repository r;
+  const auto reach = r.reach();
+  // The trees and blobs c3 reaches are unreadable: the walk, which reads
+  // the have's trees to leave them out, fails.
+  const auto damaged = r.without({r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3});
+  const std::vector<std::string> arguments{"want " + r.late.hex(), "have " + r.c3.hex(), "done", "ofs-delta"};
+  EXPECT_ANY_THROW(fetch(r, arguments, {}, {}, nullptr, &damaged));
+  const auto run = fetch(r, arguments, {}, {}, reach, &damaged);
+  EXPECT_EQ(run.response.lines[0], "packfile");
+  EXPECT_TRUE(run.response.ended);
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.late, r.old}));
+}
+
+TEST(FetchCommandTest, WithTheIndexEachFetchSendsWhatTheWantsReachLessWhatTheHavesReach) {
+  Repository r;
+  const auto reach = r.reach();
+  const auto clone = fetch(r, {"want " + r.c3.hex(), "want " + r.orphan.hex(), "done", "ofs-delta"}, {}, {}, reach);
+  EXPECT_EQ(ids_in(clone.response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3, r.orphan}));
+  // Negotiated: ready as without the index, the pack the same.
+  const auto negotiated = fetch(r, {"want " + r.c3.hex(), "have " + r.c2.hex()}, {}, {}, reach);
+  const std::vector<std::string> head(negotiated.response.lines.begin(), negotiated.response.lines.begin() + 5);
+  EXPECT_EQ(head, (std::vector<std::string>{"acknowledgments", "ACK " + r.c2.hex(), "ready", "<delim>", "packfile"}));
+  EXPECT_EQ(ids_in(negotiated.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+  // Include-tag still adds the tags of what is sent.
+  const auto tagged = fetch(r, {"want " + r.c3.hex(), "have " + r.c2.hex(), "done", "include-tag"}, {}, {r.tag, r.tag2}, reach);
+  EXPECT_EQ(ids_in(tagged.response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3, r.tag, r.tag2}));
+  // blob:none leaves the blobs.
+  const auto partial = fetch(r, {"want " + r.c3.hex(), "done", "filter blob:none"}, {}, {}, reach);
+  EXPECT_EQ(ids_in(partial.response.pack), (std::set<ObjectId>{r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+TEST(FetchCommandTest, AFetchTheIndexCannotAnswerWalksWithTheSameAnswer) {
+  Repository r;
+  const auto reach = r.reach();
+  // `old` has no bitmap; a shallow fetch and a tree filter walk.
+  for (const auto& arguments : std::vector<std::vector<std::string>>{
+           {"want " + r.old.hex(), "have " + r.c1.hex(), "done", "ofs-delta"},
+           {"want " + r.c3.hex(), "deepen 1", "done"},
+           {"want " + r.c3.hex(), "done", "filter tree:0"},
+       }) {
+    const auto with = fetch(r, arguments, {}, {}, reach);
+    const auto without = fetch(r, arguments);
+    EXPECT_EQ(with.response.lines, without.response.lines);
+    EXPECT_EQ(ids_in(with.response.pack), ids_in(without.response.pack));
+  }
 }
 
 }  // namespace

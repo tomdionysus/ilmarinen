@@ -21,8 +21,11 @@
 // wait-for-done, never with nothing in common. With "done", the pack at once.
 //
 // The pack is the walk's list (repo/walk.h) sent by a PackSender
-// (repo/pack_sender.h), the walk's lookups answered by an ObjectReader,
-// everything read through byte ranges of stored packs: the caller answers
+// (repo/pack_sender.h), the walk's lookups answered by an ObjectReader; or,
+// when the repository's reachability index can answer, its selection
+// (repo/reach_select.h), which reads only the trees no bitmap of a have
+// covers, through the same reader. Either way it is
+// read through byte ranges of stored packs: the caller answers
 // `requests()` with `supply()`, as for each of those. The response goes to the
 // sink as it is made: the sections, "packfile", the pack on side-band 1 in
 // packets of at most 65515 bytes, and a flush. Without shallow-info,
@@ -52,6 +55,7 @@
 #include "ilmarinen/repo/fetch_pack.h"
 #include "ilmarinen/repo/locator.h"
 #include "ilmarinen/repo/object_reader.h"
+#include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/walk.h"
 
 namespace ilmarinen::repo {
@@ -71,10 +75,13 @@ class FetchCommand {
  public:
   // `tags`: the ids of the refs under refs/tags/, read at the same view as
   // `refs`. `locator` and `packs` (every pack's own index) outlive this.
+  // `reach`: the repository's reachability index at the same view, bound to
+  // a multi-pack index over present packs (repo/snapshot.h), or none.
   // Throws as the class says for a ref the request names that `refs` does
   // not hold.
   FetchCommand(git::ObjectFormat format, protocol::FetchArguments arguments, const RefResolver& refs, const std::vector<git::ObjectId>& tags,
-               const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits = {});
+               const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink, FetchCommandLimits limits = {},
+               std::shared_ptr<const ReachView> reach = {});
   ~FetchCommand();
   FetchCommand(const FetchCommand&) = delete;
   FetchCommand& operator=(const FetchCommand&) = delete;

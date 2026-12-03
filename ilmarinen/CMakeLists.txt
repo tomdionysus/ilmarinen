@@ -60,6 +60,7 @@ add_library(ilmarinen STATIC
   repo/reach_builder.cpp
   repo/reach_command.cpp
   repo/reach_index.cpp
+  repo/reach_select.cpp
   repo/reach_view.cpp
   repo/ready_check.cpp
   repo/received_pack.cpp

@@ -30,8 +30,8 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate on build-4 with the snapshot's reach index: release 494
-passed, check passed. Not yet
+Gate on build-4 with the fetch answered from the reach index:
+release 506 passed, check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -78,10 +78,12 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    in the cluster's order, at most `reach_candidates` (4), each read within
    `reach_load` (10 s); used only when every pack its multi-pack index
    names is present. Three tests in repo_maintenance_test.
-   Next: the walk uses it (design 4.5): wants all bitmapped, the union of
-   their bitmaps less the haves'; a have without one walked back over the
-   commit-graph to bitmapped commits; shallow, or a filter other than
-   `blob:none`, walks, the commit-graph answering its commits.
+   Done (gate on build-4: release 506 passed, check passed): both
+   fetch commands answer from the index when it can (repo/reach_select.h,
+   `ReachSelect`). Design 4.5 amended: a have without a bitmap also has
+   the gap commits' trees read, as git does.
+   Next: a shallow fetch or another filter walks, with the commit-graph
+   answering its commits.
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
    positions; the builder follows the multi-pack index, which takes the

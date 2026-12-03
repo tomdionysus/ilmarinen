@@ -16,6 +16,7 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/v2.h"
 #include "ilmarinen/repo/pack_sender.h"
+#include "ilmarinen/repo/reach_select.h"
 #include "ilmarinen/repo/ready_check.h"
 #include "ilmarinen/repo/walk.h"
 
@@ -24,7 +25,7 @@ namespace ilmarinen::repo {
 struct V0FetchCommand::State {
   // In order: wants not advertised checked; the shallow answer; the haves
   // answered; the walk; the pack.
-  enum class Phase : uint8_t { reach, shallow, negotiate, walk, pack, done };
+  enum class Phase : uint8_t { reach, shallow, negotiate, select, walk, pack, done };
 
   State(git::ObjectFormat with_format, const Locator& with_locator, std::vector<git::IndexedPack> with_packs, FetchCommandLimits with_limits)
       : format(with_format),
@@ -52,6 +53,10 @@ struct V0FetchCommand::State {
   std::unique_ptr<Walk> reach_walk;
 
   std::unique_ptr<Walk> walk;
+  // The reachability index, and what it selected when it could answer.
+  std::shared_ptr<const ReachView> reach;
+  std::unique_ptr<ReachSelect> select;
+  std::optional<ReachSelection> selection;
   std::unique_ptr<ReadyCheck> ready;
   std::unique_ptr<PackSender> sender;
   std::unique_ptr<Progress> progress;
@@ -164,9 +169,17 @@ struct V0FetchCommand::State {
   }
 
   void start_walk() {
+    started = true;
+    if (reach) {
+      select = std::make_unique<ReachSelect>(reach, request.arguments.wants, held, request.arguments.filter, deepen, limits.walk);
+      if (select->answers()) {
+        phase = Phase::select;
+        return;
+      }
+      select.reset();
+    }
     walk->give_haves(held);
     phase = Phase::walk;
-    started = true;
   }
 
   void start_pack() {
@@ -174,14 +187,20 @@ struct V0FetchCommand::State {
     options.pack = limits.pack;
     options.pack.ofs_delta = request.arguments.ofs_delta;
     options.thin = request.arguments.thin_pack;
+    if (selection) {
+      options.client_has = [chosen = &*selection](const git::ObjectId& id) { return chosen->client_has(id); };
+    } else {
+      options.client_has = [walked = walk.get()](const git::ObjectId& id) { return walked->client_has(id); };
+    }
     options.include_tag = request.arguments.include_tag;
     options.tag_refs = tag_refs;
     options.max_chain = limits.reader.max_delta_depth;
     options.sideband = request.side_band_64k;
     options.progress = progress.get();
-    progress->enumerated(walk->listed().size());
+    std::vector<Listed> listed = selection ? std::move(selection->listed) : walk->listed();
+    progress->enumerated(listed.size());
     phase = Phase::pack;
-    sender = std::make_unique<PackSender>(format, *walk, reader, *locator, packs, sink, std::move(options));
+    sender = std::make_unique<PackSender>(format, std::move(listed), reader, *locator, packs, sink, std::move(options));
   }
 
   void pump() {
@@ -222,6 +241,12 @@ struct V0FetchCommand::State {
           // A check begun asks for what it reads: those asks go to the reader before the wait.
           if (exchange(*ready)) continue;
           return;
+        case Phase::select:
+          if (exchange(*select)) continue;
+          if (!select->finished()) return;
+          selection = select->take();
+          start_pack();
+          continue;
         case Phase::walk:
           if (exchange(*walk)) {
             progress->enumerating(walk->listed().size());
@@ -242,9 +267,10 @@ struct V0FetchCommand::State {
 
 V0FetchCommand::V0FetchCommand(git::ObjectFormat format, protocol::UploadRequest request, const RefResolver& refs, const std::vector<git::ObjectId>& advertised,
                                const std::vector<git::ObjectId>& tags, const Locator& locator, std::vector<git::IndexedPack> packs, ResponseSink sink,
-                               FetchCommandLimits limits)
+                               FetchCommandLimits limits, std::shared_ptr<const ReachView> reach)
     : _state(std::make_unique<State>(format, locator, std::move(packs), limits)) {
   State& s = *_state;
+  s.reach = std::move(reach);
   s.sink = std::move(sink);
   s.request = std::move(request);
   s.tag_refs = tags;

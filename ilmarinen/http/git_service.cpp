@@ -360,7 +360,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     try {
       command = std::make_shared<repo::FetchCommand>(
           target.format, arguments, resolve, held->tags(), held->locator(), held->packs, [outbox](std::string_view bytes) { outbox->append(bytes); },
-          options().fetch_command);
+          options().fetch_command, held->reach);
     } catch (const std::exception& error) {
       outbox->append(error_packet(error.what()));
       return outbox->end();
@@ -397,7 +397,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     try {
       command = std::make_shared<repo::V0FetchCommand>(
           target.format, request, resolve, held->advertised(), held->tags(), held->locator(), held->packs,
-          [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command);
+          [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command, held->reach);
     } catch (const std::exception& error) {
       outbox->append(error_packet(error.what()));
       return outbox->end();
