@@ -15,6 +15,7 @@
 //   an orphan branch `orphan` (no parent, newest);
 //   late <- old <- c2, where `old` is dated before every commit of the main line.
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -84,13 +85,17 @@ struct StoredRepository {
   Locator locator() const { return Locator(sha1, {name}, {}, {{name, &*index}}); }
   std::vector<git::IndexedPack> packs() const { return {{name, &*index}}; }
 
-  // Answers every range a command asks for until it asks for none.
+  // Answers every range a command asks for until it asks for none;
+  // `between`, when given, runs before each answer (a test's clock moved).
   template <class Command>
-  void run(Command& command) {
+  void run(Command& command, const std::function<void()>& between = {}) {
     for (int round = 0; round < 10000; ++round) {
       const auto ranges = command.requests();
       if (ranges.empty()) return;
-      for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(pack).subspan(range.offset, range.length));
+      for (const auto& range : ranges) {
+        if (between) between();
+        command.supply(range, std::span<const uint8_t>(pack).subspan(range.offset, range.length));
+      }
     }
   }
 };
