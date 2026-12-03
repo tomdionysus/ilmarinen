@@ -1,0 +1,225 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// A repository's indexes brought up to its packs (repo/maintenance.h;
+// design, section 4.5, "The reachability index") on three simulated nodes:
+// the build names a multi-pack index over every present pack and the
+// reachability index built over it in one commit, which every node reads;
+// the index holds what its tips reach. A second call finds them covering
+// the packs and builds nothing; a pack pushed after is covered by the next
+// build. While another node holds the repository's lease, the work is left
+// to it. A repository with no packs, or none at all, needs nothing. After a
+// push, repositories are maintained one at a time on a node, each waiting
+// once, and one past the bound on waiting is dropped (discipline 5).
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "ilmarinen/repo/maintenance.h"
+#include "ilmarinen/repo/reach_index.h"
+#include "ilmarinen/repo/reach_view.h"
+#include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using testing::call;
+
+const auto sha1 = git::ObjectFormat::sha1;
+const git::ObjectId null = git::ObjectId::null(sha1);
+
+RepoId a_repo(uint8_t n = 1) {
+  RepoId repo;
+  repo.bytes.fill(n);
+  return repo;
+}
+
+class MaintenanceTest : public testing::SimRepositories {
+ protected:
+  MaintenanceTest() {
+    for (size_t i = 0; i < nodes.size(); ++i)
+      maintenance.push_back(
+          Maintenance::make(stores.api(i), packs.at(i), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint")));
+  }
+
+  // The stored repository's pack on node 0, main at c3 and the tag v3.
+  void make(const RepoId& repo = a_repo()) {
+    ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+    const auto pack = store_pack(0, repo, r.pack);
+    ASSERT_TRUE(pack);
+    const auto pushed = commit(0, {*pack, UpdateRef{repo, "refs/heads/main", null, r.c3}, UpdateRef{repo, "refs/tags/v3", null, r.tag}}, true);
+    ASSERT_TRUE(pushed.done()) << pushed.why;
+  }
+
+  // A second pack on node `i`: c4 on c3, its tree t3, main moved to it.
+  git::ObjectId push_c4(size_t i) {
+    const auto content = testing::StoredRepository::commit(r.t3, r.c3, 1700000600);
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+    std::vector<uint8_t> pack;
+    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    writer.add_object(git::ObjectType::commit, bytes);
+    writer.finish();
+    const auto c4 = git::object_id(sha1, git::ObjectType::commit, bytes);
+    const auto added = store_pack(i, a_repo(), pack);
+    EXPECT_TRUE(added);
+    if (!added) return c4;
+    const auto pushed = commit(i, {*added, UpdateRef{a_repo(), "refs/heads/main", r.c3, c4}}, true);
+    EXPECT_TRUE(pushed.done()) << pushed.why;
+    return c4;
+  }
+
+  std::optional<Maintained> maintain(size_t i, const RepoId& repo = a_repo()) {
+    return call<Maintained>(world, [&](auto executor, auto done) { maintenance.at(i)->maintain(repositories.at(i), repo, executor, done); });
+  }
+
+  // The repository as node `i` holds it once it has its peers' heads.
+  std::shared_ptr<const Snapshot> loaded(size_t i) {
+    converge(i, a_repo());
+    const auto got = call<SnapshotLoaded>(
+        world, [&](auto executor, auto done) { load_snapshot(repositories.at(i), packs.at(i), a_repo(), true, deadline, executor, done); });
+    if (!got || !got->finished) return nullptr;
+    return got->snapshot;
+  }
+
+  // The reachability index node `i` names, read from its own control store:
+  // the build offered it to every node.
+  std::optional<ReachIndex> reach_of(size_t i) {
+    const auto found =
+        call<Found<ReachSlot>>(world, [&](auto executor, auto done) { repositories.at(i)->reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+    if (!found || !found->finished || !found->value) return std::nullopt;
+    const auto id = values(*found->value).front().index;
+    const auto bytes = stores.api(i).control().get(id);
+    if (!bytes) return std::nullopt;
+    return parse_reach_index(*bytes);
+  }
+
+  testing::StoredRepository r;
+  std::vector<std::shared_ptr<Maintenance>> maintenance;
+};
+
+TEST_F(MaintenanceTest, ABuildNamesBothIndexesOverEveryPackAndEveryNodeReadsThem) {
+  make();
+  const auto ran = maintain(0);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u);
+  EXPECT_FALSE(ran->held_elsewhere);
+
+  const auto snapshot = loaded(2);
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(snapshot->multis.size(), 1u);
+  const auto* midx = snapshot->multis.front();
+  EXPECT_EQ(midx->pack_names(), std::vector<git::PackName>{snapshot->packs.front().name});
+  const auto index = reach_of(2);
+  ASSERT_TRUE(index);
+  const auto midx_slot =
+      call<Found<MidxSlot>>(world, [&](auto executor, auto done) { repositories.at(2)->multi_pack_index(a_repo(), snapshot->at, deadline, executor, done); });
+  ASSERT_TRUE(midx_slot && midx_slot->value);
+  EXPECT_EQ(index->midx, name_of(values(*midx_slot->value).front()));
+
+  const ReachView view(*index, midx, index->midx);
+  std::set<git::ObjectId> reached;
+  const auto bitmap = view.bitmap(*view.position(r.tag));
+  ASSERT_TRUE(bitmap);
+  for (uint32_t at = 0; at < view.objects(); ++at)
+    if (bitmap->test(at)) reached.insert(view.object(at).id);
+  EXPECT_EQ(reached, (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3, r.tag}));
+}
+
+TEST_F(MaintenanceTest, IndexesCoveringThePacksAreNotBuiltAgain) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  converge(1, a_repo());
+  const auto again = maintain(1);
+  ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
+  EXPECT_EQ(again->built, 0u);
+}
+
+TEST_F(MaintenanceTest, APackPushedAfterIsCoveredByTheNextBuild) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  converge(1, a_repo());
+  const auto c4 = push_c4(1);
+  const auto ran = maintain(1);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u);
+
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(snapshot->packs.size(), 2u);
+  const auto index = reach_of(0);
+  ASSERT_TRUE(index);
+  const git::PackIndex* midx = nullptr;
+  for (const auto* multi : snapshot->multis)
+    if (multi->pack_names().size() == 2) midx = multi;
+  ASSERT_TRUE(midx) << "no multi-pack index names both packs";
+  const ReachView view(*index, midx, index->midx);
+  ASSERT_TRUE(view.position(c4));
+  const auto bitmap = view.bitmap(*view.position(c4));
+  ASSERT_TRUE(bitmap);
+  EXPECT_EQ(bitmap->count(), 10u);  // c4, c1 to c3, t1 to t3, blob1 to blob3
+}
+
+TEST_F(MaintenanceTest, WhileAnotherNodeHoldsTheLeaseTheWorkIsLeftToIt) {
+  make();
+  const auto held = call<dagda::lease::Acquisition>(
+      world, [&](auto executor, auto done) { stores.api(1).leases().acquire(maintenance_scope, maintenance_lease(a_repo()), deadline, executor, done); });
+  ASSERT_TRUE(held && held->outcome == dagda::lease::Acquisition::Outcome::taken) << (held ? held->why : "never answered");
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+
+  const auto ran = maintain(0);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_TRUE(ran->held_elsewhere);
+  EXPECT_EQ(ran->built, 0u);
+}
+
+TEST_F(MaintenanceTest, ARepositoryWithNoPacksOrNoneAtAllNeedsNothing) {
+  ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done());
+  const auto empty = maintain(0);
+  ASSERT_TRUE(empty && empty->finished) << (empty ? empty->why : "never answered");
+  EXPECT_EQ(empty->built, 0u);
+
+  uint8_t other = 2;
+  while (shard_of(a_repo(other), shards) != shard_of(a_repo(), shards)) ++other;
+  const auto absent = maintain(0, a_repo(other));
+  ASSERT_TRUE(absent && absent->finished) << (absent ? absent->why : "never answered");
+  EXPECT_EQ(absent->built, 0u);
+}
+
+TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) {
+  make(a_repo(1));
+  make(a_repo(2));
+  MaintenanceOptions options;
+  options.waiting = 1;
+  auto bounded =
+      Maintenance::make(stores.api(0), packs.at(0), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto told = [&](const RepoId& repo) { return [&ended, repo](Maintained got) { ended.emplace_back(repo, std::move(got)); }; };
+  // The first starts at once, the second waits, a third is past the bound;
+  // the second asked twice waits once and tells both.
+  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(1), told(a_repo(1))));
+  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(2), told(a_repo(2))));
+  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(2), told(a_repo(2))));
+  EXPECT_FALSE(bounded->after_push(repositories.at(0), a_repo(3)));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 3; }));
+  EXPECT_EQ(ended[0].first, a_repo(1));
+  EXPECT_EQ(ended[1].first, a_repo(2));
+  EXPECT_EQ(ended[2].first, a_repo(2));
+  for (const auto& [repo, got] : ended) {
+    EXPECT_TRUE(got.finished) << got.why;
+    EXPECT_EQ(got.built, 1u);
+  }
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo
