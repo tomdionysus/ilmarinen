@@ -42,6 +42,10 @@ The package is written to `build-deb/`. The tests run inside the build;
      (`ReadWritePaths=`), since the service may write nowhere else.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
+   - `https.public_url`: the cluster's URL as clients call it; the REST
+     API's clone URLs and Git LFS's action URLs begin with it.
+   - `lfs.max_object_bytes`: the longest Git LFS object taken, 2 GiB unless
+     set.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):
@@ -104,7 +108,10 @@ curl -sf -H "$auth" -H 'Content-Type: application/json' \
 ```
 
 The token's `token` member is shown once. git uses it as the password of
-`https://git.example.org/ada/engine.git`, with any user name.
+`https://git.example.org/ada/engine.git`, with any user name. Git LFS needs
+nothing more: its objects are stored in the cluster at the repository's own
+`info/lfs`, with the same credentials and access as git. The locks API is not
+served, so `git lfs lock` is not available.
 
 ## The load balancer
 

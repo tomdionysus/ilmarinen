@@ -7,21 +7,27 @@
 
 #include "ilmarinen/http/git_service.h"
 
+#include <algorithm>
+#include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
+#include <cctype>
 #include <exception>
 #include <span>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "dannan/encoding/base.h"
 #include "ilmarinen/access/access.h"
 #include "ilmarinen/auth/authenticate.h"
 #include "ilmarinen/http/body.h"
 #include "ilmarinen/http/outbox.h"
+#include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/receive_pack.h"
 #include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/advertisement.h"
+#include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/repo/ls_refs.h"
 #include "ilmarinen/repo/serve.h"
 #include "ilmarinen/repo/v0_fetch_command.h"
@@ -38,6 +44,8 @@ namespace {
 
 constexpr std::string_view upload_pack = "git-upload-pack";
 constexpr std::string_view receive_pack = "git-receive-pack";
+constexpr std::string_view lfs_kind = "lfs";
+constexpr std::string_view lfs_media = "application/vnd.git-lfs+json";
 
 std::optional<std::string_view> field(const dannan::http::Request& head, std::string_view name) {
   const auto it = head.find(boost::beast::string_view(name.data(), name.size()));
@@ -70,6 +78,48 @@ void respond_git(const std::shared_ptr<Exchange>& exchange, std::string_view con
   response.headers = git_headers(content_type);
   response.body = std::move(body);
   exchange->respond(std::move(response));
+}
+
+void respond_lfs(const std::shared_ptr<Exchange>& exchange, Status status, std::string body) {
+  dannan::http::Response response;
+  response.status = status;
+  response.headers.set(bhttp::field::content_type, boost::beast::string_view(lfs_media.data(), lfs_media.size()));
+  response.body = std::move(body);
+  exchange->respond(std::move(response));
+}
+
+// Whether the request is a Git LFS JSON body (a charset may follow).
+bool lfs_body(const std::shared_ptr<Exchange>& exchange) {
+  const auto type = field(exchange->head(), "Content-Type");
+  return type && type->starts_with(lfs_media) && (type->size() == lfs_media.size() || (*type)[lfs_media.size()] == ';');
+}
+
+std::optional<repo::LfsOid> lfs_oid_of(std::string_view hex) {
+  if (!lfs::valid_oid(hex)) return std::nullopt;
+  const auto bytes = dannan::encoding::unhex(hex);
+  if (!bytes || bytes->size() != repo::LfsOid{}.size()) return std::nullopt;
+  repo::LfsOid out;
+  std::copy(bytes->begin(), bytes->end(), out.begin());
+  return out;
+}
+
+// A Host field as an origin's host takes it: letters, digits, '-', '.',
+// and a port or a bracketed address.
+bool plain_host(std::string_view host) {
+  if (host.empty() || host.size() > 261) return false;
+  return std::all_of(host.begin(), host.end(),
+                     [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.' || c == ':' || c == '[' || c == ']'; });
+}
+
+// A decimal Content-Length, or none.
+std::optional<uint64_t> length_of(std::string_view text) {
+  if (text.empty() || text.size() > 19) return std::nullopt;
+  uint64_t out = 0;
+  for (const char c : text) {
+    if (!std::isdigit(static_cast<unsigned char>(c))) return std::nullopt;
+    out = out * 10 + static_cast<uint64_t>(c - '0');
+  }
+  return out;
 }
 
 std::string error_packet(const std::string& why) { return protocol::encode_data("ERR " + why); }
@@ -407,6 +457,180 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
     });
   }
+
+  // --- Git LFS -----------------------------------------------------------------------------------
+
+  using At = std::optional<dagda::heads::HeadIdentity>;
+
+  // The head to read LFS objects at, as a snapshot's load chooses it (design
+  // 4.5): the caught-up answer's, the peers' heads taken when this node is
+  // behind, or its own view when alone or unheard.
+  void lfs_view(std::function<void(At)> then) {
+    repositories->caught_up(target.id, options().lookup, strand, [self = shared_from_this(), then = std::move(then)](dagda::CaughtUp answer) mutable {
+      if (answer.finished && answer.caught_up) return then(answer.at);
+      if (!answer.finished || answer.behind.empty()) return then(std::nullopt);
+      self->repositories->converge(self->target.id, self->options().lookup, self->strand, [then = std::move(then)](repo::Found<bool> converged) {
+        if (converged.finished && converged.value) return then(converged.at);
+        then(std::nullopt);
+      });
+    });
+  }
+
+  // Where the object's bytes are: none for an object not held whole.
+  void lfs_find(const repo::LfsOid& oid, At at, std::function<void(std::optional<repo::LfsValue>)> then) {
+    repositories->lfs(target.id, oid, at, options().lookup, strand, [self = shared_from_this(), then = std::move(then)](repo::Found<repo::LfsSlot> found) {
+      if (!found.finished) return self->unavailable(found.why);
+      if (!found.value) return then(std::nullopt);
+      then(repo::served_bytes(*found.value));
+    });
+  }
+
+  std::optional<std::string> objects_url() const {
+    std::string origin;
+    if (options().public_url) {
+      origin = *options().public_url;
+    } else {
+      const auto host = field(exchange->head(), "Host");
+      if (!host || !plain_host(*host)) return std::nullopt;
+      origin = "https://" + std::string(*host);
+    }
+    const auto& params = exchange->parameters();
+    return origin + "/" + params.at("owner") + "/" + repo_name_of(params.at("repo")) + ".git/info/lfs/objects";
+  }
+
+  void batch(const std::vector<uint8_t>& body) {
+    auto read = lfs::read_batch(std::string_view(reinterpret_cast<const char*>(body.data()), body.size()), options().lfs_batch);
+    if (const auto* problem = std::get_if<lfs::BatchProblem>(&read))
+      return respond_lfs(exchange, static_cast<Status>(problem->status), lfs::encode_batch_error(problem->message));
+    auto request = std::make_shared<const lfs::BatchRequest>(std::move(std::get<lfs::BatchRequest>(read)));
+    const auto needed = request->operation == lfs::Operation::upload ? AccessLevel::write : AccessLevel::read;
+    admit(needed, [self = shared_from_this(), request] {
+      self->lfs_view([self, request](At at) { self->answer_objects(request, 0, at, std::make_shared<std::vector<lfs::ObjectAnswer>>()); });
+    });
+  }
+
+  // Answers the batch's objects from the `i`th, one lookup at a time.
+  void answer_objects(std::shared_ptr<const lfs::BatchRequest> request, size_t i, At at, std::shared_ptr<std::vector<lfs::ObjectAnswer>> answers) {
+    const bool upload = request->operation == lfs::Operation::upload;
+    while (i < request->objects.size() && request->objects[i].size > options().lfs_max_object_bytes) {
+      answers->push_back({request->objects[i].oid, request->objects[i].size, lfs::Answer::too_large});
+      ++i;
+    }
+    if (i == request->objects.size()) {
+      const auto url = objects_url();
+      if (!url) return respond_lfs(exchange, Status::bad_request, lfs::encode_batch_error("the request names no host the actions could be given at"));
+      lfs::BatchContext context;
+      context.objects_url = *url;
+      if (const auto authorization = field(exchange->head(), "Authorization")) context.authorization = std::string(*authorization);
+      return respond_lfs(exchange, Status::ok, lfs::encode_batch_response(context, *answers));
+    }
+    const auto& object = request->objects[i];
+    lfs_find(*lfs_oid_of(object.oid), at, [self = shared_from_this(), request, i, at, answers, upload](std::optional<repo::LfsValue> held) {
+      const auto& asked = request->objects[i];
+      if (upload)
+        answers->push_back({asked.oid, asked.size, held && held->length == asked.size ? lfs::Answer::held : lfs::Answer::upload});
+      else
+        answers->push_back({asked.oid, held ? held->length : asked.size, held ? lfs::Answer::download : lfs::Answer::missing});
+      self->answer_objects(request, i + 1, at, answers);
+    });
+  }
+
+  void verify_object(const std::vector<uint8_t>& body) {
+    auto read = lfs::read_verify(std::string_view(reinterpret_cast<const char*>(body.data()), body.size()), options().lfs_batch);
+    if (const auto* problem = std::get_if<lfs::BatchProblem>(&read))
+      return respond_lfs(exchange, static_cast<Status>(problem->status), lfs::encode_batch_error(problem->message));
+    const auto spec = std::get<lfs::ObjectSpec>(read);
+    lfs_view([self = shared_from_this(), spec](At at) {
+      self->lfs_find(*lfs_oid_of(spec.oid), at, [self, spec](std::optional<repo::LfsValue> held) {
+        if (!held || held->length != spec.size) return respond_lfs(self->exchange, Status::not_found, lfs::encode_batch_error("object not found"));
+        respond_lfs(self->exchange, Status::ok, "{}");
+      });
+    });
+  }
+
+  void upload_object(const repo::LfsOid& oid, uint64_t length) {
+    auto upload = repo::LfsUpload::start(repositories, service->_packs, service->_blocking, target.id, oid, length, options().spool);
+    feed_object(std::make_shared<BodyReader>(exchange, false, length, options().body_piece, strand), std::move(upload));
+  }
+
+  void feed_object(std::shared_ptr<BodyReader> reader, std::shared_ptr<repo::LfsUpload> upload) {
+    reader->next([self = shared_from_this(), reader, upload](BodyPiece piece) {
+      if (!piece.bytes) {
+        if (piece.too_large)
+          return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error("the object is longer than its Content-Length"));
+        return respond_text(self->exchange, Status::bad_request, "the object could not be read: " + piece.why);
+      }
+      if (piece.bytes->empty()) return self->finish_object(upload);
+      upload->feed(std::move(*piece.bytes), self->strand, [self, reader, upload](std::optional<std::string> refused) {
+        if (refused) return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error(*refused));
+        self->feed_object(reader, upload);
+      });
+    });
+  }
+
+  void finish_object(std::shared_ptr<repo::LfsUpload> upload) {
+    upload->finish(options().lfs_store, strand, [self = shared_from_this(), upload](repo::LfsStored stored) {
+      using Result = repo::LfsStored::Result;
+      if (stored.result == Result::stored) return respond_lfs(self->exchange, Status::ok, "{}");
+      if (stored.result == Result::refused) {
+        self->log().info("an LFS upload to /" + self->path() + " was refused: " + stored.why);
+        return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error(stored.why));
+      }
+      self->unavailable(stored.why);
+    });
+  }
+
+  void download_object(const repo::LfsOid& oid) {
+    lfs_view([self = shared_from_this(), oid](At at) {
+      self->lfs_find(oid, at, [self](std::optional<repo::LfsValue> held) {
+        if (!held) return respond_lfs(self->exchange, Status::not_found, lfs::encode_batch_error("object not found"));
+        if (held->length == 0) {
+          dannan::http::Response response;
+          response.headers.set(bhttp::field::content_type, "application/octet-stream");
+          return self->exchange->respond(std::move(response));
+        }
+        auto where = std::make_shared<const repo::LfsValue>(std::move(*held));
+        // The first read before the head, so an object that cannot be read is a 503.
+        self->read_object(where, 0, [self, where](std::vector<uint8_t> bytes) {
+          Headers headers;
+          headers.set(bhttp::field::content_type, "application/octet-stream");
+          self->exchange->begin(Status::ok, std::move(headers), where->length, [self, where, bytes = std::move(bytes)](bool ok) mutable {
+            if (!ok) return;
+            boost::asio::post(self->strand, [self, where, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, std::move(bytes)); });
+          });
+        });
+      });
+    });
+  }
+
+  // The read from `offset`; a failure before the head is a 503, after it
+  // drops the exchange, which closes the connection.
+  void read_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::function<void(std::vector<uint8_t>)> then) {
+    const auto length = std::min(options().lfs_read_bytes, where->length - offset);
+    const auto failed = [self = shared_from_this(), offset](const std::string& why) {
+      if (offset == 0) return self->unavailable(why);
+      self->log().warn("an LFS download from /" + self->path() + " stopped: " + why);
+    };
+    try {
+      service->_packs->read(*where, offset, length, options().fetch, strand, [failed, then = std::move(then)](repo::RangeRead got) {
+        if (!got.finished) return failed(got.why);
+        then(std::move(got.bytes));
+      });
+    } catch (const std::exception& error) {
+      failed(error.what());
+    }
+  }
+
+  void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::vector<uint8_t> bytes) {
+    const uint64_t next = offset + bytes.size();
+    exchange->write(std::string(bytes.begin(), bytes.end()), [self = shared_from_this(), where, next](bool ok) {
+      if (!ok) return;
+      boost::asio::post(self->strand, [self, where, next] {
+        if (next >= where->length) return self->exchange->end();
+        self->read_object(where, next, [self, where, next](std::vector<uint8_t> piece) { self->send_object(where, next, std::move(piece)); });
+      });
+    });
+  }
 };
 
 std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
@@ -509,6 +733,63 @@ void GitService::route(dannan::http::Router& router) {
         });
       },
       push);
+
+  // Git LFS (design 6.5). batch and verify before {oid}: the first route that matches serves.
+  dannan::http::RouteOptions lfs_json;
+  lfs_json.idle = _options.idle;
+  lfs_json.body_limit = _options.lfs_batch.max_body;
+  const auto lfs_request = [call_for, limit = _options.lfs_batch.max_body](std::shared_ptr<Exchange> exchange, auto then) {
+    if (!lfs_body(exchange)) return respond_text(exchange, Status::unsupported_media_type, "the request is not " + std::string(lfs_media));
+    auto call = call_for(std::move(exchange), lfs_kind);
+    auto reader = std::make_shared<BodyReader>(call->exchange, false, limit, call->options().body_piece, call->strand);
+    auto body = std::make_shared<std::vector<uint8_t>>();
+    call->read_request(reader, body, [call, body, then = std::move(then)] { then(*call, *body); });
+  };
+  router.add(
+      dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/batch",
+      [lfs_request](std::shared_ptr<Exchange> exchange) {
+        lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) { call.batch(body); });
+      },
+      lfs_json);
+  router.add(
+      dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/verify",
+      [lfs_request](std::shared_ptr<Exchange> exchange) {
+        lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) {
+          call.admit(AccessLevel::write, [self = call.shared_from_this(), body] { self->verify_object(body); });
+        });
+      },
+      lfs_json);
+
+  dannan::http::RouteOptions lfs_upload;
+  lfs_upload.idle = _options.idle;
+  lfs_upload.body_limit = _options.lfs_max_object_bytes;
+  router.add(
+      dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}",
+      [call_for, most = _options.lfs_max_object_bytes](std::shared_ptr<Exchange> exchange) {
+        const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
+        if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
+        const auto stated = field(exchange->head(), "Content-Length");
+        if (!stated) return respond_text(exchange, Status::length_required, "an LFS upload states its Content-Length");
+        const auto length = length_of(*stated);
+        if (!length) return respond_text(exchange, Status::bad_request, "the Content-Length is not a length");
+        if (*length > most)
+          return respond_lfs(exchange, Status::payload_too_large, lfs::encode_batch_error("the object is past " + std::to_string(most) + " bytes"));
+        auto call = call_for(std::move(exchange), lfs_kind);
+        call->admit(AccessLevel::write, [call, oid = *oid, length = *length] { call->upload_object(oid, length); });
+      },
+      lfs_upload);
+
+  dannan::http::RouteOptions lfs_download;
+  lfs_download.idle = _options.idle;
+  router.add(
+      dannan::http::Verb::get, "/{owner}/{repo}/info/lfs/objects/{oid}",
+      [call_for](std::shared_ptr<Exchange> exchange) {
+        const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
+        if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
+        auto call = call_for(std::move(exchange), lfs_kind);
+        call->admit(AccessLevel::read, [call, oid = *oid] { call->download_object(oid); });
+      },
+      lfs_download);
 }
 
 }  // namespace ilmarinen::http

@@ -19,7 +19,7 @@
 // (H8). The mutation applies a list of operations, each checked against the
 // parent this node commits on: a repository's creation, a ref's update with
 // git's compare-and-swap, a pack's addition or removal, a repack's
-// multi-pack index. A push's compare and
+// multi-pack index, a Git LFS object's addition. A push's compare and
 // swap refuses a stale push on this node's side of a split; one made on the
 // other side folds into a conflicted ref (section 4.3).
 //
@@ -93,7 +93,16 @@ struct SetMultiPackIndex {
   PackId index;
 };
 
-using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex>;
+// Names a Git LFS object in a repository (design 4.7), claiming its pieces
+// (DATA) under the commit's dot. A second store of one object supersedes
+// the first's candidate, as any write does; either serves.
+struct AddLfsObject {
+  RepoId repo;
+  LfsOid oid{};
+  LfsValue bytes;
+};
+
+using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, AddLfsObject>;
 
 // What became of one operation on the parent it was checked against.
 enum class Outcome : uint8_t {

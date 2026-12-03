@@ -37,7 +37,11 @@
 //     this.
 //   https.public_url: what the cluster is called by its clients (design 6.4),
 //     `https://<host>[:<port>]` with no path, as the REST API's clone URLs
-//     give it; none: no clone URL is given.
+//     give it; none: no clone URL is given, and an LFS action's URL is
+//     the request's own host.
+//   lfs.max_object_bytes: the longest Git LFS object taken (design 6.5), 1
+//     to 64 GiB, default 2 GiB; never past what lfs_pieces_max pieces of
+//     this node's extent size hold.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -82,6 +86,7 @@ struct NodeSettings {
   uint32_t init_shards = repo::default_shards;
   std::string init_admin = "admin";
   HttpsSettings https;
+  uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.

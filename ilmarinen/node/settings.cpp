@@ -38,6 +38,7 @@ config::Setting setting(std::string key, Kind kind, std::string what) {
 constexpr int64_t blocking_threads_max = 64;
 constexpr uint64_t https_idle_least = 1000;
 constexpr uint64_t https_idle_most = 3600000;
+constexpr int64_t lfs_object_most = int64_t{1} << 36;
 
 }  // namespace
 
@@ -84,6 +85,7 @@ void add_settings(config::Reader& reader) {
            setting("https.public_url", Kind::value, "the cluster's URL as its clients call it, https://<host>[:<port>]"),
            setting("https.trusted_proxies", Kind::list, "load balancers (CIDRs) whose PROXY v2 header and forwarded fields are believed"),
            setting("https.idle_ms", Kind::value, "a git transfer's no-progress deadline in milliseconds, 1000 to 3600000"),
+           setting("lfs.max_object_bytes", Kind::value, "the longest Git LFS object taken, 1 to 64 GiB; default 2 GiB"),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
@@ -119,6 +121,7 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     }
   }
   if (const auto idle = settings.number("https.idle_ms", https_idle_least, https_idle_most)) out.https.idle = std::chrono::milliseconds(*idle);
+  if (const auto most = settings.number("lfs.max_object_bytes", 1, lfs_object_most)) out.lfs_max_object_bytes = static_cast<uint64_t>(*most);
   return out;
 }
 

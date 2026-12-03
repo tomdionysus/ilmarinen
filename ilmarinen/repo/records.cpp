@@ -27,7 +27,7 @@ constexpr uint8_t entry_version = 1;
 
 // Each entry's kind, written after the version, so an entry of one kind is
 // never read as another.
-enum class Kind : uint8_t { meta = 1, ref = 2, pack = 3, midx = 4 };
+enum class Kind : uint8_t { meta = 1, ref = 2, pack = 3, midx = 4, lfs = 5 };
 
 // Object formats as an entry writes them: from 1, so a zero byte is nothing.
 constexpr uint8_t format_sha1 = 1;
@@ -68,6 +68,14 @@ void write_value(Writer& writer, const RefValue& value) {
 void write_value(Writer& writer, const PackValue& value) { writer.u8(value ? 1 : 0); }
 
 void write_value(Writer& writer, const PackId& value) { writer.fixed(value.bytes); }
+
+void write_value(Writer& writer, const LfsValue& value) {
+  require(whole(value), "an LFS object whose pieces are not what its length takes");
+  writer.u64(value.length);
+  writer.u64(value.piece_bytes);
+  writer.u32(static_cast<uint32_t>(value.pieces.size()));
+  for (const auto& piece : value.pieces) writer.fixed(piece);
+}
 
 Bytes value_bytes(const auto& value) {
   Writer writer;
@@ -147,6 +155,15 @@ class EntryReader {
   }
   void read(PackValue& value) { value = flag(); }
   void read(PackId& value) { value.bytes = fixed<32>(); }
+  void read(LfsValue& value) {
+    value.length = u64();
+    value.piece_bytes = u64();
+    const auto count = u32();
+    if (count > lfs_pieces_max) fail("more LFS pieces than the bound");
+    value.pieces.clear();
+    for (uint32_t i = 0; i < count; ++i) value.pieces.push_back(fixed<32>());
+    if (!whole(value)) fail("an LFS object whose pieces are not what its length takes");
+  }
 
  private:
   Reader _reader;
@@ -261,6 +278,8 @@ std::string ref_key(const RepoId& repo, std::string_view name) {
 
 std::string pack_key(const RepoId& repo, const PackId& pack) { return pack_prefix(repo) + dannan::encoding::hex(pack.bytes); }
 std::string midx_key(const RepoId& repo) { return repo_prefix(repo) + "midx"; }
+std::string lfs_prefix(const RepoId& repo) { return repo_prefix(repo) + "lfs/"; }
+std::string lfs_key(const RepoId& repo, const LfsOid& oid) { return lfs_prefix(repo) + dannan::encoding::hex(oid); }
 
 // ---- Writes and the merge ---------------------------------------------------
 
@@ -306,10 +325,12 @@ template MetaSlot write(const std::optional<MetaSlot>&, Meta, Dot, int64_t);
 template RefSlot write(const std::optional<RefSlot>&, RefValue, Dot, int64_t);
 template PackSlot write(const std::optional<PackSlot>&, PackValue, Dot, int64_t);
 template MidxSlot write(const std::optional<MidxSlot>&, PackId, Dot, int64_t);
+template LfsSlot write(const std::optional<LfsSlot>&, LfsValue, Dot, int64_t);
 template MetaSlot merge(const MetaSlot&, const MetaSlot&);
 template RefSlot merge(const RefSlot&, const RefSlot&);
 template PackSlot merge(const PackSlot&, const PackSlot&);
 template MidxSlot merge(const MidxSlot&, const MidxSlot&);
+template LfsSlot merge(const LfsSlot&, const LfsSlot&);
 
 Entry merge(const Entry& a, const Entry& b) {
   if (a.slot.index() != b.slot.index()) throw MalformedEntry("repository entry: two entries of one key of different kinds");
@@ -343,6 +364,7 @@ template std::vector<Meta> values(const MetaSlot&);
 template std::vector<RefValue> values(const RefSlot&);
 template std::vector<PackValue> values(const PackSlot&);
 template std::vector<PackId> values(const MidxSlot&);
+template std::vector<LfsValue> values(const LfsSlot&);
 
 bool conflicted(const RefSlot& ref) noexcept {
   if (ref.candidates.empty()) return false;
@@ -371,6 +393,13 @@ bool lapsed(const Entry& entry, int64_t now_ns) noexcept {
   return false;
 }
 
+bool whole(const LfsValue& bytes) noexcept {
+  if (bytes.length == 0) return bytes.piece_bytes == 0 && bytes.pieces.empty();
+  if (bytes.piece_bytes == 0) return false;
+  const uint64_t count = bytes.length / bytes.piece_bytes + (bytes.length % bytes.piece_bytes != 0 ? 1 : 0);
+  return count <= lfs_pieces_max && bytes.pieces.size() == count;
+}
+
 // ---- Encoding ---------------------------------------------------------------
 
 Bytes encode(const Entry& entry) {
@@ -385,8 +414,11 @@ Bytes encode(const Entry& entry) {
           writer.u8(static_cast<uint8_t>(Kind::ref));
         } else if constexpr (std::is_same_v<S, PackSlot>) {
           writer.u8(static_cast<uint8_t>(Kind::pack));
-        } else {
+        } else if constexpr (std::is_same_v<S, MidxSlot>) {
           writer.u8(static_cast<uint8_t>(Kind::midx));
+        } else {
+          static_assert(std::is_same_v<S, LfsSlot>);
+          writer.u8(static_cast<uint8_t>(Kind::lfs));
         }
         write_slot(writer, slot);
       },
@@ -410,6 +442,9 @@ Entry decode_entry(std::span<const uint8_t> bytes) {
       break;
     case static_cast<uint8_t>(Kind::midx):
       entry.slot = read_slot<PackId>(reader);
+      break;
+    case static_cast<uint8_t>(Kind::lfs):
+      entry.slot = read_slot<LfsValue>(reader);
       break;
     default:
       fail("an entry of no kind");

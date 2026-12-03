@@ -108,6 +108,14 @@ TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
   EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
 }
 
+TEST(NodeSettings, AnLfsObjectsLengthIsBounded) {
+  EXPECT_EQ(node_settings(read({}), a_node()).lfs_max_object_bytes, uint64_t{2} << 30);
+  EXPECT_EQ(node_settings(read({"--lfs-max-object-bytes", "1"}), a_node()).lfs_max_object_bytes, 1u);
+  EXPECT_EQ(node_settings(read({"--lfs-max-object-bytes", "68719476736"}), a_node()).lfs_max_object_bytes, uint64_t{1} << 36);
+  for (const char* bad : {"0", "68719476737", "big"})
+    EXPECT_THROW((void)node_settings(read({"--lfs-max-object-bytes", bad}), a_node()), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, TheCommandWordIsTakenOutAsTheReaderFindsIt) {
   const auto r = reader();
   EXPECT_EQ(arguments_without(r, {"init", "--init-shards", "4"}, "init"), (std::vector<std::string>{"--init-shards", "4"}));

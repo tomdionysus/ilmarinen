@@ -14,9 +14,17 @@
 //   POST /<owner>/<repo>[.git]/git-upload-pack
 //   POST /<owner>/<repo>[.git]/git-receive-pack
 //
+// and Git LFS's batch API with the basic transfer adapter (design 6.5;
+// git-lfs's docs/api), at the repository's `info/lfs`:
+//
+//   POST /<owner>/<repo>[.git]/info/lfs/objects/batch
+//   POST /<owner>/<repo>[.git]/info/lfs/objects/verify
+//   GET  /<owner>/<repo>[.git]/info/lfs/objects/<oid>
+//   PUT  /<owner>/<repo>[.git]/info/lfs/objects/<oid>
+//
 // Who asks is the Authorization field's (auth/authenticate.h), what they may
-// do the access decision's (access/access.h): a fetch needs read, a push
-// write. Anonymous is refused 401 with a Basic challenge wherever it may not
+// do the access decision's (access/access.h): a fetch and an LFS download
+// need read, a push, an LFS upload and a verify write. Anonymous is refused 401 with a Basic challenge wherever it may not
 // go, a repository that is not there included, so a private repository's
 // existence is not told; a signed-in user is told 404 where it may not read
 // and 403 where it may read but not push.
@@ -37,6 +45,15 @@
 // upload-pack, before its pack; an error on side-band 3 once the pack has
 // begun; a cut connection for a raw v0 pack. A push's request refused by the
 // protocol is 400; its outcome, refusals included, is report-status.
+//
+// An LFS batch says, per object, whether it is held (repo/lfs_store.h), read
+// once this node has asked whether it is caught up; its actions' URLs are
+// `public_url`'s, or the request's own host without it, and carry the
+// batch's Authorization. An upload is checked against its oid as it is
+// stored (422 when it differs), its length the request's Content-Length (411
+// without one); a download streams the object a read at a time, each read
+// once the client took the last, and closes the connection if a read fails
+// once begun. The locks API is not served (404).
 //
 // Each git route has its body limit and no-progress deadline (`idle`), with
 // no total, so a slow transfer still moving is not cut off. Until the shard
@@ -61,6 +78,7 @@
 #include "dannan/http/server.h"
 #include "dannan/status/log.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/upload_pack.h"
 #include "ilmarinen/protocol/v2.h"
 #include "ilmarinen/repo/fetch_command.h"
@@ -104,6 +122,16 @@ struct GitServiceOptions {
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
   repo::PushOptions push_options;
+  // What an LFS action's URL begins with (https.public_url); none: the
+  // request's own host.
+  std::optional<std::string> public_url;
+  // The longest LFS object taken (lfs.max_object_bytes): past it, 413.
+  uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  lfs::BatchLimits lfs_batch;
+  // The bytes of an LFS object read from the store at once.
+  uint64_t lfs_read_bytes = uint64_t{1} << 20;
+  // An LFS upload's storing, from the end of its body to its answer.
+  std::chrono::milliseconds lfs_store{std::chrono::minutes(30)};
 };
 
 // The protocol version a Git-Protocol field asks for: its "version=<n>",

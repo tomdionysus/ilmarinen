@@ -15,6 +15,9 @@
 // so does the merge's. A deleted ref is dropped once older than the window.
 // A pack added names its index and extents for the commit's claims, and a
 // repack's multi-pack index is named and claimed with the packs it changes.
+// An LFS object stored names its pieces for the commit's claims (design
+// 4.7), only in a repository that exists, and only when its pieces are what
+// its length takes.
 
 #include <gtest/gtest.h>
 
@@ -239,6 +242,36 @@ TEST_F(RepoShardTest, APackAddedNamesItsIndexAndExtentsForTheClaims) {
   PackId other{};
   other.bytes.fill(0x72);
   EXPECT_THROW((void)attempt(removed, {RemovePack{a_repo(), other}}, {author(1), 5}), Refused);
+}
+
+TEST_F(RepoShardTest, AnLfsObjectStoredNamesItsPiecesForTheClaims) {
+  LfsOid oid{};
+  oid.fill(0x40);
+  git::PackName piece{};
+  piece.fill(0x41);
+  const LfsValue bytes{10, 8, {piece, piece}};
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {AddLfsObject{a_repo(), oid, bytes}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  const auto base = made();
+  const auto added = attempt(base, {AddLfsObject{a_repo(), oid, bytes}}, {author(1), 3});
+  dagda::store::ObjectId object{};
+  object.bytes.fill(0x41);
+  EXPECT_TRUE(added.introduced.control.empty());
+  EXPECT_EQ(added.introduced.data, (std::vector<dagda::store::ObjectId>{object, object}));
+  EXPECT_EQ(added.introduced.brought, (std::vector<dagda::store::ObjectId>{object, object}));
+  EXPECT_EQ(values(std::get<LfsSlot>(read(added.state, lfs_key(a_repo(), oid))->slot)), std::vector<LfsValue>{bytes});
+
+  // An object of length zero has no pieces and claims nothing.
+  LfsOid empty{};
+  empty.fill(0x42);
+  const auto nothing = attempt(added.state, {AddLfsObject{a_repo(), empty, {}}}, {author(1), 4});
+  EXPECT_TRUE(nothing.introduced.data.empty());
+  EXPECT_TRUE(read(nothing.state, lfs_key(a_repo(), empty)));
+
+  // Pieces that are not what the length takes are refused before any commit.
+  EXPECT_THROW((void)owner.mutation({AddLfsObject{a_repo(), oid, {10, 8, {piece}}}}, false), std::invalid_argument);
 }
 
 TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
