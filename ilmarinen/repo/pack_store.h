@@ -20,8 +20,9 @@
 // maps a range of a pack to its pieces by the index's `PackBytes` alone,
 // reads each piece through Objects::read, and keeps the pieces read lately
 // within `piece_cache_bytes`; indexes are kept within `index_cache_bytes`,
-// always at least one whole (discipline 5). Two reads of one piece or one
-// index at once are one read of the store.
+// and reachability indexes, bound to their multi-pack index, within
+// `reach_cache_bytes`, each always at least one whole (discipline 5). Two
+// reads of one piece or one index at once are one read of the store.
 //
 // Dagda's CONTROL calls block their caller's thread (Control::put, offer,
 // get, ensure_local), and so do the spool file's reads: they run on
@@ -38,7 +39,7 @@
 //
 // Waits: writes as Objects::write and Control::offer do, reads as
 // Objects::read and Control::ensure_local do. Thread-safe; kept alive by each
-// call it starts. Its two caches share one lock, never held across a call to
+// call it starts. Its caches share one lock, never held across a call to
 // the store.
 
 #include <boost/asio/any_io_executor.hpp>
@@ -57,6 +58,7 @@
 #include "dannan/sched/work.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/byte_cache.h"
+#include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/records.h"
 
 namespace ilmarinen::repo {
@@ -72,6 +74,7 @@ struct PackStoreOptions {
   size_t index_holders = 1;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;
+  size_t reach_cache_bytes = size_t{64} << 20;
 };
 
 // A pack's pieces as written: where its bytes are, to make its index from.
@@ -95,6 +98,12 @@ struct IndexRead {
   std::string why;
 };
 
+struct ReachRead {
+  bool finished = false;
+  std::shared_ptr<const ReachView> view;
+  std::string why;
+};
+
 struct RangeRead {
   bool finished = false;
   std::vector<uint8_t> bytes;
@@ -113,6 +122,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using Indexed = std::function<void(IndexWritten)>;
   using Loaded = std::function<void(IndexRead)>;
   using Read = std::function<void(RangeRead)>;
+  using ReachLoaded = std::function<void(ReachRead)>;
 
   // `context` outlives this; `blocking`'s threads may block. Throws
   // std::invalid_argument for a piece size of zero or no pieces in flight. A
@@ -132,6 +142,14 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // could supply it (a record names it, so it should be there) or its bytes
   // are no index (MalformedIndex's message).
   void index(const PackId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Loaded done);
+  // The multi-pack indexes a reachability index may be bound to, by name.
+  using Multis = std::map<git::PackName, std::shared_ptr<const git::PackIndex>>;
+  // The reachability index `id`, read as index() reads an index, bound to the
+  // one of `multis` it names. Unfinished, as index() is, and also when its
+  // bytes are no reachability index, it names none of `multis`, or it does
+  // not fit the one it names (MalformedReach's message). Two calls at once
+  // for one id are one read, bound from the first call's `multis`.
+  void reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done);
   // `length` bytes of the pack `where` says, from `offset`. Throws for a
   // range past the pack or a `where` whose pieces are not what its length
   // takes; a length of zero reads nothing. Unfinished for a piece that could
@@ -145,6 +163,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using Piece = dagda::store::ObjectBuffer;
   using PieceDone = std::function<void(std::shared_ptr<const Piece>, std::string why)>;
   using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, std::string why)>;
+  using ReachDone = std::function<void(std::shared_ptr<const ReachView>, std::string why)>;
 
   // One piece, from the cache or the store, `expected` bytes long; `done` on
   // `executor`'s thread or the store's completion, not posted.
@@ -157,9 +176,11 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   mutable dannan::contract::Mutex _mutex;
   ByteCache<PackId, git::PackIndex> _indexes DANNAN_GUARDED_BY(_mutex);
   ByteCache<dagda::store::ObjectId, Piece> _pieces DANNAN_GUARDED_BY(_mutex);
+  ByteCache<PackId, ReachView> _reaches DANNAN_GUARDED_BY(_mutex);
   // The loads under way, each with the callers waiting on it.
   std::map<PackId, std::vector<IndexDone>> _loading_indexes DANNAN_GUARDED_BY(_mutex);
   std::map<dagda::store::ObjectId, std::vector<PieceDone>> _loading_pieces DANNAN_GUARDED_BY(_mutex);
+  std::map<PackId, std::vector<ReachDone>> _loading_reaches DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::repo

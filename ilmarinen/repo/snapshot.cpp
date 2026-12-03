@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <boost/asio/post.hpp>
 #include <mutex>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 
@@ -29,7 +30,8 @@ int64_t newest_present(const PackSlot& slot) {
 }
 
 // One load, step by step on the caller's executor: caught up, meta, refs,
-// packs, the multi-pack index, then the indexes.
+// packs, the multi-pack index, the reachability index's register, the
+// indexes, then the reachability index.
 class Loader : public std::enable_shared_from_this<Loader> {
  public:
   Loader(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, RepoId repo, std::chrono::milliseconds deadline,
@@ -151,13 +153,27 @@ class Loader : public std::enable_shared_from_this<Loader> {
       if (found.value)
         for (const auto& id : values(*found.value)) self->_wanted.emplace_back(id, true);
       self->_pack_indexes.resize(self->_pack_order.size());
+      self->read_reach();
+    });
+  }
+
+  // Not reading it leaves the walk without it, never the load unfinished.
+  void read_reach() {
+    const auto left = remaining();
+    if (!left) return fail("loading the repository: past its deadline");
+    _repositories->reach_index(_repo, _at, *left, _executor, [self = shared_from_this()](Found<ReachSlot> found) {
+      if (!found.finished) {
+        self->_reach_why = "the reachability index's register could not be read: " + found.why;
+      } else if (found.value) {
+        for (const auto& value : values(*found.value)) self->_reach_ids.push_back(value.index);
+      }
       self->load_indexes();
     });
   }
 
   // Starts loads until indexes_in_flight are under way or none is left.
   void load_indexes() {
-    if (_wanted.empty()) return made();
+    if (_wanted.empty()) return bind_reach(0);
     std::lock_guard lock(_mutex);
     while (_failed.empty() && _next < _wanted.size() && _next - _loaded < _limits.indexes_in_flight) {
       const size_t at = _next++;
@@ -186,6 +202,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
         } else if (got.index->format() != _meta.format) {
           _failed = "the index " + dagda::store::to_string(id) + " is of another object format than the repository";
         } else if (multi) {
+          _multi_by_name[name_of(id)] = got.index;
           _multi_indexes.push_back(std::move(got.index));
         } else {
           _pack_indexes[at] = std::move(got.index);
@@ -195,8 +212,42 @@ class Loader : public std::enable_shared_from_this<Loader> {
       ended_failing = !_failed.empty() && _loaded == _next;
     }
     if (ended_failing) return fail(_failed);
-    if (all) return made();
+    if (all) return bind_reach(0);
     load_indexes();
+  }
+
+  // Candidate `at` and on, one at a time: the first usable is the reach.
+  void bind_reach(size_t at) {
+    if (at >= _reach_ids.size() || at >= _limits.reach_candidates) {
+      if (at < _reach_ids.size() && _reach_why.empty()) _reach_why = "no reachability index among the first " + std::to_string(at) + " could be used";
+      return made();
+    }
+    if (_multi_by_name.empty()) {
+      _reach_why = "the reachability index is built with a multi-pack index the repository does not name";
+      return made();
+    }
+    const auto left = remaining();
+    if (!left) {
+      _reach_why = "the reachability index: past the load's deadline";
+      return made();
+    }
+    _packs->reach(_reach_ids[at], _multi_by_name, std::min(*left, _limits.reach_load), _executor, [self = shared_from_this(), at](ReachRead got) {
+      if (!got.finished) {
+        self->_reach_why = got.why;
+        return self->bind_reach(at + 1);
+      }
+      const auto& midx = *self->_multi_by_name.at(got.view->midx());
+      std::set<git::PackName> present;
+      for (const auto& [stamp, id] : self->_pack_order) present.insert(name_of(id));
+      for (const auto& name : midx.pack_names())
+        if (!present.contains(name)) {
+          self->_reach_why = "the reachability index " + dagda::store::to_string(self->_reach_ids[at]) + " covers a pack no longer present";
+          return self->bind_reach(at + 1);
+        }
+      self->_reach = std::move(got.view);
+      self->_reach_why.clear();
+      self->made();
+    });
   }
 
   void made() {
@@ -205,8 +256,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
     try {
       SnapshotLoaded out;
       out.finished = true;
-      out.snapshot =
-          std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names), std::move(_multi_indexes));
+      out.snapshot = std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names),
+                                                      std::move(_multi_indexes), std::move(_reach), std::move(_reach_why));
       end(std::move(out));
     } catch (const std::invalid_argument& error) {
       fail(std::string("the repository's indexes do not agree: ") + error.what());
@@ -236,14 +287,19 @@ class Loader : public std::enable_shared_from_this<Loader> {
   std::string _failed;
   std::vector<std::shared_ptr<const git::PackIndex>> _pack_indexes;
   std::vector<std::shared_ptr<const git::PackIndex>> _multi_indexes;
+  // Once every index is loaded, no lock: the reachability index's steps.
+  PackStore::Multis _multi_by_name;
+  std::vector<PackId> _reach_ids;
+  std::shared_ptr<const ReachView> _reach;
+  std::string _reach_why;
 };
 
 }  // namespace
 
 Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std::vector<std::pair<std::string, RefSlot>> refs_,
                    std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
-                   std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes)
-    : repo(repo_), at(at_), meta(std::move(meta_)), refs(std::move(refs_)) {
+                   std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach_, std::string reach_why_)
+    : repo(repo_), at(at_), meta(std::move(meta_)), refs(std::move(refs_)), reach(std::move(reach_)), reach_why(std::move(reach_why_)) {
   if (pack_indexes.size() != pack_names.size()) throw std::invalid_argument("snapshot: packs and indexes of different counts");
   std::vector<git::IndexedPack> indexed;
   for (size_t i = 0; i < pack_names.size(); ++i) {
@@ -285,6 +341,7 @@ void load_snapshot(std::shared_ptr<const Repositories> repositories, std::shared
                    std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(SnapshotLoaded)> done, SnapshotLimits limits) {
   if (deadline.count() <= 0) throw std::invalid_argument("snapshot: a deadline that is not positive");
   if (limits.page == 0 || limits.indexes_in_flight == 0) throw std::invalid_argument("snapshot: a page or flight of none");
+  if (limits.reach_load.count() <= 0) throw std::invalid_argument("snapshot: a reachability index wait that is not positive");
   auto loader = std::make_shared<Loader>(std::move(repositories), std::move(packs), repo, deadline, std::move(executor), std::move(done), limits);
   loader->start(fresh);
 }

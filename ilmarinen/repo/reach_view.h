@@ -21,10 +21,12 @@
 // caller's question, asked before binding (design: the index is used only
 // while every pack it covers is present).
 //
-// It reads nothing. Immutable once built, so thread-safe; it holds the
-// multi-pack index by pointer, which outlives it.
+// It reads nothing. Immutable once built, so thread-safe. It holds the
+// multi-pack index by pointer, which outlives it, or, made from a shared
+// one, holds it too, so a view kept in a cache keeps its index.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -42,6 +44,11 @@ class ReachView {
   // std::invalid_argument for a null index or one
   // that is not a multi-pack index.
   ReachView(ReachIndex index, const git::PackIndex* midx, const git::PackName& midx_name);
+  // As above, holding `midx`.
+  ReachView(ReachIndex index, std::shared_ptr<const git::PackIndex> midx, const git::PackName& midx_name);
+
+  // The name of the multi-pack index it is bound to.
+  const git::PackName& midx() const noexcept { return _index.midx; }
 
   uint32_t objects() const noexcept { return static_cast<uint32_t>(_index.order.size()); }
   // The object's position, or nothing for one the index does not hold.
@@ -56,6 +63,7 @@ class ReachView {
 
  private:
   ReachIndex _index;
+  std::shared_ptr<const git::PackIndex> _held;
   const git::PackIndex* _midx;
   // For each multi-pack index entry, its position.
   std::vector<uint32_t> _positions;

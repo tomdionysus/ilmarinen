@@ -16,6 +16,7 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -126,7 +127,12 @@ std::shared_ptr<PackStore> PackStore::make(dagda::Context& context, boost::asio:
 }
 
 PackStore::PackStore(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options)
-    : _context(context), _blocking(std::move(blocking)), _options(options), _indexes(options.index_cache_bytes), _pieces(options.piece_cache_bytes) {
+    : _context(context),
+      _blocking(std::move(blocking)),
+      _options(options),
+      _indexes(options.index_cache_bytes),
+      _pieces(options.piece_cache_bytes),
+      _reaches(options.reach_cache_bytes) {
   if (_options.piece_bytes == 0) throw std::invalid_argument("pack store: pieces of no bytes");
   if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
 }
@@ -289,6 +295,70 @@ void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boos
       self->_loading_indexes.erase(id);
     }
     for (auto& each : waiting) each(index, why);
+  });
+}
+
+// As index(): one load for an id, bound from the first caller's `multis`;
+// each waiter checks that the view is bound to one of its own.
+void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done) {
+  auto finish = completion<ReachRead>(std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id));
+  std::set<git::PackName> names;
+  for (const auto& [name, midx] : multis) names.insert(name);
+  ReachDone waiter = [finish, id, names](std::shared_ptr<const ReachView> view, std::string why) {
+    ReachRead out;
+    if (view && !names.contains(view->midx())) {
+      out.why = "the reachability index " + text_of(id) + " is built with a multi-pack index the repository does not name";
+    } else {
+      out.finished = view != nullptr;
+      out.view = std::move(view);
+      out.why = std::move(why);
+    }
+    finish->finish(std::move(out));
+  };
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (auto held = _reaches.find(id)) {
+      lock.unlock();
+      waiter(std::move(held), {});
+      return;
+    }
+    auto& waiting = _loading_reaches[id];
+    waiting.push_back(std::move(waiter));
+    if (waiting.size() > 1) return;
+  }
+  boost::asio::post(_blocking, [self = shared_from_this(), id, multis = std::move(multis)] {
+    std::shared_ptr<const ReachView> view;
+    size_t size = 0;
+    std::string why;
+    try {
+      auto bytes = self->_context.control().get(id);
+      if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
+      if (!bytes) {
+        why = "the reachability index " + text_of(id) + ": no node could supply it";
+      } else {
+        auto index = parse_reach_index(*bytes);
+        const auto midx = multis.find(index.midx);
+        if (midx == multis.end()) {
+          why = "the reachability index " + text_of(id) + " is built with a multi-pack index the repository does not name";
+        } else {
+          const auto name = midx->first;
+          view = std::make_shared<const ReachView>(std::move(index), midx->second, name);
+          // Its stored form and the inverse of its order.
+          size = bytes->size() + size_t{4} * view->objects();
+        }
+      }
+    } catch (const std::exception& error) {
+      why = "the reachability index " + text_of(id) + ": " + error.what();
+      view = nullptr;
+    }
+    std::vector<ReachDone> waiting;
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      if (view) self->_reaches.put(id, view, size);
+      waiting = std::move(self->_loading_reaches[id]);
+      self->_loading_reaches.erase(id);
+    }
+    for (auto& each : waiting) each(view, why);
   });
 }
 
