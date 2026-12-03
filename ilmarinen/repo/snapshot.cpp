@@ -246,6 +246,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
         }
       self->_reach = std::move(got.view);
       self->_reach_why.clear();
+      self->_reach_covers_all = midx.pack_names().size() == present.size();
       self->made();
     });
   }
@@ -257,7 +258,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
       SnapshotLoaded out;
       out.finished = true;
       out.snapshot = std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names),
-                                                      std::move(_multi_indexes), std::move(_reach), std::move(_reach_why));
+                                                      std::move(_multi_indexes), std::move(_reach), std::move(_reach_why), _reach_covers_all);
       end(std::move(out));
     } catch (const std::invalid_argument& error) {
       fail(std::string("the repository's indexes do not agree: ") + error.what());
@@ -292,14 +293,22 @@ class Loader : public std::enable_shared_from_this<Loader> {
   std::vector<PackId> _reach_ids;
   std::shared_ptr<const ReachView> _reach;
   std::string _reach_why;
+  bool _reach_covers_all = false;
 };
 
 }  // namespace
 
 Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std::vector<std::pair<std::string, RefSlot>> refs_,
                    std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
-                   std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach_, std::string reach_why_)
-    : repo(repo_), at(at_), meta(std::move(meta_)), refs(std::move(refs_)), reach(std::move(reach_)), reach_why(std::move(reach_why_)) {
+                   std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach_, std::string reach_why_,
+                   bool reach_covers_all_)
+    : repo(repo_),
+      at(at_),
+      meta(std::move(meta_)),
+      refs(std::move(refs_)),
+      reach(std::move(reach_)),
+      reach_why(std::move(reach_why_)),
+      reach_covers_all(reach && reach_covers_all_) {
   if (pack_indexes.size() != pack_names.size()) throw std::invalid_argument("snapshot: packs and indexes of different counts");
   std::vector<git::IndexedPack> indexed;
   for (size_t i = 0; i < pack_names.size(); ++i) {

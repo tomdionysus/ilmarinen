@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-03: deployed, and the index built for a fetch that finds it behind
+
+- The df88c48 build (ilmarinend 83aa61db) deployed to all three nodes on
+  Dannan 0.13 and Dagda as installed, each with an armed revert: healthy
+  within 2 s, a clone through each public :443, Macha and HAProxy up.
+- Found on deploying: the index was built only after a push, so every
+  repository stored before then, and one whose build a lost node never
+  finished, walked until its next push. `Snapshot::indexes_behind` (packs
+  present, no usable index covering them all); a fetch that finds it so
+  calls `Maintenance::after_fetch`, never waiting (law 2). A build that
+  ended short is not repeated for a fetch until a push asks, the set
+  bounded by `waiting` (discipline 2). Design 4.5 amended.
+- Three tests (repo_maintenance_test): when the snapshot's indexes are
+  behind; a fetch has them built; a failed build is not repeated for a
+  fetch until a push.
+- Gate on corvus-venus: release 509 passed (506 + 3), check passed.
+
 ## 2026-12-03: the fetch answered from the reachability index
 
 - repo/reach_select.h, `ReachSelect`. A fetch whose wants all have
