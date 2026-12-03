@@ -69,7 +69,12 @@ covers only a registered ReachabilityProvider's inventory). The ref spreads,
 the bytes do not: with that node down, a clone from another fails "the piece
 ... unavailable". Dagda calls it a hole for every hosted system and takes a
 durable record of owed copies, with a per-object copy count, to its
-maintainer, and will name the release. Not to be built here: a
+maintainer. Decided (Dagda's maintainer, 2026-12-03): in 0.6.0, a durable
+per-node record of the copies a DATA object owes, drained on a peer's return
+and by repair, for every hosted system and durability level, and a per-object
+copy-count query on Context::Objects. Then prove on the cluster a push taken
+alone being read after its node goes down, and the split case. Not to be
+built here: a
 ReachabilityProvider is the node owner's, one per domain, and its inventory
 also drives the collector, so an Ilmarinen-only one would mark every other
 hosted system's objects unreferenced (Dagda, 2026-12-02). With its peers up a
