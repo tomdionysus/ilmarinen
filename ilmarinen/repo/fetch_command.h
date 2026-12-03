@@ -25,7 +25,10 @@
 // everything read through byte ranges of stored packs: the caller answers
 // `requests()` with `supply()`, as for each of those. The response goes to the
 // sink as it is made: the sections, "packfile", the pack on side-band 1 in
-// packets of at most 65515 bytes, and a flush.
+// packets of at most 65515 bytes, and a flush. "packfile" opens as soon as
+// the walk starts when no shallow-info has to come before it, and from then
+// on an empty side-band 1 packet keeps a quiet response alive
+// (repo/keepalive.h); a deepening fetch's "packfile" waits for its walk.
 //
 // A request that cannot be answered throws: protocol::ProtocolError for a
 // ref it names that is not there, WalkError, StoredPackError. Once
@@ -33,6 +36,7 @@
 // before it, with an ERR packet. One thread at a time; waits on nothing.
 // "include-tag" is the PackSender's, its chains bounded by the reader's depth.
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,6 +45,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "ilmarinen/git/object_id.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/protocol/v2.h"
@@ -60,6 +65,10 @@ struct FetchCommandLimits {
   WalkLimits walk;
   ReaderLimits reader;
   FetchPackOptions pack;
+  // git's uploadpack.keepAlive default; zero sends none.
+  std::chrono::milliseconds keepalive{5000};
+  // The keepalive's clock; steady_time_source() when null. Outlives the command.
+  const dannan::contract::TimeSource* time = nullptr;
 };
 
 class FetchCommand {

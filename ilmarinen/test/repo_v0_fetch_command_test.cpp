@@ -14,14 +14,21 @@
 // <id>" with no-done or done; "ACK <id>" while have_obj holds one object
 // without multi_ack; shallow and unshallow lines without an LF, then a flush;
 // a want neither advertised nor reachable from what is, refused; the pack on
-// side-band 1 and a flush, or raw.
+// side-band 1 and a flush, or raw. Keepalives (git's uploadpack.keepAlive,
+// upload-pack.c's create_pack_file): with side-band-64k, an empty side-band 1
+// packet whenever the command has sent nothing for the keepalive once the
+// negotiation is answered; none without side-band, none on a clock that does
+// not move.
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/git/object.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/protocol/pkt_line.h"
@@ -43,7 +50,8 @@ struct Response {
   std::vector<std::string> lines;
   std::vector<uint8_t> pack;
   bool sideband = false;
-  bool ended = false;  // a flush after a side-band pack
+  bool ended = false;     // a flush after a side-band pack
+  size_t keepalives = 0;  // empty side-band 1 packets
 };
 
 Response parse(const std::string& bytes) {
@@ -65,6 +73,7 @@ Response parse(const std::string& bytes) {
     at += length;
     if (payload[0] == '\1') {
       out.sideband = true;
+      if (payload.size() == 1) ++out.keepalives;
       out.pack.insert(out.pack.end(), payload.begin() + 1, payload.end());
       continue;
     }
@@ -90,7 +99,8 @@ struct Exchange {
   std::vector<std::string> haves;  // have lines, and "done" last for done
 };
 
-Response fetch(Repository& r, const Exchange& exchange, const std::vector<ObjectId>& tags = {}) {
+Response fetch(Repository& r, const Exchange& exchange, const std::vector<ObjectId>& tags = {}, FetchCommandLimits limits = {},
+               const std::function<void()>& between = {}) {
   protocol::V0Capabilities advertised;
   advertised.agent = "ilmarinen/test";
   advertised.stateless = true;
@@ -116,8 +126,8 @@ Response fetch(Repository& r, const Exchange& exchange, const std::vector<Object
   };
   std::string bytes;
   const auto locator = r.locator();
-  V0FetchCommand command(sha1, *request, resolve, refs, tags, locator, r.packs(), [&](std::string_view b) { bytes.append(b); });
-  r.run(command);
+  V0FetchCommand command(sha1, *request, resolve, refs, tags, locator, r.packs(), [&](std::string_view b) { bytes.append(b); }, limits);
+  r.run(command, between);
   EXPECT_TRUE(command.finished());
   return parse(bytes);
 }
@@ -136,6 +146,28 @@ TEST(V0FetchCommandTest, ACloneIsANakAndThePackOnSideBandThenAFlush) {
   EXPECT_TRUE(response.sideband);
   EXPECT_TRUE(response.ended);
   EXPECT_EQ(ids_in(response.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+TEST(V0FetchCommandTest, AQuietWalkOnSideBandIsKeptAliveAfterTheNak) {
+  Repository r;
+  dannan::test::SteppedTime time;
+  FetchCommandLimits limits;
+  limits.keepalive = std::chrono::milliseconds(5000);
+  limits.time = &time;
+  const auto tick = [&] { time.advance(std::chrono::seconds(6)); };
+  const auto quiet = fetch(r, {{want(r.c3, detailed)}, {"done"}}, {}, limits, tick);
+  EXPECT_EQ(quiet.lines, (std::vector<std::string>{"NAK\n", "<flush>"}));
+  EXPECT_GT(quiet.keepalives, 0u);
+  EXPECT_TRUE(quiet.ended);
+  EXPECT_EQ(ids_in(quiet.pack), (std::set<ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+
+  // A clock that does not move sends none.
+  EXPECT_EQ(fetch(r, {{want(r.c3, detailed)}, {"done"}}, {}, limits).keepalives, 0u);
+
+  // Without side-band there is nowhere to put one.
+  const auto raw = fetch(r, {{want(r.c3, "multi_ack_detailed")}, {have(r.c2), "done"}}, {}, limits, tick);
+  EXPECT_EQ(raw.lines, (std::vector<std::string>{ack(r.c2, "common"), ack(r.c2)}));
+  EXPECT_EQ(ids_in(raw.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
 }
 
 TEST(V0FetchCommandTest, ACommonHaveAtAFlushIsReadyAndWithNoDoneThePackFollows) {
