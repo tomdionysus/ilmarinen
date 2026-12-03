@@ -31,8 +31,21 @@ and carry on.
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
 Gate on build-4 with the lazy index build: release 509 passed,
-check passed. Not yet
-deployed to the cluster: the nodes still run the keepalive build.
+check passed. The nodes run 83aa61db (ReachSelect, no lazy build); e1968aa
+(the lazy build) is gated and not yet deployed.
+
+**Now (2026-12-03).** 4b against 83aa61db: site A 118 of 120 passed;
+srsRAN_4G and docker cut at exactly 120 s (HAProxy `site_a_tls`, 5 and
+18 KB sent), which is `https.idle_ms` (120000), the no-progress deadline:
+the walk's band-2 progress did not reach the client in time. Being
+diagnosed (`build/first-cluster/probe-progress.sh` stamps each progress
+line). site B and site C runs follow in the same background job.
+Cause found: the walk filled `listed` only at its end, so progress showed
+0 until then. Fix: `Walk::found()`, the running count, fed to progress
+by both fetch commands (Lir accepted); gating on build-4. Then deploy
+e1968aa plus this fix, fetch the large repositories to build their
+indexes, rerun 4b and the timings, and report 4b for all three sites
+together with the timings (Lir).
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
 keepalive and fix the real problem. We're not writing a toy." In order:
@@ -98,7 +111,13 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    `waiting`). Three tests in repo_maintenance_test. Next: deploy it, run
    4b and the timings, and tell Lir at each.
    Next: a shallow fetch or another filter walks, with the commit-graph
-   answering its commits.
+   answering its commits. Lir (2026-12-03): the walk's commit phase reads
+   one generation per round trip (`walk_commits`), a bug to fix in the
+   same work: if the commit-graph removes those round trips for every walk
+   that still happens (haves the index does not cover, shallow or
+   filtered, a repository whose index is still building), say so; any
+   walk that still reads a generation per round trip has its reads
+   batched. A repository with no commit-graph built yet is such a walk.
    Open, to settle before the incremental build: design 4.5 says an object
    held twice is taken at its oldest place and adding a pack only appends
    positions; the builder follows the multi-pack index, which takes the
