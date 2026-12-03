@@ -57,10 +57,20 @@ answers are in `CLAUDE.local.md`, never committed.
 4. Next: put the no-special-nodes build on the three nodes and rerun the
    gates, with the minority case: a node alone accepts a push and serves
    fetches, and the push reaches the others when they return.
-5. Waiting on Tom: DNS for the cluster's name and its public certificate.
-   The DNS server's session is not running, and it holds no multi-value
-   records nor DNS-01 today. Until then the nodes serve a temporary CA's
-   certificate.
+5. The cluster's name (Tom, 2026-12-03, with Manannan): a zone delegated
+   to Manannan 0.5.0 on the three nodes, the name a multivalue A set, one
+   address per site, TTL 60, no AAAA, serving every healthy value (its
+   health check reaches Ilmarinen through HAProxy by SNI). Each node issues
+   its own ECDSA certificate by DNS-01 (certbot dns-rfc2136, a TSIG key
+   that writes only the challenge name), chain ISRG Root X2, checked for
+   nothing RSA. Waits on Manannan 0.5.0 and inbound 53 at each site, which
+   Tom forwards and Ilmarinen then tests from the other sites. Until then
+   the nodes serve a temporary CA's certificate.
+6. HAProxy fallback (Tom, 2026-12-03, both this and the DNS above): each
+   site's HAProxy checks its own Ilmarinen's `/health` and falls back to the
+   other sites' Ilmarinen directly (their HTTPS port, never their HAProxy,
+   so it cannot loop). Waits on Tom forwarding that port at the two sites
+   without it; then each site behind an armed revert.
 
 **Found on the cluster (2026-12-02), waiting on Dagda:** a push taken by a
 node alone writes its pieces `persisted`, on that node only, and Dagda never
