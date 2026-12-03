@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
 
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
+  std::shared_ptr<repo::Maintenance> maintenance;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
@@ -152,6 +153,7 @@ int main(int argc, char** argv) {
         serving.repositories.reset();
       }
       directory.reset();
+      maintenance.reset();
       packs.reset();
       if (blocking) blocking->join();
       blocking.reset();
@@ -165,6 +167,7 @@ int main(int argc, char** argv) {
     if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     packs = repo::PackStore::make(store->context(), blocking->get_executor(), pack_options);
+    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
     directory = open_directory(store->context(), program.io().get_executor());
@@ -180,7 +183,8 @@ int main(int argc, char** argv) {
     if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
-    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"));
+    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"),
+                                 &dannan::contract::system_wall_clock(), maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"));
