@@ -63,10 +63,10 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # server.
 set(ILMARINEN_DANNAN_TAG "0.13.0")
 set(ILMARINEN_DANNAN_VERSION "0.13.0")
-# feature/repo-store only: Dagda's develop for 0.6.0, the caught-up signal (contract 5) and the
-# majority commit offered to every peer at once, every survey bounded, and a caught-up true moving
-# the current view. Merged only once this is the 0.6.0 tag.
-set(ILMARINEN_DAGDA_TAG "fc97bdc")
+# feature/repo-store only: Dagda's feature/owed-copies for 0.6.0, the caught-up signal, finding 1's
+# deferred history handlers, and owed copies with the copy count (contract 7). Merged only once
+# this is the 0.6.0 tag.
+set(ILMARINEN_DAGDA_TAG "476ff9b")
 # The installed Dagda this branch builds the package against: the tag it waits for.
 set(ILMARINEN_DAGDA_VERSION "0.6.0")
 include(FetchContent)
