@@ -269,6 +269,22 @@ void Maintenance::maintain(std::shared_ptr<const Repositories> repositories, con
 bool Maintenance::after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
   {
     dannan::contract::Lock lock(_mutex);
+    if (_short.erase(repo)) std::erase(_short_order, repo);
+  }
+  return ask(std::move(repositories), repo, std::move(done));
+}
+
+bool Maintenance::after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (_short.contains(repo)) return false;
+  }
+  return ask(std::move(repositories), repo, std::move(done));
+}
+
+bool Maintenance::ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
+  {
+    dannan::contract::Lock lock(_mutex);
     auto queued = _queued.find(repo);
     if (queued == _queued.end()) {
       if (_queued.size() >= _options.waiting) {
@@ -304,11 +320,18 @@ void Maintenance::next() {
       self->_log.warn("maintenance of " + repo_prefix(repo) + " ended short: " + maintained.why);
     else if (maintained.built > 0)
       self->_log.info("maintenance of " + repo_prefix(repo) + ": " + std::to_string(maintained.built) + " builds of its indexes");
-    for (const auto& done : waiting) done(maintained);
     {
       dannan::contract::Lock lock(self->_mutex);
       self->_running = false;
+      if (!maintained.finished && self->_short.insert(repo).second) {
+        self->_short_order.push_back(repo);
+        if (self->_short_order.size() > self->_options.waiting) {
+          self->_short.erase(self->_short_order.front());
+          self->_short_order.pop_front();
+        }
+      }
     }
+    for (const auto& done : waiting) done(maintained);
     self->next();
   });
 }

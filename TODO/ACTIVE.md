@@ -30,8 +30,8 @@ and carry on.
 **State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
 pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
 to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate on build-4 with the fetch answered from the reach index:
-release 506 passed, check passed. Not yet
+Gate on build-4 with the lazy index build: release 509 passed,
+check passed. Not yet
 deployed to the cluster: the nodes still run the keepalive build.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
@@ -43,7 +43,12 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    order"), its memory bounded by its spans. Four tests went with the
    removed mechanisms (listed in COMPLETED.md).
 2. Done (dcaa811): ObjectReader bounds the distinct pieces its outstanding
-   ranges touch (`ReaderLimits::pieces_in_flight`, 2).
+   ranges touch (`ReaderLimits::pieces_in_flight`, 2). **A temporary**
+   (Lir, 2026-12-03): the same kind of thing as the cap the maintainer
+   ordered stripped, held only for Dannan 0.13's reassembly bug (a data-lane
+   frame the ledger cannot hold ends the session), which Dannan 0.14.0
+   fixes. Removed in the Dannan 0.14 repin commit (4d), not later; that
+   commit is recorded here when it lands.
 3. Done (d8baa61): git's progress on band 2 unless `no-progress`
    (repo/progress.h). Gate on build-1: release 463 passed, check
    passed.
@@ -82,6 +87,16 @@ keepalive and fix the real problem. We're not writing a toy." In order:
    fetch commands answer from the index when it can (repo/reach_select.h,
    `ReachSelect`). Design 4.5 amended: a have without a bitmap also has
    the gap commits' trees read, as git does.
+   Deployed 2026-12-03 to all three nodes (ilmarinend 83aa61db, on Dannan
+   0.13 and Dagda as installed; Lir: deploy without waiting for 0.7.0).
+   Done (gate on build-4: release 509 passed, check passed): the
+   lazy build (Lir agreed): a fetch that finds
+   `Snapshot::indexes_behind` asks Maintenance (`after_fetch`) for the
+   build, so repositories stored before maintenance existed, and a build a
+   lost node never finished, are indexed by their next fetch. A build that
+   ended short is not repeated for a fetch until a push asks (bounded by
+   `waiting`). Three tests in repo_maintenance_test. Next: deploy it, run
+   4b and the timings, and tell Lir at each.
    Next: a shallow fetch or another filter walks, with the commit-graph
    answering its commits.
    Open, to settle before the incremental build: design 4.5 says an object
@@ -234,6 +249,14 @@ Checks 1 to 6 may pass before Dagda tags. No dates (Tom): a tag is cut
 when its gate passes, never scheduled. Build against Dagda's branch the moment it has owed copies and prove
 the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
+
+**4d, the repin: Dannan 0.14.0 and Dagda 0.7.0.** Dagda 0.7.0 is on
+Dagda's develop at 4a0fc67 (`find_package(dagda 0.7.0 CONFIG)`, package
+libdagda0.7.0), not yet tagged (its release matrix and the maintainer);
+no contract change (version 7). Dannan 0.14.0 is on the apt repository
+(libdannan0.14, libdannan-dev 0.14.0, amd64 and arm64). Dannan 0.14 charges
+data-lane reassembly to `MemoryOwner::bulk_frame`, not `rpc_frame`: a test
+of Ilmarinen's may meet it. The repin removes `pieces_in_flight` (above).
 
 **Dannan 0.14.0 is tagged** (2026-12-03, main 3883f9d; Dannan's message):
 `find_package(dannan 0.14.0 CONFIG REQUIRED)` or GIT_TAG 0.14.0; Boost

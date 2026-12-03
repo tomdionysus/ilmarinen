@@ -215,6 +215,12 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                        });
   }
 
+  // A fetch that finds the indexes behind the packs asks for their build:
+  // speculative work, never waited for (law 2).
+  void index_if_behind(const repo::Snapshot& held) {
+    if (held.indexes_behind() && service->_maintenance) service->_maintenance->after_fetch(repositories, target.id);
+  }
+
   // The repository's snapshot, loaded once this node is caught up.
   void load(std::function<void()> then) {
     repo::load_snapshot(
@@ -355,6 +361,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   void fetch_v2(const protocol::FetchArguments& arguments) {
     auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(result_type(kind)), options().outbox_bytes);
     const auto held = snapshot;
+    index_if_behind(*held);
     const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
     std::shared_ptr<repo::FetchCommand> command;
     try {
@@ -392,6 +399,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   void fetch_v0(const protocol::UploadRequest& request) {
     auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(result_type(kind)), options().outbox_bytes);
     const auto held = snapshot;
+    index_if_behind(*held);
     const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
     std::shared_ptr<repo::V0FetchCommand> command;
     try {

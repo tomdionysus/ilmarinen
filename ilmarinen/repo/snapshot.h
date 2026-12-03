@@ -33,7 +33,9 @@
 // that loads, binds to a multi-pack index the snapshot holds and covers only
 // present packs is the snapshot's `reach`. The index only speeds the walk,
 // so one that cannot be read, is refused or covers a pack no longer present
-// leaves `reach` empty, `reach_why` saying why, and the load goes on.
+// leaves `reach` empty, `reach_why` saying why, and the load goes on. One
+// that is used but does not cover a pack pushed since leaves the snapshot's
+// indexes behind its packs, as having none does.
 //
 // Contract: as Repositories' and PackStore's calls, completing on the
 // caller's executor exactly once, never inline, by the deadline. A
@@ -97,6 +99,13 @@ class Snapshot {
   std::shared_ptr<const ReachView> reach;
   // Why none was used, when the record names one.
   std::string reach_why;
+  // Whether `reach`'s multi-pack index names every present pack.
+  bool reach_covers_all = false;
+
+  // Whether the indexes are behind the packs: packs are present and no
+  // usable reachability index covers them all. A fetch that finds them so
+  // asks for their build (repo/maintenance.h).
+  bool indexes_behind() const noexcept { return !packs.empty() && !reach_covers_all; }
 
   const Locator& locator() const { return *_locator; }
   // Where a pack's bytes are, from its index. Throws std::out_of_range for a
@@ -113,7 +122,8 @@ class Snapshot {
   // Made by load_snapshot once its indexes are held.
   Snapshot(RepoId repo, dagda::heads::HeadIdentity at, Meta meta, std::vector<std::pair<std::string, RefSlot>> refs,
            std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
-           std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach = nullptr, std::string reach_why = {});
+           std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach = nullptr, std::string reach_why = {},
+           bool reach_covers_all = false);
   Snapshot(const Snapshot&) = delete;
   Snapshot& operator=(const Snapshot&) = delete;
 

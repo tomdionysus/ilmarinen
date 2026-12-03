@@ -35,11 +35,19 @@
 // runs on a strand of `blocking`, never the io threads the clients are
 // served on, one repository at a time on each node; repositories asked for
 // meanwhile wait in a set of at most `waiting`, one entry each however often
-// they are pushed to, and one past it is dropped with a log line, to be
-// indexed at its next push (discipline 5). A build that fails is not retried
-// here: it logs, and the next push asks again (discipline 2: the push is the
-// retry's trigger, so nothing loops on a timer). Until the index is built a
-// fetch walks without it; the index only speeds the walk.
+// they are asked for, and one past it is dropped with a log line, to be
+// indexed when next asked for (discipline 5).
+//
+// A fetch that finds a repository's indexes behind its packs
+// (`Snapshot::indexes_behind`) asks too: so a repository stored before its
+// first build, or one whose build a lost node never finished, is indexed by
+// its next fetch, not left to walk until its next push. A build that fails
+// is not retried here: it logs, and the repository is not built again for a
+// fetch until a push asks for it (discipline 2: a push or a fetch is the
+// trigger, so nothing loops on a timer, and a build that cannot succeed is
+// not repeated for every fetch; the repositories so set aside are at most
+// `waiting`, the oldest forgotten first). Until the index is built a fetch
+// walks without it; the index only speeds the walk.
 //
 // Contract. maintain() completes on the caller's executor exactly once,
 // never inline; each step it takes has its deadline (`lease`, `load`,
@@ -124,6 +132,11 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // full. `done`, when given, is told the outcome on `blocking`.
   bool after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
 
+  // A fetch found `repo`'s indexes behind its packs: as after_push, but
+  // false, and nothing asked, when a build for a fetch ended short on this
+  // node and no push has asked since.
+  bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
+
   Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log,
               MaintenanceOptions options);
 
@@ -132,6 +145,7 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
     std::shared_ptr<const Repositories> repositories;
     std::vector<Done> done;
   };
+  bool ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done);
   // Starts the next repository waiting, if none is running.
   void next();
 
@@ -146,6 +160,10 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   std::deque<RepoId> _order DANNAN_GUARDED_BY(_mutex);
   std::map<RepoId, Queued> _queued DANNAN_GUARDED_BY(_mutex);
   bool _running DANNAN_GUARDED_BY(_mutex) = false;
+  // Repositories whose last build ended short, not built again for a fetch
+  // until a push asks; the oldest first, at most `waiting`.
+  std::deque<RepoId> _short_order DANNAN_GUARDED_BY(_mutex);
+  std::set<RepoId> _short DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::repo
