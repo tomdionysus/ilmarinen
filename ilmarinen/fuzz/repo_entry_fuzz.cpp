@@ -49,6 +49,8 @@ const dannan::fuzz::Registration registration("repo_entry", check, [] {
       encode(Entry{conflicted_ref}),
       encode(Entry{write<PackValue>(std::nullopt, true, {two, 3}, -1)}),
       encode(Entry{merge(write<PackId>(std::nullopt, PackId{}, {one, 4}, 8), write<PackId>(std::nullopt, midx, {two, 4}, 9))}),
+      encode(
+          Entry{merge(write<ReachValue>(std::nullopt, ReachValue{PackId{}}, {one, 6}, 13), write<ReachValue>(std::nullopt, ReachValue{midx}, {two, 6}, 14))}),
       encode(Entry{merge(write<LfsValue>(std::nullopt, LfsValue{5, 4, {midx.bytes, midx.bytes}}, {one, 5}, 11),
                          write<LfsValue>(std::nullopt, LfsValue{}, {two, 5}, 12))}),
   };

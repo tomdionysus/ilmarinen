@@ -424,8 +424,8 @@ class ShardMutation final : public dagda::heads::Mutation {
   Bytes delta() const override { return encode_delta_bytes(_delta); }
 
   // A pack added names its index, CONTROL, and its extents, DATA a node
-  // present must hold; a multi-pack index named is CONTROL too, and an LFS
-  // object's pieces are DATA.
+  // present must hold; a multi-pack or reachability index named is CONTROL
+  // too, and an LFS object's pieces are DATA.
   dagda::heads::Introduced introduced(const dagda::heads::MutationContext& context) const override {
     (void)context;
     dagda::heads::Introduced out;
@@ -506,6 +506,13 @@ class ShardMutation final : public dagda::heads::Mutation {
   Outcome apply_op(const SetMultiPackIndex& op, const dagda::heads::MutationContext& context) {
     if (!meta(op.repo, context)) return Outcome::missing;
     put<PackId>(midx_key(op.repo), op.index, context);
+    _indexes.push_back(op.index);
+    return Outcome::done;
+  }
+
+  Outcome apply_op(const SetReachIndex& op, const dagda::heads::MutationContext& context) {
+    if (!meta(op.repo, context)) return Outcome::missing;
+    put<ReachValue>(reach_key(op.repo), ReachValue{op.index}, context);
     _indexes.push_back(op.index);
     return Outcome::done;
   }

@@ -222,6 +222,23 @@ TEST_F(RepositoriesTest, APackAndTheMultiPackIndexAreReadBack) {
   EXPECT_EQ(values(*midx->value), std::vector<PackId>{index});
 }
 
+TEST_F(RepositoriesTest, TheReachabilityIndexIsReadBack) {
+  make();
+  // None before the first build.
+  const auto none = call<Found<ReachSlot>>(world, [&](auto executor, auto done) { at(0).reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(none && none->finished) << (none ? none->why : "never answered");
+  EXPECT_FALSE(none->value);
+  PackId midx{};
+  midx.bytes.fill(0x72);
+  PackId reach{};
+  reach.bytes.fill(0x73);
+  const auto built = commit(0, {SetMultiPackIndex{a_repo(), midx}, SetReachIndex{a_repo(), reach}}, true);
+  ASSERT_TRUE(built.done()) << built.why;
+  const auto found = call<Found<ReachSlot>>(world, [&](auto executor, auto done) { at(0).reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(found && found->value);
+  EXPECT_EQ(values(*found->value), std::vector<ReachValue>{ReachValue{reach}});
+}
+
 TEST_F(RepositoriesTest, AnLfsObjectStoredIsReadBackOnAnotherNode) {
   make();
   LfsOid oid{};

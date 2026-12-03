@@ -57,6 +57,7 @@ add_library(ilmarinen STATIC
   repo/push.cpp
   repo/push_command.cpp
   repo/reach_builder.cpp
+  repo/reach_command.cpp
   repo/reach_index.cpp
   repo/reach_view.cpp
   repo/ready_check.cpp

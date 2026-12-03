@@ -300,6 +300,24 @@ TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   EXPECT_FALSE(present(std::get<PackSlot>(read(repacked.state, pack_key(a_repo(), old_pack))->slot)));
 }
 
+TEST_F(RepoShardTest, ABuildNamesItsMultiPackIndexAndReachabilityIndexInOneCommit) {
+  // Design 4.5: the build names the multi-pack index and the reachability
+  // index in one commit, each claimed as a control object.
+  PackId midx{};
+  midx.bytes.fill(0x63);
+  PackId reach{};
+  reach.bytes.fill(0x64);
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {SetReachIndex{a_repo(), reach}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  const auto built = attempt(made(), {SetMultiPackIndex{a_repo(), midx}, SetReachIndex{a_repo(), reach}}, {author(1), 3}, 1000, true);
+  EXPECT_EQ(built.introduced.control, (std::vector<dagda::store::ObjectId>{midx, reach}));
+  EXPECT_TRUE(built.introduced.data.empty());
+  EXPECT_EQ(values(std::get<MidxSlot>(read(built.state, midx_key(a_repo()))->slot)), std::vector<PackId>{midx});
+  EXPECT_EQ(values(std::get<ReachSlot>(read(built.state, reach_key(a_repo()))->slot)), std::vector<ReachValue>{ReachValue{reach}});
+}
+
 TEST_F(RepoShardTest, ADeletedRefIsDroppedOnceOlderThanTheWindow) {
   const auto base = made();
   const auto deleted_ref = commit_ops(base, {UpdateRef{a_repo(), "refs/heads/main", commit(1), null}}, {author(1), 3}, 0);
