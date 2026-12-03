@@ -77,8 +77,10 @@ answers are in `CLAUDE.local.md`, never committed.
    so it cannot loop). Installed on all three sites (2026-12-03), each
    behind an armed revert, and proved on each by taking its own Ilmarinen
    out of rotation: `/health` through :443 answered 200 from a peer.
-   Reachable today: site A and site C; site B's port is not yet
-   forwarded, so the others hold it as a backup that stays down.
+   Reachable today: site A and site C. No more forwarding is coming
+   soon (Tom, 2026-12-03), and none is needed: Dannan needs one reachable
+   node (site A), every site's :443 is already public, and each site's
+   fallback goes outward; site B stays a backup that is down.
    For now site A is the cluster's only public site (Tom, 2026-12-03):
    site C's router cannot forward 53, so its Manannan cannot serve the
    name there; site B waits on Tom. Port 53 at site A was tested from
