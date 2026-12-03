@@ -235,8 +235,14 @@ when its gate passes, never scheduled. Build against Dagda's branch the moment i
 the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
 
-**Waiting on Dannan 0.14.0** (on Boost 1.92.0, `dannan-boost1.92-dev`):
-the reassembly backpressure fix (on Dannan's develop as 1ae2f2c: a data-lane
+**Dannan 0.14.0 is tagged** (2026-12-03, main 3883f9d; Dannan's message):
+`find_package(dannan 0.14.0 CONFIG REQUIRED)` or GIT_TAG 0.14.0; Boost
+1.92.0 from `dannan-boost1.92-dev` for everything built against Boost;
+until the debs are on apt, `tools/ci.sh install-debs 0.14.0`. The repin
+still waits on Dagda 0.7.0 (one minor between them). On it: lift
+`ReaderLimits::pieces_in_flight`, and `RetainedMemoryStats::release_waits`
+counts the times a data lane paused for memory (worth watching on
+site C). What it carries: the reassembly backpressure fix (on Dannan's develop as 1ae2f2c: a data-lane
 frame the ledger cannot hold pauses that session's reader instead of ending
 it; Dannan messages when 0.14.0 tags; until then few 16 MiB reads in flight,
 which the ObjectReader's piece bound keeps), and the OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
