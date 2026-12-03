@@ -65,7 +65,11 @@ answers are in `CLAUDE.local.md`, never committed.
    Ilmarinen down behind a live HAProxy. 0.5.0 has no date. Each node issues
    its own ECDSA certificate by DNS-01 (certbot dns-rfc2136, a TSIG key
    that writes only the challenge name), chain ISRG Root X2, checked for
-   nothing RSA. Waits on Manannan 0.5.0 and inbound 53 at each site, which
+   nothing RSA. Manannan advises not delegating the name until two sites
+   serve DNS (site A and site B; site C cannot take inbound 53 and
+   stays in the record set, not as a name server), and has put to Tom that
+   0.5.0's node-bound answers leave out nodes behind NAT, which all three
+   are. Waits on Manannan 0.5.0 and inbound 53 at each site, which
    Tom forwards and Ilmarinen then tests from the other sites. Until then
    the nodes serve a temporary CA's certificate.
 6. HAProxy fallback (Tom, 2026-12-03, both this and the DNS above): each
