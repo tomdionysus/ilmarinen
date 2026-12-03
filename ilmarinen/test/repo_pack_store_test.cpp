@@ -14,7 +14,10 @@
 // index no node holds, and a piece not the length its place takes, fail the
 // read; a range past the pack is refused before anything starts. The caches
 // keep at least the newest value whole, dropping the least recent past their
-// bound (discipline 5).
+// bound (discipline 5). However many reads ask at once, a node loads at most
+// `pieces_loading` pieces from the store at a time, the rest waiting their
+// turn, so a fetch's reads hold a bounded share of the node's retained memory
+// (discipline 5, law 2: the control lane keeps its room).
 
 #include <gtest/gtest.h>
 
@@ -233,6 +236,52 @@ TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {
   ASSERT_TRUE(got);
   EXPECT_FALSE(got->finished);
   EXPECT_NE(got->why.find("not the 1000"), std::string::npos) << got->why;
+}
+
+TEST_F(PackStoreTest, PiecesAreLoadedAFewAtATimeHoweverManyReadsAsk) {
+  const auto bytes = pack_bytes(8 * piece_bytes);
+  const auto written = write(0, bytes);
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  PackStoreOptions options = small();
+  options.pieces_loading = 2;
+  options.piece_cache_bytes = piece_bytes;
+  auto store = make(1, options);
+  // Every piece asked at once, each by two reads, and the whole pack.
+  std::vector<std::shared_ptr<std::optional<RangeRead>>> got;
+  std::vector<std::pair<uint64_t, uint64_t>> asked;
+  for (uint64_t at = 0; at < 8; ++at)
+    for (int twice = 0; twice < 2; ++twice) asked.emplace_back(at * piece_bytes + 10, 100);
+  asked.emplace_back(0, bytes.size());
+  for (const auto& [offset, length] : asked) {
+    auto out = std::make_shared<std::optional<RangeRead>>();
+    got.push_back(out);
+    store->read(written->bytes, offset, length, deadline, world.io.get_executor(), [out](RangeRead read) { *out = std::move(read); });
+  }
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    for (const auto& each : got)
+      if (!each->has_value()) return false;
+    return true;
+  }));
+  for (size_t i = 0; i < asked.size(); ++i) {
+    const auto& [offset, length] = asked[i];
+    ASSERT_TRUE((*got[i])->finished) << offset << "+" << length << ": " << (*got[i])->why;
+    EXPECT_EQ((*got[i])->bytes,
+              std::vector<uint8_t>(bytes.begin() + static_cast<std::ptrdiff_t>(offset), bytes.begin() + static_cast<std::ptrdiff_t>(offset + length)));
+  }
+  const auto stats = store->stats();
+  EXPECT_EQ(stats.peak_pieces_loading, 2u);
+  EXPECT_EQ(stats.pieces_loading, 0u);
+  EXPECT_EQ(stats.pieces_waiting, 0u);
+  EXPECT_GT(stats.peak_pieces_waiting, 0u);
+}
+
+TEST_F(PackStoreTest, NoPiecesLoadingAtOnceIsRefused) {
+  PackStoreOptions options = small();
+  options.pieces_loading = 0;
+  EXPECT_THROW(make(0, options), std::invalid_argument);
+  options = small();
+  options.piece_read_bound = std::chrono::milliseconds{0};
+  EXPECT_THROW(make(0, options), std::invalid_argument);
 }
 
 }  // namespace
