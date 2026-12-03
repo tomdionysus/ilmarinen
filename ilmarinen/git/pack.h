@@ -232,6 +232,13 @@ class PackWriter {
   // was stored with, `base_offset` the base's offset in this pack for an
   // ofs-delta, `base_id` the base for a ref-delta.
   uint64_t copy_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id, std::span<const uint8_t> stream);
+  // copy_entry in parts, for a stream larger than is held at once: the
+  // entry's header, then its stream's bytes in order by copy_more() until the
+  // next entry or finish(). Nothing checks the parts add up to the stream.
+  uint64_t begin_copy(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id);
+  void copy_more(std::span<const uint8_t> stream);
+  // The bytes written so far, the header included.
+  uint64_t written() const noexcept { return _offset; }
   // Writes the checksum and returns it: the pack's name.
   ObjectId finish();
 
