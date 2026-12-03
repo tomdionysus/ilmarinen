@@ -117,10 +117,12 @@ the package; then the nodes move from the `/opt` build to the package.
 
 **Tom's order (2026-12-03, through the Lir session):** the stack's single
 focus is an operational Ilmarinen on the first cluster; scheduler priority
-Dagda, Ilmarinen, Manannan. Dagda 0.6.0 puts first what Ilmarinen needs
-(owed copies, the copy count, caught-up) and also takes the lease-bound
-secret; Manannan 0.5.0 (the name and certificates) ships straight after
-it. Build against Dagda's branch the moment it has owed copies and prove
+Dagda, Ilmarinen, Manannan. Corrected the same day into two paths in
+parallel: (A) Dagda 0.6.0 with finding 1, owed copies, the copy count and
+caught-up only (the lease-bound secret out), about 2026-12-08, for checks
+7 to 10; (B) Manannan 0.5.0 with the name work now, no wait on Dagda, for
+checks 1 to 5, the acme-test staging proof as soon as its TSIG keys land.
+Checks 1 to 6 may pass before Dagda tags. Build against Dagda's branch the moment it has owed copies and prove
 the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
 
