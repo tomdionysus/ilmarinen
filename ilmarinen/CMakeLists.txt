@@ -44,6 +44,7 @@ add_library(ilmarinen STATIC
   protocol/upload_pack.cpp
   protocol/v2.cpp
   repo/advertisement.cpp
+  repo/bitmap.cpp
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
   repo/locator.cpp
@@ -55,6 +56,9 @@ add_library(ilmarinen STATIC
   repo/progress.cpp
   repo/push.cpp
   repo/push_command.cpp
+  repo/reach_builder.cpp
+  repo/reach_index.cpp
+  repo/reach_view.cpp
   repo/ready_check.cpp
   repo/received_pack.cpp
   repo/records.cpp

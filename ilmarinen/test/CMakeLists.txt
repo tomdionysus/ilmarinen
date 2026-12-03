@@ -31,6 +31,7 @@ add_executable(ilmarinen_tests
   protocol_upload_pack_test.cpp
   protocol_v2_test.cpp
   repo_advertisement_test.cpp
+  repo_bitmap_test.cpp
   repo_fetch_command_test.cpp
   repo_fetch_pack_test.cpp
   repo_locator_test.cpp
@@ -41,6 +42,9 @@ add_executable(ilmarinen_tests
   repo_progress_test.cpp
   repo_push_command_test.cpp
   repo_push_test.cpp
+  repo_reach_builder_test.cpp
+  repo_reach_index_test.cpp
+  repo_reach_view_test.cpp
   repo_ready_check_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
