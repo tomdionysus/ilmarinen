@@ -65,6 +65,12 @@ PackLayouts::Entry PackLayouts::at(const git::PackName& pack, uint64_t offset) {
   return {end - offset, entry->second};
 }
 
+uint64_t PackLayouts::piece_bytes(const git::PackName& pack) const {
+  const auto found = _packs.find(pack);
+  if (found == _packs.end()) throw std::invalid_argument("pack layouts: a pack without its index");
+  return std::max<uint64_t>(found->second.index->pack_bytes().piece_bytes, 1);
+}
+
 struct ObjectReader::State {
   // One entry of a chain, from the object asked for down to a whole one:
   // its bytes, header and stream, read as one range.
@@ -94,6 +100,10 @@ struct ObjectReader::State {
   uint64_t next_job = 0;
   std::vector<Pending> pending;
   std::vector<Range> outstanding;
+  // Ranges asked for but not yet handed out, waiting for room among the
+  // pieces; and each piece being read, with the ranges handed out in it.
+  std::deque<Range> held;
+  std::map<std::pair<git::PackName, uint64_t>, size_t> loading;
   std::vector<Range> to_request;
   std::vector<std::pair<ObjectId, std::optional<Looked>>> results;
   size_t wanted = 0;
@@ -129,8 +139,43 @@ struct ObjectReader::State {
     pending.push_back({l.range, job, link});
     if (std::find(outstanding.begin(), outstanding.end(), l.range) == outstanding.end()) {
       outstanding.push_back(l.range);
-      to_request.push_back(l.range);
+      held.push_back(l.range);
+      release();
     }
+  }
+
+  std::vector<std::pair<git::PackName, uint64_t>> pieces_of(const Range& range) const {
+    const uint64_t piece = layouts->piece_bytes(range.pack);
+    std::vector<std::pair<git::PackName, uint64_t>> out;
+    const uint64_t last = (range.offset + std::max<uint64_t>(range.length, 1) - 1) / piece;
+    for (uint64_t at = range.offset / piece; at <= last; ++at) out.emplace_back(range.pack, at);
+    return out;
+  }
+
+  // Hands out every held range whose pieces fit beside those being read, in
+  // the order asked; one wider than the bound only when nothing is read.
+  void release() {
+    const size_t bound = std::max<size_t>(limits.pieces_in_flight, 1);
+    for (auto it = held.begin(); it != held.end();) {
+      const auto pieces = pieces_of(*it);
+      size_t added = 0;
+      for (const auto& piece : pieces) added += loading.count(piece) ? 0 : 1;
+      if (added > 0 && loading.size() + added > bound && !loading.empty()) {
+        ++it;
+        continue;
+      }
+      for (const auto& piece : pieces) ++loading[piece];
+      to_request.push_back(*it);
+      it = held.erase(it);
+    }
+  }
+
+  void answered(const Range& range) {
+    for (const auto& piece : pieces_of(range)) {
+      const auto found = loading.find(piece);
+      if (found != loading.end() && --found->second == 0) loading.erase(found);
+    }
+    release();
   }
 
   void pump() {
@@ -228,7 +273,9 @@ void ObjectReader::supply(const Range& range, std::span<const uint8_t> bytes) {
   const auto outstanding = std::find(s.outstanding.begin(), s.outstanding.end(), range);
   if (outstanding == s.outstanding.end()) throw std::logic_error("object reader: a range not asked for");
   if (bytes.size() != range.length) throw std::logic_error("object reader: a range answered short or long");
+  if (std::find(s.held.begin(), s.held.end(), range) != s.held.end()) throw std::logic_error("object reader: a range not yet handed out");
   s.outstanding.erase(outstanding);
+  s.answered(range);
   s.keep(range, bytes);
   std::set<uint64_t> jobs;
   for (auto it = s.pending.begin(); it != s.pending.end();) {
