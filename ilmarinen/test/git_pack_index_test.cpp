@@ -92,6 +92,15 @@ TEST(GitPackIndex, AMultiPackIndexNamesItsPacksInNumberOrder) {
   }
 }
 
+TEST(GitPackIndex, AnIdIsLocatedAtTheNumberOfItsEntry) {
+  for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256}) {
+    const auto index = PackIndex::parse(encode_multi_pack_index(format, three_packs, spread(format)));
+    for (size_t at = 0; at < index.size(); ++at) EXPECT_EQ(index.locate(index.entry(at).id), at);
+    EXPECT_FALSE(index.locate(id(format, 0x80, 3)));
+    EXPECT_FALSE(index.locate(id(format == ObjectFormat::sha1 ? ObjectFormat::sha256 : ObjectFormat::sha1, 0x80, 2)));
+  }
+}
+
 TEST(GitPackIndex, AMultiPackIndexIsBuiltFromPacksIndexesTheNewestWinningATie) {
   const auto format = ObjectFormat::sha1;
   // The newer pack holds 00 07 again, as a pack received after a repack may.

@@ -240,6 +240,12 @@ IndexEntry PackIndex::entry(size_t index) const {
 }
 
 std::optional<IndexEntry> PackIndex::find(const ObjectId& id) const {
+  const auto at = locate(id);
+  if (!at) return std::nullopt;
+  return entry(*at);
+}
+
+std::optional<size_t> PackIndex::locate(const ObjectId& id) const {
   if (id.format() != _format || _count == 0) return std::nullopt;
   const std::span<const uint8_t> bytes(_bytes);
   const auto raw = id.raw();
@@ -249,7 +255,7 @@ std::optional<IndexEntry> PackIndex::find(const ObjectId& id) const {
   while (low < high) {
     const size_t middle = low + (high - low) / 2;
     const int order = std::memcmp(bytes.data() + _ids + middle * id_size, raw.data(), id_size);
-    if (order == 0) return entry(middle);
+    if (order == 0) return middle;
     if (order < 0) {
       low = middle + 1;
     } else {

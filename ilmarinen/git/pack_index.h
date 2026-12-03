@@ -128,6 +128,8 @@ class PackIndex {
   size_t size() const noexcept { return _count; }
   IndexEntry entry(size_t index) const;
   std::optional<IndexEntry> find(const ObjectId& id) const;
+  // The number of `id`'s entry, for entry().
+  std::optional<size_t> locate(const ObjectId& id) const;
 
  private:
   PackIndex() = default;
