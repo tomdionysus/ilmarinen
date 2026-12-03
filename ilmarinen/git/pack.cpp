@@ -456,6 +456,16 @@ uint64_t PackWriter::copy_entry(PackEntryKind kind, uint64_t size, std::optional
   return offset;
 }
 
+uint64_t PackWriter::begin_copy(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id) {
+  return begin_entry(kind, size, base_offset, base_id);
+}
+
+void PackWriter::copy_more(std::span<const uint8_t> stream) {
+  if (_finished) throw std::logic_error("pack writer: an entry after finish()");
+  if (_offsets.empty()) throw std::logic_error("pack writer: a stream before any entry");
+  emit(stream);
+}
+
 ObjectId PackWriter::finish() {
   if (_finished) throw std::logic_error("pack writer: finish() twice");
   if (_offsets.size() != _count) throw std::logic_error("pack writer: finish() short of its count");
