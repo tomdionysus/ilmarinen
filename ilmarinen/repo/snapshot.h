@@ -28,6 +28,13 @@
 // Packs are ordered newest first, by the stamp of the newest write that
 // names each present, then by id, as the Locator searches them.
 //
+// The reachability index (design 4.5) is read at the same head: its
+// candidates in the cluster's order, at most `reach_candidates`, the first
+// that loads, binds to a multi-pack index the snapshot holds and covers only
+// present packs is the snapshot's `reach`. The index only speeds the walk,
+// so one that cannot be read, is refused or covers a pack no longer present
+// leaves `reach` empty, `reach_why` saying why, and the load goes on.
+//
 // Contract: as Repositories' and PackStore's calls, completing on the
 // caller's executor exactly once, never inline, by the deadline. A
 // repository that is not there is a finished load with no snapshot. A
@@ -42,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +57,7 @@
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/locator.h"
 #include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/records.h"
 #include "ilmarinen/repo/repositories.h"
 
@@ -63,6 +72,11 @@ struct SnapshotLimits {
   size_t indexes_in_flight = 8;
   // How long the caught-up question, and the catch-up after it, may each take.
   std::chrono::milliseconds catch_up{5000};
+  // Reachability index candidates tried, at most, and how long reading each
+  // may take: past it the walk runs without the index, and the read, going
+  // on, fills the pack store's cache for the next load.
+  size_t reach_candidates = 4;
+  std::chrono::milliseconds reach_load{10000};
 };
 
 class Snapshot {
@@ -78,6 +92,11 @@ class Snapshot {
   std::vector<git::IndexedPack> packs;
   // The multi-pack indexes the record names.
   std::vector<const git::PackIndex*> multis;
+  // The reachability index, bound to one of `multis`, every pack it covers
+  // present; none when the record names none or none could be used.
+  std::shared_ptr<const ReachView> reach;
+  // Why none was used, when the record names one.
+  std::string reach_why;
 
   const Locator& locator() const { return *_locator; }
   // Where a pack's bytes are, from its index. Throws std::out_of_range for a
@@ -94,7 +113,7 @@ class Snapshot {
   // Made by load_snapshot once its indexes are held.
   Snapshot(RepoId repo, dagda::heads::HeadIdentity at, Meta meta, std::vector<std::pair<std::string, RefSlot>> refs,
            std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
-           std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes);
+           std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach = nullptr, std::string reach_why = {});
   Snapshot(const Snapshot&) = delete;
   Snapshot& operator=(const Snapshot&) = delete;
 
