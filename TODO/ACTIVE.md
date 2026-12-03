@@ -59,8 +59,10 @@ answers are in `CLAUDE.local.md`, never committed.
    fetches, and the push reaches the others when they return.
 5. The cluster's name (Tom, 2026-12-03, with Manannan): a zone delegated
    to Manannan 0.5.0 on the three nodes, the name a multivalue A set, one
-   address per site, TTL 60, no AAAA, serving every healthy value (its
-   health check reaches Ilmarinen through HAProxy by SNI). Each node issues
+   address per site, TTL 60, no AAAA. In 0.5.0 a site whose Manannan node
+   is down leaves the set; a health check of Ilmarinen through HAProxy is a
+   later Manannan feature (no release named), so item 6 is what covers an
+   Ilmarinen down behind a live HAProxy. 0.5.0 has no date. Each node issues
    its own ECDSA certificate by DNS-01 (certbot dns-rfc2136, a TSIG key
    that writes only the challenge name), chain ISRG Root X2, checked for
    nothing RSA. Waits on Manannan 0.5.0 and inbound 53 at each site, which
