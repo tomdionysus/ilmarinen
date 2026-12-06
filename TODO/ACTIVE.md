@@ -88,11 +88,14 @@ midx slot, the multi-pack index's pack names and `<repo>/reach`
 through `Objects::migrated_id`, write each pack index anew (its content
 changes, so its id does), rewrite pack keys and midx in one commit per
 repository, drop reach indexes for maintenance to rebuild; formats to
-version 2 with 48-byte ids. Lir found the sequencing hole: CONTROL objects
-written in prepare get v19 ids that the cut re-hashes. To settle with
-Dagda, Lir copied: rewrite at the cut from the final map, a consumer hook
-during the cut, or v20 ids for objects written in prepare. Lir asked Dagda
-whether `Dot.author` stays 32 bytes. No code until it is in Dagda's plan.
+version 2 with 48-byte ids. Settled with Dagda (2026-12-06, Lir copied;
+Dagda's TODO/2026-12-06-layout-v20.md): the rewrite runs at the first
+v20 start, after the cut, before serving; prepare only checks that every
+stored id resolves. `Objects::migrated_id` answers until Ilmarinen calls
+`Objects::migration_done()` (it registers as a consumer); a migrated
+object's bytes are kept under its v20 id; claims and retention migrate
+through the same map. `Dot.author` is Dannan's NodeId: asked Dannan
+whether it stays 32 bytes. No code until it is in Dagda's plan.
 
 **IoC audit (2026-12-04, sent to Lir).** Under "IoC conformance" below.
 Fixes after the mission, except breaches in code a mission step rewrites.
