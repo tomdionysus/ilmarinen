@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-06: item 8 (Git LFS) and step 5 (the name) proved on opt-new11
+
+- LFS: `git lfs push --all` of miach (19 objects, 3.1 GB) to site A in
+  290 s, through `build/first-cluster/lfs-proxy.py` (which now also tunnels
+  the public origin, :443, that the nodes name in LFS hrefs; its 403 on
+  that name was the first push's "Forbidden", not Ilmarinen's). Then an LFS
+  clone from each site with `lfs-verify.sh`: all 19 objects identical to
+  GitHub's and refs equal, site A 169 s, site C 1041 s, site B (ssh
+  tunnel to its LAN :8443) 909 s.
+- Step 5: certbot DNS-01 (rfc2136, ECDSA) renewal dry-runs pass on all
+  three nodes; site B's first failed on a stale TXT answer at the CA, its
+  rerun passed.
+- The keep-alive 500: Dannan's fix is on `fix/exchange-serial-0.14` at
+  4826417 (0.14.1, untagged), with Ilmarinen's reproduction as its test.
+  Every Ilmarinen read of `head()` precedes its answer, so the remaining
+  0.14.1 limit (head, client, scheme read the current request) does not
+  apply. Packages wait for the tag (Lir).
+- Gate: none run this session (no code change); suite as at d888d75.
+
 ## 2026-12-06: Boost only through Dannan, redeployed as opt-new11
 
 - 18eaf2e: Ilmarinen takes Boost only through `dannan::dannan`, and
