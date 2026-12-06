@@ -108,6 +108,8 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   static void open(dagda::Context& context, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
 
   uint32_t shards() const noexcept { return static_cast<uint32_t>(_spaces.size()); }
+  // Every shard space, in shard order.
+  const std::vector<dagda::heads::SpaceId>& spaces() const noexcept { return _spaces; }
   // The shard space holding `repo` on this node.
   const dagda::heads::SpaceId& space_of(const RepoId& repo) const;
 

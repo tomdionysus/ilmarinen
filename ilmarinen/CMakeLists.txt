@@ -36,6 +36,7 @@ add_library(ilmarinen STATIC
   http/outbox.cpp
   lfs/batch.cpp
   node/await_shards.cpp
+  node/caught_up_gate.cpp
   node/counters.cpp
   node/init.cpp
   node/settings.cpp
