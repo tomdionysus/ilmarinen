@@ -59,16 +59,15 @@ endif()
 set(ILMARINEN_DANNAN_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dannan" CACHE STRING "Dannan's repository, a path or a URL")
 set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRING "Dagda's repository, a path or a URL")
 # Not cache variables: a moved pin must take effect in a build tree that already exists.
-# Dannan 0.13.0: its zlib and SHA-1 with collision detection, which packs need, and its HTTP
-# server.
-set(ILMARINEN_DANNAN_TAG "0.13.0")
-set(ILMARINEN_DANNAN_VERSION "0.13.0")
-# feature/repo-store only: Dagda's develop for 0.6.0, the caught-up signal, finding 1 (1d
-# included), and owed copies with the copy count (contract 7). Merged only once this is the 0.6.0
-# tag.
-set(ILMARINEN_DAGDA_TAG "7ebf5dd")
-# The installed Dagda this branch builds the package against: the tag it waits for.
-set(ILMARINEN_DAGDA_VERSION "0.6.0")
+# Dannan 0.14.0: its zlib and SHA-1 with collision detection, which packs need, its HTTP server,
+# and data-lane reassembly that pauses a reader the memory ledger cannot hold rather than dropping
+# the control session; on the stack's Boost 1.92.0.
+set(ILMARINEN_DANNAN_TAG "0.14.0")
+set(ILMARINEN_DANNAN_VERSION "0.14.0")
+# Dagda 0.7.0: the caught-up signal, owed copies with the copy count (contract 7), and the stalled
+# heal fixed.
+set(ILMARINEN_DAGDA_TAG "0.7.0")
+set(ILMARINEN_DAGDA_VERSION "0.7.0")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
