@@ -126,6 +126,8 @@ int main(int argc, char** argv) {
   std::unique_ptr<dagda::Node> store;
   spec.prepare = [&](dannan::Node& built) { store = std::make_unique<dagda::Node>(built.context(), std::move(store_options)); };
 
+  // The one steady time source every deadline below is measured by.
+  const dannan::contract::SteadyTimeSource steady_time;
   std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
@@ -172,7 +174,7 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(settings.spool, made);
     if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
-    packs = repo::PackStore::make(store->context(), blocking->get_executor(), pack_options);
+    packs = std::make_shared<repo::PackStore>(store->context(), steady_time, blocking->get_executor(), pack_options);
     maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
     auto& dannan_node = program.node();
     counters = std::make_unique<node::CountersLog>(

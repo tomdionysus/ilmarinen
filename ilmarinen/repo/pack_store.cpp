@@ -23,30 +23,29 @@
 namespace ilmarinen::repo {
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 // An operation's one completion: the first finish() posts `done` to the
-// caller's executor, every later one does nothing, and the deadline's timer
-// finishes it unfinished when nothing has before.
+// caller's executor, every later one does nothing, and the deadline, as the
+// time source measures it, finishes it unfinished when nothing has before.
+// The timer only wakes it to look again (Dannan's TimeSource::wake_within:
+// the whole remainder on the real clock, a step on a stepped one).
 template <class T>
 class Completion : public std::enable_shared_from_this<Completion<T>> {
  public:
-  Completion(boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
-      : _executor(std::move(executor)), _done(std::move(done)), _until(Clock::now() + deadline), _timer(_executor, deadline) {}
+  Completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
+      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline), _timer(_executor) {}
 
   // Arms the deadline's timer: before any work that may finish it starts.
   void arm(std::string what) {
-    _timer.async_wait([self = this->shared_from_this(), what = std::move(what)](const boost::system::error_code& error) {
-      if (error) return;
-      T out;
-      out.why = what + ": past its deadline";
-      self->finish(std::move(out));
-    });
+    _what = std::move(what);
+    look();
   }
 
   void finish(T value) {
     if (_ended.exchange(true)) return;
-    _timer.cancel();
+    {
+      std::lock_guard lock(_timer_mutex);
+      _timer.cancel();
+    }
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
   }
 
@@ -54,25 +53,47 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   // What is left of the deadline, at least a millisecond: what each call to
   // the store is given.
   std::chrono::milliseconds left() const {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
     return std::max(rest, std::chrono::milliseconds(1));
   }
   const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
 
  private:
+  // Past the deadline, finishes it; otherwise sleeps until the source says
+  // to look again.
+  void look() {
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
+    if (rest.count() <= 0) {
+      T out;
+      out.why = _what + ": past its deadline";
+      return finish(std::move(out));
+    }
+    std::lock_guard lock(_timer_mutex);
+    if (ended()) return;
+    _timer.expires_after(_time.wake_within(rest));
+    _timer.async_wait([self = this->shared_from_this()](const boost::system::error_code& error) {
+      if (error || self->ended()) return;
+      self->look();
+    });
+  }
+
+  const dannan::contract::TimeSource& _time;
   boost::asio::any_io_executor _executor;
   std::function<void(T)> _done;
-  Clock::time_point _until;
+  dannan::contract::TimePoint _until;
+  std::string _what;
+  // finish() may run on any thread while look() rearms the timer.
+  std::mutex _timer_mutex;
   boost::asio::steady_timer _timer;
   std::atomic<bool> _ended{false};
 };
 
 template <class T>
-std::shared_ptr<Completion<T>> completion(boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline,
-                                          std::string what) {
+std::shared_ptr<Completion<T>> completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done,
+                                          std::chrono::milliseconds deadline, std::string what) {
   if (deadline.count() <= 0) throw std::invalid_argument("pack store: a deadline that is not positive");
   if (!done) throw std::invalid_argument("pack store: no completion");
-  auto out = std::make_shared<Completion<T>>(std::move(executor), std::move(done), deadline);
+  auto out = std::make_shared<Completion<T>>(time, std::move(executor), std::move(done), deadline);
   out->arm(std::move(what));
   return out;
 }
@@ -122,12 +143,9 @@ git::PackName name_of(const dagda::store::ObjectId& id) {
   return out;
 }
 
-std::shared_ptr<PackStore> PackStore::make(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options) {
-  return std::make_shared<PackStore>(context, std::move(blocking), options);
-}
-
-PackStore::PackStore(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options)
+PackStore::PackStore(dagda::Context& context, const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, PackStoreOptions options)
     : _context(context),
+      _time(time),
       _blocking(std::move(blocking)),
       _options(options),
       _indexes(options.index_cache_bytes),
@@ -152,7 +170,7 @@ void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::c
     uint64_t written = 0;
     std::vector<dagda::store::ObjectId> pieces;
   };
-  auto finish = completion<PiecesWritten>(std::move(executor), std::move(done), deadline, "writing a pack's pieces");
+  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
   auto writing = std::make_shared<Writing>();
   writing->file = std::move(file);
   writing->length = length;
@@ -223,7 +241,7 @@ void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::c
 
 void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done) {
   if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
-  auto finish = completion<IndexWritten>(std::move(executor), std::move(done), deadline, "writing a pack's index");
+  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index");
   boost::asio::post(_blocking, [self = shared_from_this(), finish, bytes = std::move(bytes)] {
     if (finish->ended()) return;
     IndexWritten out;
@@ -251,7 +269,7 @@ void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::millisecond
 // ones wait on it; the load ends every waiter, each through its own
 // completion, so each keeps its own deadline.
 void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Loaded done) {
-  auto finish = completion<IndexRead>(std::move(executor), std::move(done), deadline, "reading the index " + text_of(id));
+  auto finish = completion<IndexRead>(_time, std::move(executor), std::move(done), deadline, "reading the index " + text_of(id));
   IndexDone waiter = [finish](std::shared_ptr<const git::PackIndex> index, std::string why) {
     IndexRead out;
     out.finished = index != nullptr;
@@ -301,7 +319,7 @@ void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boos
 // As index(): one load for an id, bound from the first caller's `multis`;
 // each waiter checks that the view is bound to one of its own.
 void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done) {
-  auto finish = completion<ReachRead>(std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id));
+  auto finish = completion<ReachRead>(_time, std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id));
   std::set<git::PackName> names;
   for (const auto& [name, midx] : multis) names.insert(name);
   ReachDone waiter = [finish, id, names](std::shared_ptr<const ReachView> view, std::string why) {
@@ -411,7 +429,7 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
     throw std::invalid_argument("pack store: pieces other than the pack's length takes");
   if (offset > where.length || length > where.length - offset) throw std::invalid_argument("pack store: a range past the pack");
   if (length > std::numeric_limits<size_t>::max()) throw std::invalid_argument("pack store: a range past what memory holds");
-  auto finish = completion<RangeRead>(std::move(executor), std::move(done), deadline, "reading a pack");
+  auto finish = completion<RangeRead>(_time, std::move(executor), std::move(done), deadline, "reading a pack");
   if (length == 0) {
     RangeRead out;
     out.finished = true;
