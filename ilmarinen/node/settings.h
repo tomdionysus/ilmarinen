@@ -35,6 +35,12 @@
 //   https.idle_ms: a git route's no-progress deadline, 1000 to 3600000,
 //     default 120000 (design 6.4); a load balancer's timeouts must be at least
 //     this.
+//   https.drain_grace_ms: how long a stopping node serves on once it says it
+//     is not ready, before its listener closes, 0 to 600000, default 15000;
+//     shorter than node.drain_ms (default 30000). The default is HAProxy's
+//     check, (fall + 1) x inter = (2 + 1) x 5 s: by then every load balancer
+//     has marked the node down and sends it nothing new. A change to that
+//     check changes this (the haproxy.cfg backend says so too).
 //   https.public_url: what the cluster is called by its clients (design 6.4),
 //     `https://<host>[:<port>]` with no path, as the REST API's clone URLs
 //     give it; none: no clone URL is given, and an LFS action's URL is
@@ -75,6 +81,8 @@ struct HttpsSettings {
   dannan::supervise::ListenerSettings listener;
   std::vector<dannan::listen::Prefix> trusted_proxies;
   std::chrono::milliseconds idle{120000};
+  // (fall + 1) x inter of HAProxy's health check: see https.drain_grace_ms.
+  std::chrono::milliseconds drain_grace{15000};
   std::optional<std::string> public_url;
 };
 
