@@ -26,19 +26,20 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 6ab6b33 (pushed). All three
-nodes run opt-new6 (ilmarinend 18c3e77b: the commit-graph walk and the
-counters line), deployed 2026-12-06 04:49Z; site C at log level debug
-(`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
-the 4b rerun). The 4b rerun (from the Mac, background task, results in
-`build/first-cluster/gh-copy/verify-<ip>.tsv`): timed clones all succeed
-(srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0, site C 138.1;
-docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere, from
-218-436 s). Verify through site A 115 of 120 (five cut mid-pack, curl
-56: stockmvc, cdnjs, geoclient, messageformat.js, handlebars_assets);
-site B 120 of 120; site C running (27 of 120 at 05:37Z).
+**State.** Branch `feature/repo-store` at 8bef855 (pushed). All three
+nodes run opt-new7 (ilmarinend aa34e5fb, the piece-cache fix), deployed
+2026-12-06 06:22Z with armed reverts, checked and disarmed; site C at
+log level debug (`/etc/ilmarinen/config.yaml.before-debug` is the
+original; restore after the 4b rerun). The 4b rerun on opt-new6: timed
+clones all succeed (srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0,
+site C 138.1; docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s
+everywhere, from 218-436 s). Verify: site A 115 of 120 (five cut
+mid-pack, curl 56), site B 120 of 120, site C stopped at 57 ok and
+12 failed in a row (the same ledger signature: 331 of 384 MiB, nothing
+reclaimable); rows kept as `gh-copy/verify-<ip>-opt6.tsv`. The verify
+through all three on opt-new7 is running (background, `build/verify-opt7.out`).
 
-**The site A failures' cause, fixed in 6ab6b33 (not yet deployed).**
+**The site A failures' cause, fixed in 6ab6b33 (deployed as opt-new7).**
 PackStore's piece cache kept Dagda `ObjectBuffer`s, each holding the lease
 Dagda's `read_memory` took for a whole extent (16 MiB) whatever the
 piece's size; about 43 small pieces held site A's ledger at 726 of 768
@@ -54,9 +55,7 @@ after. Owner ranges: Dagda +1 to +15, Ilmarinen from +16 (Dagda is asking
 Dannan to record them).
 
 **Next, in order.**
-1. Finish 4b: once site C's verify ends, deploy opt-new7 to all three
-   with armed reverts (board note first), then the site A verify again
-   (`sh gh-verify.sh <site A's address>` in build/first-cluster). One report
+1. Finish 4b: when the opt-new7 verify ends, one report
    to Lir (three sites plus GitHub, site C's close reasons, site C may
    fail until Dannan 0.14, the commit-graph's effect, the piece-cache fix
    and the verify results, and the gap: a single first-parent line with no
