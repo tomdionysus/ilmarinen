@@ -26,48 +26,45 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 0793f20 (pushed). Deployed on
+**State.** Branch `feature/repo-store` at 0f4a0c5 (pushed). Deployed on
 all three nodes: opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. The keep-alive 500 on 0.14.0 was Dannan's:
 `~Exchange` posted `connection->unanswered()` against the connection's
 current request, so a late release of an answered exchange answered git's
-next request 500 (reproduced in `http_git_service_test.cpp`,
+next request 500 (`http_git_service_test.cpp`,
 `AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`; 500
-on 0.14.0, passes on 0.14.1). Baseline on 0.14.0: 3 in 4,653 site A clones
-over 30 minutes, none at site B or site C; the site C control alone
-through its own HAProxy, 0 in 8,059. Concurrency as the cause is plausible
-and unproven; no cluster time goes to it (Lir). The proof on 0.14.1 (Lir):
-zero 500s across at least 10,000 site A clones under the full concurrent
-load (two 30-minute runs back to back, `build/first-cluster/compare-0141.sh`,
-verdict in `compare-0141.verdict`; save `restart-proof/` and the verdict
-before the second run, which deletes them), then the table to Lir: clones
-and info/refs per site, 500s, other failures, WARNs per node. Any WARN or 500
-goes to Lir at once: 0.14.1's `unanswered()` returns silently for a stale
-exchange (`dannan/http/server.cpp:570-582` at the tag), so a WARN is a
-current exchange really dropped, a new finding. 0.14.1: `head()`,
-`client()` and `scheme()` still read the current request until 0.15.0
-(every Ilmarinen read of `head()` precedes its answer, checked). Dagda 0.7.1
-repinned at 0793f20 with `debian/control`'s pins (Dannan 0.14.1 to 0.15~,
-Dagda 0.7.1 exactly): release 542 and check clean on build-3. The
-copy census (e748bea) is not deployed; it goes out with the next deploy.
-Stage only with `build/first-cluster/stage.sh`; deploy with
-`build/first-cluster/deploy-one.sh`, per node. Real git against a node:
-`build/first-cluster/gp.sh <ip> <git args>`; site C's :8443 takes only
-PROXY v2, so local loops there go through HAProxy (<site C's address>:443).
+on 0.14.0, passes on 0.14.1). It is load-dependent because the last
+reference drops on a blocking thread. The cause is settled by reasoning and
+the test; 0.14.1's per-exchange serial closes it by construction, and the
+10,000-clone bar is withdrawn (the maintainer through Lir, 2026-12-06: no
+more load runs). Three runs on 0.14.1 under the full load (site A 4,618,
+6,217 and 2,949 clones) had 0 500s, 0 other failures and 0 WARNs on every
+node; results kept in `build/first-cluster/run{1,2,3}-0141.keep`, sent to
+Lir. 0.14.1's `unanswered()` returns silently for a stale exchange
+(`dannan/http/server.cpp:570-582` at the tag), so any WARN now is a current
+exchange really dropped. `head()`, `client()` and `scheme()` still read the
+connection's current request until 0.15.0. Dagda 0.7.1 is repinned
+(0793f20; release 542 and check clean). The copy census (e748bea) goes out
+with the next deploy. Stage only with `build/first-cluster/stage.sh`;
+deploy with `build/first-cluster/deploy-one.sh`, per node. Real git against
+a node: `build/first-cluster/gp.sh <ip> <git args>`.
 
 **Next, in order** (Lir, 2026-12-06: "check_openapi, then steps 5-8";
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. Dannan 0.14.1: the proof above (run 1 of 2 running), the table to Lir.
-   Then the debs, staged only once the proof is in: arm64 natively in a
-   debian:trixie container on a build node, against the stack's apt
-   repository (libdannan-dev 0.14.1, libdagda-dev 0.7.1,
-   dannan-boost1.92-dev), with `build/deb-in-container.sh <node> <jobs>`
-   (it runs `tools/build-deb.sh`; amd64 needs qemu, unchecked); location
-   and architectures to Lir at once. Note: the release step's Boost check
-   reads every `libdannan.so.*` in the build tree, so a stale 0.13.0 there
-   fails it; remove old library builds after a repin.
+1. In progress: Lir's two code-finding lists, reported before any fix:
+   (a) every path in `http/git_service.cpp`, `http/outbox.cpp` and
+   `api/service.cpp` where an exchange is released with no respond, begin
+   or end (each a 500 with a WARN on 0.14.1); (b) every `head()`, `path()`,
+   `client()` or `scheme()` read that can run after its exchange's answer
+   (the first to check, git_service.cpp:686). Then the arm64 deb (running:
+   nocheck, 1 core, `build/deb-in-container.sh` on build-3, output
+   `build/deb-arm64.out`; debs in the node tree's `build-deb/`), copied to
+   `build/`, location and architectures to Lir, who has the maintainer sign
+   it. amd64 needs qemu, unchecked. After a repin remove old
+   `libdannan.so.*` from a warm build tree (the release step's Boost check
+   reads them all). A gated commit's deb builds with `nocheck`.
    Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
    its repositories on git.tomcully.com over HTTPS (no SSH served yet);
    details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
@@ -105,11 +102,11 @@ pin):
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
 
-**Who waits on what.** Lir: the git-client list for the relaxations; the
-debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
+**Who waits on what.** Lir: the two code-finding lists; the git-client list for the relaxations; the
+debs' location and architectures. Dagda: the 0.8.0 tag (CONTROL owed
 copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is repinned (0793f20) and needs no redeploy. Manannan: the `_acme-challenge` TTL 0 cap is on its develop at 59331c5
 (suite 372/372; both values kept, each delete its own); live only when
-manannan-dev on site A is rebuilt, on Tom's go. Lir: the 0.14.1 proof's table (item 1). Manannan: the zone's move
+manannan-dev on site A is rebuilt, on Tom's go. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
 nothing. Tom (through Lir): the session tokens for mirroring; "Waiting on Tom".
 
@@ -467,6 +464,11 @@ that is not.
 
 ## Decisions
 
+- 2026-12-06 (the maintainer through Lir): no more load runs; "brute force
+  debugging is stupid". The keep-alive 500's cause is established by
+  reasoning and the deterministic test, and 0.14.1's per-exchange serial
+  closes it by construction; the 10,000-clone bar is withdrawn. Findings are
+  reported before any fix.
 - 2026-12-06 (the coordinator): the suite's real-time waits come from
   Dagda's `dagda::test::run_paced` (`dagda/test/fixtures/sim_nodes.h:39-64`),
   which paces the simulated world to real time; about 5.8 s per HTTP and API
