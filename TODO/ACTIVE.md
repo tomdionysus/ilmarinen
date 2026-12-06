@@ -26,18 +26,21 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 7475dd7 (pushed). In progress: item 2's fix (a), `ilmarinen/node/caught_up_gate.h` written, its code and tests next. All three
-nodes run opt-new7 (ilmarinend aa34e5fb, the piece-cache fix), deployed
-2026-12-06 06:22Z with armed reverts, checked and disarmed; site C at
-log level debug (`/etc/ilmarinen/config.yaml.before-debug` is the
-original; restore after the 4b rerun). The 4b rerun on opt-new6: timed
-clones all succeed (srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0,
-site C 138.1; docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s
-everywhere, from 218-436 s). Verify: site A 115 of 120 (five cut
-mid-pack, curl 56), site B 120 of 120, site C stopped at 57 ok and
-12 failed in a row (the same ledger signature: 331 of 384 MiB, nothing
-reclaimable); rows kept as `gh-copy/verify-<ip>-opt6.tsv`. The verify
-through all three on opt-new7 is running (background, `build/verify-opt7.out`).
+**State.** Branch `feature/repo-store` at 28c068c (pushed). In progress:
+item 2, the restart 503. Written, uncommitted: (a) `node/caught_up_gate.{h,cpp}`
+and its tests; (b) the Loader's one converge in `repo/snapshot.cpp` and its
+test in `repo_serve_test.cpp`; (c) `node/service_drain.h`, the setting
+`https.drain_grace_ms` and their tests; all wired in `tools/ilmarinend.cpp`.
+The first build (build-4, before fix b) passed 528 and failed one:
+`CaughtUpGateTest.ANodeBackFromAwayIsReadyOnlyWithWhatItsPeersCommittedMeanwhile`
+(node_caught_up_gate_test.cpp:79), being read. All three nodes run opt-new7
+(ilmarinend aa34e5fb, the piece-cache fix), deployed 2026-12-06 06:22Z;
+site C at log level debug (`/etc/ilmarinen/config.yaml.before-debug` is
+the original). The verify through all three on opt-new7 passed 120 of 120
+at every site (`build/verify-opt7.out`), against opt-new6's site A 115
+and site C 57 ok then 12 failed. 4b timings on opt-new6: srsRAN_4G
+GitHub 6.1 s, site A 8.4, site B 29.0, site C 138.1; docker 9.6,
+7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere, from 218-436 s.
 
 **The site A failures' cause, fixed in 6ab6b33 (deployed as opt-new7).**
 PackStore's piece cache kept Dagda `ObjectBuffer`s, each holding the lease
@@ -55,7 +58,7 @@ after. Owner ranges: Dagda +1 to +15, Ilmarinen from +16 (Dagda is asking
 Dannan to record them).
 
 **Next, in order.**
-1. Finish 4b: when the opt-new7 verify ends, one report
+1. Finish 4b: the opt-new7 verify passed; one report
    to Lir (three sites plus GitHub, site C's close reasons, site C may
    fail until Dannan 0.14, the commit-graph's effect, the piece-cache fix
    and the verify results, and the gap: a single first-parent line with no
@@ -508,6 +511,13 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **Ready means caught up; a stop drains with a grace** (Lir, 2026-12-06,
+  the restart 503: "These are cause fixes"): readiness only once every
+  space has caught up with its peers and read converged, no timer, a lone
+  node still ready; a stopping node is not ready for `https.drain_grace_ms`
+  before its listener closes, by default HAProxy's (fall + 1) x inter,
+  15 s, commented in both places so a change to the check points at the
+  grace; HAProxy redispatches (`option redispatch`, `retries 2`).
 - **Post-quantum cryptography behind ports** (the maintainer through Lir,
   2026-12-06; outranks the mission): pure ML-DSA-65 node identity, hybrid
   X25519+ML-KEM-768, an ML-DSA-65 CA, handshake v3 only with the cluster
