@@ -52,7 +52,7 @@ class SimRepositories : public ::testing::Test {
       repositories.push_back(opened->value_or(nullptr));
       PackStoreOptions options;
       options.piece_bytes = piece_bytes;
-      packs.push_back(std::make_shared<PackStore>(stores.api(i), time, blocking.get_executor(), options));
+      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options));
     }
     spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "sim_repositories" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
     std::filesystem::create_directories(spool);

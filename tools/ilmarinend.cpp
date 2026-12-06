@@ -174,9 +174,9 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(settings.spool, made);
     if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
-    packs = std::make_shared<repo::PackStore>(store->context(), steady_time, blocking->get_executor(), pack_options);
-    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
     auto& dannan_node = program.node();
+    packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
         node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); }},
