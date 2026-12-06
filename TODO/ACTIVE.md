@@ -26,7 +26,7 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 7d5dec4 (pushed). All three
+**State.** Branch `feature/repo-store` at 6ab6b33 (pushed). All three
 nodes run opt-new6 (ilmarinend 18c3e77b: the commit-graph walk and the
 counters line), deployed 2026-12-06 04:49Z; site C at log level debug
 (`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
@@ -36,32 +36,33 @@ the 4b rerun). The 4b rerun (from the Mac, background task, results in
 docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere, from
 218-436 s). Verify through site A 115 of 120 (five cut mid-pack, curl
 56: stockmvc, cdnjs, geoclient, messageformat.js, handlebars_assets);
-site B 120 of 120; site C running.
+site B 120 of 120; site C running (27 of 120 at 05:37Z).
 
-**Found (2026-12-06), the site A failures' cause.** PackStore's piece
-cache keeps Dagda `ObjectBuffer`s, and each holds the lease Dagda's
-`read_memory` took for a whole extent (16 MiB) whatever the piece's size,
-while the cache counts only the real size against its 64 MiB. About 43
-small pieces held site A's ledger at 726 of 768 MiB (reclaimable 0), so
-its foreground reads waited and cancelled, its peers' calls to it failed
-and redialled (dials 2 to 600+), history pushes timed out, and clones were
-cut. The fix (test first): PackStore is given the node's ledger by the
-root; a cached piece is Ilmarinen's own copy of the bytes, charged to an
-Ilmarinen owner as speculative and reclaimable, its shed erasing it from
-the cache; Dagda's buffer is let go at once; a piece the ledger refuses is
-served uncached. Dagda told separately: a read's lease is never sized
-down once the object's size is known (asked whether by design). Lir
-approved the fix (2026-12-06).
+**The site A failures' cause, fixed in 6ab6b33 (not yet deployed).**
+PackStore's piece cache kept Dagda `ObjectBuffer`s, each holding the lease
+Dagda's `read_memory` took for a whole extent (16 MiB) whatever the
+piece's size; about 43 small pieces held site A's ledger at 726 of 768
+MiB (reclaimable 0), so foreground reads waited and cancelled, peers
+redialled, pushes timed out and clones were cut. Now a cached piece is a
+copy charged to `piece_cache_owner` (hosted_first + 16) as speculative and
+reclaimable, shed for a higher class; Dagda's buffer is let go at once; a
+piece the ledger refuses is served uncached. Gates: release 523 passed,
+check clean (build-3). Staged as `build/first-cluster/opt-new7`
+(ilmarinend aa34e5fb; the libraries are opt-new6's, hashes checked).
+Dagda will right-size its read lease after 0.7.1; the copy stays right
+after. Owner ranges: Dagda +1 to +15, Ilmarinen from +16 (Dagda is asking
+Dannan to record them).
 
 **Next, in order.**
-1. Finish 4b: the piece-cache fix (gate release and check, deploy
-   opt-new7 with armed reverts once site C's verify ends), then the
-   site A verify again. One report to Lir (three sites plus GitHub,
-   site C's close reasons, site C may fail until Dannan 0.14, the
-   commit-graph's effect, the piece-cache finding, and the gap: a single
-   first-parent line with no index still reads one commit per round trip
-   until the lazy build has run). Send Dannan the counter lines over the
-   redials (`build/counters-6.out`). Restore site C's log level.
+1. Finish 4b: once site C's verify ends, deploy opt-new7 to all three
+   with armed reverts (board note first), then the site A verify again
+   (`sh gh-verify.sh <site A's address>` in build/first-cluster). One report
+   to Lir (three sites plus GitHub, site C's close reasons, site C may
+   fail until Dannan 0.14, the commit-graph's effect, the piece-cache fix
+   and the verify results, and the gap: a single first-parent line with no
+   index still reads one commit per round trip until the lazy build has
+   run). Send Dannan the counter lines over the redials
+   (`build/counters-6.out`). Restore site C's log level.
 2. Send the git HTTPS client list to Lir and Dannan:
    `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
    leancrypto, proved unable to reach a hybrid-only listener; the proposed
