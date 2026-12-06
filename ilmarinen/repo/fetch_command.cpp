@@ -115,7 +115,7 @@ struct FetchCommand::State {
       }
       select.reset();
     }
-    walk = std::make_unique<Walk>(format, wants, arguments.haves, arguments.filter, limits.walk, deepen);
+    walk = std::make_unique<Walk>(format, wants, arguments.haves, arguments.filter, limits.walk, deepen, reach);
     phase = Phase::walk;
     if (!shallow_section()) send_head();
   }
