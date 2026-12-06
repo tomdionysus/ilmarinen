@@ -38,8 +38,21 @@ answers git's next request on the same connection 500. Reproduced in
 Baseline on 0.14.0: 3 in 4,653 site A clones over 30 minutes, none in
 1,929 site B or 2,064 site C clones (round-trip time: site A about
 2 ms, site C 43, site B 140 to 200); 4 in about 13,000 clones in all.
-The site C localhost control on 0.14.0 (Lir) is running. Dannan 0.14.1 is
-tagged at 3191601 (2026-12-06, CI green): a late respond, write, end or read
+The site C control on 0.14.0 (Lir), sequential clones through its own
+HAProxy (sub-millisecond; ilmarinend's :8443 takes only PROXY v2), alone:
+0 500s in 8,059 clones (at site A's rate about 5.2 were expected; 0 by
+chance about 0.6%). So round-trip time is not the whole story; concurrency
+(site A's baseline ran beside five other loops on the same stores) is
+plausible and unproven, and no cluster time goes to proving it on 0.14.0
+(Lir). Dannan 0.14.1 is tagged at 3191601 (2026-12-06, CI green), repinned at
+62e8e03 (release 542 on build-4, the reproduction passing; check
+clean), staged as opt-new12 (ilmarinend b9a2026c) and deployed on all three
+(reverts disarmed). The proof (Lir): at least 10,000 site A clones under the
+full concurrent load with zero 500s, the reproduction named, and the
+stale-exchange WARN count per node. That WARN cannot show the race: 0.14.1's
+`unanswered()` returns silently for a stale exchange
+(`dannan/http/server.cpp:570-582` at the tag), so it fires only for a current
+exchange really dropped (told to Lir). 0.14.1: a late respond, write, end or read
 on a stale exchange does nothing; `head()`, `client()` and `scheme()` still
 read the current request until 0.15.0 (every Ilmarinen read of `head()`
 precedes its answer, checked); a Server built with a ScopedLogger WARNs on an
@@ -52,17 +65,19 @@ node: `build/first-cluster/gp.sh <ip> <git args>`.
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. Dannan 0.14.1 (tagged): repin, build the Server with a ScopedLogger,
-   the suite green with the reproduction, the gate, redeploy with armed
-   reverts; then the two 30-minute loops (site A over the LAN, site C
-   on localhost) with zero 500s and the stale-exchange WARN count, against
-   the 0.14.0 baseline, to Lir. Any 500 goes to Lir before staging. Then
-   stage, and the debs' location and architectures to Lir at once.
+1. Dannan 0.14.1: the proof above (running), to Lir; any 500 goes to Lir
+   before staging. Then the debs: `debian/control` still asks for Dannan
+   0.13 and Dagda 0.6.0 and moves to 0.14.1 and 0.7.0 (CMake's pins), built
+   against the published libdannan-dev 0.14.1; their location and
+   architectures to Lir at once.
    Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
    its repositories on git.tomcully.com over HTTPS (no SSH served yet);
    details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
    per-session repo:write tokens (0600 files under
-   `<token directory>/`) wait on the maintainer's approval.
+   `<token directory>/`, named for the session) are made only on
+   Tom's word in this session: Aonbharr's made 2026-12-06 (aonbharr-f6, id
+   af6cd896); Dannan, Dagda, Manannan, Macha, Tir ML, Pi5 WiFi SDR and Lir
+   wait on it.
 2. SSH push (the maintainer, 2026-12-06; Decisions): to P0, test first.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
