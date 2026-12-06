@@ -30,7 +30,8 @@ set(ILMARINEN_FUZZ_TARGETS api_body delta directory_record gitmodules lfs_batch 
 # rules are defined, as a Debian build has it. Off: each is fetched at its pin.
 option(ILMARINEN_SYSTEM_DEPENDENCIES "Build against the installed Dannan and Dagda and define the install rules" OFF)
 
-find_package(Boost 1.83 CONFIG REQUIRED COMPONENTS headers)
+# Boost comes only through dannan::dannan, at Dannan's exact pin: a Boost found here first
+# would define Boost::headers from another copy (Debian's), and Dannan's own lookup would reuse it.
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 include(GNUInstallDirs)

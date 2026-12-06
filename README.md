@@ -37,11 +37,13 @@ What it is being built to do:
 
 ## Building from source
 
-On Linux (Debian trixie), with g++ or clang++, CMake, Ninja, Boost, OpenSSL,
-yaml-cpp and GoogleTest:
+On Linux (Debian trixie), with g++ or clang++, CMake, Ninja, OpenSSL, yaml-cpp,
+GoogleTest and the stack's Boost, `dannan-boost1.92-dev` (Boost 1.92.0 exactly,
+under `/opt/dannan/boost-1.92.0`, which Dannan finds; Ilmarinen takes Boost only
+through Dannan):
 
 ```sh
-sudo apt install g++ cmake ninja-build git libboost-dev libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
+sudo apt install g++ cmake ninja-build git dannan-boost1.92-dev libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
 cmake -S . -B build -G Ninja -DILMARINEN_BUILD_TESTING=ON
 cmake --build build
 ./build/ilmarinen_tests

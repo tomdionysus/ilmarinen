@@ -84,6 +84,6 @@ target_include_directories(ilmarinen
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
 )
 target_link_libraries(ilmarinen
-  PUBLIC dannan::dannan dagda::dagda Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
+  PUBLIC dannan::dannan dagda::dagda OpenSSL::SSL OpenSSL::Crypto Threads::Threads
   PRIVATE ilmarinen_warnings
 )
