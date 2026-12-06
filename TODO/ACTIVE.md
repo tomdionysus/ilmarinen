@@ -26,48 +26,41 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 1a5c936 (pushed). All three
+**State.** Branch `feature/repo-store` at 949ef7a (pushed). All three
 nodes run opt-new8 (ilmarinend 9bb53b67: the caught-up gate, the service
 drain), deployed 2026-12-06 06:47-06:49Z, with HAProxy's redispatch;
-site C back at log level info. The restart 503 is fixed and proved (the
-record). The opt-new7 verify passed 120 of 120 at every site. 4b timings
-on opt-new6: srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0, site C
-138.1; docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere,
-from 218-436 s.
+site C at log level info. The restart 503 is fixed and proved (the
+record); the 4b report and the git-client list are sent to Lir, the
+counter lines and the listener question to Dannan. Last gate: release 532,
+check clean (build-4). 4b timings on opt-new6: srsRAN_4G GitHub 6.1 s,
+site A 8.4, site B 29.0, site C 138.1; docker 9.6, 7.3, 34.3, 185.0.
 
-**The site A failures' cause, fixed in 6ab6b33 (deployed as opt-new7).**
-PackStore's piece cache kept Dagda `ObjectBuffer`s, each holding the lease
-Dagda's `read_memory` took for a whole extent (16 MiB) whatever the
-piece's size; about 43 small pieces held site A's ledger at 726 of 768
-MiB (reclaimable 0), so foreground reads waited and cancelled, peers
-redialled, pushes timed out and clones were cut. Now a cached piece is a
-copy charged to `piece_cache_owner` (hosted_first + 16) as speculative and
-reclaimable, shed for a higher class; Dagda's buffer is let go at once; a
-piece the ledger refuses is served uncached. Gates: release 523 passed,
-check clean (build-3). Staged as `build/first-cluster/opt-new7`
-(ilmarinend aa34e5fb; the libraries are opt-new6's, hashes checked).
-Dagda will right-size its read lease after 0.7.1; the copy stays right
-after. Owner ranges: Dagda +1 to +15, Ilmarinen from +16 (Dagda is asking
-Dannan to record them).
+**In progress: 4d, the repin** (uncommitted on the Mac): pins at Dannan
+0.14.0 and Dagda 0.7.0 (`CMakeLists.txt:64-71`); `ReaderLimits::
+pieces_in_flight` and its held/release mechanism removed from
+`repo/object_reader.{h,cpp}` with `PackLayouts::piece_bytes` (its only
+user), as Lir ordered. The reader test that proved the piece bound is
+rewritten, not deleted, to prove the bound that remains (the objects in
+flight, `in_flight`): count unchanged. `PackStoreOptions::pieces_in_flight`
+is the store's own read and write bound and stays. The release gate runs
+on build-4 (`build/gate-4d.out`, claim held to 08:55Z).
 
 **Next, in order.**
-1. Send Lir the 4b report (three sites plus GitHub, the opt-new7 verify,
-   site C may fail until Dannan 0.14, the commit-graph's effect, the
-   piece-cache fix, the restart-503 fixes and proof, and the gap: a single
-   first-parent line with no index still reads one commit per round trip
-   until the lazy build has run). Send Dannan the counter lines over the
-   redials (`build/counters-6.out`).
-2. Send the git HTTPS client list to Lir and Dannan:
-   `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
-   leancrypto, proved unable to reach a hybrid-only listener; the proposed
-   named relaxations).
-3. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
-   `pieces_in_flight` in that commit.
-4. Dannan 0.15.0 and Dagda v20 together (both below), at the
-   restart-together.
-5. IoC conformance with the git/forge separation (After the cluster).
+1. 4d: on the gate passing, `check`, release the claim, commit and push,
+   stage opt-new9 (ilmarinend, libdannan.so.0.14, libdagda.so.0.7.0),
+   deploy with armed reverts, watch `release_waits` on site C; then the
+   `check_openapi` test (item 10) Dannan 0.14 enables.
+2. Dannan 0.15.0 and Dagda v20 together (both below), at the
+   restart-together; no v20 code before Dagda's v20 plan has it.
+3. IoC conformance with the git/forge separation (After the cluster).
 
-**Who waits on what.** Lir and Dannan: which git HTTPS clients
+**Who waits on what.** Lir: replies on the 4b report and the client list
+(the maintainer decides the relaxation). Dannan: the redials, and whether
+its listener takes an ordered group list. Dagda: its read-lease fix (a read from
+the node's own copy or cache leases its buffer's capacity, at most twice the
+object, not the 16 MiB extent) is on develop at 905408b for its next release,
+not 0.7.1; Ilmarinen's copy-and-drop piece cache stays right either way, and
+the pin moves to it only at that minor release. Earlier: Lir and Dannan: which git HTTPS clients
 X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
 Schannel, Actions runners), whether to propose a named exception, and the
 external cases (the ECDSA WebPKI certificate, certbot's ACME connection;
