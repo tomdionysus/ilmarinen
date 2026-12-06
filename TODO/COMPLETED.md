@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-06: the piece cache charged to the ledger
+
+- 6ab6b33: PackStore's cached pieces were Dagda read buffers, each pinning
+  a 16 MiB extent lease, which filled site A's retained memory (726 of
+  768 MiB, nothing reclaimable) and cut five clones of the 4b verify. A
+  cached piece is now a copy charged to `piece_cache_owner` (hosted_first
+  + 16) as speculative and reclaimable memory, shed for a higher class
+  (law 4, discipline 5); a piece refused by the ledger is served uncached.
+  `ByteCache::erase` drops a key only while it holds the value named.
+  Tests: `ByteCache.ErasesAKeyOnlyWhileItHoldsTheValueNamed`,
+  `PackStoreTest.CachedPiecesAreChargedAtTheirSizeAndShedForForeground`.
+  Gates on build-3: release 523 passed (from 521), check clean.
+  Staged as opt-new7; deploy waits for site C's verify.
+
 ## 2026-12-06: the commit-graph walk, injected deadlines, the client probe
 
 - The commit-graph walk (4499542; design 4.5 amended): the reachability
