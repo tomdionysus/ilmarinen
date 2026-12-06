@@ -55,6 +55,7 @@
 
 #include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/byte_cache.h"
@@ -124,12 +125,10 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using Read = std::function<void(RangeRead)>;
   using ReachLoaded = std::function<void(ReachRead)>;
 
-  // `context` outlives this; `blocking`'s threads may block. Throws
-  // std::invalid_argument for a piece size of zero or no pieces in flight. A
-  // piece size past this node's extent size fails each write, saying so.
-  static std::shared_ptr<PackStore> make(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options = {});
-
   const PackStoreOptions& options() const noexcept { return _options; }
+  // What every deadline here is measured by; a load that drives this store
+  // measures its own by it too.
+  const dannan::contract::TimeSource& time() const noexcept { return _time; }
 
   // The `length` bytes of the pack spooled to `file`, written as pieces at
   // `persisted`. Throws for a length of zero.
@@ -157,7 +156,11 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   void read(const git::PackBytes& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
             Read done);
 
-  PackStore(dagda::Context& context, boost::asio::any_io_executor blocking, PackStoreOptions options);
+  // `context`, and `time`, which every deadline is measured by, outlive this
+  // and every completion it posts; `blocking`'s threads may block. Throws
+  // std::invalid_argument for a piece size of zero or no pieces in flight. A
+  // piece size past this node's extent size fails each write, saying so.
+  PackStore(dagda::Context& context, const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, PackStoreOptions options = {});
 
  private:
   using Piece = dagda::store::ObjectBuffer;
@@ -170,6 +173,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
 
   dagda::Context& _context;
+  const dannan::contract::TimeSource& _time;
   const boost::asio::any_io_executor _blocking;
   const PackStoreOptions _options;
 

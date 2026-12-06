@@ -100,7 +100,9 @@ class PackStoreTest : public ::testing::Test {
     return out;
   }
 
-  std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) { return PackStore::make(stores.api(i), blocking.get_executor(), options); }
+  std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
+    return std::make_shared<PackStore>(stores.api(i), time, blocking.get_executor(), options);
+  }
   static PackStoreOptions small() {
     PackStoreOptions out;
     out.piece_bytes = piece_bytes;
@@ -123,6 +125,7 @@ class PackStoreTest : public ::testing::Test {
   }
 
   World world;
+  dannan::test::sim::Time time{world};
   SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
@@ -168,7 +171,7 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.read({2500, 0, {}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
   EXPECT_THROW(store.write_pieces(spool, 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
-  EXPECT_THROW(PackStore::make(stores.api(0), blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(PackStore(stores.api(0), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {

@@ -19,8 +19,6 @@
 namespace ilmarinen::repo {
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 // The stamp of the newest write naming the pack present.
 int64_t newest_present(const PackSlot& slot) {
   int64_t out = INT64_MIN;
@@ -39,7 +37,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
       : _repositories(std::move(repositories)),
         _packs(std::move(packs)),
         _repo(repo),
-        _until(Clock::now() + deadline),
+        _time(_packs->time()),
+        _until(_time.now() + deadline),
         _executor(std::move(executor)),
         _done(std::move(done)),
         _limits(limits) {}
@@ -81,7 +80,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   std::optional<std::chrono::milliseconds> remaining() const {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
     if (left.count() <= 0) return std::nullopt;
     return left;
   }
@@ -268,7 +267,10 @@ class Loader : public std::enable_shared_from_this<Loader> {
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
   const RepoId _repo;
-  const Clock::time_point _until;
+  // The pack store's time source: the load's deadline is measured as its
+  // reads' are.
+  const dannan::contract::TimeSource& _time;
+  const dannan::contract::TimePoint _until;
   const boost::asio::any_io_executor _executor;
   std::function<void(SnapshotLoaded)> _done;
   const SnapshotLimits _limits;
@@ -350,6 +352,7 @@ void load_snapshot(std::shared_ptr<const Repositories> repositories, std::shared
                    std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(SnapshotLoaded)> done, SnapshotLimits limits) {
   if (deadline.count() <= 0) throw std::invalid_argument("snapshot: a deadline that is not positive");
   if (limits.page == 0 || limits.indexes_in_flight == 0) throw std::invalid_argument("snapshot: a page or flight of none");
+  if (!packs) throw std::invalid_argument("snapshot: no pack store");
   if (limits.reach_load.count() <= 0) throw std::invalid_argument("snapshot: a reachability index wait that is not positive");
   auto loader = std::make_shared<Loader>(std::move(repositories), std::move(packs), repo, deadline, std::move(executor), std::move(done), limits);
   loader->start(fresh);
