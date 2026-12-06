@@ -26,75 +26,52 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 6e3936c (pushed). 4d is done
-(the record): all three nodes run opt-new10 (ilmarinend 58d5b317,
-libdannan.so.0.14, libdagda.so.0.7.0) since 08:00Z, each ready within a
-second of catching up. Last gate: release 532, check clean (build-4,
-an empty build tree). Docker clone, warm: site A 4-5 s, site B 24,
-site C 28-33 (185 before the repin). Stage only with
-`build/first-cluster/stage.sh` (one build's binary and libraries, hashes
-compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
-(zsh does not split a variable into arguments).
+**State.** Branch `feature/repo-store` at b8dd05c (pushed). All three
+nodes run opt-new10 (ilmarinend 58d5b317, libdannan.so.0.14,
+libdagda.so.0.7.0). Last gate: release 540, check clean (build-4,
+e748bea). Checks 8 and 9, the split, passed live (the record). The copy
+census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed; it goes
+out with the repin to Dagda's CONTROL owed copies. Stage only with
+`build/first-cluster/stage.sh`; deploy with
+`build/first-cluster/deploy-one.sh`, run per node. Real git against a
+node: `build/first-cluster/gp.sh <ip> <git args>` (WebPKI, token).
 
-**Next, in order.**
-1. Check 7 of `2026-12-03-operational.md` (checks 8 and 9, the split,
-   passed 2026-12-06: the record): a push taken alone, read after its node
-   goes down. Each stop posted on the board, with an armed revert.
-   Meanwhile watch `release_waits` on site C's counter lines (Lir has the
-   4d report). The copy census (`repo/copy_census.{h,cpp}`, `GET
-   /api/v1/repos/{id}/copies`, e748bea, not yet deployed) is how check 7
-   reads when a lone push has reached its copies. Its first gate found:
-   (A) Dagda's copy count covers DATA objects only, and the pack, midx and
-   reach indexes are CONTROL objects: the census now counts the pieces and
-   lists the indexes as `uncounted`, never as held; (B) a census on a node
-   with no decoded head of the shard fails "no head of this space is
-   decoded here yet": the test converges first, and the failure stays a
-   failure (a read that could not happen); (C) a pack index reaches other
-   nodes only through `control().offer()` at write time
-   (`repo/pack_store.cpp:255`, `index_holders` 1): a push taken by a lone
-   node leaves its index there alone, so after that node goes down the
-   others hold the pieces but cannot read the pack. Check 7 as written
-   would fail on (C). Dagda confirmed (C) is a hole in Dagda, 2026-12-06:
-   neither offer nor a CONTROL claim reaches a node that returns, there is
-   no CONTROL copy count, and the comment at its distributed_store.cpp:3241
-   is wrong. Dagda has recommended CONTROL debts in OwedCopies and a CONTROL
-   copy count, as a contract minor; the maintainer accepted it (through
-   Lir, 2026-12-06), built after 0.7.1. Check 7 waits on that; Ilmarinen does not re-offer on rejoin (a stopgap).
+**Next, in order** (Lir, 2026-12-06: "check_openapi, then steps 5-8";
+check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
+and 7 are done):
+1. Item 8, Git LFS over HTTPS: gate, install, re-copy miach's LFS objects,
+   an LFS clone checked from each site.
+2. The reproducibility finding for Lir (does not block): the incremental
+   run on build-4 rebuilt libdannan (f72d75ba) and libdagda
+   (2e971a42) unlike the clean build's (113abf9d, bd0c4bf6), same tags.
+   Found so far: not a timestamp or path alone; build-ids differ and so do
+   section sizes (.text, .bss, .init_array) and the incremental one has a
+   `.debug_gdb_scripts` section: different code was compiled.
+3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
+   land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
+   and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
+   the coordinator may move it behind the crypto release). No workaround
+   here. At that repin the census counts the indexes too. Finding C: a pack index
+   is a CONTROL object, offered only to the nodes active at write time
+   (`repo/pack_store.cpp:255`), so a lone push leaves its index on one
+   node. Meanwhile watch `release_waits` on site C.
    Owed, with GC and repack: Ilmarinen registers no reachability provider,
-   so Dagda's collector does nothing (node.h). The provider, when it comes,
-   must list the pack, midx and reach indexes and the pieces, or claim the
-   indexes with Claims::retain(control); otherwise they are collected after
-   the garbage grace (Dagda's ledger/collector.cpp:195).
-2. Find why the red run on build-4 rebuilt Dannan and Dagda from
-   step 1 with bytes unlike the same tags' clean build.
-3. Dannan 0.15.0 and Dagda v20 together (both below), at the
-   restart-together, with item 10's OpenAPI test: `check_openapi` moved
-   from Dannan 0.14.0 to its next minor (Dannan, 2026-12-03). No v20 code
-   before Dagda's v20 plan has it.
-4. IoC conformance with the git/forge separation (After the cluster).
+   so Dagda's collector does nothing (node.h). The provider must list the
+   pack, midx and reach indexes and the pieces, or claim the indexes with
+   Claims::retain(control); otherwise they are collected after the garbage
+   grace (Dagda's ledger/collector.cpp:195).
+4. Dannan 0.15.0 and Dagda v20 together, at the restart-together: item
+   10's OpenAPI test (`check_openapi`), the five TLS relaxations
+   (Decisions). No v20 code before Dagda's v20 plan has it.
+5. IoC conformance with the git/forge separation (After the cluster).
 
-**Who waits on what.** Lir: replies on the 4b report and the client list
-(the maintainer decides the relaxation). Dannan answered 2026-12-06: the
-redials were Dannan 0.13 ending sessions under a full ledger (closed by
-0.14.0, deployed; `retired` flat, nothing new); a listener's TlsAlgorithms
-takes an ordered group list, hybrid first, a classical group only under a
-named `crypto::Relaxation`, Dannan logging the WARN and refusing when its
-setting says so, the negotiated group exposed for Ilmarinen's own line
-(with the User-Agent). The four proposed relaxations wait on the
-maintainer's yes, through Lir. Dagda: its read-lease fix (a read from
-the node's own copy or cache leases its buffer's capacity, at most twice the
-object, not the 16 MiB extent) is on develop at 905408b for its next release,
-not 0.7.1; Ilmarinen's copy-and-drop piece cache stays right either way, and
-the pin moves to it only at that minor release. Earlier: Lir and Dannan: which git HTTPS clients
-X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
-Schannel, Actions runners), whether to propose a named exception, and the
-external cases (the ECDSA WebPKI certificate, certbot's ACME connection;
-the maintainer, 2026-12-06: hybrid-only, no classical fallback, except
-toward a named external system). Lir: the 4b report; the debs' location and
-architectures when any exist. Dagda and Lir: the
-v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Manannan
-0.5.0 and inbound 53 (the name and certificate), and on Dagda's packages
-in the stack's apt repository for its own package.
+**Who waits on what.** Lir: the git-client list for the relaxations; the
+debs' location and architectures when any exist. Dagda: 0.8.0 (CONTROL owed
+copies and the read-lease fix; it tells Ilmarinen when on develop and when
+tagged); 0.7.1 is tagged and needs no redeploy. Manannan 0.5.0 (with the maintainer to publish) for the name and the
+certificate; inbound 53 at site B is an addition, not a blocker. Dagda's
+packages in the stack's apt repository for Ilmarinen's own package. Tom:
+"Waiting on Tom".
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
