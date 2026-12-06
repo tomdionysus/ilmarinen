@@ -93,11 +93,11 @@ On each node in turn, the next only once the last answers its checks:
 
 ## What the package waits on
 
-`debian/control` pins Dannan 0.13 and Dagda 0.6.0. The nodes take both from
-the stack's apt repository, which holds Dannan 0.13.1 (take it; 0.13.0's
-ABI) and Dagda up to 0.5.0; Dagda 0.6.0's packages go there at its tag, the
-maintainer's step. The package builds once `libdagda-dev` 0.6.0 is there,
-and the nodes install it beside `libdannan0.13` and `libdagda0.6.0`.
+`debian/control` pins Dannan 0.14 (at least 0.14.1) and Dagda 0.7.1
+exactly, the releases the stack's apt repository holds for trixie, arm64 and
+amd64. The package is built in a clean trixie container against those
+packages and staged only once Dannan 0.14.1's proof is in; the nodes then
+install it beside `libdannan0.14` and `libdagda0.7.1`.
 
 The certificate's deploy hook, `deploy/certbot-deploy-hook.sh`, is
 installed on each node as `/etc/letsencrypt/renewal-hooks/deploy/ilmarinen`:
