@@ -1,0 +1,218 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The copy census (repo/copy_census.h; design 4.4, Dagda's copy count,
+// contract 7), on three simulated Dagda nodes:
+//
+// - a pack pushed through one node is listed by every node, once converged:
+//   each piece its index names, once, with Dagda's copy count, every copy
+//   held once the store has made them; its index, a CONTROL object Dagda does
+//   not count, listed as uncounted and never as held;
+// - a repository with no packs is an empty census, finished and complete;
+// - no more than `in_flight` copy counts are asked at once, and each answer is
+//   reported as Dagda gave it;
+// - past `max_objects` the census stops and says it is not complete;
+// - a deadline already passed fails the census, on the caller's executor,
+//   never inline;
+// - a census needs its collaborators and limits of at least 1.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+#include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using testing::call;
+constexpr auto sha1 = git::ObjectFormat::sha1;
+
+class CopyCensusTest : public testing::SimRepositories {
+ protected:
+  // The stored repository's pack, pushed through node 0; its pieces.
+  std::set<dagda::store::ObjectId> push(const RepoId& repo) {
+    std::set<dagda::store::ObjectId> out;
+    EXPECT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+    const auto pack = store_pack(0, repo, r.pack);
+    if (!pack) return out;
+    const auto pushed = commit(0, {*pack, UpdateRef{repo, "refs/heads/main", git::ObjectId::null(sha1), r.c3}}, true);
+    EXPECT_TRUE(pushed.done()) << pushed.why;
+    index = pack->pack;
+    out.insert(pack->extents.begin(), pack->extents.end());
+    return out;
+  }
+
+  // Node `i`'s Dagda copy count, as the composition root binds it.
+  CopyCounter dagda_counter(size_t i) {
+    return [this, i](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                     std::function<void(CopyCount)> done) { stores.api(i).objects().copies(id, wait, std::move(executor), std::move(done)); };
+  }
+
+  std::shared_ptr<CopyCensus> census_on(size_t i, CopyCounter counter, CensusLimits limits = {}) {
+    return std::make_shared<CopyCensus>(repositories.at(i), packs.at(i), std::move(counter), limits);
+  }
+
+  std::optional<Census> count(const std::shared_ptr<CopyCensus>& census, const RepoId& repo, std::chrono::milliseconds wait = deadline) {
+    return call<Census>(world, [&](auto executor, auto done) { census->count(repo, wait, executor, done); });
+  }
+
+  testing::StoredRepository r;
+  PackId index{};
+};
+
+TEST_F(CopyCensusTest, APushThroughOneNodeIsCountedFromEveryNodeUntilEveryCopyIsHeld) {
+  const auto repo = RepoId::random();
+  const auto named = push(repo);
+  ASSERT_GE(named.size(), 1u);
+
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto census = census_on(i, dagda_counter(i));
+    std::optional<Census> got;
+    bool held = false;
+    for (int attempt = 0; attempt < 100 && !held; ++attempt) {
+      converge(i, repo);
+      got = count(census, repo);
+      ASSERT_TRUE(got && got->finished) << "node " << i << ": " << (got ? got->why : "never answered");
+      held = !got->objects.empty() && std::all_of(got->objects.begin(), got->objects.end(), [](const StoredCopies& c) {
+        return c.count.wanted > 0 && c.count.held == c.count.wanted && c.count.unanswered.empty();
+      });
+      if (!held) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(got);
+    EXPECT_TRUE(held) << "node " << i << ": the copies were never all held";
+    EXPECT_TRUE(got->complete);
+    std::set<dagda::store::ObjectId> listed;
+    for (const auto& object : got->objects) {
+      EXPECT_TRUE(listed.insert(object.id).second) << "listed twice";
+      EXPECT_EQ(object.kind, StoredKind::pack_piece);
+      EXPECT_EQ(object.count.id, object.id);
+      EXPECT_EQ(object.count.holders.size(), object.count.held);
+    }
+    EXPECT_EQ(listed, named) << "node " << i;
+    ASSERT_EQ(got->uncounted.size(), 1u);
+    EXPECT_EQ(got->uncounted.front().id, index);
+    EXPECT_EQ(got->uncounted.front().kind, StoredKind::pack_index);
+  }
+}
+
+TEST_F(CopyCensusTest, ARepositoryWithNoPacksIsAnEmptyCompleteCensus) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  converge(0, repo);
+  const auto census = census_on(0, dagda_counter(0));
+  const auto got = count(census, repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_TRUE(got->objects.empty());
+  EXPECT_TRUE(got->uncounted.empty());
+}
+
+TEST_F(CopyCensusTest, NoMoreThanInFlightCountsAreAskedAtOnceAndEachIsReportedAsGiven) {
+  const auto repo = RepoId::random();
+  const auto named = push(repo);
+  ASSERT_GE(named.size(), 2u) << "too few pieces to see the bound";
+
+  struct Asked {
+    dagda::store::ObjectId id;
+    boost::asio::any_io_executor executor;
+    std::function<void(CopyCount)> done;
+  };
+  auto pending = std::make_shared<std::vector<Asked>>();
+  size_t most = 0;
+  CensusLimits limits;
+  limits.in_flight = 1;
+  const auto census = census_on(
+      0,
+      [pending, &most](const dagda::store::ObjectId& id, std::chrono::milliseconds, boost::asio::any_io_executor executor,
+                       std::function<void(CopyCount)> done) {
+        pending->push_back({id, std::move(executor), std::move(done)});
+        most = std::max(most, pending->size());
+      },
+      limits);
+
+  auto result = std::make_shared<std::optional<Census>>();
+  census->count(repo, deadline, world.io.get_executor(), [result](Census got) { *result = std::move(got); });
+  size_t answered = 0;
+  while (!result->has_value()) {
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !pending->empty() || result->has_value(); })) << "the census stalled";
+    if (result->has_value()) break;
+    auto asked = std::move(pending->front());
+    pending->erase(pending->begin());
+    CopyCount count;
+    count.id = asked.id;
+    count.wanted = 3;
+    count.held = 2;
+    count.holders = {nodes.id(0), nodes.id(1)};
+    count.absent = {nodes.id(2)};
+    count.owed = true;
+    boost::asio::post(asked.executor, [done = std::move(asked.done), count] { done(count); });
+    ++answered;
+  }
+  const auto& got = **result;
+  ASSERT_TRUE(got.finished) << got.why;
+  EXPECT_TRUE(got.complete);
+  EXPECT_EQ(most, 1u);
+  EXPECT_EQ(answered, named.size());
+  ASSERT_EQ(got.objects.size(), named.size());
+  for (const auto& object : got.objects) {
+    EXPECT_EQ(object.count.wanted, 3u);
+    EXPECT_EQ(object.count.held, 2u);
+    EXPECT_EQ(object.count.absent, std::vector<dannan::identity::NodeId>{nodes.id(2)});
+    EXPECT_TRUE(object.count.owed);
+  }
+}
+
+TEST_F(CopyCensusTest, PastMaxObjectsTheCensusSaysItIsNotComplete) {
+  const auto repo = RepoId::random();
+  ASSERT_GE(push(repo).size(), 1u);
+  CensusLimits limits;
+  limits.max_objects = 1;
+  const auto got = count(census_on(0, dagda_counter(0), limits), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_FALSE(got->complete);
+  EXPECT_TRUE(got->objects.empty());
+  ASSERT_EQ(got->uncounted.size(), 1u);
+  EXPECT_EQ(got->uncounted.front().kind, StoredKind::pack_index);
+}
+
+TEST_F(CopyCensusTest, ADeadlineAlreadyPassedFailsOnTheCallersExecutorNeverInline) {
+  const auto repo = RepoId::random();
+  ASSERT_GE(push(repo).size(), 1u);
+  const auto census = census_on(0, dagda_counter(0));
+  bool inline_done = true;
+  auto result = std::make_shared<std::optional<Census>>();
+  census->count(repo, std::chrono::milliseconds(0), world.io.get_executor(), [result](Census got) { *result = std::move(got); });
+  inline_done = result->has_value();
+  EXPECT_FALSE(inline_done);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return result->has_value(); }));
+  EXPECT_FALSE((*result)->finished);
+  EXPECT_FALSE((*result)->why.empty());
+}
+
+TEST_F(CopyCensusTest, ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne) {
+  const auto counter = dagda_counter(0);
+  EXPECT_THROW(CopyCensus(nullptr, packs.at(0), counter), std::invalid_argument);
+  EXPECT_THROW(CopyCensus(repositories.at(0), nullptr, counter), std::invalid_argument);
+  EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), CopyCounter{}), std::invalid_argument);
+  for (int zero = 0; zero < 3; ++zero) {
+    CensusLimits limits;
+    (zero == 0 ? limits.max_objects : zero == 1 ? limits.in_flight : limits.page) = 0;
+    EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, limits), std::invalid_argument);
+  }
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo

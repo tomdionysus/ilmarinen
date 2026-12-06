@@ -119,6 +119,20 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/repos/{id}/copies": {
+      "get": {
+        "summary": "How many copies of a repository's stored objects the cluster holds",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. Each present pack's pieces with Dagda's copy count: the copies the store keeps, who holds it, who did not answer, which members of its set are not present, and whether this node still owes copies of it. The pack indexes, the multi-pack index and the reachability index are Dagda CONTROL objects, which it does not count: they are listed as uncounted. Git LFS objects are not counted yet.",
+        "operationId": "getRepoCopies",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
+        "responses": {
+          "200": {"description": "The census", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Copies"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -248,6 +262,45 @@
           "object_format": {"type": "string", "enum": ["sha1", "sha256"]},
           "created_at": {"$ref": "#/components/schemas/Time"},
           "clone_url": {"type": ["string", "null"], "description": "https.public_url/<owner>/<name>.git; null when the cluster has no public URL."}
+        }
+      },
+      "NodeId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+      "Copies": {
+        "type": "object",
+        "required": ["repository", "complete", "short", "objects", "uncounted"],
+        "properties": {
+          "repository": {"$ref": "#/components/schemas/Id"},
+          "complete": {"type": "boolean", "description": "Every object the record names is listed; false when the census stopped at its bound."},
+          "short": {"type": "integer", "minimum": 0, "description": "Objects held by fewer nodes than the store keeps."},
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "kind", "wanted", "held", "holders", "unanswered", "absent", "owed"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The Dagda object's id."},
+                "kind": {"type": "string", "enum": ["pack_piece"]},
+                "wanted": {"type": "integer", "minimum": 0, "description": "Copies the store keeps of it."},
+                "held": {"type": "integer", "minimum": 0, "description": "Nodes that answered they hold it."},
+                "holders": {"type": "array", "items": {"$ref": "#/components/schemas/NodeId"}},
+                "unanswered": {"type": "array", "items": {"$ref": "#/components/schemas/NodeId"}},
+                "absent": {"type": "array", "items": {"$ref": "#/components/schemas/NodeId"}},
+                "owed": {"type": "boolean", "description": "This node still owes copies of it."}
+              }
+            }
+          },
+          "uncounted": {
+            "type": "array",
+            "description": "CONTROL objects, put on the node that made them and offered to the nodes active then; Dagda gives no count of them.",
+            "items": {
+              "type": "object",
+              "required": ["id", "kind"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "kind": {"type": "string", "enum": ["pack_index", "multi_pack_index", "reach_index"]}
+              }
+            }
+          }
         }
       }
     }

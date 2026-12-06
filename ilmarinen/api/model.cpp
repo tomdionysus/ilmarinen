@@ -289,6 +289,36 @@ json::value repo_json(const directory::Repo& repo, std::string_view owner_name, 
   return out;
 }
 
+json::value copies_json(const directory::RepoId& repo, const repo::Census& census) {
+  const auto nodes = [](const std::vector<dannan::identity::NodeId>& ids) {
+    json::array out;
+    for (const auto& id : ids) out.emplace_back(dannan::identity::to_string(id));
+    return out;
+  };
+  json::array objects;
+  uint64_t short_of = 0;
+  for (const auto& stored : census.objects) {
+    const auto& count = stored.count;
+    if (count.held < count.wanted) ++short_of;
+    objects.emplace_back(json::object{{"id", dagda::store::to_string(stored.id)},
+                                      {"kind", std::string(repo::kind_name(stored.kind))},
+                                      {"wanted", static_cast<uint64_t>(count.wanted)},
+                                      {"held", static_cast<uint64_t>(count.held)},
+                                      {"holders", nodes(count.holders)},
+                                      {"unanswered", nodes(count.unanswered)},
+                                      {"absent", nodes(count.absent)},
+                                      {"owed", count.owed}});
+  }
+  json::array uncounted;
+  for (const auto& stored : census.uncounted)
+    uncounted.emplace_back(json::object{{"id", dagda::store::to_string(stored.id)}, {"kind", std::string(repo::kind_name(stored.kind))}});
+  return json::object{{"repository", dannan::identity::to_string(repo)},
+                      {"complete", census.complete},
+                      {"short", short_of},
+                      {"objects", std::move(objects)},
+                      {"uncounted", std::move(uncounted)}};
+}
+
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }
 
 }  // namespace ilmarinen::api

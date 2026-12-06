@@ -47,6 +47,7 @@ add_library(ilmarinen STATIC
   protocol/v2.cpp
   repo/advertisement.cpp
   repo/bitmap.cpp
+  repo/copy_census.cpp
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
   repo/locator.cpp

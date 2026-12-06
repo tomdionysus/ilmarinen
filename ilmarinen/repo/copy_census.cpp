@@ -1,0 +1,170 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/copy_census.h"
+
+#include <boost/asio/post.hpp>
+#include <boost/asio/strand.hpp>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <utility>
+
+namespace ilmarinen::repo {
+
+std::string_view kind_name(StoredKind kind) noexcept {
+  switch (kind) {
+    case StoredKind::pack_index:
+      return "pack_index";
+    case StoredKind::pack_piece:
+      return "pack_piece";
+    case StoredKind::multi_pack_index:
+      return "multi_pack_index";
+    case StoredKind::reach_index:
+      return "reach_index";
+  }
+  return "unknown";
+}
+
+// One census, on a strand of its own: the record listed, the indexes read,
+// then the copy counts asked.
+struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
+  std::shared_ptr<const CopyCensus> census;
+  RepoId repo;
+  dannan::contract::TimePoint end;
+  boost::asio::any_io_executor strand;
+  boost::asio::any_io_executor caller;
+  std::function<void(Census)> done;
+
+  Census out;
+  std::set<dagda::store::ObjectId> listed;
+  std::optional<dagda::heads::HeadIdentity> at;
+  std::vector<PackId> packs;
+  size_t asked = 0;
+  size_t answered = 0;
+  bool over = false;
+  bool ended = false;
+
+  // What is left of the deadline; none once it has passed.
+  std::optional<std::chrono::milliseconds> remaining() const {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - census->_packs->time().now());
+    if (left.count() <= 0) return std::nullopt;
+    return left;
+  }
+
+  void add(const dagda::store::ObjectId& id, StoredKind kind) {
+    if (listed.contains(id)) return;
+    if (listed.size() >= census->_limits.max_objects) {
+      over = true;
+      return;
+    }
+    listed.insert(id);
+    if (kind != StoredKind::pack_piece) {
+      out.uncounted.push_back({id, kind});
+      return;
+    }
+    StoredCopies copies;
+    copies.id = id;
+    copies.kind = kind;
+    copies.count.id = id;
+    out.objects.push_back(std::move(copies));
+  }
+
+  void finish(bool finished, std::string why = {}) {
+    if (ended) return;
+    ended = true;
+    out.finished = finished;
+    out.complete = finished && !over;
+    out.why = std::move(why);
+    boost::asio::post(caller, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+  }
+
+  void list(std::optional<std::string> from) {
+    const auto left = remaining();
+    if (!left) return finish(false, "the deadline passed listing the packs");
+    census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
+                                 [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
+                                   if (!page.finished) return self->finish(false, "the packs could not be listed: " + page.why);
+                                   self->at = page.at;
+                                   for (const auto& [id, slot] : page.items)
+                                     if (present(slot)) {
+                                       self->packs.push_back(id);
+                                       self->add(id, StoredKind::pack_index);
+                                     }
+                                   if (!page.complete && page.next) return self->list(page.next);
+                                   self->multi();
+                                 });
+  }
+
+  void multi() {
+    const auto left = remaining();
+    if (!left) return finish(false, "the deadline passed reading the multi-pack index");
+    census->_repositories->multi_pack_index(repo, at, *left, strand, [self = shared_from_this()](Found<MidxSlot> found) {
+      if (!found.finished) return self->finish(false, "the multi-pack index could not be read: " + found.why);
+      if (found.value)
+        for (const auto& candidate : found.value->candidates) self->add(candidate.value, StoredKind::multi_pack_index);
+      self->reach();
+    });
+  }
+
+  void reach() {
+    const auto left = remaining();
+    if (!left) return finish(false, "the deadline passed reading the reachability index");
+    census->_repositories->reach_index(repo, at, *left, strand, [self = shared_from_this()](Found<ReachSlot> found) {
+      if (!found.finished) return self->finish(false, "the reachability index could not be read: " + found.why);
+      if (found.value)
+        for (const auto& candidate : found.value->candidates) self->add(candidate.value.index, StoredKind::reach_index);
+      self->load(0);
+    });
+  }
+
+  // The pieces each pack's index names, one index at a time.
+  void load(size_t next) {
+    if (next == packs.size() || over) return ask();
+    const auto left = remaining();
+    if (!left) return finish(false, "the deadline passed reading the pack indexes");
+    census->_packs->index(packs[next], *left, strand, [self = shared_from_this(), next](IndexRead read) {
+      if (!read.finished) return self->finish(false, "the pack index " + dagda::store::to_string(self->packs[next]) + " could not be read: " + read.why);
+      for (const auto& piece : read.index->pack_bytes().pieces) self->add(object_of(piece), StoredKind::pack_piece);
+      self->load(next + 1);
+    });
+  }
+
+  void ask() {
+    if (ended) return;
+    if (answered == out.objects.size()) return finish(true);
+    while (asked < out.objects.size() && asked - answered < census->_limits.in_flight) {
+      const auto left = remaining();
+      if (!left) return finish(false, "the deadline passed asking the copy counts");
+      const size_t at_index = asked++;
+      census->_counter(out.objects[at_index].id, *left, strand, [self = shared_from_this(), at_index](CopyCount count) {
+        self->out.objects[at_index].count = std::move(count);
+        ++self->answered;
+        self->ask();
+      });
+    }
+  }
+};
+
+CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits)
+    : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _limits(limits) {
+  if (!_repositories || !_packs || !_counter) throw std::invalid_argument("a copy census needs the repositories, the pack store and a copy counter");
+  if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0) throw std::invalid_argument("a copy census's limits are at least 1");
+}
+
+void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const {
+  auto walk = std::make_shared<Walk>();
+  walk->census = shared_from_this();
+  walk->repo = repo;
+  walk->end = _packs->time().now() + deadline;
+  walk->strand = boost::asio::make_strand(executor);
+  walk->caller = std::move(executor);
+  walk->done = std::move(done);
+  boost::asio::post(walk->strand, [walk] { walk->list(std::nullopt); });
+}
+
+}  // namespace ilmarinen::repo
