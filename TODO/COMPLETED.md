@@ -2,6 +2,30 @@
 
 The record, newest first.
 
+## 2026-12-06: the commit-graph walk, injected deadlines, the client probe
+
+- The commit-graph walk (4499542; design 4.5 amended): the reachability
+  index answers a walked commit's tree, parents and time with no read; a
+  commit it lacks, or one whose parent or time it cannot vouch for, is
+  read; the parents of every queued commit are asked together
+  (`WalkLimits::batch`, 256), a generation per round trip. Both fetch
+  paths pass the snapshot's ReachView. Gap, reported to Lir: a single
+  first-parent line with no index yet still reads one commit per round
+  trip. Five tests (`repo_walk_graph_test.cpp`).
+- IoC (3808faf): PackStore and the snapshot load measure deadlines by
+  Dannan's `TimeSource` (the root's `SteadyTimeSource`, the simulated
+  world's time in the fixtures); `PackStore::make` removed; the deadline
+  timer sleeps `wake_within` and looks again. `lfs_store`, `push` and
+  `serve` still read the steady clock: IoC conformance, later.
+- Gate on build-3: release 521 passed (516 before, plus five),
+  check passed. Deployed as opt-new6 (ilmarinend 18c3e77b) to all three
+  nodes with armed reverts, each cancelled after a clone, Macha and
+  HAProxy checked.
+- The git HTTPS client probe (`TODO/2026-12-06-git-clients.md`): Debian
+  13's git (libcurl-gnutls, GnuTLS 3.8.9 without leancrypto) cannot reach
+  an X25519MLKEM768-only listener and cannot be configured to; Debian's
+  OpenSSL curl can.
+
 ## 2026-12-06: the counters line, and Ilmarinen's Dagda ids for v20
 
 - The node's counters line (978783b, node/counters.h, Dannan's ask): once
