@@ -2,6 +2,39 @@
 
 The record, newest first.
 
+## 2026-12-06: 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0
+
+- ee8734c: pins at Dannan 0.14.0 (data-lane reassembly pauses a reader the
+  ledger cannot hold instead of dropping the control session; Boost
+  1.92.0) and Dagda 0.7.0 (contract 7, unchanged). `ReaderLimits::
+  pieces_in_flight` and its held/release mechanism removed, as Lir ordered,
+  with `PackLayouts::piece_bytes`, its only user. The test that proved the
+  piece bound was rewritten to prove the bound that remains (`in_flight`):
+  count unchanged. `PackStoreOptions::pieces_in_flight`, the store's own
+  bound, stays.
+- b136c8e: the counters line carries `release_waiters` and
+  `release_waits` (Dannan 0.14's readers paused on a full ledger), to watch
+  on site C; the test failed on the old line first (531 passed, 1
+  failed), then passed.
+- Gates on build-4: release 532 passed, check clean, for each; the
+  last from an empty build tree.
+- Deployed: opt-new9 (ilmarinend 40236f96, libdannan.so.0.14 113abf9d,
+  libdagda.so.0.7.0 bd0c4bf6) to all three 07:10-07:13Z, then opt-new10
+  (ilmarinend 58d5b317, the same libraries, from the clean build)
+  07:58-08:00Z, each behind an armed revert, ready within a second of
+  catching up, Macha and HAProxy untouched, revert disarmed after checks.
+  Docker clone, warm: site A 4-5 s (7.3 before), site B 24 s (34.3),
+  site C 28-33 s (185.0); clones fsck clean.
+- Incident: the first opt-new10 was staged with opt-new9's libraries while
+  its binary was linked against libraries the red run had rebuilt
+  (libdannan f72d75ba, libdagda 2e971a42, both different from the same
+  tags' clean build); it crash-looped on site B (glibc mutex
+  assertions, SIGSEGV) about 07:38Z and was reverted by hand within two
+  minutes. Fixed in procedure: `build/first-cluster/stage.sh` copies the
+  binary and the libraries `ldd` names from one build tree and compares
+  hashes. Open: why that incremental run rebuilt both libraries from
+  step 1 with different bytes.
+
 ## 2026-12-06: the restart 503, fixed and proved
 
 - Cause (site B, opt-new7): readiness turned ready when the shard spaces
