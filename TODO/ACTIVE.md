@@ -74,8 +74,14 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
 4. IoC conformance with the git/forge separation (After the cluster).
 
 **Who waits on what.** Lir: replies on the 4b report and the client list
-(the maintainer decides the relaxation). Dannan: the redials, and whether
-its listener takes an ordered group list. Dagda: its read-lease fix (a read from
+(the maintainer decides the relaxation). Dannan answered 2026-12-06: the
+redials were Dannan 0.13 ending sessions under a full ledger (closed by
+0.14.0, deployed; `retired` flat, nothing new); a listener's TlsAlgorithms
+takes an ordered group list, hybrid first, a classical group only under a
+named `crypto::Relaxation`, Dannan logging the WARN and refusing when its
+setting says so, the negotiated group exposed for Ilmarinen's own line
+(with the User-Agent). The four proposed relaxations wait on the
+maintainer's yes, through Lir. Dagda: its read-lease fix (a read from
 the node's own copy or cache leases its buffer's capacity, at most twice the
 object, not the 16 MiB extent) is on develop at 905408b for its next release,
 not 0.7.1; Ilmarinen's copy-and-drop piece cache stays right either way, and
@@ -85,7 +91,7 @@ Schannel, Actions runners), whether to propose a named exception, and the
 external cases (the ECDSA WebPKI certificate, certbot's ACME connection;
 the maintainer, 2026-12-06: hybrid-only, no classical fallback, except
 toward a named external system). Lir: the 4b report; the debs' location and
-architectures when any exist. Dannan: the counter lines. Dagda and Lir: the
+architectures when any exist. Dagda and Lir: the
 v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Manannan
 0.5.0 and inbound 53 (the name and certificate), and on Dagda's packages
 in the stack's apt repository for its own package.
