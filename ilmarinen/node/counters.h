@@ -1,0 +1,63 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// The node's counters, written as one log line a period: the retained-memory
+// ledger's figures (Dannan's Budget::stats()) and the client's dial and
+// session counts (Dannan's Node::client_stats()). Dannan 0.13 closes a
+// session silently when reconciliation retires it, when the client stops, or
+// when an identity association resets; the counts tell those apart (retired
+// rising with connections_created is reconciliation churn), and the ledger's
+// figures show whether a session ended near its bound.
+//
+// Sampling on a timer is the point here: these are cumulative counts with no
+// event to wait on, and one line a minute is bounded work.
+//
+// Contract. `after` posts its function once, after the delay, to the node's
+// executor; `sources` and `write` are called only from there. The first line
+// comes a period after start(); stop() (or destruction) ends the lines, and a
+// call still pending then does nothing. start() and stop() are thread-safe.
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "dannan/net/client.h"
+#include "dannan/sched/retained_memory.h"
+
+namespace ilmarinen::node {
+
+// One line: "memory used=... client dials=..." (or "client none").
+std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, const std::optional<dannan::net::ClientStats>& client);
+
+class CountersLog {
+ public:
+  using After = std::function<void(std::chrono::milliseconds delay, std::function<void()> fn)>;
+  using Write = std::function<void(std::string line)>;
+  struct Sources {
+    std::function<dannan::sched::RetainedMemoryStats()> memory;
+    std::function<std::optional<dannan::net::ClientStats>()> client;
+  };
+
+  // Throws std::invalid_argument for a period that is not positive.
+  CountersLog(After after, std::chrono::milliseconds period, Sources sources, Write write);
+  ~CountersLog();
+  CountersLog(const CountersLog&) = delete;
+  CountersLog& operator=(const CountersLog&) = delete;
+
+  void start();
+  void stop();
+
+ private:
+  struct State;
+  std::shared_ptr<State> _state;
+};
+
+}  // namespace ilmarinen::node

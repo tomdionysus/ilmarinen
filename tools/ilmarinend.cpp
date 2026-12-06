@@ -34,6 +34,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <optional>
@@ -54,6 +55,7 @@
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
+#include "ilmarinen/node/counters.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/node/settings.h"
 #include "ilmarinen/repo/pack_store.h"
@@ -69,6 +71,8 @@ using namespace ilmarinen;
 constexpr std::chrono::milliseconds open_deadline{60000};
 constexpr std::chrono::milliseconds init_deadline{120000};
 constexpr const char* readiness_check = "ilmarinen.repos";
+// The node's counters line (node/counters.h), once a minute.
+constexpr std::chrono::milliseconds counters_period{60000};
 
 // What the node serves from, once the shard spaces are open: written once, from the io context.
 struct Serving {
@@ -122,6 +126,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<dagda::Node> store;
   spec.prepare = [&](dannan::Node& built) { store = std::make_unique<dagda::Node>(built.context(), std::move(store_options)); };
 
+  std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
@@ -141,6 +146,7 @@ int main(int argc, char** argv) {
     // serves, then the blocking pool, whose calls into the store end before the store under them
     // closes.
     program.on_stop([&] {
+      counters.reset();
       if (listener) listener->stop();
       server.reset();
       listener.reset();
@@ -168,6 +174,12 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     packs = repo::PackStore::make(store->context(), blocking->get_executor(), pack_options);
     maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
+    auto& dannan_node = program.node();
+    counters = std::make_unique<node::CountersLog>(
+        [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
+        node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); }},
+        [counters_log = program.logger("ilmarinen.counters")](std::string line) { counters_log.info(line); });
+    counters->start();
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
     directory = open_directory(store->context(), program.io().get_executor());
