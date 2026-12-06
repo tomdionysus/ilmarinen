@@ -30,6 +30,7 @@
 
 #include "dannan/json/json.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/repo/copy_census.h"
 
 namespace ilmarinen::api {
 
@@ -110,6 +111,12 @@ json::value user_json(const directory::User& user, bool holds_name);
 json::value token_json(const directory::Token& token);
 // A repository, under its owner's name; with a public URL, its clone URL.
 json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// A finished copy census of a repository: {"repository", "complete",
+// "short", "objects": [{"id", "kind", "wanted", "held", "holders",
+// "unanswered", "absent", "owed"}], "uncounted": [{"id", "kind"}]}; `short`
+// counts objects held by fewer nodes than the store keeps; `uncounted` are
+// the CONTROL objects Dagda does not count.
+json::value copies_json(const directory::RepoId& repo, const repo::Census& census);
 // {"error": {"code", "message"}}.
 json::value error_json(const Problem& problem);
 

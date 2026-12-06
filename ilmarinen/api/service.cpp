@@ -318,6 +318,24 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                       });
                     });
   }
+
+  // Administrators only: anyone else is told the repository is not there.
+  void get_copies() {
+    const auto id = id_in_path<directory::RepoId>(exchange->parameters().at("id"));
+    if (!user) return unauthenticated();
+    if (!id || !administer) return not_found("repository");
+    auto census = service->census();
+    if (!census) return unavailable("the shard spaces are not open yet");
+    access::resolve(names(), *id, user, AccessLevel::admin, options().lookup, strand,
+                    [self = shared_from_this(), id = *id, census = std::move(census)](access::Resolved resolved) {
+                      if (!resolved.finished) return self->unavailable(resolved.why);
+                      if (!resolved.repo || !resolved.level) return self->not_found("repository");
+                      census->count(id, self->options().census, self->strand, [self, id](repo::Census counted) {
+                        if (!counted.finished) return self->unavailable("the copy census did not finish: " + counted.why);
+                        self->send(Status::ok, copies_json(id, counted));
+                      });
+                    });
+  }
 };
 
 std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
@@ -329,9 +347,15 @@ ApiService::ApiService(std::shared_ptr<const directory::Directory> directory, bo
                        dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall)
     : _directory(std::move(directory)), _executor(std::move(executor)), _options(std::move(options)), _log(std::move(log)), _wall(wall) {}
 
-void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories) {
+void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census) {
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
+  _census = std::move(census);
+}
+
+std::shared_ptr<const repo::CopyCensus> ApiService::census() const {
+  dannan::contract::Lock lock(_mutex);
+  return _census;
 }
 
 std::shared_ptr<const repo::Repositories> ApiService::repositories() const {
@@ -368,6 +392,7 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}/tokens/{token}", handle(false, &Call::delete_token), small);
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}", handle(true, &Call::get_repo), small);
+  router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(false, &Call::get_copies), small);
 }
 
 }  // namespace ilmarinen::api

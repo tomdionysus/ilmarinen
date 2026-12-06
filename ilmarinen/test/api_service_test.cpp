@@ -23,7 +23,10 @@
 //   read by anyone;
 // - bodies: not JSON is 400, a wrong member 422, another content type 415, each as
 //   {"error": {"code", "message"}};
-// - until the shard spaces are open, making a repository is 503 with Retry-After.
+// - until the shard spaces are open, making a repository is 503 with Retry-After;
+// - a repository's copy census is an administrator's admin token's only: its pack's index and
+//   pieces, each with Dagda's copy count, every copy held once made; 404 to anyone else, even its
+//   owner, 401 to anonymous, 503 until the shard spaces are open.
 
 #include <gtest/gtest.h>
 
@@ -32,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -43,6 +47,7 @@
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
 
 namespace ilmarinen::api {
 namespace {
@@ -139,7 +144,14 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     options.write = deadline;
     options.public_url = "https://git.example.org";
     api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(dannan::status::null_sink(), "api"), &wall);
-    if (open) api->serve_repositories(repositories.at(0));
+    if (open) {
+      auto& objects = stores.api(0).objects();
+      api->serve_repositories(repositories.at(0),
+                              std::make_shared<const repo::CopyCensus>(
+                                  repositories.at(0), packs.at(0),
+                                  [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }));
+    }
     dannan::http::Router router;
     api->route(router);
     dannan::http::ServerOptions server_options;
@@ -408,6 +420,67 @@ TEST_F(ApiServiceTest, APrivateRepositoryIsHiddenAndAPublicOneIsReadByAnyone) {
   EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f'), bob_read).status, 404u);
   EXPECT_EQ(get("/api/v1/repos/" + open_id).status, 200u);
   EXPECT_EQ(get("/api/v1/repos/" + open_id, bob_read).status, 200u);
+}
+
+TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto made = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"counted"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const std::string id(made.value().at("id").as_string());
+  const auto repo = directory::RepoId::parse(id);
+  ASSERT_TRUE(repo);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *repo, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  std::set<std::string> named;
+  for (const auto& extent : pack->extents) named.insert(dagda::store::to_string(extent));
+
+  Answer answer;
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    answer = get("/api/v1/repos/" + id + "/copies", root_admin);
+    ASSERT_EQ(answer.status, 200u) << answer.body;
+    if (answer.value().at("short").to_number<int64_t>() == 0) break;
+    dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  const auto census = answer.value();
+  EXPECT_EQ(census.at("repository").as_string(), id);
+  EXPECT_TRUE(census.at("complete").as_bool());
+  EXPECT_EQ(census.at("short").to_number<int64_t>(), 0);
+  std::set<std::string> listed;
+  for (const auto& object : census.at("objects").as_array()) {
+    listed.insert(std::string(object.at("id").as_string()));
+    const std::string kind(object.at("kind").as_string());
+    EXPECT_EQ(kind, "pack_piece");
+    EXPECT_GT(object.at("wanted").to_number<int64_t>(), 0);
+    EXPECT_EQ(object.at("held").to_number<int64_t>(), object.at("wanted").to_number<int64_t>());
+    EXPECT_EQ(static_cast<int64_t>(object.at("holders").as_array().size()), object.at("held").to_number<int64_t>());
+    EXPECT_TRUE(object.at("unanswered").as_array().empty());
+    EXPECT_TRUE(object.at("absent").is_array());
+    EXPECT_TRUE(object.at("owed").is_bool());
+  }
+  EXPECT_EQ(listed, named);
+  const auto& uncounted = census.at("uncounted").as_array();
+  ASSERT_EQ(uncounted.size(), 1u);
+  EXPECT_EQ(uncounted.front().at("id").as_string(), dagda::store::to_string(pack->pack));
+  EXPECT_EQ(uncounted.front().at("kind").as_string(), "pack_index");
+
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies", ada_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies", root_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f') + "/copies", root_admin).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/not-an-id/copies", root_admin).status, 404u);
+}
+
+TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
+  serve(false);
+  const auto answer = get("/api/v1/repos/" + std::string(32, 'f') + "/copies", root_admin);
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(answer.code(), "unavailable");
 }
 
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenMakingARepositoryIs503) {

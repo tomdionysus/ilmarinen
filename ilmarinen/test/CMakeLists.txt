@@ -35,6 +35,7 @@ add_executable(ilmarinen_tests
   protocol_v2_test.cpp
   repo_advertisement_test.cpp
   repo_bitmap_test.cpp
+  repo_copy_census_test.cpp
   repo_fetch_command_test.cpp
   repo_fetch_pack_test.cpp
   repo_locator_test.cpp

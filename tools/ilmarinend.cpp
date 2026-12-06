@@ -62,6 +62,7 @@
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/node/service_drain.h"
 #include "ilmarinen/node/settings.h"
+#include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/version.h"
@@ -266,7 +267,16 @@ int main(int argc, char** argv) {
                                        return;
                                      }
                                      if (git) git->serve_repositories(repositories);
-                                     if (api_service) api_service->serve_repositories(repositories);
+                                     if (api_service) {
+                                       auto& objects = store->context().objects();
+                                       api_service->serve_repositories(
+                                           repositories, std::make_shared<const repo::CopyCensus>(
+                                                             repositories, packs,
+                                                             [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline,
+                                                                        boost::asio::any_io_executor executor, std::function<void(repo::CopyCount)> done) {
+                                                               objects.copies(id, deadline, std::move(executor), std::move(done));
+                                                             }));
+                                     }
                                      auto spaces = repositories->spaces();
                                      spaces.push_back(directory->space());
                                      context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
