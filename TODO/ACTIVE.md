@@ -26,34 +26,42 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 978783b (pushed). All three
-nodes run opt-new4 (ilmarinend ccb7b286: the lazy index build and progress
-from `Walk::found()`), deployed 2026-12-06 04:08Z. site C runs at log
-level debug (`/etc/ilmarinen/config.yaml.before-debug` is the original;
-restore after the 4b rerun). opt-new5 (978783b, the counters line; release
-516 passed, check passed) is staged in `build/first-cluster/opt-new5`,
-libraries identical to opt-new4, not yet deployed. site A's index builds
-for srsRAN_4G and docker were running (read its journal, logger
-`ilmarinen.maint`).
+**State.** Branch `feature/repo-store` at ab4e618 (pushed). All three
+nodes run opt-new4 (ilmarinend ccb7b286), deployed 2026-12-06 04:08Z;
+site C at log level debug (`/etc/ilmarinen/config.yaml.before-debug` is
+the original; restore after the 4b rerun). site A's index builds are all
+logged (srsRAN_4G 04:25Z, docker and one more 04:37Z). Uncommitted: the
+commit-graph walk (`repo/walk.{h,cpp}`, `WalkLimits::batch`, the ReachView
+passed by both fetch paths; `test/repo_walk_graph_test.cpp`; design 4.5
+amended), its release gate running on build-3
+(`build/graph-release.out`). opt-new5 (the counters line) is superseded by
+the build that carries the commit-graph.
 
 **Next, in order.**
-1. Deploy opt-new5 to all three (armed reverts, a board note), site C
-   kept at debug.
-2. Once srsRAN_4G and docker are indexed: rerun 4b (`gh-verify.sh`) on all
-   three and time both from each site and GitHub; one report to Lir (three
-   sites plus GitHub, site C's close reasons; site C may fail until
-   Dannan 0.14: say so). Send Dannan the site C and site A counter
-   lines over a few redials (`retired` rising with `connections_created`
-   is reconciliation churn; flat means a reset or stop). Then restore
-   site C's log level.
-3. The commit-graph with batched walk commit reads (Lir's order; "In
-   progress", step 4), fixing in the same step the IoC breaches in
-   `repo/snapshot.cpp` and `repo/pack_store.cpp`.
-4. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
+1. Gate the commit-graph walk (release; the count against 516), commit
+   and push; this file's P0 note as its own commit.
+2. Build opt-new6 from it and deploy to all three (armed reverts, a board
+   note), site C kept at debug.
+3. Rerun 4b (`gh-verify.sh`) on all three and time srsRAN_4G and docker
+   from each site and GitHub; one report to Lir (three sites plus GitHub,
+   site C's close reasons, site C may fail until Dannan 0.14, the
+   commit-graph's effect, and the gap: a single first-parent line with no
+   index still reads one commit per round trip until the lazy build has
+   run). Send Dannan the site C and site A counter lines over a few
+   redials. Restore site C's log level.
+4. Send the git HTTPS client list to Lir and Dannan:
+   `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
+   leancrypto, proved unable to reach a hybrid-only listener; the proposed
+   named relaxations).
+5. The IoC breaches in `repo/snapshot.cpp` (Loader's `Clock::now()`) and
+   `repo/pack_store.cpp` (Completion's `Clock::now()`, `PackStore::make`):
+   Dannan's `TimeSource` injected, the timer sleeping `wake_within` and
+   rechecking, threaded through the callers and the root; its own commit.
+6. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
    `pieces_in_flight` in that commit.
-5. Dannan 0.15.0 and Dagda v20 together (both below), at the
+7. Dannan 0.15.0 and Dagda v20 together (both below), at the
    restart-together.
-6. IoC conformance with the git/forge separation (After the cluster).
+8. IoC conformance with the git/forge separation (After the cluster).
 
 **Who waits on what.** Lir and Dannan: which git HTTPS clients
 X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
@@ -81,6 +89,19 @@ version bump; SSH fingerprints stay SHA-256 (OpenSSH's format); the HTTPS
 listener's groups from the Suite (X25519MLKEM768); SSH later with
 `mlkem768x25519-sha256` and an Ed25519 host key. Git and LFS hashes are
 content addressing and stay. No code before Dannan's port design lands.
+The maintainer's rules (through Dannan and Lir, 2026-12-06): listeners are
+X25519MLKEM768 and ML-DSA-65 only, no classical fallback; classical is
+accepted only toward a named external system; "each time external
+security is relaxed for compatibility, it shall be logged WARN, and there
+shall be config to reject it". So each case (git HTTPS clients that cannot
+do the hybrid, by name and version; the WebPKI ECDSA certificate; certbot's
+ACME connection; Ed25519 and ECDSA SSH user keys; the SSH host key) is a
+named `crypto::Relaxation` in the root, accepted by default, with its own
+refuse setting; classical Verifiers are wrapped in
+`crypto::RelaxedVerifier` (Dannan's design at 206db4c). Interfaces only so
+far: `../dannan` feature/crypto-ports cca2988, `dannan/crypto/{algorithm,
+ports,certificates,suite}.h`, `dannan/http/requester.h`,
+`dannan/ports.h`. Owed to Lir and Dannan after 4b: the git-client list.
 
 **Dagda storage layout v20 (the maintainer, 2026-12-06).** Dagda's ids go
 to SHA-384 (32 to 48 bytes), migrated in place, cut at Dannan 0.15.0's
