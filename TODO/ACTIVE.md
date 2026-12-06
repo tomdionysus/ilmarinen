@@ -110,8 +110,13 @@ pin):
 
 **Who waits on what.** Dannan: the 0.14.1 tag (fix at 4826417). Lir: the git-client list for the relaxations; the
 debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
-copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the TTL near 0 on `_acme-challenge` and both TXT values kept
-(check 2's alert). Manannan: the zone's move
+copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the `_acme-challenge` TTL 0 cap is on its develop at 59331c5
+(suite 372/372; both values kept, each delete its own); live only when
+manannan-dev on site A is rebuilt, on Tom's go. Lir: 0.14.1's proof is
+the same 30-minute loop with zero 500s at site A, and the stale-exchange
+WARN count; any 500 left goes to Lir before staging. Only site A showed
+the 500 on 0.14.0 because it alone is about 2 ms away (site C 43 ms,
+site B 140 to 200 ms). Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
 nothing. Tom (through Lir): the session tokens for mirroring; "Waiting on Tom".
 
