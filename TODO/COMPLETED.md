@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-06: the counters line, and Ilmarinen's Dagda ids for v20
+
+- The node's counters line (978783b, node/counters.h, Dannan's ask): once
+  a minute the retained-memory ledger (used, peak, capacity, reclaimable,
+  shed, cancelled, waits) and the client's dials, connections_created,
+  canonical, retired, dial_failures, pings and reused, logger
+  `ilmarinen.counters`, to tell Dannan 0.13's silent closes apart. Six
+  tests. Gate on build-3: release 516 passed, check passed.
+- Answered Lir on layout v20: the Dagda ids Ilmarinen stores, with
+  file:line, and the cascade through content-addressed pack indexes
+  (ACTIVE.md, "Dagda storage layout v20").
+- `/health` lists only checks that are not ready (Dannan 0.13.1,
+  server.cpp:409-411); an empty list on a ready node is right. Dannan
+  agreed.
+
 ## 2026-12-04: the IoC audit, and the progress counted while a walk runs
 
 - Progress (83614ca): the walk filled `listed` only at its end, so a large
