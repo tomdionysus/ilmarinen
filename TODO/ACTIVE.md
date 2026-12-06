@@ -370,6 +370,15 @@ that is not.
 
 ## After the cluster
 
+- **LFS onto the shared pieces** (Aonbharr's notice, 2026-12-06; no
+  duplication, rule 3): once they land, the LFS piece path
+  (`repo/pack_store.h`, `lfs_store.h`) moves onto Dagda's G1 (large objects
+  written as a stream) and G2 (ranged, streamed reads), and the LFS GET onto
+  Dannan's D3 (`Exchange::serve` with a body source) and D1 (RFC 9110
+  ranges). Ilmarinen needs G1 to let the writer refuse before commit when
+  the streamed bytes' SHA-256 is not the object id. Aonbharr's requests:
+  `../aonbharr/TODO/2026-12-06-requests.md`.
+
 - **SSH** through each node's own sshd (Tom, 2026-12-02: SSH is shared on
   every host and must keep working normally): a `git` user, an
   `AuthorizedKeysCommand` asking the local `ilmarinend` for the key's user,
