@@ -47,8 +47,19 @@ connection, and the release answered it 500. Reproduced: `http_git_service_test.
 fails on Dannan 0.14.0 (500, not 202); its git-shaped sibling
 `AClonesRequestsOnOneConnectionAreEachAnsweredInTurn` passes in the
 simulation. Sent to Dannan (a per-exchange serial, and the WARN on an
-unanswered exchange) and to Lir (cause and test, 16:15Z), with the question
-of staging before Dannan's patch.
+unanswered exchange) and to Lir (cause and test, 16:15Z). Lir: stage no
+packages on 0.14.0; wait for 0.14.1. Dannan's fix is on
+`fix/exchange-serial-0.14` at 4826417 (0.14.1, untagged; the tag waits on
+hosted CI and the maintainer): a late respond, write, end or read on a stale
+exchange does nothing; `head()`, `client()` and `scheme()` still read the
+current request until 0.15.0 (every Ilmarinen read of `head()` precedes its
+answer, checked); a Server built with a ScopedLogger WARNs on an exchange
+dropped unanswered.
+Item 8 (LFS) proved on opt-new11: miach's 19 objects (3.1 GB) pushed to
+site A in 290 s, then an LFS clone from each site, every object identical
+to GitHub's and refs equal (site A 169 s, site C 1041 s, site B 909 s).
+Step 5 (the name) in place: certbot DNS-01 ECDSA renewal dry-runs pass on
+all three (site B's first failed on a stale TXT answer, the rerun passed).
 The copy census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed;
 it goes out with the repin to Dagda's CONTROL owed copies. Stage only with
 `build/first-cluster/stage.sh`; deploy with
@@ -59,19 +70,11 @@ node: `build/first-cluster/gp.sh <ip> <git args>` (WebPKI, token).
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. The 500: wait for Dannan's 0.14.x patch and Lir's answer on staging
-   (recommended: wait for the patch). Then repin, the suite green with the
-   reproduction, the release packages, and their location and
-   architectures to Lir at once. No workaround here.
-   Step 5 (the name and the certificate) is unblocked: Manannan has
-   git.tomcully.com live, certbot dns-rfc2136 with the per-node TSIG keys in
-   `<the TSIG key file>`.
-2. Item 8, Git LFS over HTTPS: `git lfs push --all` of miach's objects
-   (`build/first-cluster/gh-copy/mirrors/miach.git`, 19 objects, 2.9 GB)
-   through `lfs-proxy.py` to site A, then `lfs-verify.sh <site>
-   <host:port>` from each site (site B through an ssh tunnel to its LAN
-   :8443), and report to Lir.
-3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
+1. At Dannan's 0.14.1 tag: repin, build the Server with a ScopedLogger,
+   the suite green with the reproduction, the gate, redeploy with armed
+   reverts, stage, and the debs' location and architectures to Lir at once.
+   Until then count keep-alive 500s in the proof loops (Lir), to compare.
+2. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
    the coordinator may move it behind the crypto release). On Dagda's
@@ -90,17 +93,16 @@ pin):
    pack, midx and reach indexes and the pieces, or claim the indexes with
    Claims::retain(control); otherwise they are collected after the garbage
    grace (Dagda's ledger/collector.cpp:195).
-4. Dannan 0.15.0 and Dagda v20 together, at the restart-together: item
+3. Dannan 0.15.0 and Dagda v20 together, at the restart-together: item
    10's OpenAPI test (`check_openapi`), the five TLS relaxations
    (Decisions). No v20 code before Dagda's v20 plan has it.
-5. IoC conformance with the git/forge separation (After the cluster).
-6. Owed, small: the hosted CI workflows (`.github/workflows/ci.yml:56,78`,
+4. IoC conformance with the git/forge separation (After the cluster).
+5. Owed, small: the hosted CI workflows (`.github/workflows/ci.yml:56,78`,
    `codeql.yml:40`) still install Debian's `libboost-dev`, and a runner has
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
 
-**Who waits on what.** Dannan: the keep-alive 500 patch. Lir: the staging
-question (the 500); the git-client list for the relaxations; the
+**Who waits on what.** Dannan: the 0.14.1 tag (fix at 4826417). Lir: the git-client list for the relaxations; the
 debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
 copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
