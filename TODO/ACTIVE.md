@@ -38,16 +38,12 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
 
 **Next, in order.**
 1. Check 7 of `2026-12-03-operational.md` (checks 8 and 9, the split,
-   passed 2026-12-06: the record). Check 7 is what
-   Dagda 0.7.0's owed copies and copy count (pinned, deployed) now allow: a
-   push taken alone, read after its node goes down; then the split. Each
-   stop or firewall rule posted on the board, with an armed revert.
+   passed 2026-12-06: the record): a push taken alone, read after its node
+   goes down. Each stop posted on the board, with an armed revert.
    Meanwhile watch `release_waits` on site C's counter lines (Lir has the
-   4d report).
-   In progress, uncommitted: `repo::CopyCensus` (`repo/copy_census.{h,cpp}`)
-   and `GET /api/v1/repos/{id}/copies` (handler, `copies_json`, openapi,
-   root wiring, tests all written), so check 7 can read when a lone push
-   has reached its copies. Its first gate (537 passed, 3 failed) found:
+   4d report). The copy census (`repo/copy_census.{h,cpp}`, `GET
+   /api/v1/repos/{id}/copies`, e748bea, not yet deployed) is how check 7
+   reads when a lone push has reached its copies. Its first gate found:
    (A) Dagda's copy count covers DATA objects only, and the pack, midx and
    reach indexes are CONTROL objects: the census now counts the pieces and
    lists the indexes as `uncounted`, never as held; (B) a census on a node
