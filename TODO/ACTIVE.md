@@ -28,10 +28,16 @@ on.
 
 **State.** Branch `feature/repo-store` at 37e3e8f (pushed). All three
 nodes run opt-new6 (ilmarinend 18c3e77b: the commit-graph walk and the
-counters line), deployed 2026-12-06 05:00Z; site C at log level debug
+counters line), deployed 2026-12-06 04:49Z; site C at log level debug
 (`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
-the 4b rerun). The 4b rerun is running from the Mac
-(`build/first-cluster/gh-copy/measure-after6.tsv`, `build/4b-rerun.out`).
+the 4b rerun). The 4b rerun (from the Mac, `build/4b-rerun.out`):
+timed clones all succeed (srsRAN_4G GitHub 6.1 s, site A 8.4,
+site B 29.0, site C 138.1; docker 9.6, 7.3, 34.3, 185.0; first pack
+byte 1.3-2.0 s everywhere, from 218-436 s). Verify through site A: 115
+of 120, five cut mid-pack (curl 56, unexpected EOF: stockmvc, cdnjs,
+geoclient, messageformat.js, handlebars_assets), while site A logged
+Dagda history pushes to both peers unanswered for 2500 ms: being read.
+site B and site C verifies running.
 
 **Next, in order.**
 1. Finish the 4b rerun (`gh-verify.sh`) on all three and time srsRAN_4G and docker
