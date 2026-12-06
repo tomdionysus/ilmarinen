@@ -23,6 +23,7 @@ add_executable(ilmarinen_tests
   git_tree_test.cpp
   http_git_service_test.cpp
   lfs_batch_test.cpp
+  node_caught_up_gate_test.cpp
   node_counters_test.cpp
   node_init_test.cpp
   node_settings_test.cpp
