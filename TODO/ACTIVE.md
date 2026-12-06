@@ -58,8 +58,8 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
    neither offer nor a CONTROL claim reaches a node that returns, there is
    no CONTROL copy count, and the comment at its distributed_store.cpp:3241
    is wrong. Dagda has recommended CONTROL debts in OwedCopies and a CONTROL
-   copy count, as a contract minor, and the maintainer decides. Check 7
-   waits on that; Ilmarinen does not re-offer on rejoin (a stopgap).
+   copy count, as a contract minor; the maintainer accepted it (through
+   Lir, 2026-12-06), built after 0.7.1. Check 7 waits on that; Ilmarinen does not re-offer on rejoin (a stopgap).
    Owed, with GC and repack: Ilmarinen registers no reachability provider,
    so Dagda's collector does nothing (node.h). The provider, when it comes,
    must list the pack, midx and reach indexes and the pieces, or claim the
@@ -441,11 +441,25 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **Git TLS relaxations** (the maintainer, through Lir, 2026-12-06):
+  `git-https-classical-key-exchange` offers X25519 after X25519MLKEM768,
+  accepted by default, refused by `https.refuse_classical_key_exchange:
+  true`, a WARN per classical connection with the address and User-Agent.
+  `webpki-ecdsa-certificate`, certbot's ACME connection, Ed25519 and ECDSA
+  SSH user keys, and the SSH host key are each their own named relaxation
+  with its own refuse setting. Built on Dannan's `crypto::Relaxation` when
+  0.15.0's adapters land; until then git.tomcully.com stays as it is.
+- **CONTROL owed copies are Dagda's** (the maintainer, through Lir,
+  2026-12-06): Dagda builds them after 0.7.1; check 7 waits on them, and
+  Ilmarinen does not work around it. Dagda 0.7.1's library code is
+  0.7.0's: no redeploy.
+
 - **A repository's copy census is an admin REST read** (taken without
   Tom, 2026-12-06, reversible): `GET /api/v1/repos/{id}/copies`, an
   administrator's admin token only, lists each present pack's index and
   pieces, the multi-pack and reachability indexes, with Dagda 0.7.0's copy
-  count of each (bounded at 4096 objects, 8 asked at once). Why: check 7
+  count of each piece (the indexes, CONTROL objects Dagda does not count,
+  listed as uncounted; bounded at 4096 objects, 8 asked at once). Why: check 7
   needs to see a push's copies made before its node goes, and nothing else
   shows them; Dagda's count is the evidence, not Ilmarinen's guess.
 - **Ready means caught up; a stop drains with a grace** (Lir, 2026-12-06,
