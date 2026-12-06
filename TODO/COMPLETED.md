@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-06: Dannan 0.14.1 and Dagda 0.7.1 repinned, opt-new12 deployed
+
+- 62e8e03: Dannan 0.14.1 (a stale exchange's late respond, write, end or
+  read does nothing), and the HTTP server built with its own logger, so a
+  current exchange dropped unanswered WARNs. Release 542 on build-4,
+  the reproduction passing; check clean. Staged as opt-new12 (ilmarinend
+  b9a2026c) and deployed on site B, site A and site C, each with
+  health, info/refs and a clone, 0 WARNs.
+- The site C control on 0.14.0: 0 500s in 8,059 sequential clones through
+  its own HAProxy (the first attempt was void: straight to :8443 without
+  PROXY v2, every connection reset).
+- 0793f20: Dagda 0.7.1 (0.7.0's library, a test fixed; the apt
+  repository's release) and `debian/control` moved to Dannan 0.14.1 and Dagda
+  0.7.1. Release 542 and check clean on build-3 (a first run failed
+  the Boost check on a stale libdannan.so.0.13.0 in the warm tree, removed).
+- Aonbharr's forge token made on Tom's word; Aonbharr mirrors to
+  tomdionysus/aonbharr.
+- The 0.14.1 proof (two 30-minute runs) is running; its result is in the
+  next entry.
+
 ## 2026-12-06: item 8 (Git LFS) and step 5 (the name) proved on opt-new11
 
 - LFS: `git lfs push --all` of miach (19 objects, 3.1 GB) to site A in
