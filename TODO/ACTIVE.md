@@ -63,7 +63,11 @@ and 7 are done):
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
    the coordinator may move it behind the crypto release). No workaround
-   here. At that repin the census counts the indexes too. Finding C: a pack index
+   here. At that repin the census counts the indexes too, through
+   contract 8's `Context::Control::copies(id, deadline[, executor, done])`
+   (a `DistributedStore::CopyCount`, `wanted` every node known; Dagda's
+   feature/control-owed, code-complete and gating, 2026-12-06): the test
+   first, against that signature, once it is on Dagda's develop. Finding C: a pack index
    is a CONTROL object, offered only to the nodes active at write time
    (`repo/pack_store.cpp:255`), so a lone push leaves its index on one
    node. Meanwhile watch `release_waits` on site C.
@@ -131,7 +135,10 @@ v20 start, after the cut, before serving; prepare only checks that every
 stored id resolves. `Objects::migrated_id` answers until Ilmarinen calls
 `Objects::migration_done()` (it registers as a consumer); a migrated
 object's bytes are kept under its v20 id; claims and retention migrate
-through the same map. `Dot.author` is `dannan::identity::NodeId` itself
+through the same map. Recorded in Dagda's plan under Q4, closed (Dagda,
+2026-12-06): option (a), the four kinds of id, the rewrite order, and
+Dagda's three commitments. v20 waits on Dannan 0.15.0's KEM and signer
+adapters, after wrap/2 and the advert. `Dot.author` is `dannan::identity::NodeId` itself
 (`repo/records.h:66,93`), 16 random bytes, and Dannan 0.15.0 keeps it
 (Dannan, 2026-12-06): no map and no record version for it. No code until
 it is in Dagda's plan.
