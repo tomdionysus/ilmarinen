@@ -37,7 +37,8 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
 (zsh does not split a variable into arguments).
 
 **Next, in order.**
-1. Checks 7 to 9 of `2026-12-03-operational.md` on the cluster, which
+1. Check 7 of `2026-12-03-operational.md` (checks 8 and 9, the split,
+   passed 2026-12-06: the record). Check 7 is what
    Dagda 0.7.0's owed copies and copy count (pinned, deployed) now allow: a
    push taken alone, read after its node goes down; then the split. Each
    stop or firewall rule posted on the board, with an armed revert.
