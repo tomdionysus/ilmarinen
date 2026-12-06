@@ -19,8 +19,14 @@ The record, newest first.
   the Boost check on a stale libdannan.so.0.13.0 in the warm tree, removed).
 - Aonbharr's forge token made on Tom's word; Aonbharr mirrors to
   tomdionysus/aonbharr.
-- The 0.14.1 proof (two 30-minute runs) is running; its result is in the
-  next entry.
+- The 0.14.1 proof: three runs under the full concurrent load (site A
+  4,618, 6,217 and 2,949 clones; run 2 without site C's local loop, a
+  quoting bug in the script, fixed) had 0 500s, 0 other failures and 0 WARNs
+  on every node. Run 3 stopped on order when the bar was withdrawn.
+- 0f4a0c5: `debian/rules` installs into debian/tmp, so
+  `debian/ilmarinen.install` governs what ships (the first package build
+  found nothing to install). `build/deb-in-container.sh` builds in a clean
+  trixie container (`--userns=host`, the nodes' docker remaps users).
 
 ## 2026-12-06: item 8 (Git LFS) and step 5 (the name) proved on opt-new11
 
