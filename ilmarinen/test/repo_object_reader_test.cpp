@@ -10,14 +10,13 @@
 // rebuilt through its chain of ofs- and ref-deltas, across packs, within the
 // chain's bound (gitformat-pack, "Deltified representation"); a blob's type
 // and size from the index alone; what no pack holds answered as nothing;
-// the ranges outstanding within a bound of distinct pieces (discipline 5);
+// the ranges outstanding bounded by the objects in flight (discipline 5);
 // and stored bytes that are not what the index says refused.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -126,39 +125,32 @@ TEST(ObjectReaderTest, ARangeTwoObjectsNeedIsAskedOnce) {
   EXPECT_EQ(reader.take().size(), 2u);
 }
 
-TEST(ObjectReaderTest, TheRangesOutstandingTouchAtMostTheBoundOfPieces) {
+TEST(ObjectReaderTest, TheRangesOutstandingAreBoundedByTheObjectsInFlight) {
   // Twelve blobs of about 400 bytes stored, in pieces of 1000 bytes: about
-  // five pieces, every blob asked for at once, answered last first.
+  // five pieces, every blob asked for at once, answered last first. No bound
+  // of pieces holds a range back: as many go out as objects are in flight.
   const auto contents = testing::varied_blobs(12, 400);
   const testing::OnePack stored(9, 12, 1000, [&](git::PackWriter& w) {
     for (const auto& text : contents) w.add_object(ObjectType::blob, as_bytes(text));
   });
   const auto locator = stored.locator();
-  for (const size_t bound : {size_t{1}, size_t{2}, size_t{3}}) {
+  for (const size_t bound : {size_t{1}, size_t{3}, size_t{12}}) {
     SCOPED_TRACE(bound);
     PackLayouts layouts(sha1, stored.packs());
-    ObjectReader reader(sha1, locator, layouts, ReaderLimits{.pieces_in_flight = bound});
+    ObjectReader reader(sha1, locator, layouts, ReaderLimits{.in_flight = bound});
     for (const auto& text : contents) reader.want(git::object_id(sha1, ObjectType::blob, as_bytes(text)), true);
     std::vector<Range> held;
     size_t most = 0;
     for (int round = 0; round < 1000; ++round) {
       for (const auto& range : reader.requests()) held.push_back(range);
       if (held.empty()) break;
-      std::set<uint64_t> pieces;
-      bool wide = false;
-      for (const auto& range : held) {
-        wide = wide || range.offset / 1000 != (range.offset + range.length - 1) / 1000;
-        for (uint64_t at = range.offset / 1000; at <= (range.offset + range.length - 1) / 1000; ++at) pieces.insert(at);
-      }
-      // A range across a piece boundary goes past a bound of one when
-      // nothing else is read, and others in its two pieces may join it.
-      EXPECT_LE(pieces.size(), wide ? std::max<size_t>(bound, 2) : bound);
-      most = std::max(most, pieces.size());
+      EXPECT_LE(held.size(), bound);
+      most = std::max(most, held.size());
       const Range range = held.back();
       held.pop_back();
       reader.supply(range, std::span<const uint8_t>(stored.bytes).subspan(range.offset, range.length));
     }
-    EXPECT_GE(most, std::min<size_t>(bound, 2));
+    EXPECT_EQ(most, bound) << "a range was held back below the objects in flight";
     std::map<ObjectId, std::optional<Looked>> got;
     for (auto& [id, looked] : reader.take()) got.emplace(id, std::move(looked));
     ASSERT_EQ(got.size(), contents.size());
