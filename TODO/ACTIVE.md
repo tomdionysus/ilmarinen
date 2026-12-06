@@ -26,39 +26,47 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at b8dd05c (pushed). All three
-nodes run opt-new10 (ilmarinend 58d5b317, libdannan.so.0.14,
-libdagda.so.0.7.0). Last gate: release 540, check clean (build-4,
-e748bea). Checks 8 and 9, the split, passed live (the record). The copy
-census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed; it goes
-out with the repin to Dagda's CONTROL owed copies. Stage only with
+**State.** Branch `feature/repo-store` at 6ecdfe6 (pushed). Boost now
+comes only through `dannan::dannan` (18eaf2e): gated from an empty tree on
+build-4, release 540, check clean, `pinned-boost` 0 paths under
+`/usr/include/boost` (1.92 paths: ilmarinend 7, libdannan 55, libdagda 5),
+and a second configure on the same tree rebuilt nothing (bytes unchanged).
+Staged as opt-new11 (ilmarinend 7f59b523, libdannan 2e971a42, libdagda
+f72d75ba), deployed on all three (site B, site C 15:35Z, site A
+15:38Z), each behind an armed revert with the proof loop running, reverts
+disarmed. One clone through site A at 15:40:27Z got HTTP 500 on the POST
+ls-refs: Dannan's server answers 500 "the request was not answered" when an
+Exchange is dropped (`dannan/http/server.cpp:536-543` at 0.14.0), so some
+step of the upload-pack chain dropped its completion. ilmarinend logged
+nothing and did not restart.
+The copy census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed;
+it goes out with the repin to Dagda's CONTROL owed copies. Stage only with
 `build/first-cluster/stage.sh`; deploy with
 `build/first-cluster/deploy-one.sh`, run per node. Real git against a
 node: `build/first-cluster/gp.sh <ip> <git args>` (WebPKI, token).
 
 **Next, in order** (Lir, 2026-12-06: "check_openapi, then steps 5-8";
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
-and 7 are done):
-1. Item 8, Git LFS over HTTPS: gate, install, re-copy miach's LFS objects,
-   an LFS clone checked from each site.
-2. Boost found twice (found 2026-12-06, reported to Lir with a
-   recommendation; fix waits on the answer). Ilmarinen's root
-   `CMakeLists.txt:33` asks `find_package(Boost 1.83 CONFIG)` before
-   Dannan is fetched: on a fresh configure that defines `Boost::headers`
-   from Debian's 1.83 (`/usr/include`), and Dannan's own
-   `find_package(Boost 1.92.0 EXACT ...)` later reuses that target, so
-   Dannan, Dagda and Ilmarinen all compile against 1.83 while `Boost_DIR`
-   is cached as 1.92. The next configure takes the cached 1.92 and every
-   object is rebuilt against it. Proved on build-4: a fresh tree
-   configured twice, 0 then 309 compile lines with `-isystem
-   /opt/dannan/boost-1.92.0`. This is the "different bytes from the same
-   tags" and the 07:38Z crash-loop (a 1.92 binary on 1.83 libraries). The
-   deployed opt-new10 (libdannan 113abf9d, ilmarinend 58d5b317) is the
-   1.83 build: 55 and 8 `/usr/include/boost` paths, none from 1.92.
-   Recommended: drop Ilmarinen's own `find_package(Boost)` and take Boost
-   only through `dannan::dannan` (rule 3: the pin lives once, in Dannan),
-   gate from an empty tree configured once, check that the built libraries
-   name 1.92, then redeploy.
+and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
+pin):
+1. The 500 (Lir: find the path that drops the exchange, a reproducing test
+   before the fix, a WARN on any unanswered exchange; report the cause and
+   the test to Lir before staging the packages). Read so far, all passing
+   their completions through: `http/git_service.cpp` (Call), `body.cpp`,
+   `auth/authenticate.cpp`, `directory/directory.cpp`, `repo/snapshot.cpp`
+   (Loader), `repo/repositories.cpp`, `repo/pack_store.cpp` (Completion),
+   Dagda 0.7.0's `heads/caught_up.cpp`. Left: `access::resolve`,
+   `repo::serve`, CaughtUpGate, ServiceDrain, Dagda's register get and head
+   read. Then the release packages (Dannan 0.14 and Dagda 0.7.x are in the
+   apt repository), and their location and architectures to Lir at once.
+   Step 5 (the name and the certificate) is unblocked: Manannan has
+   git.tomcully.com live, certbot dns-rfc2136 with the per-node TSIG keys in
+   `<the TSIG key file>`.
+2. Item 8, Git LFS over HTTPS: `git lfs push --all` of miach's objects
+   (`build/first-cluster/gh-copy/mirrors/miach.git`, 19 objects, 2.9 GB)
+   through `lfs-proxy.py` to site A, then `lfs-verify.sh <site>
+   <host:port>` from each site (site B through an ssh tunnel to its LAN
+   :8443), and report to Lir.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
@@ -80,13 +88,17 @@ and 7 are done):
    10's OpenAPI test (`check_openapi`), the five TLS relaxations
    (Decisions). No v20 code before Dagda's v20 plan has it.
 5. IoC conformance with the git/forge separation (After the cluster).
+6. Owed, small: the hosted CI workflows (`.github/workflows/ci.yml:56,78`,
+   `codeql.yml:40`) still install Debian's `libboost-dev`, and a runner has
+   no `dannan-boost1.92-dev`; they need the stack's apt repository (or
+   Dannan's Boost built in the job) when hosted CI is unrefused.
 
 **Who waits on what.** Lir: the git-client list for the relaxations; the
 debs' location and architectures when any exist. Dagda: 0.8.0 (CONTROL owed
 copies and the read-lease fix; it tells Ilmarinen when on develop and when
-tagged); 0.7.1 is tagged and needs no redeploy. Manannan 0.5.0 (with the maintainer to publish) for the name and the
-certificate; inbound 53 at site B is an addition, not a blocker. Dagda's
-packages in the stack's apt repository for Ilmarinen's own package. Tom:
+tagged); 0.7.1 is tagged and needs no redeploy. Manannan: the zone's move
+to the 0.5.0 package and site B as dns2 wait on the maintainer and block
+nothing. Tom:
 "Waiting on Tom".
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
@@ -445,6 +457,12 @@ design document has the detail and the reasons.
   SSH user keys, and the SSH host key are each their own named relaxation
   with its own refuse setting. Built on Dannan's `crypto::Relaxation` when
   0.15.0's adapters land; until then git.tomcully.com stays as it is.
+- **Boost only through Dannan** (Lir, 2026-12-06: "drop your own
+  find_package(Boost) and take Boost only through dannan::dannan"): rule
+  3, the pin lives once, in Dannan. A Boost found here first defined
+  `Boost::headers` from Debian's copy and Dannan's lookup reused it. The
+  release and clang steps refuse a build whose binaries name
+  `/usr/include/boost` (`tools/ci.sh pinned-boost`).
 - **CONTROL owed copies are Dagda's** (the maintainer, through Lir,
   2026-12-06): Dagda builds them after 0.7.1; check 7 waits on them, and
   Ilmarinen does not work around it. Dagda 0.7.1's library code is
