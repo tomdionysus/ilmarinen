@@ -26,42 +26,30 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at ab4e618 (pushed). All three
-nodes run opt-new4 (ilmarinend ccb7b286), deployed 2026-12-06 04:08Z;
-site C at log level debug (`/etc/ilmarinen/config.yaml.before-debug` is
-the original; restore after the 4b rerun). site A's index builds are all
-logged (srsRAN_4G 04:25Z, docker and one more 04:37Z). Uncommitted: the
-commit-graph walk (`repo/walk.{h,cpp}`, `WalkLimits::batch`, the ReachView
-passed by both fetch paths; `test/repo_walk_graph_test.cpp`; design 4.5
-amended), its release gate running on build-3
-(`build/graph-release.out`). opt-new5 (the counters line) is superseded by
-the build that carries the commit-graph.
+**State.** Branch `feature/repo-store` at 37e3e8f (pushed). All three
+nodes run opt-new6 (ilmarinend 18c3e77b: the commit-graph walk and the
+counters line), deployed 2026-12-06 05:00Z; site C at log level debug
+(`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
+the 4b rerun). The 4b rerun is running from the Mac
+(`build/first-cluster/gh-copy/measure-after6.tsv`, `build/4b-rerun.out`).
 
 **Next, in order.**
-1. Gate the commit-graph walk (release; the count against 516), commit
-   and push; this file's P0 note as its own commit.
-2. Build opt-new6 from it and deploy to all three (armed reverts, a board
-   note), site C kept at debug.
-3. Rerun 4b (`gh-verify.sh`) on all three and time srsRAN_4G and docker
+1. Finish the 4b rerun (`gh-verify.sh`) on all three and time srsRAN_4G and docker
    from each site and GitHub; one report to Lir (three sites plus GitHub,
    site C's close reasons, site C may fail until Dannan 0.14, the
    commit-graph's effect, and the gap: a single first-parent line with no
    index still reads one commit per round trip until the lazy build has
    run). Send Dannan the site C and site A counter lines over a few
    redials. Restore site C's log level.
-4. Send the git HTTPS client list to Lir and Dannan:
+2. Send the git HTTPS client list to Lir and Dannan:
    `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
    leancrypto, proved unable to reach a hybrid-only listener; the proposed
    named relaxations).
-5. The IoC breaches in `repo/snapshot.cpp` (Loader's `Clock::now()`) and
-   `repo/pack_store.cpp` (Completion's `Clock::now()`, `PackStore::make`):
-   Dannan's `TimeSource` injected, the timer sleeping `wake_within` and
-   rechecking, threaded through the callers and the root; its own commit.
-6. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
+3. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
    `pieces_in_flight` in that commit.
-7. Dannan 0.15.0 and Dagda v20 together (both below), at the
+4. Dannan 0.15.0 and Dagda v20 together (both below), at the
    restart-together.
-8. IoC conformance with the git/forge separation (After the cluster).
+5. IoC conformance with the git/forge separation (After the cluster).
 
 **Who waits on what.** Lir and Dannan: which git HTTPS clients
 X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
@@ -138,16 +126,12 @@ reachability index (format, builder, `<repo>/reach`, Maintenance under
 the `repo/<id>/maint` lease, the snapshot's load, `ReachSelect`, the lazy
 build for a fetch that finds it behind). Deployed as opt-new4. Left:
 
-4. The commit-graph. A shallow fetch or another filter walks, with the
-   commit-graph answering its commits. Lir (2026-12-03): the walk's commit
-   phase reads one generation per round trip (`walk_commits`), a bug to
-   fix in the same work: say which walks the commit-graph frees of round
-   trips (haves the index does not cover, shallow or filtered, an index
-   still building); any walk that still reads a generation per round trip
-   has its reads batched, a repository with no commit-graph yet included.
-   "A walk that still comes near the idle limit is a bug to fix, not to
-   cover." The reach index's order question waits on Tom (below).
-5. Gate, deploy (armed reverts, a board note), then measure: time to first
+4. Done (4499542, deployed as opt-new6): the commit-graph answers a
+   walk's commits, and commits read are asked a generation per round trip.
+   Left: a single first-parent line with no index still reads one commit
+   per round trip until the lazy build has run. The reach index's order
+   question waits on Tom (below).
+5. Measure (opt-new6, under way): time to first
    byte and total, srsRAN_4G and docker, from each site and GitHub, with
    the commit-graph's effect. Before (the keepalive build), seconds to
    first byte / total (`build/first-cluster/gh-copy/measure-before.tsv`):
