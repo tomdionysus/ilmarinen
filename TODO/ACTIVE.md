@@ -39,12 +39,13 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
 **Next, in order.**
 1. Watch `release_waits` on site C's counter lines; tell Lir 4d is
    deployed, with the timings and the incident.
-2. The `check_openapi` test (item 10), which Dannan 0.14 enables.
-3. Find why the red run on build-4 rebuilt Dannan and Dagda from
+2. Find why the red run on build-4 rebuilt Dannan and Dagda from
    step 1 with bytes unlike the same tags' clean build.
-4. Dannan 0.15.0 and Dagda v20 together (both below), at the
-   restart-together; no v20 code before Dagda's v20 plan has it.
-5. IoC conformance with the git/forge separation (After the cluster).
+3. Dannan 0.15.0 and Dagda v20 together (both below), at the
+   restart-together, with item 10's OpenAPI test: `check_openapi` moved
+   from Dannan 0.14.0 to its next minor (Dannan, 2026-12-03). No v20 code
+   before Dagda's v20 plan has it.
+4. IoC conformance with the git/forge separation (After the cluster).
 
 **Who waits on what.** Lir: replies on the 4b report and the client list
 (the maintainer decides the relaxation). Dannan: the redials, and whether
@@ -263,28 +264,11 @@ when its gate passes, never scheduled. Build against Dagda's branch the moment i
 the minority and split cases there. The OpenAPI test does not block
 calling the cluster operational.
 
-**4d, the repin: Dannan 0.14.0 and Dagda 0.7.0.** Dagda 0.7.0 is on
-Dagda's develop at 4a0fc67 (`find_package(dagda 0.7.0 CONFIG)`, package
-libdagda0.7.0), not yet tagged (its release matrix and the maintainer);
-no contract change (version 7). Dannan 0.14.0 is on the apt repository
-(libdannan0.14, libdannan-dev 0.14.0, amd64 and arm64). Dannan 0.14 charges
-data-lane reassembly to `MemoryOwner::bulk_frame`, not `rpc_frame`: a test
-of Ilmarinen's may meet it. The repin removes `pieces_in_flight` (above).
-
-**Dannan 0.14.0 is tagged** (2026-12-03, main 3883f9d; Dannan's message):
-`find_package(dannan 0.14.0 CONFIG REQUIRED)` or GIT_TAG 0.14.0; Boost
-1.92.0 from `dannan-boost1.92-dev` for everything built against Boost;
-until the debs are on apt, `tools/ci.sh install-debs 0.14.0`. The repin
-still waits on Dagda 0.7.0 (one minor between them). On it: lift
-`ReaderLimits::pieces_in_flight`, and `RetainedMemoryStats::release_waits`
-counts the times a data lane paused for memory (worth watching on
-site C). What it carries: the reassembly backpressure fix (on Dannan's develop as 1ae2f2c: a data-lane
-frame the ledger cannot hold pauses that session's reader instead of ending
-it; Dannan messages when 0.14.0 tags; until then few 16 MiB reads in flight,
-which the ObjectReader's piece bound keeps), and the OpenAPI check, `http::check_openapi(document, router, prefix)`, with a
-documented route table. Then add the test holding `openapi.json` to the
-routes (no route undocumented, no documented path and method without a
-route); Ilmarinen never reads `Router::routes`.
+**Item 10's OpenAPI test** waits on Dannan 0.15.0, which carries
+`http::check_openapi(document, router, prefix)` and a documented route
+table (moved out of 0.14.0, 2026-12-03). Then the test holds
+`openapi.json` to the routes (no route undocumented, no documented path
+and method without a route); Ilmarinen never reads `Router::routes`.
 
 Decisions taken without Tom in item 10 (each reversible; recorded for him):
 - a fourth scope, `admin`: administers through the REST API for a user who
@@ -355,7 +339,7 @@ that is not.
 | 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (K written once to the directory), a node's wait for K on Dagda's notices, the composition root, logging | done on `feature/repo-store` | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | done on `feature/repo-store` (e5750ca) | |
-| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | done on `feature/repo-store`, but for the OpenAPI test | Dannan 0.14.0 for `check_openapi` |
+| 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | done on `feature/repo-store`, but for the OpenAPI test | Dannan 0.15.0 for `check_openapi` (moved from 0.14.0) |
 | 11 | Packaging: the Debian package, the systemd unit, the example configuration, the HAProxy configuration (PROXY v2), `docs/` for installing and operating | written on `feature/repo-store` (e48cd65); the package not yet built | `libdagda-dev` 0.6.0 installed |
 | 12 | The first cluster: install on the three nodes, HAProxy, the gates with the real `git` (clone, push, fetch from another node, a node down, a split), then 0.1.0 with its full matrix once | last | Tom's answers on hostnames, ports and TLS keys, asked in one round before any live node is touched; every HAProxy or sshd change remote-safe (an armed revert, a proven fresh login) |
 
@@ -367,7 +351,7 @@ that is not.
 | Dagda 0.6.0 (contract 5: `caught_up(space, Freshness::fresh)`, `watch_caught_up`) | built on Dagda's `feature/caught-up` (d9fe219), on 0.5.1 | 7: each fetch starts with a fresh query, so a fetch meets the majority that acknowledged a push (design 4.5) |
 | Dannan 0.13.0 (HTTP server, PROXY v2 at the listener, HTTP client) | HTTP server on Dannan's develop (74ce991); its interface was read and Ilmarinen's eight points taken (`../dannan/TODO/2026-11-29-http-core.md`, "readings") | 9; the pin then moves from 9c650bf to the tag |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
-| Dannan 0.14.0 | mid-December | `check_openapi`, for item 10's OpenAPI test (SSH needs no Dannan release: design 6.3) |
+| Dannan 0.15.0 | with v20 | `check_openapi`, for item 10's OpenAPI test (moved from 0.14.0; SSH needs no Dannan release: design 6.3) |
 
 ## After the cluster
 
