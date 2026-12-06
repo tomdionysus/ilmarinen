@@ -79,7 +79,8 @@ pin):
    details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
    per-session repo:write tokens (0600 files under
    `<token directory>/`) wait on the maintainer's approval.
-2. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
+2. SSH push (the maintainer, 2026-12-06; Decisions): to P0, test first.
+3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
    the coordinator may move it behind the crypto release). On Dagda's
@@ -98,11 +99,11 @@ pin):
    pack, midx and reach indexes and the pieces, or claim the indexes with
    Claims::retain(control); otherwise they are collected after the garbage
    grace (Dagda's ledger/collector.cpp:195).
-3. Dannan 0.15.0 and Dagda v20 together, at the restart-together: item
+4. Dannan 0.15.0 and Dagda v20 together, at the restart-together: item
    10's OpenAPI test (`check_openapi`), the five TLS relaxations
    (Decisions). No v20 code before Dagda's v20 plan has it.
-4. IoC conformance with the git/forge separation (After the cluster).
-5. Owed, small: the hosted CI workflows (`.github/workflows/ci.yml:56,78`,
+5. IoC conformance with the git/forge separation (After the cluster).
+6. Owed, small: the hosted CI workflows (`.github/workflows/ci.yml:56,78`,
    `codeql.yml:40`) still install Debian's `libboost-dev`, and a runner has
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
@@ -461,6 +462,19 @@ that is not.
 
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
+
+- **Every session mirrors to git.tomcully.com** (the maintainer, through
+  Lir, 2026-12-06): all repositories and branches, over HTTPS, under user
+  tomdionysus; each session has its own repo:write token, separately
+  revocable, and the token's name records the session (no per-session
+  users). Tokens live only in 0600 files under `<token directory>/`
+  and are never printed. Making them waits on the maintainer's word in this
+  session (the permission check refused it on a relayed answer).
+- **SSH push next after the 0.14.1 repin and staging** (the maintainer,
+  through Lir, 2026-12-06): to P0, key exchange mlkem768x25519-sha256 only
+  for our users; the classical host key and Ed25519 and ECDSA user keys as
+  the named relaxations already decided (WARN per use, refuse settings); no
+  RSA.
 
 - **Git TLS relaxations** (the maintainer, through Lir, 2026-12-06):
   `git-https-classical-key-exchange` offers X25519 after X25519MLKEM768,
