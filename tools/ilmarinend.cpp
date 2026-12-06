@@ -216,7 +216,9 @@ int main(int argc, char** argv) {
     git->route(router);
     dannan::http::ServerOptions server_options;
     server_options.trusted_proxies = settings.https.trusted_proxies;
-    server = std::make_unique<dannan::http::Server>(program.io().get_executor(), std::move(server_options), std::move(router), &context.readiness());
+    // With a logger, Dannan WARNs on each exchange dropped unanswered or before its answer ended.
+    server = std::make_unique<dannan::http::Server>(program.io().get_executor(), std::move(server_options), std::move(router), &context.readiness(),
+                                                    program.logger("ilmarinen.server"));
     certificates = std::make_shared<dannan::listen::Certificates>(*settings.https.listener.tls);
     dannan::listen::ListenerConfig https;
     https.name = "https";
