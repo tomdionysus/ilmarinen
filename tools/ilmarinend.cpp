@@ -13,12 +13,14 @@
 //
 // Serving, it opens the directory and waits for the cluster's shard count (node/await_shards.h),
 // then opens the K shard spaces; until they are open its readiness check `ilmarinen.repos` is not
-// ready, saying why. Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
+// ready, saying why, and it stays not ready until every shard space and the directory's has caught
+// up with its peers and taken their heads (node/caught_up_gate.h). Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
 // directory's opening, every git route answering 503 until the shard spaces are open, beside the
 // REST API (api/service.h), which makes repositories only once they are; Dannan's
 // GET /health on the same listener says the node's readiness to the load balancer. A reload
-// signal reloads the listener's certificate; the drain stops the server, waiting for the
-// exchanges in flight.
+// signal reloads the listener's certificate. The drain (node/service_drain.h) says not ready, serves
+// on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
+// waiting for the exchanges in flight.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -55,8 +57,10 @@
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
+#include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/counters.h"
 #include "ilmarinen/node/init.h"
+#include "ilmarinen/node/service_drain.h"
 #include "ilmarinen/node/settings.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
@@ -78,6 +82,8 @@ constexpr std::chrono::milliseconds counters_period{60000};
 struct Serving {
   dannan::contract::Mutex mutex;
   std::shared_ptr<const repo::Repositories> repositories DANNAN_GUARDED_BY(mutex);
+  // The gate into service, from the spaces' opening until it is ready or the node stops.
+  std::shared_ptr<node::CaughtUpGate> gate DANNAN_GUARDED_BY(mutex);
 };
 
 template <class T, class Start>
@@ -158,6 +164,8 @@ int main(int argc, char** argv) {
       awaiting.reset();
       {
         dannan::contract::Lock lock(serving.mutex);
+        if (serving.gate) serving.gate->stop();
+        serving.gate.reset();
         serving.repositories.reset();
       }
       directory.reset();
@@ -227,9 +235,18 @@ int main(int argc, char** argv) {
         log.error(std::string("the HTTPS certificate could not be reloaded; the old one stays: ") + error.what());
       }
     });
-    program.on_drain([&](dannan::contract::Deadline, std::function<void()> done) {
-      if (!server) return done();
-      server->stop(std::move(done));
+    // Dannan's drain has already said the node is draining; the check says so too, then the
+    // server serves on for the grace (https.drain_grace_ms, HAProxy's (fall + 1) x inter).
+    auto drain = std::make_shared<node::ServiceDrain>(
+        [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, settings.https.drain_grace,
+        [&context] { context.readiness().set(readiness_check, dannan::status::Health::not_ready, "stopping"); },
+        [&](std::function<void()> done) {
+          if (!server) return done();
+          server->stop(std::move(done));
+        });
+    program.on_drain([drain, log](dannan::contract::Deadline, std::function<void()> done) {
+      log.info("draining: not ready, serving on for the grace before the listener closes");
+      drain->drain(std::move(done));
     });
     auto* program_ptr = &program;
     awaiting = node::AwaitShards::start(
@@ -250,12 +267,24 @@ int main(int argc, char** argv) {
                                      }
                                      if (git) git->serve_repositories(repositories);
                                      if (api_service) api_service->serve_repositories(repositories);
-                                     {
-                                       dannan::contract::Lock lock(serving.mutex);
-                                       serving.repositories = std::move(repositories);
+                                     auto spaces = repositories->spaces();
+                                     spaces.push_back(directory->space());
+                                     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
+                                     log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
+                                     dannan::contract::Lock lock(serving.mutex);
+                                     serving.repositories = std::move(repositories);
+                                     try {
+                                       serving.gate = node::CaughtUpGate::start(
+                                           store->context(), std::move(spaces), open_deadline, program_ptr->io().get_executor(),
+                                           [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                                           [&context, log] {
+                                             context.readiness().set(readiness_check, dannan::status::Health::ready);
+                                             log.info("caught up with the peers in every space; ready");
+                                           });
+                                     } catch (const std::exception& error) {
+                                       log.error(std::string("the caught-up gate could not start: ") + error.what());
+                                       program_ptr->stop();
                                      }
-                                     context.readiness().set(readiness_check, dannan::status::Health::ready);
-                                     log.info(std::to_string(shards) + " shard spaces open; serving git");
                                    });
         });
   };
