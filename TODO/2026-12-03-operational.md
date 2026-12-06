@@ -17,7 +17,13 @@ the other sessions using that node first, and carries an armed revert.
    chain to ISRG Root X2 that verifies against the system's trust store;
    no certificate in it is RSA or signed by an RSA key. Each node's
    certificate is its own; its renewal, run once by hand, succeeds and is
-   picked up by `systemctl reload ilmarinen`.
+   picked up by `systemctl reload ilmarinen`. An alert, not a gate: every
+   node's served certificate has more than 25 days left; less means its
+   renewal failed and is looked at by hand. All three validate
+   `_acme-challenge.git.tomcully.com`, so two renewals within the TXT's TTL
+   can see each other's value (site B's dry-run, 2026-12-06); Manannan is
+   asked to serve that name with a TTL near 0 and to keep both values in
+   the RRset when two nodes add at once.
 3. Every other service on each site's :443 answers as before: its names,
    its own SNI rules, and a client with no SNI.
 
