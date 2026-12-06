@@ -41,12 +41,24 @@ check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done):
 1. Item 8, Git LFS over HTTPS: gate, install, re-copy miach's LFS objects,
    an LFS clone checked from each site.
-2. The reproducibility finding for Lir (does not block): the incremental
-   run on build-4 rebuilt libdannan (f72d75ba) and libdagda
-   (2e971a42) unlike the clean build's (113abf9d, bd0c4bf6), same tags.
-   Found so far: not a timestamp or path alone; build-ids differ and so do
-   section sizes (.text, .bss, .init_array) and the incremental one has a
-   `.debug_gdb_scripts` section: different code was compiled.
+2. Boost found twice (found 2026-12-06, reported to Lir with a
+   recommendation; fix waits on the answer). Ilmarinen's root
+   `CMakeLists.txt:33` asks `find_package(Boost 1.83 CONFIG)` before
+   Dannan is fetched: on a fresh configure that defines `Boost::headers`
+   from Debian's 1.83 (`/usr/include`), and Dannan's own
+   `find_package(Boost 1.92.0 EXACT ...)` later reuses that target, so
+   Dannan, Dagda and Ilmarinen all compile against 1.83 while `Boost_DIR`
+   is cached as 1.92. The next configure takes the cached 1.92 and every
+   object is rebuilt against it. Proved on build-4: a fresh tree
+   configured twice, 0 then 309 compile lines with `-isystem
+   /opt/dannan/boost-1.92.0`. This is the "different bytes from the same
+   tags" and the 07:38Z crash-loop (a 1.92 binary on 1.83 libraries). The
+   deployed opt-new10 (libdannan 113abf9d, ilmarinend 58d5b317) is the
+   1.83 build: 55 and 8 `/usr/include/boost` paths, none from 1.92.
+   Recommended: drop Ilmarinen's own `find_package(Boost)` and take Boost
+   only through `dannan::dannan` (rule 3: the pin lives once, in Dannan),
+   gate from an empty tree configured once, check that the built libraries
+   name 1.92, then redeploy.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
