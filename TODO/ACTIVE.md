@@ -26,7 +26,7 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 6c0cc11 (pushed). 4d is done
+**State.** Branch `feature/repo-store` at 6e3936c (pushed). 4d is done
 (the record): all three nodes run opt-new10 (ilmarinend 58d5b317,
 libdannan.so.0.14, libdagda.so.0.7.0) since 08:00Z, each ready within a
 second of catching up. Last gate: release 532, check clean (build-4,
@@ -43,6 +43,31 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
    stop or firewall rule posted on the board, with an armed revert.
    Meanwhile watch `release_waits` on site C's counter lines (Lir has the
    4d report).
+   In progress, uncommitted: `repo::CopyCensus` (`repo/copy_census.{h,cpp}`)
+   and `GET /api/v1/repos/{id}/copies` (handler, `copies_json`, openapi,
+   root wiring, tests all written), so check 7 can read when a lone push
+   has reached its copies. Its first gate (537 passed, 3 failed) found:
+   (A) Dagda's copy count covers DATA objects only, and the pack, midx and
+   reach indexes are CONTROL objects: the census now counts the pieces and
+   lists the indexes as `uncounted`, never as held; (B) a census on a node
+   with no decoded head of the shard fails "no head of this space is
+   decoded here yet": the test converges first, and the failure stays a
+   failure (a read that could not happen); (C) a pack index reaches other
+   nodes only through `control().offer()` at write time
+   (`repo/pack_store.cpp:255`, `index_holders` 1): a push taken by a lone
+   node leaves its index there alone, so after that node goes down the
+   others hold the pieces but cannot read the pack. Check 7 as written
+   would fail on (C). Dagda confirmed (C) is a hole in Dagda, 2026-12-06:
+   neither offer nor a CONTROL claim reaches a node that returns, there is
+   no CONTROL copy count, and the comment at its distributed_store.cpp:3241
+   is wrong. Dagda has recommended CONTROL debts in OwedCopies and a CONTROL
+   copy count, as a contract minor, and the maintainer decides. Check 7
+   waits on that; Ilmarinen does not re-offer on rejoin (a stopgap).
+   Owed, with GC and repack: Ilmarinen registers no reachability provider,
+   so Dagda's collector does nothing (node.h). The provider, when it comes,
+   must list the pack, midx and reach indexes and the pieces, or claim the
+   indexes with Claims::retain(control); otherwise they are collected after
+   the garbage grace (Dagda's ledger/collector.cpp:195).
 2. Find why the red run on build-4 rebuilt Dannan and Dagda from
    step 1 with bytes unlike the same tags' clean build.
 3. Dannan 0.15.0 and Dagda v20 together (both below), at the
@@ -413,6 +438,13 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **A repository's copy census is an admin REST read** (taken without
+  Tom, 2026-12-06, reversible): `GET /api/v1/repos/{id}/copies`, an
+  administrator's admin token only, lists each present pack's index and
+  pieces, the multi-pack and reachability indexes, with Dagda 0.7.0's copy
+  count of each (bounded at 4096 objects, 8 asked at once). Why: check 7
+  needs to see a push's copies made before its node goes, and nothing else
+  shows them; Dagda's count is the evidence, not Ilmarinen's guess.
 - **Ready means caught up; a stop drains with a grace** (Lir, 2026-12-06,
   the restart 503: "These are cause fixes"): readiness only once every
   space has caught up with its peers and read converged, no timer, a lone
