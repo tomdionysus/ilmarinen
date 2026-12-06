@@ -18,7 +18,8 @@ std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, cons
   auto n = [](uint64_t value) { return std::to_string(value); };
   std::string line = "memory used=" + n(memory.used_bytes) + " peak=" + n(memory.peak_used_bytes) + " capacity=" + n(memory.capacity_bytes) +
                      " reclaimable=" + n(memory.reclaimable_bytes) + " shed=" + n(memory.shed_requests) + " cancelled=" + n(memory.cancelled_waits) +
-                     " waits=" + n(memory.waits[0]) + "/" + n(memory.waits[1]) + "/" + n(memory.waits[2]) + "/" + n(memory.waits[3]);
+                     " waits=" + n(memory.waits[0]) + "/" + n(memory.waits[1]) + "/" + n(memory.waits[2]) + "/" + n(memory.waits[3]) +
+                     " release_waiters=" + n(memory.release_waiters) + " release_waits=" + n(memory.release_waits);
   if (!client) return line + " client none";
   return line + " client dials=" + n(client->dials) + " connections_created=" + n(client->connections_created) +
          " canonical=" + n(client->canonical_connections) + " retired=" + n(client->retired) + " dial_failures=" + n(client->dial_failures) +

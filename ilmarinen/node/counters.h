@@ -9,11 +9,13 @@
 
 // The node's counters, written as one log line a period: the retained-memory
 // ledger's figures (Dannan's Budget::stats()) and the client's dial and
-// session counts (Dannan's Node::client_stats()). Dannan 0.13 closes a
-// session silently when reconciliation retires it, when the client stops, or
-// when an identity association resets; the counts tell those apart (retired
-// rising with connections_created is reconciliation churn), and the ledger's
-// figures show whether a session ended near its bound.
+// session counts (Dannan's Node::client_stats()). Dannan closes a session
+// silently when reconciliation retires it, when the client stops, or when an
+// identity association resets; the counts tell those apart (retired rising
+// with connections_created is reconciliation churn). The ledger's figures
+// show whether memory ran near its bound, and since Dannan 0.14 how many
+// readers are paused on a full ledger (release_waiters) and how many such
+// pauses began (release_waits).
 //
 // Sampling on a timer is the point here: these are cumulative counts with no
 // event to wait on, and one line a minute is bounded work.

@@ -7,8 +7,9 @@
 
 // The node's counters line (node/counters.h), asked for by Dannan to tell its
 // silent closes apart: the retained-memory ledger's figures and the client's
-// dial and session counts, written once a period, the first a period after
-// start, none after stop.
+// dial and session counts, with Dannan 0.14's paused readers (the holders
+// waiting on a release, and such waits begun), written once a period, the
+// first a period after start, none after stop.
 
 #include <gtest/gtest.h>
 
@@ -64,6 +65,8 @@ TEST(NodeCounters, LineNamesEveryFigureDannanAskedFor) {
   memory.shed_requests = 3;
   memory.cancelled_waits = 2;
   memory.waits = {1, 4, 5, 6};
+  memory.release_waiters = 2;
+  memory.release_waits = 9;
   dannan::net::ClientStats client;
   client.dials = 16;
   client.connections_created = 15;
@@ -71,8 +74,8 @@ TEST(NodeCounters, LineNamesEveryFigureDannanAskedFor) {
   client.retired = 12;
   client.dial_failures = 1;
   const auto line = counters_line(memory, client);
-  for (const char* part : {"used=10", "peak=900", "capacity=1000", "reclaimable=7", "shed=3", "cancelled=2", "waits=1/4/5/6", "dials=16",
-                           "connections_created=15", "canonical=4", "retired=12", "dial_failures=1"})
+  for (const char* part : {"used=10", "peak=900", "capacity=1000", "reclaimable=7", "shed=3", "cancelled=2", "waits=1/4/5/6", "release_waiters=2",
+                           "release_waits=9", "dials=16", "connections_created=15", "canonical=4", "retired=12", "dial_failures=1"})
     EXPECT_NE(line.find(part), std::string::npos) << part << " in " << line;
 }
 
