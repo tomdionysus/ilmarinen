@@ -11,7 +11,7 @@ Build-Depends:
  libdannan-dev (<< 0.14~),
  libdagda-dev (>= 0.6.0),
  libdagda-dev (<< 0.6.1~),
- libboost-dev (>= 1.83),
+ dannan-boost1.92-dev (>= 1.92.0-1),
  libssl-dev,
  zlib1g-dev,
  libyaml-cpp-dev,
