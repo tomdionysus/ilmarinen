@@ -170,6 +170,21 @@ TEST_F(ServeTest, ANodeCutOffFromItsPeersServesWhatItHas) {
   nodes.network().heal();
 }
 
+TEST_F(ServeTest, ANodeBackFromAwayLoadsWhatItsPeersPushedMeanwhileAtTheFirstLoad) {
+  // Design 4.5: the fresh caught-up question waits for this node to take the
+  // heads it lacks, and may answer at a head committed here but not yet
+  // decoded; the load then takes the peers' heads rather than failing (the
+  // restart 503, 2026-12-06). One load, no retry.
+  nodes.network().partition({{2}, {0, 1}});
+  make();
+  nodes.network().heal();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); })) << "the nodes never met again";
+  const auto got = load(2);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  ASSERT_TRUE(got->snapshot) << "the repository its peers made was not found";
+  EXPECT_EQ(got->snapshot->resolve("refs/heads/main"), r.c3);
+}
+
 TEST_F(ServeTest, APushToANodeAloneIsAcknowledgedAndReachesItsPeersWhenTheyReturn) {
   // Design 4.4: no node is special, and the only node working accepts every
   // write, well past every bound on hearing its peers. Healed, the others

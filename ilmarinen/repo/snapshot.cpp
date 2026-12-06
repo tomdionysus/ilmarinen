@@ -71,6 +71,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void catch_up() {
+    _converged = true;
     const auto wait = catch_up_wait();
     if (!wait) return fail("loading the repository: past its deadline");
     _repositories->converge(_repo, *wait, _executor, [self = shared_from_this()](Found<bool> found) {
@@ -100,7 +101,10 @@ class Loader : public std::enable_shared_from_this<Loader> {
   void read_meta(std::optional<dagda::heads::HeadIdentity> at = std::nullopt) {
     const auto left = remaining();
     if (!left) return fail("loading the repository: past its deadline");
-    _repositories->meta(_repo, at, *left, _executor, [self = shared_from_this()](Found<MetaSlot> found) {
+    _repositories->meta(_repo, at, *left, _executor, [self = shared_from_this(), at](Found<MetaSlot> found) {
+      // Caught up at a head committed here but not yet decoded (a node
+      // that has just taken its peers' heads): take them, decoded, once.
+      if (!found.finished && at && !self->_converged) return self->catch_up();
       if (!found.finished) return self->fail("the repository's meta could not be read: " + found.why);
       if (!found.value) {
         SnapshotLoaded out;
@@ -277,6 +281,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
 
   // Each step runs after the last has completed: no lock until the indexes.
   bool _caught_up = false;
+  // The peers' heads have been taken once: never twice in one load.
+  bool _converged = false;
   dagda::heads::HeadIdentity _at;
   Meta _meta;
   std::vector<std::pair<std::string, RefSlot>> _refs;
