@@ -116,6 +116,17 @@ TEST(NodeSettings, AnLfsObjectsLengthIsBounded) {
     EXPECT_THROW((void)node_settings(read({"--lfs-max-object-bytes", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {
+  // The default is (fall + 1) x inter of HAProxy's check, (2 + 1) x 5 s, under
+  // Dannan's node.drain_ms default of 30 s.
+  EXPECT_EQ(node_settings(read({}), a_node()).https.drain_grace, std::chrono::milliseconds(15000));
+  EXPECT_EQ(node_settings(read({"--https-drain-grace-ms", "0"}), a_node()).https.drain_grace, std::chrono::milliseconds(0));
+  EXPECT_EQ(node_settings(read({"--https-drain-grace-ms", "40000", "--node-drain-ms", "60000"}), a_node()).https.drain_grace, std::chrono::milliseconds(40000));
+  for (const char* bad : {"30000", "600001", "-1", "soon"})
+    EXPECT_THROW((void)node_settings(read({"--https-drain-grace-ms", bad}), a_node()), config::ConfigError) << bad;
+  EXPECT_THROW((void)node_settings(read({"--https-drain-grace-ms", "20000", "--node-drain-ms", "20000"}), a_node()), config::ConfigError);
+}
+
 TEST(NodeSettings, TheCommandWordIsTakenOutAsTheReaderFindsIt) {
   const auto r = reader();
   EXPECT_EQ(arguments_without(r, {"init", "--init-shards", "4"}, "init"), (std::vector<std::string>{"--init-shards", "4"}));
