@@ -26,7 +26,7 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at b136c8e (pushed). 4d is done
+**State.** Branch `feature/repo-store` at 6c0cc11 (pushed). 4d is done
 (the record): all three nodes run opt-new10 (ilmarinend 58d5b317,
 libdannan.so.0.14, libdagda.so.0.7.0) since 08:00Z, each ready within a
 second of catching up. Last gate: release 532, check clean (build-4,
@@ -37,8 +37,12 @@ compared); deploy with `build/first-cluster/deploy-one.sh`, run per node
 (zsh does not split a variable into arguments).
 
 **Next, in order.**
-1. Watch `release_waits` on site C's counter lines; tell Lir 4d is
-   deployed, with the timings and the incident.
+1. Checks 7 to 9 of `2026-12-03-operational.md` on the cluster, which
+   Dagda 0.7.0's owed copies and copy count (pinned, deployed) now allow: a
+   push taken alone, read after its node goes down; then the split. Each
+   stop or firewall rule posted on the board, with an armed revert.
+   Meanwhile watch `release_waits` on site C's counter lines (Lir has the
+   4d report).
 2. Find why the red run on build-4 rebuilt Dannan and Dagda from
    step 1 with bytes unlike the same tags' clean build.
 3. Dannan 0.15.0 and Dagda v20 together (both below), at the
@@ -60,9 +64,9 @@ external cases (the ECDSA WebPKI certificate, certbot's ACME connection;
 the maintainer, 2026-12-06: hybrid-only, no classical fallback, except
 toward a named external system). Lir: the 4b report; the debs' location and
 architectures when any exist. Dannan: the counter lines. Dagda and Lir: the
-v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Dagda
-(owed copies, 0.6.0), Manannan 0.5.0 and inbound 53 (the name and
-certificate).
+v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Manannan
+0.5.0 and inbound 53 (the name and certificate), and on Dagda's packages
+in the stack's apt repository for its own package.
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
@@ -118,31 +122,15 @@ it is in Dagda's plan.
 **IoC audit (2026-12-04, sent to Lir).** Under "IoC conformance" below.
 Fixes after the mission, except breaches in code a mission step rewrites.
 
-**In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
-keepalive and fix the real problem. We're not writing a toy." Done and in
-`COMPLETED.md`: the keepalive and node piece cap removed, the pack
-streamed in stored order; `ReaderLimits::pieces_in_flight` (2), **a
-temporary** held only for Dannan 0.13's reassembly bug and removed in the
-4d repin commit; band-2 progress, counted while the walk runs; the
-reachability index (format, builder, `<repo>/reach`, Maintenance under
-the `repo/<id>/maint` lease, the snapshot's load, `ReachSelect`, the lazy
-build for a fetch that finds it behind). Deployed as opt-new4. Left:
-
-4. Done (4499542, deployed as opt-new6): the commit-graph answers a
-   walk's commits, and commits read are asked a generation per round trip.
-   Left: a single first-parent line with no index still reads one commit
-   per round trip until the lazy build has run. The reach index's order
-   question waits on Tom (below).
-5. Measured (opt-new6; figures in "State" above). Before (the keepalive build), seconds to
-   first byte / total (`build/first-cluster/gh-copy/measure-before.tsv`):
-   srsRAN_4G GitHub 1.6/6.0, site A 436/443, site B 271/293, site C
-   failed at 120; docker GitHub 0.9/9.5, site A 358/363, site B
-   218/240, site C failed at 240. Report to Lir; large fetches on
-   site C may fail until Dannan 0.14: say so, do not work around it.
-   Shard spaces are not majority spaces (`spec.majority = false`);
-   Dagda's stalled-heal fix ships in 0.7.0, which the 4d repin takes.
-6. Tell Lir the debs' location and architectures as soon as any exist;
-   building a release package waits on Tom.
+**The large fetch (Lir for Tom, 2026-12-03): done.** "Remove the
+keepalive and fix the real problem." The keepalive, node piece cap and
+`pieces_in_flight` are gone; the pack streams in stored order with band-2
+progress; the reachability index and the commit-graph answer the walk; the
+reader's ranges are bounded by its objects in flight and Dannan 0.14's
+ledger pauses a read it cannot hold. Record in `COMPLETED.md`. Left: a
+single first-parent line with no index reads one commit per round trip
+until the lazy build runs; the reach index's order waits on Tom. Tell Lir
+the debs' location and architectures as soon as any exist.
 
 - Items 3 to 11 gated and committed. Item 12 is under way (below).
 - No special nodes (Tom, 2026-12-02; design 4.4, 4.5): shards are not
@@ -170,13 +158,13 @@ answers are in `CLAUDE.local.md`, never committed.
 4. Done: the no-special-nodes build (2186d13) on all three nodes and the
    gates rerun: clone, push and fetch across nodes; a node alone accepts a
    push and serves a clone, and the push reaches the others on their
-   return. Owed to Dagda 0.6.0 (build against its branch as soon as the
-   owed-copies record is on one, not waiting for the tag): a push taken
-   alone, that node then down, cloned from another; and the split case.
+   return. Left (Dagda 0.7.0, deployed, has the owed copies): a push
+   taken alone, that node then down, cloned from another; and the split
+   case (Next, 1).
    What "operational" means, check by check, and the cutover from the
    `/opt` build to the package: `TODO/2026-12-03-operational.md`. The
-   package waits only on Dagda 0.6.0's packages in the stack's apt
-   repository (Dannan 0.13.1 is there).
+   package waits on Dannan 0.14 and Dagda 0.7.0's packages in the stack's
+   apt repository.
 5. The cluster's name (Tom, 2026-12-03, with Manannan): a zone delegated
    to Manannan 0.5.0 on the three nodes, the name a multivalue A set, one
    address per site, TTL 60, no AAAA. In 0.5.0 a site whose Manannan node
@@ -217,8 +205,7 @@ answers are in `CLAUDE.local.md`, never committed.
    inbound reassembly and dropped the control channel, and later fetches
    hung. Both first got stopgaps (a keepalive; a node cap on pieces
    loading); Lir for Tom ordered them removed and the real causes fixed:
-   that is "In progress" above. Dannan has the reproduction; its fix ships
-   in 0.14.0. Also found, not yet acted on: on site A a SIGSEGV at
+   done (above), with Dannan 0.14.0's fix. Also found, not yet acted on: on site A a SIGSEGV at
    shutdown after the drain timed out.
 8. Git LFS over HTTPS (Tom, 2026-12-03, through Lir; design 4.7, 6.5): the
    batch API with the basic adapter, objects stored in Dagda as pack pieces
@@ -230,38 +217,14 @@ answers are in `CLAUDE.local.md`, never committed.
    (Ed25519 only) goes to Tom before any host key changes; Tom's public key
    is asked of him if the directory does not have it.
 
-**Found on the cluster (2026-12-02), waiting on Dagda:** a push taken by a
-node alone writes its pieces `persisted`, on that node only, and Dagda never
-copies them when its peers return (nothing records the owed copies; repair
-covers only a registered ReachabilityProvider's inventory). The ref spreads,
-the bytes do not: with that node down, a clone from another fails "the piece
-... unavailable". Dagda calls it a hole for every hosted system and takes a
-durable record of owed copies, with a per-object copy count, to its
-maintainer. Decided (Dagda's maintainer, 2026-12-03): in 0.6.0, a durable
-per-node record of the copies a DATA object owes, drained on a peer's return
-and by repair, for every hosted system and durability level, and a per-object
-copy-count query on Context::Objects. Then prove on the cluster a push taken
-alone being read after its node goes down, and the split case. Not to be
-built here: a
-ReachabilityProvider is the node owner's, one per domain, and its inventory
-also drives the collector, so an Ilmarinen-only one would mark every other
-hosted system's objects unreferenced (Dagda, 2026-12-02). With its peers up a
-push's pieces reach their copies as before. The split case (a conflicted ref) is not yet
-proved on the cluster: it stopped on this.
-
-**Waiting on Dagda:** 0.6.0 (caught-up) for this branch to merge and for
-the package; then the nodes move from the `/opt` build to the package.
-
 **Tom's order (2026-12-03, through the Lir session):** the stack's single
 focus is an operational Ilmarinen on the first cluster; scheduler priority
 Dagda, Ilmarinen, Manannan. Corrected the same day into two paths in
-parallel: (A) Dagda 0.6.0 with finding 1, owed copies, the copy count and
-caught-up only (the lease-bound secret out), for checks
-7 to 10; (B) Manannan 0.5.0 with the name work now, no wait on Dagda, for
+parallel: (A) Dagda's owed copies, the copy count and caught-up (shipped
+in 0.7.0, deployed), for checks 7 to 10; (B) Manannan 0.5.0 with the name work now, no wait on Dagda, for
 checks 1 to 5, the acme-test staging proof as soon as its TSIG keys land.
 Checks 1 to 6 may pass before Dagda tags. No dates (Tom): a tag is cut
-when its gate passes, never scheduled. Build against Dagda's branch the moment it has owed copies and prove
-the minority and split cases there. The OpenAPI test does not block
+when its gate passes, never scheduled. The OpenAPI test does not block
 calling the cluster operational.
 
 **Item 10's OpenAPI test** waits on Dannan 0.15.0, which carries
@@ -316,10 +279,10 @@ Decisions taken without Tom in item 9 (each reversible; recorded for him):
 Earlier decisions taken without Tom: a push also starts with the fresh
 caught-up query (design 4.3, 4.5), a node behind answering 503; `init`
 writes K only, no first commit into each shard. `feature/repo-store`
-merges to `develop` only at Dagda's tags.
+merges to `develop` only at Dagda's tags; it pins 0.7.0, so it may merge
+once checks 7 to 9 pass.
 
-**Owed to others.** Nothing outstanding beyond the two Dagda items above,
-which are Dagda's. Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
+**Owed to others.** Lugh's 0.7.0 pin is on 63ddb41; the coordinator has
 Ilmarinen's answers on the gate, sanitizer and ten-run rules.
 
 
@@ -332,11 +295,11 @@ that is not.
 |---|---|---|---|
 | 1 | The object model, pack format and index, the protocol's parsers and encoders | done (`develop`) | |
 | 2 | The directory (users, organisations, repositories, access, SSH keys, tokens) over Dagda's registers | done (`develop`) | |
-| 3 | The shard spaces (records, merge, mutation), `repo::Repositories` over Dagda heads | done on `feature/repo-store` | merge at Dagda 0.5.1's tag |
+| 3 | The shard spaces (records, merge, mutation), `repo::Repositories` over Dagda heads | done on `feature/repo-store` | |
 | 4 | Fetch, sans-IO: walk (shallow, filters), lookup across packs, object reader, the pack sent (reuse, thin), upload-pack's v2 `fetch` with git's ready rule | done on `feature/repo-store` | |
 | 5 | Fetch, the rest: `ls-refs` over a shard space (conflicted refs under `refs/ilmarinen/conflicts/`, peel), include-tag, v0's advertisement for old clients | done on `feature/repo-store` | |
 | 6 | Push, sans-IO: receive-pack's request read, the pack checked (fsck findings, bounds) and a thin pack completed from stored bases, its index (`repo/received_pack.h`); `AddPack` and the ref updates in one commit with git's compare-and-swap, report-status (`repo/push_command.h`) | done on `feature/repo-store` | |
-| 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | Dagda 0.5.1 (heads reads), Dagda 0.6.0 (caught-up, contract 5; built on `feature/caught-up`) |
+| 7 | The store driver: pack pieces written and read through `Objects` (claims under the push's dot), indexes through a bounded cache, the fresh caught-up query at each fetch's start, majority acknowledgement before a push's report | done on `feature/repo-store` (one test skipped on Dagda's majority-offer fix) | |
 | 8 | The daemon: settings, the Dagda node on its data directory, the K shard spaces opened, `ilmarinend init` (K written once to the directory), a node's wait for K on Dagda's notices, the composition root, logging | done on `feature/repo-store` | |
 | 9 | Smart HTTP: `info/refs`, `git-upload-pack`, `git-receive-pack`, the `Git-Protocol` header, gzip bodies, HTTP Basic with personal access tokens checked against the directory, TLS served by `ilmarinend` (no RSA) | done on `feature/repo-store` (e5750ca) | |
 | 10 | The minimal REST API (Tom, 2026-12-01): `/api/v1` endpoints to create users, personal access tokens and repositories, authenticated by an administrator token `ilmarinend init` prints once; the first of the full API, nothing throwaway. With it, the OpenAPI endpoint (Tom, 2026-12-01): `GET /api/v1/openapi.json`, an OpenAPI 3.1 document written by hand in the repository, served as it is, and held to the route table by a test with Dannan's `check_openapi` (no route undocumented, no documented path without a route) | done on `feature/repo-store`, but for the OpenAPI test | Dannan 0.15.0 for `check_openapi` (moved from 0.14.0) |
@@ -347,9 +310,6 @@ that is not.
 
 | Needs | State | For |
 |---|---|---|
-| Dagda 0.5.1 (contract 4: `Heads::lookup`, `Heads::list`) | held for Dannan 0.13.0; built against on `feature/repo-store` (90bd118), pinned only at the tag | 3, 5, 7 |
-| Dagda 0.6.0 (contract 5: `caught_up(space, Freshness::fresh)`, `watch_caught_up`) | built on Dagda's `feature/caught-up` (d9fe219), on 0.5.1 | 7: each fetch starts with a fresh query, so a fetch meets the majority that acknowledged a push (design 4.5) |
-| Dannan 0.13.0 (HTTP server, PROXY v2 at the listener, HTTP client) | HTTP server on Dannan's develop (74ce991); its interface was read and Ilmarinen's eight points taken (`../dannan/TODO/2026-11-29-http-core.md`, "readings") | 9; the pin then moves from 9c650bf to the tag |
 | Dagda's fix to `Registers::list`'s clock under injected time | with its maintainer | unskipping `DirectoryTest.MembersAreListedInPages` |
 | Dannan 0.15.0 | with v20 | `check_openapi`, for item 10's OpenAPI test (moved from 0.14.0; SSH needs no Dannan release: design 6.3) |
 
