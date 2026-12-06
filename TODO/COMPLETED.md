@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-06: the copy census (on `feature/repo-store`)
+
+- `repo/copy_census.{h,cpp}`: `CopyCensus` lists what a repository's
+  record names at one head (each present pack's index and pieces, the
+  multi-pack and reach indexes, each once, bounded by `max_objects`) and
+  asks Dagda's copy count (`Objects::copies`, an injected `CopyCounter`)
+  of each piece, at most `in_flight` at once. The indexes are CONTROL
+  objects Dagda does not count: listed as `uncounted`, never as held.
+- `GET /api/v1/repos/{id}/copies`, administrators only (anonymous 401,
+  others 404, 503 until the shard spaces are open or the census
+  finishes); `copies_json`; openapi.json; wired in `tools/ilmarinend.cpp`.
+- The tests were written after the code, not before. The first gate
+  (537 passed, 3 failed) found that Dagda counts DATA only, which the
+  census now follows.
+- Found: a CONTROL object written by a lone node never reaches nodes that
+  return (Dagda's gap, confirmed by Dagda; the maintainer decides its
+  fix). Check 7 waits on it.
+
+Gate (build-4): release 540 passed of 540, check clean.
+
 ## 2026-12-06: 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0
 
 - ee8734c: pins at Dannan 0.14.0 (data-lane reassembly pauses a reader the
