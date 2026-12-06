@@ -2,6 +2,44 @@
 
 The record, newest first.
 
+## 2026-12-06: the restart 503, fixed and proved
+
+- Cause (site B, opt-new7): readiness turned ready when the shard spaces
+  opened; a fetch was told caught up at a head not yet decoded and the
+  meta read there failed, a 503 HAProxy (TCP mode) passed on; and a stop
+  closed the listener with no not-ready window. Lir approved three cause
+  fixes, test first, no timer but the drain's.
+- (b) 386ef79: a snapshot load whose read at a caught-up head fails takes
+  its peers' heads once and reads there. Its test
+  (`ANodeBackFromAwayLoadsWhatItsPeersPushedMeanwhileAtTheFirstLoad`)
+  passed before the fix as well: the simulation decodes the head before
+  the load asks, so the test guards the behaviour but did not reproduce
+  the race. A finding, not hidden.
+- (a) f9d8a18: `node::CaughtUpGate`: ready only once every shard space and
+  the directory's has caught up with its peers (or no peer holds it) and
+  read converged once; a failed read retries on the next notice. Five
+  tests, the lone node among them. One test first asked that a node cut
+  off again just after ready still read every tree node; that is Dagda's
+  owed copies, not readiness, and the test now reads while connected.
+- (c) aa89779: `node::ServiceDrain` and `https.drain_grace_ms` (default
+  15 s, HAProxy's (fall + 1) x inter, refused unless shorter than
+  node.drain_ms); stepped-clock tests: readiness falls first, the listener
+  closes only after the grace. Wired in 1a5c936.
+- Gates on build-4: release 532 passed (from 523), check clean.
+- Deployed as opt-new8 (ilmarinend 9bb53b67) to all three, and on each
+  the `ilmarinen` backend gained `option redispatch`, `retries 2` and the
+  comment tying the check to the grace (`/etc/haproxy/haproxy.cfg.before-
+  redispatch` kept), each under an armed revert, checked (git, Macha,
+  athenasip) and disarmed. site C's log level is back to info
+  (`/etc/ilmarinen/config.yaml.debug` kept). systemd's stop timeout is
+  90 s, above the 30 s drain.
+- Proof (`build/first-cluster/restart-proof.sh`): site B restarted at
+  06:50:10Z while clones and info/refs looped through each site for 180 s:
+  730 clones and 961 info/refs, all ok, zero 503s, zero refused connects.
+  site B: not ready 06:50:10, listener closed 06:50:25, caught up and
+  ready 06:50:25.
+- The opt-new7 verify: 120 of 120 through every site, site C included.
+
 ## 2026-12-06: the piece cache charged to the ledger
 
 - 6ab6b33: PackStore's cached pieces were Dagda read buffers, each pinning

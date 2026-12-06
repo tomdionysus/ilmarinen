@@ -26,21 +26,14 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 28c068c (pushed). In progress:
-item 2, the restart 503. Written, uncommitted: (a) `node/caught_up_gate.{h,cpp}`
-and its tests; (b) the Loader's one converge in `repo/snapshot.cpp` and its
-test in `repo_serve_test.cpp`; (c) `node/service_drain.h`, the setting
-`https.drain_grace_ms` and their tests; all wired in `tools/ilmarinend.cpp`.
-The first build (build-4, before fix b) passed 528 and failed one:
-`CaughtUpGateTest.ANodeBackFromAwayIsReadyOnlyWithWhatItsPeersCommittedMeanwhile`
-(node_caught_up_gate_test.cpp:79), being read. All three nodes run opt-new7
-(ilmarinend aa34e5fb, the piece-cache fix), deployed 2026-12-06 06:22Z;
-site C at log level debug (`/etc/ilmarinen/config.yaml.before-debug` is
-the original). The verify through all three on opt-new7 passed 120 of 120
-at every site (`build/verify-opt7.out`), against opt-new6's site A 115
-and site C 57 ok then 12 failed. 4b timings on opt-new6: srsRAN_4G
-GitHub 6.1 s, site A 8.4, site B 29.0, site C 138.1; docker 9.6,
-7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere, from 218-436 s.
+**State.** Branch `feature/repo-store` at 1a5c936 (pushed). All three
+nodes run opt-new8 (ilmarinend 9bb53b67: the caught-up gate, the service
+drain), deployed 2026-12-06 06:47-06:49Z, with HAProxy's redispatch;
+site C back at log level info. The restart 503 is fixed and proved (the
+record). The opt-new7 verify passed 120 of 120 at every site. 4b timings
+on opt-new6: srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0, site C
+138.1; docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere,
+from 218-436 s.
 
 **The site A failures' cause, fixed in 6ab6b33 (deployed as opt-new7).**
 PackStore's piece cache kept Dagda `ObjectBuffer`s, each holding the lease
@@ -58,41 +51,21 @@ after. Owner ranges: Dagda +1 to +15, Ilmarinen from +16 (Dagda is asking
 Dannan to record them).
 
 **Next, in order.**
-1. Finish 4b: the opt-new7 verify passed; one report
-   to Lir (three sites plus GitHub, site C's close reasons, site C may
-   fail until Dannan 0.14, the commit-graph's effect, the piece-cache fix
-   and the verify results, and the gap: a single first-parent line with no
-   index still reads one commit per round trip until the lazy build has
-   run). Send Dannan the counter lines over the redials
-   (`build/counters-6.out`). Restore site C's log level.
-2. The restart 503 (Lir approved all three, 2026-12-06). site B's
-   restart under opt-new7 answered a fetch 503: readiness turned ready
-   when the shard spaces opened (tools/ilmarinend.cpp:257), the fetch was
-   told caught up at a head not yet decoded, and the meta read there
-   failed ("no head of this space is decoded here yet"); HAProxy is TCP
-   mode and passes it on. And a stop closes the listener with no
-   not-ready window. Fixes, test first, no timers but the drain's:
-   (a) readiness only once every shard space and the directory's space
-   has been caught up (watch_caught_up) and read converged once; a lone
-   node with no peers holding a space comes ready (its own test);
-   (b) a snapshot load caught up at an undecoded head converges instead
-   of failing; (c) the drain sets not-ready, serves on for a grace
-   setting, default (fall + 1) x inter of HAProxy's check = 15 s,
-   commented in both places, then stops the server (stepped-clock test:
-   readiness falls first, the listener closes only after the grace);
-   HAProxy `option redispatch` and `retries 2` in the `ilmarinen` backend
-   on all three, armed reverts, with opt-new8. Prove it: restart one node
-   under a loop of clones through each site, zero 503s and zero refused
-   connects, in the 4b report.
-3. Send the git HTTPS client list to Lir and Dannan:
+1. Send Lir the 4b report (three sites plus GitHub, the opt-new7 verify,
+   site C may fail until Dannan 0.14, the commit-graph's effect, the
+   piece-cache fix, the restart-503 fixes and proof, and the gap: a single
+   first-parent line with no index still reads one commit per round trip
+   until the lazy build has run). Send Dannan the counter lines over the
+   redials (`build/counters-6.out`).
+2. Send the git HTTPS client list to Lir and Dannan:
    `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
    leancrypto, proved unable to reach a hybrid-only listener; the proposed
    named relaxations).
-4. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
+3. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
    `pieces_in_flight` in that commit.
-5. Dannan 0.15.0 and Dagda v20 together (both below), at the
+4. Dannan 0.15.0 and Dagda v20 together (both below), at the
    restart-together.
-6. IoC conformance with the git/forge separation (After the cluster).
+5. IoC conformance with the git/forge separation (After the cluster).
 
 **Who waits on what.** Lir and Dannan: which git HTTPS clients
 X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
