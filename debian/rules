@@ -25,6 +25,11 @@ override_dh_auto_configure:
 		-DILMARINEN_SYSTEM_DEPENDENCIES=ON \
 		-DILMARINEN_BUILD_TESTING=$(TESTS)
 
+# Into debian/tmp, so debian/ilmarinen.install says what ships: with one
+# binary package dh_auto_install would install straight into the package.
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/tmp
+
 # The test binary rather than ctest.
 override_dh_auto_test:
 ifeq ($(TESTS),ON)
