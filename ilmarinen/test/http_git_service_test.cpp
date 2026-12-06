@@ -212,8 +212,9 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     return record.id;
   }
 
-  // The service on node 0, its shard spaces open unless told.
-  void serve(bool open = true) {
+  // The service on node 0, its shard spaces open unless told, beside any
+  // routes `more` adds.
+  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
     GitServiceOptions options;
     options.agent = "ilmarinen/test";
     options.spool = spool;
@@ -226,6 +227,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     if (open) git->serve_repositories(repositories.at(0));
     dannan::http::Router router;
     git->route(router);
+    if (more) more(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &time;
     server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
@@ -236,16 +238,29 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     server->serve(*listener);
   }
 
+  // A client's connection, kept alive between its requests as git's is.
+  struct Connection {
+    std::shared_ptr<dannan::listen::Carrier> client;
+    std::shared_ptr<boost::beast::flat_buffer> buffer = std::make_shared<boost::beast::flat_buffer>();
+  };
+  Connection connect() { return {std::shared_ptr<dannan::listen::Carrier>(listener->inject(world.io.get_executor()).client)}; }
+
   // One exchange over a connection of its own.
   Answer exchange(bhttp::verb method, const std::string& target, std::vector<std::pair<std::string, std::string>> fields = {}, std::string body = {}) {
-    auto injected = listener->inject(world.io.get_executor());
-    auto client = std::shared_ptr<dannan::listen::Carrier>(std::move(injected.client));
+    auto connection = connect();
+    return exchange_on(connection, method, target, std::move(fields), std::move(body));
+  }
+
+  // The next exchange on `connection`.
+  Answer exchange_on(Connection& connection, bhttp::verb method, const std::string& target, std::vector<std::pair<std::string, std::string>> fields = {},
+                     std::string body = {}) {
+    auto client = connection.client;
     auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
     request->set(bhttp::field::host, "git.example.org");
     for (const auto& [name, value] : fields) request->set(name, value);
     request->body() = std::move(body);
     request->prepare_payload();
-    auto buffer = std::make_shared<boost::beast::flat_buffer>();
+    auto buffer = connection.buffer;
     auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
     parser->body_limit(std::uint64_t{1} << 26);
     auto done = std::make_shared<std::optional<std::string>>();
@@ -345,6 +360,54 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(lines[0], "packfile");
   EXPECT_EQ(lines.back(), "<flush>");
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// git keeps its connection alive through a clone: info/refs, ls-refs and
+// fetch, one after another on it, each answered by its own handler.
+TEST_F(HttpGitServiceTest, AClonesRequestsOnOneConnectionAreEachAnsweredInTurn) {
+  serve();
+  for (int round = 0; round < 10; ++round) {
+    auto connection = connect();
+    const auto advertised = exchange_on(connection, bhttp::verb::get, "/alice/public.git/info/refs?service=git-upload-pack", {v2});
+    ASSERT_EQ(advertised.status, 200u) << "round " << round << ": " << advertised.body;
+    const auto listed = exchange_on(connection, bhttp::verb::post, "/alice/public.git/git-upload-pack",
+                                    {v2, {"Content-Type", "application/x-git-upload-pack-request"}}, ls_refs_request());
+    ASSERT_EQ(listed.status, 200u) << "round " << round << ": " << listed.body;
+    EXPECT_EQ(lines_of(listed.body).size(), 4u);
+    const auto fetched =
+        exchange_on(connection, bhttp::verb::post, "/alice/public.git/git-upload-pack", {v2, {"Content-Type", "application/x-git-upload-pack-request"}},
+                    pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + r.c3.hex() + "\n") + pkt("done\n") + protocol::encode_flush());
+    ASSERT_EQ(fetched.status, 200u) << "round " << round << ": " << fetched.body;
+  }
+}
+
+// What the clone rests on, alone: an exchange answered and then held (a
+// completion that captured it, released later, as a cancelled deadline's
+// handler releases its call) must not answer the next request on its
+// connection when it is released. The 500 a clone met through a node two
+// minutes after its start (ls-refs, after info/refs on the same connection).
+TEST_F(HttpGitServiceTest, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler) {
+  std::shared_ptr<dannan::http::Exchange> held;
+  serve(true, [&](dannan::http::Router& router) {
+    router.add(bhttp::verb::get, "/held", [&](std::shared_ptr<dannan::http::Exchange> exchange) {
+      dannan::http::Response answered;
+      answered.status = dannan::http::Status::ok;
+      exchange->respond(std::move(answered));
+      held = std::move(exchange);
+    });
+    router.add(bhttp::verb::get, "/next", [&](std::shared_ptr<dannan::http::Exchange> exchange) {
+      held.reset();
+      boost::asio::post(world.io, [exchange] {
+        dannan::http::Response accepted;
+        accepted.status = dannan::http::Status::accepted;
+        exchange->respond(std::move(accepted));
+      });
+    });
+  });
+  auto connection = connect();
+  ASSERT_EQ(exchange_on(connection, bhttp::verb::get, "/held").status, 200u);
+  ASSERT_TRUE(held);
+  EXPECT_EQ(exchange_on(connection, bhttp::verb::get, "/next").status, 202u);
 }
 
 TEST_F(HttpGitServiceTest, V0AdvertisesTheRefsAndAnswersOneStatelessRound) {

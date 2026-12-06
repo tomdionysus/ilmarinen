@@ -35,10 +35,20 @@ Staged as opt-new11 (ilmarinend 7f59b523, libdannan 2e971a42, libdagda
 f72d75ba), deployed on all three (site B, site C 15:35Z, site A
 15:38Z), each behind an armed revert with the proof loop running, reverts
 disarmed. One clone through site A at 15:40:27Z got HTTP 500 on the POST
-ls-refs: Dannan's server answers 500 "the request was not answered" when an
-Exchange is dropped (`dannan/http/server.cpp:536-543` at 0.14.0), so some
-step of the upload-pack chain dropped its completion. ilmarinend logged
-nothing and did not restart.
+ls-refs. Cause found (Dannan's, not a dropped Ilmarinen path): Dannan's
+`~Exchange` posts `connection->unanswered()`, which reads the connection's
+current state and not which exchange is dropping
+(`dannan/http/server.cpp:536-543,619-621` at 0.14.0 and develop). git keeps
+one connection through a clone; the GET info/refs's Call was still held
+after its answer (a Dagda Deadline's cancelled wait owns the completion
+until its handler runs on its strand), the POST had begun on the same
+connection, and the release answered it 500. Reproduced: `http_git_service_test.cpp`,
+`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`
+fails on Dannan 0.14.0 (500, not 202); its git-shaped sibling
+`AClonesRequestsOnOneConnectionAreEachAnsweredInTurn` passes in the
+simulation. Sent to Dannan (a per-exchange serial, and the WARN on an
+unanswered exchange) and to Lir (cause and test, 16:15Z), with the question
+of staging before Dannan's patch.
 The copy census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed;
 it goes out with the repin to Dagda's CONTROL owed copies. Stage only with
 `build/first-cluster/stage.sh`; deploy with
@@ -49,16 +59,10 @@ node: `build/first-cluster/gp.sh <ip> <git args>` (WebPKI, token).
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. The 500 (Lir: find the path that drops the exchange, a reproducing test
-   before the fix, a WARN on any unanswered exchange; report the cause and
-   the test to Lir before staging the packages). Read so far, all passing
-   their completions through: `http/git_service.cpp` (Call), `body.cpp`,
-   `auth/authenticate.cpp`, `directory/directory.cpp`, `repo/snapshot.cpp`
-   (Loader), `repo/repositories.cpp`, `repo/pack_store.cpp` (Completion),
-   Dagda 0.7.0's `heads/caught_up.cpp`. Left: `access::resolve`,
-   `repo::serve`, CaughtUpGate, ServiceDrain, Dagda's register get and head
-   read. Then the release packages (Dannan 0.14 and Dagda 0.7.x are in the
-   apt repository), and their location and architectures to Lir at once.
+1. The 500: wait for Dannan's 0.14.x patch and Lir's answer on staging
+   (recommended: wait for the patch). Then repin, the suite green with the
+   reproduction, the release packages, and their location and
+   architectures to Lir at once. No workaround here.
    Step 5 (the name and the certificate) is unblocked: Manannan has
    git.tomcully.com live, certbot dns-rfc2136 with the per-node TSIG keys in
    `<the TSIG key file>`.
@@ -70,7 +74,9 @@ pin):
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
-   the coordinator may move it behind the crypto release). No workaround
+   the coordinator may move it behind the crypto release). On Dagda's
+   develop at 987035d (2026-12-06; suite 1303 ran, 0 failed), so branch
+   builds from develop serve check 7 now. No workaround
    here. At that repin the census counts the indexes too, through
    contract 8's `Context::Control::copies(id, deadline[, executor, done])`
    (a `DistributedStore::CopyCount`, `wanted` every node known; Dagda's
@@ -93,10 +99,10 @@ pin):
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
 
-**Who waits on what.** Lir: the git-client list for the relaxations; the
-debs' location and architectures when any exist. Dagda: 0.8.0 (CONTROL owed
-copies and the read-lease fix; it tells Ilmarinen when on develop and when
-tagged); 0.7.1 is tagged and needs no redeploy. Manannan: the zone's move
+**Who waits on what.** Dannan: the keep-alive 500 patch. Lir: the staging
+question (the 500); the git-client list for the relaxations; the
+debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
+copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
 nothing. Tom:
 "Waiting on Tom".
