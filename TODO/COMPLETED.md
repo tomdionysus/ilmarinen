@@ -2,6 +2,24 @@
 
 The record, newest first.
 
+## 2026-12-06: Boost only through Dannan, redeployed as opt-new11
+
+- 18eaf2e: Ilmarinen takes Boost only through `dannan::dannan`, and
+  `tools/ci.sh pinned-boost` refuses a build that reads `/usr/include/boost`.
+  This is the cause fix for the differing library builds: Boost was found
+  twice (Lir approved it as a cause fix).
+- Gate, from an empty tree on build-4: release 540 passed, check clean.
+  `pinned-boost` found 0 system Boost paths; the 1.92 paths were ilmarinend 7,
+  libdannan 55 and libdagda 5. A second configure rebuilt nothing, and the
+  bytes were unchanged.
+- opt-new11 is ilmarinend 7f59b523, libdannan 2e971a42 and libdagda f72d75ba.
+  It went out one node at a time, each behind an armed revert with
+  `restart-proof.sh` running: site B, then site C (15:35Z), then site A
+  (15:38Z). All reverts were disarmed, and all three nodes run identical bytes.
+- The proof loops: site B all ok, site C all ok, site A 1 failure in 333
+  clones. At 15:40:27Z the POST ls-refs got HTTP 500, which is Dannan's answer
+  to an Exchange dropped unanswered. It is open as Next 1 in ACTIVE.md.
+
 ## 2026-12-06: operational checks 8 and 9, the split, on the cluster
 
 - 08:40:20Z: on site A (site A) an nft table dropped ilmarinend's cluster
