@@ -71,8 +71,9 @@ Gate (build-4): release 540 passed of 540, check clean.
   assertions, SIGSEGV) about 07:38Z and was reverted by hand within two
   minutes. Fixed in procedure: `build/first-cluster/stage.sh` copies the
   binary and the libraries `ldd` names from one build tree and compares
-  hashes. Open: why that incremental run rebuilt both libraries from
-  step 1 with different bytes.
+  hashes. Cause found later the same day: Boost found twice (`ACTIVE.md`,
+  Next 2): a fresh tree compiles against Debian's 1.83, a reconfigured one
+  against the stack's 1.92.
 
 ## 2026-12-06: the restart 503, fixed and proved
 
