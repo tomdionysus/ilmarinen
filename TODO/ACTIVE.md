@@ -55,7 +55,12 @@ for srsRAN_4G and docker were running (read its journal, logger
    restart-together.
 6. IoC conformance with the git/forge separation (After the cluster).
 
-**Who waits on what.** Lir: the 4b report; the debs' location and
+**Who waits on what.** Lir and Dannan: which git HTTPS clients
+X25519MLKEM768-only would cut off (macOS, older curl and OpenSSL, Windows
+Schannel, Actions runners), whether to propose a named exception, and the
+external cases (the ECDSA WebPKI certificate, certbot's ACME connection;
+the maintainer, 2026-12-06: hybrid-only, no classical fallback, except
+toward a named external system). Lir: the 4b report; the debs' location and
 architectures when any exist. Dannan: the counter lines. Dagda and Lir: the
 v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Dagda
 (owed copies, 0.6.0), Manannan 0.5.0 and inbound 53 (the name and
@@ -94,8 +99,10 @@ v20 start, after the cut, before serving; prepare only checks that every
 stored id resolves. `Objects::migrated_id` answers until Ilmarinen calls
 `Objects::migration_done()` (it registers as a consumer); a migrated
 object's bytes are kept under its v20 id; claims and retention migrate
-through the same map. `Dot.author` is Dannan's NodeId: asked Dannan
-whether it stays 32 bytes. No code until it is in Dagda's plan.
+through the same map. `Dot.author` is `dannan::identity::NodeId` itself
+(`repo/records.h:66,93`), 16 random bytes, and Dannan 0.15.0 keeps it
+(Dannan, 2026-12-06): no map and no record version for it. No code until
+it is in Dagda's plan.
 
 **IoC audit (2026-12-04, sent to Lir).** Under "IoC conformance" below.
 Fixes after the mission, except breaches in code a mission step rewrites.
