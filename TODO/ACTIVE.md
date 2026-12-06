@@ -26,27 +26,42 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 37e3e8f (pushed). All three
+**State.** Branch `feature/repo-store` at 7d5dec4 (pushed). All three
 nodes run opt-new6 (ilmarinend 18c3e77b: the commit-graph walk and the
 counters line), deployed 2026-12-06 04:49Z; site C at log level debug
 (`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
-the 4b rerun). The 4b rerun (from the Mac, `build/4b-rerun.out`):
-timed clones all succeed (srsRAN_4G GitHub 6.1 s, site A 8.4,
-site B 29.0, site C 138.1; docker 9.6, 7.3, 34.3, 185.0; first pack
-byte 1.3-2.0 s everywhere, from 218-436 s). Verify through site A: 115
-of 120, five cut mid-pack (curl 56, unexpected EOF: stockmvc, cdnjs,
-geoclient, messageformat.js, handlebars_assets), while site A logged
-Dagda history pushes to both peers unanswered for 2500 ms: being read.
-site B and site C verifies running.
+the 4b rerun). The 4b rerun (from the Mac, background task, results in
+`build/first-cluster/gh-copy/verify-<ip>.tsv`): timed clones all succeed
+(srsRAN_4G GitHub 6.1 s, site A 8.4, site B 29.0, site C 138.1;
+docker 9.6, 7.3, 34.3, 185.0; first pack byte 1.3-2.0 s everywhere, from
+218-436 s). Verify through site A 115 of 120 (five cut mid-pack, curl
+56: stockmvc, cdnjs, geoclient, messageformat.js, handlebars_assets);
+site B 120 of 120; site C running.
+
+**Found (2026-12-06), the site A failures' cause.** PackStore's piece
+cache keeps Dagda `ObjectBuffer`s, and each holds the lease Dagda's
+`read_memory` took for a whole extent (16 MiB) whatever the piece's size,
+while the cache counts only the real size against its 64 MiB. About 43
+small pieces held site A's ledger at 726 of 768 MiB (reclaimable 0), so
+its foreground reads waited and cancelled, its peers' calls to it failed
+and redialled (dials 2 to 600+), history pushes timed out, and clones were
+cut. The fix (test first): PackStore is given the node's ledger by the
+root; a cached piece is Ilmarinen's own copy of the bytes, charged to an
+Ilmarinen owner as speculative and reclaimable, its shed erasing it from
+the cache; Dagda's buffer is let go at once; a piece the ledger refuses is
+served uncached. Dagda told separately: a read's lease is never sized
+down once the object's size is known. Also: site A's kernel reports
+undervoltage repeatedly (hardware; tell Tom).
 
 **Next, in order.**
-1. Finish the 4b rerun (`gh-verify.sh`) on all three and time srsRAN_4G and docker
-   from each site and GitHub; one report to Lir (three sites plus GitHub,
+1. Finish 4b: the piece-cache fix (gate release and check, deploy
+   opt-new7 with armed reverts once site C's verify ends), then the
+   site A verify again. One report to Lir (three sites plus GitHub,
    site C's close reasons, site C may fail until Dannan 0.14, the
-   commit-graph's effect, and the gap: a single first-parent line with no
-   index still reads one commit per round trip until the lazy build has
-   run). Send Dannan the site C and site A counter lines over a few
-   redials. Restore site C's log level.
+   commit-graph's effect, the piece-cache finding, and the gap: a single
+   first-parent line with no index still reads one commit per round trip
+   until the lazy build has run). Send Dannan the counter lines over the
+   redials (`build/counters-6.out`). Restore site C's log level.
 2. Send the git HTTPS client list to Lir and Dannan:
    `TODO/2026-12-06-git-clients.md` (Debian 13's git, GnuTLS without
    leancrypto, proved unable to reach a hybrid-only listener; the proposed
@@ -137,9 +152,7 @@ build for a fetch that finds it behind). Deployed as opt-new4. Left:
    Left: a single first-parent line with no index still reads one commit
    per round trip until the lazy build has run. The reach index's order
    question waits on Tom (below).
-5. Measure (opt-new6, under way): time to first
-   byte and total, srsRAN_4G and docker, from each site and GitHub, with
-   the commit-graph's effect. Before (the keepalive build), seconds to
+5. Measured (opt-new6; figures in "State" above). Before (the keepalive build), seconds to
    first byte / total (`build/first-cluster/gh-copy/measure-before.tsv`):
    srsRAN_4G GitHub 1.6/6.0, site A 436/443, site B 271/293, site C
    failed at 120; docker GitHub 0.9/9.5, site A 358/363, site B
