@@ -26,168 +26,106 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at b0a9f24. All three nodes run
-opt-new4 (ilmarinend ccb7b286: e1968aa lazy index build plus 83614ca
-progress from `Walk::found()`; release 510 passed, check passed), deployed
-2026-12-06 04:08Z, Lir told. site C runs at log level debug
-(`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
-the 4b rerun). Clones of 1945 after deploy: site A 1.6 s, site B 0.7 s,
-site C 0.6 s. Warm-up through site A: ramdisk 0.4 s; srsRAN_4G and
-docker cut at 120.6 s (a `-q` clone sends `no-progress`, so only a faster
-walk, the index and then the commit-graph, keeps it alive); their index
-builds were running.
-
-**4b on 83aa61db, finished:** site A 118 ok, 2 failed (srsRAN_4G,
-docker: the 120 s cut the progress fix addresses), 378 s; site B the
-same, 636 s; site C 57 ok, 63 failed, 44426 s
-(`build/first-cluster/gh-copy/verify-*.tsv`). site C's control lane to
-site A redialled about 22 times a minute during its run; the close
-reason is logged only at debug (logger `net`), so it is not yet shown to
-be Dannan 0.13's fixed bug.
-
-**P0 (the maintainer through Lir, 2026-12-06; outranks the mission):** all
-cryptography on post-quantum algorithms, behind ports, each algorithm an
-adapter selected in the composition root; RSA and ECC code kept as
-adapters, RSA never selected. Inventory sent to Lir 2026-12-06:
-Ilmarinen has no primitives of its own; it uses Dannan's identity (token
-SHA-256 at `auth/token.cpp:45`, CSPRNG at :55, constant-time compare at :68;
-SSH key fingerprints SHA-256 at `directory/records.cpp:339,362`) and
-Dannan's TLS listener (`tools/ilmarinend.cpp:172,197-205`). Dannan's port
-design is `../dannan` branch feature/crypto-ports,
-`TODO/2026-12-06-crypto-ports.md` (0.15.0: ports in `dannan/crypto/`, one
-ports struct from the root with no defaults, `identity::` crypto deprecated
-in 0.15.x and removed in 0.16.0, handshake v3 only, so the cluster restarts
-onto it together). Dannan agreed the plan below (2026-12-06). Plan: token hashing
-to SHA-384 through the hash port with a record version bump; the HTTPS
-listener's group X25519MLKEM768 selected in the root; SSH (design 6.3)
-with `mlkem768x25519-sha256` and an Ed25519 host key. External classical
-cases: the WebPKI ECDSA certificate, OpenSSH host and user keys. Git and
-LFS hashes are content addressing and stay.
+**State.** Branch `feature/repo-store` at 978783b (pushed). All three
+nodes run opt-new4 (ilmarinend ccb7b286: the lazy index build and progress
+from `Walk::found()`), deployed 2026-12-06 04:08Z. site C runs at log
+level debug (`/etc/ilmarinen/config.yaml.before-debug` is the original;
+restore after the 4b rerun). opt-new5 (978783b, the counters line; release
+516 passed, check passed) is staged in `build/first-cluster/opt-new5`,
+libraries identical to opt-new4, not yet deployed. site A's index builds
+for srsRAN_4G and docker were running (read its journal, logger
+`ilmarinen.maint`).
 
 **Next, in order.**
-1. Once the srsRAN_4G and docker index builds are logged: rerun 4b and
-   time srsRAN_4G and docker from each site and GitHub; send Lir one
-   report for all three sites (site C may fail until Dannan 0.14: say
-   so).
-2. Dannan's ask (2026-12-06): site C at debug shows control-lane redials
-   with no close line, which on 0.13 means a silent close (reconciliation
-   retiring, a client stop, or an identity reset). Log once a minute, on
-   every node, `budget().stats()` (used, peak, capacity, shed) and
-   `Node::client_stats()` (dials, connections_created, retired,
-   dial_failures), gate, deploy, and send Dannan the counts: `retired`
-   rising with `connections_created` is reconciliation churn (a Dannan
-   bug); flat means a reset or stop. Ilmarinen's `/health` lists no
-   Dannan readiness checks: wire `node.readiness().checks()` into it.
-3. The commit-graph with batched walk commit reads (Lir's order, below),
-   fixing in the same step the IoC breaches in `repo/snapshot.cpp` and
-   `repo/pack_store.cpp` (clock and timer reads).
+1. Deploy opt-new5 to all three (armed reverts, a board note), site C
+   kept at debug.
+2. Once srsRAN_4G and docker are indexed: rerun 4b (`gh-verify.sh`) on all
+   three and time both from each site and GitHub; one report to Lir (three
+   sites plus GitHub, site C's close reasons; site C may fail until
+   Dannan 0.14: say so). Send Dannan the site C and site A counter
+   lines over a few redials (`retired` rising with `connections_created`
+   is reconciliation churn; flat means a reset or stop). Then restore
+   site C's log level.
+3. The commit-graph with batched walk commit reads (Lir's order; "In
+   progress", step 4), fixing in the same step the IoC breaches in
+   `repo/snapshot.cpp` and `repo/pack_store.cpp`.
 4. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
    `pieces_in_flight` in that commit.
-5. IoC conformance with the git/forge separation (After the cluster).
+5. Dannan 0.15.0 and Dagda v20 together (both below), at the
+   restart-together.
+6. IoC conformance with the git/forge separation (After the cluster).
 
-**IoC audit (2026-12-04, for Lir's table, sent).** Listed under "IoC
-conformance" below. Order: fixes after the mission, except breaches in
-code a mission step is rewriting, fixed in that step.
+**Who waits on what.** Lir: the 4b report; the debs' location and
+architectures when any exist. Dannan: the counter lines. Dagda and Lir: the
+v20 sequencing (below). Tom: "Waiting on Tom". Ilmarinen waits on Dagda
+(owed copies, 0.6.0), Manannan 0.5.0 and inbound 53 (the name and
+certificate).
+
+**P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
+outranks the mission).** All cryptography behind ports, each algorithm an
+adapter chosen in the composition root; RSA and ECC kept as adapters, RSA
+never selected. Ilmarinen has no primitives of its own; it uses Dannan's
+identity (token SHA-256 at `auth/token.cpp:45`, CSPRNG at :55,
+constant-time compare at :68; SSH fingerprints SHA-256 at
+`directory/records.cpp:339,362`) and Dannan's TLS listener
+(`tools/ilmarinend.cpp:172,197-205`). Dannan's design: `../dannan`
+feature/crypto-ports, `TODO/2026-12-06-crypto-ports.md` (0.15.0, one ports
+struct from the root, handshake v3 only, `identity::` crypto removed in
+0.16.0). Agreed with Dannan: tokens Entropy plus SHA-384 with a record
+version bump; SSH fingerprints stay SHA-256 (OpenSSH's format); the HTTPS
+listener's groups from the Suite (X25519MLKEM768); SSH later with
+`mlkem768x25519-sha256` and an Ed25519 host key. Git and LFS hashes are
+content addressing and stay. No code before Dannan's port design lands.
+
+**Dagda storage layout v20 (the maintainer, 2026-12-06).** Dagda's ids go
+to SHA-384 (32 to 48 bytes), migrated in place, cut at Dannan 0.15.0's
+restart-together (`../dagda` TODO/2026-12-06-layout-v20.md). Ilmarinen
+stores Dagda object ids only: pieces in `PackBytes.pieces`
+(`git/pack_index.h:81-86`, packs and LFS), PackId in `<repo>/pack/<id>`, the
+midx slot, the multi-pack index's pack names and `<repo>/reach`
+(`repo/records.h:68,142,149,155`), and the reach index's midx
+(`repo/reach_index.h:89`); no space or head ids. Proposed: map pieces
+through `Objects::migrated_id`, write each pack index anew (its content
+changes, so its id does), rewrite pack keys and midx in one commit per
+repository, drop reach indexes for maintenance to rebuild; formats to
+version 2 with 48-byte ids. Lir found the sequencing hole: CONTROL objects
+written in prepare get v19 ids that the cut re-hashes. To settle with
+Dagda, Lir copied: rewrite at the cut from the final map, a consumer hook
+during the cut, or v20 ids for objects written in prepare. Lir asked Dagda
+whether `Dot.author` stays 32 bytes. No code until it is in Dagda's plan.
+
+**IoC audit (2026-12-04, sent to Lir).** Under "IoC conformance" below.
+Fixes after the mission, except breaches in code a mission step rewrites.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
-keepalive and fix the real problem. We're not writing a toy." In order:
+keepalive and fix the real problem. We're not writing a toy." Done and in
+`COMPLETED.md`: the keepalive and node piece cap removed, the pack
+streamed in stored order; `ReaderLimits::pieces_in_flight` (2), **a
+temporary** held only for Dannan 0.13's reassembly bug and removed in the
+4d repin commit; band-2 progress, counted while the walk runs; the
+reachability index (format, builder, `<repo>/reach`, Maintenance under
+the `repo/<id>/maint` lease, the snapshot's load, `ReachSelect`, the lazy
+build for a fetch that finds it behind). Deployed as opt-new4. Left:
 
-1. Done (d37858d, d4712a9, 1e60845, 8319ce1, 3e28d56): the keepalive and the
-   node cap on pieces loading (with its 120 s per-piece bound) removed; the
-   fetch's pack streamed in stored order (design 4.5, "Streamed in stored
-   order"), its memory bounded by its spans. Four tests went with the
-   removed mechanisms (listed in COMPLETED.md).
-2. Done (dcaa811): ObjectReader bounds the distinct pieces its outstanding
-   ranges touch (`ReaderLimits::pieces_in_flight`, 2). **A temporary**
-   (Lir, 2026-12-03): the same kind of thing as the cap the maintainer
-   ordered stripped, held only for Dannan 0.13's reassembly bug (a data-lane
-   frame the ledger cannot hold ends the session), which Dannan 0.14.0
-   fixes. Removed in the Dannan 0.14 repin commit (4d), not later; that
-   commit is recorded here when it lands.
-3. Done (d8baa61): git's progress on band 2 unless `no-progress`
-   (repo/progress.h). Gate on build-1: release 463 passed, check
-   passed.
-4. The reachability index (design 4.5). Done (98fe7c0, 623f41d): the
-   bitmap and its one coding, the "ILRX" v1 format with its fuzz target,
-   ReachView, and ReachBuilder; gate on build-1: release 480
-   passed, check passed. Done (gate on build-1: release
-   485 passed, check passed): the `<repo>/reach` key (`ReachValue`, `ReachSlot`,
-   entry kind 6); the `SetReachIndex` shard operation claiming the index
-   CONTROL beside `SetMultiPackIndex`, so one commit names both;
-   `Repositories::reach_index`; and `ReachCommand` (repo/reach_command.h),
-   the builder fed through an ObjectReader so `serve(stored_ranges)` runs
-   it, with its test against the builder fed directly.
-   Done (gate on build-4: release 491 passed, check passed): the
-   build under the lease `repo/<id>/maint` (repo/maintenance.h, six tests).
-   `Maintenance::maintain` takes the lease (scope `ilmarinen`), loads
-   fresh, skips when a MIDX names every present pack beside a reach index,
-   else writes the MIDX, runs ReachCommand, writes the reach index, checks
-   standing and commits both atomically; loads again after its commit, and
-   again after release, taking the lease again for a pack that landed
-   meanwhile; builds and takings each at most `rounds` (4). A claim `lost`
-   to a record this node had not heard is read by what stands: another's
-   claim is held elsewhere, a release is asked for again. `after_push`
-   queues per node, one run at a time on a strand of the blocking pool, at
-   most `waiting` (1024) repositories; GitService calls it when a push's
-   commit is done, and ilmarinend makes it (`ilmarinen.maint`). Design 4.5
-   amended for the holder's re-checks.
-   Done (gate on build-4: release 494 passed, check passed): the
-   snapshot loads the reach index at its head (`Snapshot::reach`,
-   `reach_why`): `PackStore::reach` reads, parses and binds it to the
-   multi-pack index it names, cached within `reach_cache_bytes`; candidates
-   in the cluster's order, at most `reach_candidates` (4), each read within
-   `reach_load` (10 s); used only when every pack its multi-pack index
-   names is present. Three tests in repo_maintenance_test.
-   Done (gate on build-4: release 506 passed, check passed): both
-   fetch commands answer from the index when it can (repo/reach_select.h,
-   `ReachSelect`). Design 4.5 amended: a have without a bitmap also has
-   the gap commits' trees read, as git does.
-   Deployed 2026-12-03 to all three nodes (ilmarinend 83aa61db, on Dannan
-   0.13 and Dagda as installed; Lir: deploy without waiting for 0.7.0).
-   Done (gate on build-4: release 509 passed, check passed): the
-   lazy build (Lir agreed): a fetch that finds
-   `Snapshot::indexes_behind` asks Maintenance (`after_fetch`) for the
-   build, so repositories stored before maintenance existed, and a build a
-   lost node never finished, are indexed by their next fetch. A build that
-   ended short is not repeated for a fetch until a push asks (bounded by
-   `waiting`). Three tests in repo_maintenance_test. Next: deploy it, run
-   4b and the timings, and tell Lir at each.
-   Next: a shallow fetch or another filter walks, with the commit-graph
-   answering its commits. Lir (2026-12-03): the walk's commit phase reads
-   one generation per round trip (`walk_commits`), a bug to fix in the
-   same work: if the commit-graph removes those round trips for every walk
-   that still happens (haves the index does not cover, shallow or
-   filtered, a repository whose index is still building), say so; any
-   walk that still reads a generation per round trip has its reads
-   batched. A repository with no commit-graph built yet is such a walk.
-   Open, to settle before the incremental build: design 4.5 says an object
-   held twice is taken at its oldest place and adding a pack only appends
-   positions; the builder follows the multi-pack index, which takes the
-   newest copy, and orders afresh at each build. Either the design moves to
-   "a build orders afresh" (simple, every bitmap rebuilt) or the builder
-   keeps the previous order and appends (git's own MIDX bitmaps do not). "A walk that
-   still comes near the idle limit is a bug to fix, not to cover."
-5. Gate, deploy (armed reverts, a board note), then measure after: time to
-   first byte and total, srsRAN_4G and docker, from each site and GitHub,
-   with the commit-graph's effect. Before (the keepalive build), seconds
-   to first pack byte / total, `build/first-cluster/gh-copy/
-   measure-before.tsv`: srsRAN_4G GitHub 1.6/6.0, site A 436/443,
-   site B 271/293, site C failed at 120; docker GitHub 0.9/9.5,
-   site A 358/363, site B 218/240, site C failed at 240. Nearly all
-   of it is the walk before the first byte. Report to Lir; large
-   fetches on site C may fail until Dannan 0.14 (its reassembly fix): say
-   so, do not work around it. Then rerun the clone-from-every-site check and
-   report when a large clone streams at once from every site.
-   Dagda (2026-12-03): a majority commit could be refused for up to
-   `dead_after` (30 s) after a brief cut the roster never saw, the healed
-   peer set aside; found by Ilmarinen's
-   SimStore.AMajorityCommitLandsWithAnyOneNodeCutOffInTurn failing 1 in 10
-   on Dagda's hosted CI. Fixed on Dagda's feature/stalled-heal, shipping in
-   Dagda 0.7.0, which is the one that moves to Dannan 0.14.0: the repin
-   goes to 0.7.0 with Dannan 0.14. Shard spaces are not majority spaces
-   (repo/shard.cpp, `spec.majority = false`); directory writes may be.
-   node/init.h's opening no longer says a shard commit is majority-acknowledged
-   (b2d30b7).
+4. The commit-graph. A shallow fetch or another filter walks, with the
+   commit-graph answering its commits. Lir (2026-12-03): the walk's commit
+   phase reads one generation per round trip (`walk_commits`), a bug to
+   fix in the same work: say which walks the commit-graph frees of round
+   trips (haves the index does not cover, shallow or filtered, an index
+   still building); any walk that still reads a generation per round trip
+   has its reads batched, a repository with no commit-graph yet included.
+   "A walk that still comes near the idle limit is a bug to fix, not to
+   cover." The reach index's order question waits on Tom (below).
+5. Gate, deploy (armed reverts, a board note), then measure: time to first
+   byte and total, srsRAN_4G and docker, from each site and GitHub, with
+   the commit-graph's effect. Before (the keepalive build), seconds to
+   first byte / total (`build/first-cluster/gh-copy/measure-before.tsv`):
+   srsRAN_4G GitHub 1.6/6.0, site A 436/443, site B 271/293, site C
+   failed at 120; docker GitHub 0.9/9.5, site A 358/363, site B
+   218/240, site C failed at 240. Report to Lir; large fetches on
+   site C may fail until Dannan 0.14: say so, do not work around it.
+   Shard spaces are not majority spaces (`spec.majority = false`);
+   Dagda's stalled-heal fix ships in 0.7.0, which the 4d repin takes.
 6. Tell Lir the debs' location and architectures as soon as any exist;
    building a release package waits on Tom.
 
@@ -517,6 +455,17 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **Post-quantum cryptography behind ports** (the maintainer through Lir,
+  2026-12-06; outranks the mission): pure ML-DSA-65 node identity, hybrid
+  X25519+ML-KEM-768, an ML-DSA-65 CA, handshake v3 only with the cluster
+  restarting together, an Ed25519 SSH host key; RSA and ECC kept as
+  adapters, RSA never selected. Reason: classical public-key crypto is
+  treated as breakable.
+- **Dagda layout v20 migrates in place** (the maintainer, 2026-12-06): no
+  fresh cluster; Ilmarinen rewrites its stored Dagda ids through Dagda's
+  migration map. Reason: the cluster's data is kept.
+- **Compaction** (the maintainer through Lir, 2026-12-06): sessions work
+  long and alone; at the hook this file is rationalised and work goes on.
 - **The admin interface's scope** (Tom, 2026-12-03): public and private
   repositories, pull requests and issues, approximating GitHub's
   interface. It keeps its place in the order of work (after the working
