@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-03. `COMPLETED.md` is the record. The design, with
+Last updated: 2026-12-06. `COMPLETED.md` is the record. The design, with
 every design decision and its reason, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -23,36 +23,40 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-Updated 2026-12-03. Auto-compaction at 200k is now the rule for every
-session (the maintainer, through Lir): at the hook, rationalise this file
-and carry on.
+Updated 2026-12-06. At the compaction hook, rationalise this file and carry
+on.
 
-**State.** Branch `feature/repo-store`; `develop` at its plan commit. Dagda
-pinned at fc97bdc; Dagda 0.6.0 is tagged (main 93e947c), and Ilmarinen moves
-to Dannan 0.14 together with Dagda's repin (Lir: they must link one minor).
-Gate on build-4 with the lazy index build: release 509 passed,
-check passed. The nodes run 83aa61db (ReachSelect, no lazy build); e1968aa
-(the lazy build) is gated and not yet deployed.
+**State.** Branch `feature/repo-store` at e676a4e. The nodes run 83aa61db.
+Gated and staged, not deployed: e1968aa (lazy index build) plus 83614ca
+(progress from `Walk::found()`), release 510 passed, check passed, staged
+as `build/first-cluster/opt-new4`.
 
-**Now (2026-12-03).** 4b against 83aa61db: site A 118 of 120 passed;
-srsRAN_4G and docker cut at exactly 120 s (HAProxy `site_a_tls`, 5 and
-18 KB sent), which is `https.idle_ms` (120000), the no-progress deadline:
-the walk's band-2 progress did not reach the client in time. Being
-diagnosed (`build/first-cluster/probe-progress.sh` stamps each progress
-line). site B and site C runs follow in the same background job.
-Cause found: the walk filled `listed` only at its end, so progress showed
-0 until then. Fix: `Walk::found()`, the running count, fed to progress
-by both fetch commands (Lir accepted); gating on build-4. Then deploy
-e1968aa plus this fix, fetch the large repositories to build their
-indexes, rerun 4b and the timings, and report 4b for all three sites
-together with the timings (Lir).
-site C, from 22:55:59Z during its 4b run: the control lane to site A
-redialled about 22 times a minute (867 in 40 minutes, matched inbound on
-site A, none on site B), and three clones were cut (ramdisk,
-srsepc_hss_ue_store, fmc). The close reason is not logged at info, so
-this is NOT yet shown to be Dannan 0.13's fixed bug. Dannan asked for the
-close reason, the lane, the ledger figures and pieces_in_flight (2); I
-asked which level carries them, to run site C at it for the next 4b.
+**4b on 83aa61db, finished:** site A 118 ok, 2 failed (srsRAN_4G,
+docker: the 120 s cut the progress fix addresses), 378 s; site B the
+same, 636 s; site C 57 ok, 63 failed, 44426 s
+(`build/first-cluster/gh-copy/verify-*.tsv`). site C's control lane to
+site A redialled about 22 times a minute during its run; the close
+reason is logged only at debug (logger `net`), so it is not yet shown to
+be Dannan 0.13's fixed bug.
+
+**Next, in order.**
+1. Deploy opt-new4 to all three (armed reverts, a board note), site C
+   with `net` at debug; tell Lir when it is on all three.
+2. Fetch srsRAN_4G, docker and ramdisk to build their indexes; rerun 4b
+   and time srsRAN_4G and docker from each site and GitHub; send Lir one
+   report for all three sites (site C may fail until Dannan 0.14: say
+   so). Send Dannan site C's close lines and ledger figures
+   (`budget().stats()`; logging them needs code).
+3. The commit-graph with batched walk commit reads (Lir's order, below),
+   fixing in the same step the IoC breaches in `repo/snapshot.cpp` and
+   `repo/pack_store.cpp` (clock and timer reads).
+4. 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0, removing
+   `pieces_in_flight` in that commit.
+5. IoC conformance with the git/forge separation (After the cluster).
+
+**IoC audit (2026-12-04, for Lir's table, sent).** Listed under "IoC
+conformance" below. Order: fixes after the mission, except breaches in
+code a mission step is rewriting, fixed in that step.
 
 **In progress: the large fetch (Lir for Tom, 2026-12-03).** "Remove the
 keepalive and fix the real problem. We're not writing a toy." In order:
@@ -389,24 +393,32 @@ that is not.
   `AuthorizedKeysCommand` asking the local `ilmarinend` for the key's user,
   a forced command carrying git's session to it (design 6.3). Waits on no
   Dannan release. Ask Tom then about one name meeting three host keys.
-- **IoC conformance** (Tom, 2026-12-03: IoC is a hard requirement, the
-  rules now in his user-level CLAUDE.md: constructor injection, one
-  composition root, no globals, singletons or service locator, no
-  factories, no interface without a second implementation or a fake for
-  hardware, files or sockets). Found 2026-12-03, not yet fixed:
-  (1) static `make()` factories on `api::ApiService`
-  (`api/service.h:74`), `http::GitService` (`http/git_service.h`),
-  `repo::PackStore` (`repo/pack_store.h`) and `repo::Maintenance`
-  (`repo/maintenance.h`); `Directory::open` and `Repositories::open` to be
-  judged by the same rule; (2) `system_wall_clock()` as a default
-  argument in `http/git_service.h:157` and `api/service.h:75`: the process
-  clock reached outside the composition root; (3) no IoC check test, as
-  Lugh's `node_ioc_check_test.cpp`; (4) `directory::Directory` and
-  `repo::Repositories` reach Dagda (network and files) as concrete classes,
-  with no port and no fake: by T.O.M.S's rule (`toms/TODO/ioc-migration.md`)
-  each is a port with a real adapter and a fake. The domain (walk, pack
-  parsing, protocol) is not abstracted. This step comes first, with the
-  separation below, whose ports are these.
+- **IoC conformance** (Tom, 2026-12-03: a hard requirement, the rule in
+  his user-level CLAUDE.md, "ABSOLUTE RULE: inversion of control, by plain
+  code"). Audited 2026-12-04, sent to Lir; nothing fixed yet. The io
+  context belongs to Dannan's Program, passed by reference; no getenv,
+  threads, singletons or static mutable state outside the root.
+  (1) Static factories: `ApiService::make` (`api/service.h:74`),
+  `GitService::make` (`http/git_service.h:155`), `PackStore::make`
+  (`repo/pack_store.h:130`), `Maintenance::make` (`repo/maintenance.h:124`),
+  `AwaitShards::start` (`node/await_shards.h:54`), and the asynchronous
+  `Directory::open` (`directory/directory.h:120`) and `Repositories::open`
+  (`repo/repositories.h:108`): constructors, the root building each and
+  doing any opening itself. (2) `system_wall_clock()` as a default argument
+  (`api/service.h:75`, `http/git_service.h:157`). (3) The steady clock and
+  a timer read directly: `repo/pack_store.cpp:35,57,66`,
+  `repo/snapshot.cpp:42,84`, `repo/serve.cpp:23,33`,
+  `repo/push.cpp:135,505`, `repo/lfs_store.cpp:158`; a clock and timer
+  port with a stepped fake (snapshot and pack_store fixed in the
+  commit-graph step). (4) Spool files written directly
+  (`repo/push.cpp:85,124,144,336`, `repo/lfs_store.h:103`,
+  `repo/lfs_store.cpp:51,152`): a files port with an in-memory fake.
+  (5) `directory::Directory` and `repo::Repositories` reach Dagda as
+  concrete classes, and PackStore, Maintenance and AwaitShards take
+  `dagda::Context&`: ports with a Dagda adapter and a fake (the
+  separation's ports below). (6) No IoC check test, as Lugh's
+  `node_ioc_check_test.cpp`. The domain (walk, pack parsing, protocol,
+  ReachSelect, per-request readers) is not abstracted.
 - **The git server and the forge separated** (Tom, 2026-12-03), a step of
   its own after the commit-graph and the repin and before the full REST API,
   pull requests and issues, so those are built on the ports from the start.

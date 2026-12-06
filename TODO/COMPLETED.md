@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-04: the IoC audit, and the progress counted while a walk runs
+
+- Progress (83614ca): the walk filled `listed` only at its end, so a large
+  fetch showed 0 objects until then and HAProxy cut it at the 120 s
+  no-progress deadline (srsRAN_4G, docker). `Walk::found()` counts what
+  the walk has found so far; both fetch commands feed it to band-2
+  progress. Gate on build-4: release 510 passed, check passed.
+- 4b on 83aa61db: site A and site B 118 of 120 (srsRAN_4G and docker
+  cut at 120 s); site C 57 of 120 in 44426 s.
+- The user-level IoC rule rewritten from the originals (T.O.M.S, AthenaSIP
+  and Blackraven, the Macha and Tenkai rulings); Ilmarinen audited against
+  it, read-only, for Lir (ACTIVE.md, "IoC conformance").
+
 ## 2026-12-03: deployed, and the index built for a fetch that finds it behind
 
 - The 678e376 build (ilmarinend 83aa61db) deployed to all three nodes on
