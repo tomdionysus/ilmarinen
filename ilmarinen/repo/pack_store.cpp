@@ -143,8 +143,10 @@ git::PackName name_of(const dagda::store::ObjectId& id) {
   return out;
 }
 
-PackStore::PackStore(dagda::Context& context, const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, PackStoreOptions options)
+PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+                     boost::asio::any_io_executor blocking, PackStoreOptions options)
     : _context(context),
+      _memory(memory),
       _time(time),
       _blocking(std::move(blocking)),
       _options(options),
@@ -407,18 +409,47 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
     std::shared_ptr<const Piece> piece;
     std::string why;
     if (result.end == dagda::store::ReadEnd::served && result.object)
-      piece = result.object;
+      piece = self->keep(id, *result.object);
     else
       why = "the piece " + text_of(id) + ": " + end_name(result.end);
+    // Dagda's buffer, and the extent's lease it holds, go now.
+    result.object.reset();
     std::vector<PieceDone> waiting;
     {
       dannan::contract::Lock lock(self->_mutex);
-      if (piece) self->_pieces.put(id, piece, piece->bytes.size());
       waiting = std::move(self->_loading_pieces[id]);
       self->_loading_pieces.erase(id);
     }
     for (auto& each : waiting) each(piece, why);
   });
+}
+
+std::shared_ptr<const PackStore::Piece> PackStore::keep(const dagda::store::ObjectId& id, const dagda::store::ObjectBuffer& read) {
+  auto piece = std::make_shared<Piece>();
+  piece->bytes.assign(read.bytes.begin(), read.bytes.end());
+  // Asked outside the cache's lock: the ledger never waits here, and its shed
+  // callback takes that lock.
+  auto lease = _memory.try_acquire(dannan::sched::WorkClass::speculative, piece_cache_owner, piece->bytes.size(), true,
+                                   [weak = weak_from_this(), id, address = piece.get()] {
+                                     if (auto self = weak.lock()) self->shed(id, address);
+                                   });
+  if (!lease) return piece;
+  piece->lease = std::move(*lease);
+  std::shared_ptr<const Piece> kept = piece;
+  {
+    dannan::contract::Lock lock(_mutex);
+    _pieces.put(id, kept, kept->bytes.size());
+  }
+  return kept;
+}
+
+void PackStore::shed(const dagda::store::ObjectId& id, const Piece* piece) {
+  std::shared_ptr<const Piece> dropped;
+  {
+    dannan::contract::Lock lock(_mutex);
+    dropped = _pieces.erase(id, piece);
+  }
+  // Let go outside the lock; its charge ends when its last reader lets go.
 }
 
 // Reading: the pieces the range spans, at most pieces_in_flight asked at

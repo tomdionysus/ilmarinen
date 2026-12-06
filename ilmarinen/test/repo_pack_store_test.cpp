@@ -68,6 +68,22 @@ TEST(ByteCache, KeepsTheNewestWholeAndDropsTheLeastRecentPastItsBound) {
   EXPECT_EQ(cache.bytes(), 8u);
 }
 
+TEST(ByteCache, ErasesAKeyOnlyWhileItHoldsTheValueNamed) {
+  ByteCache<int, std::string> cache(100);
+  auto first = std::make_shared<const std::string>("a");
+  auto second = std::make_shared<const std::string>("b");
+  cache.put(1, first, 4);
+  cache.put(2, second, 4);
+  // A value no longer under its key is not erased in its place.
+  EXPECT_FALSE(cache.erase(1, second.get()));
+  EXPECT_EQ(cache.size(), 2u);
+  EXPECT_EQ(cache.erase(1, first.get()), first);
+  EXPECT_EQ(cache.size(), 1u);
+  EXPECT_EQ(cache.bytes(), 4u);
+  EXPECT_FALSE(cache.find(1));
+  EXPECT_FALSE(cache.erase(1, first.get()));
+}
+
 std::vector<uint8_t> pack_bytes(size_t length) {
   std::vector<uint8_t> out(length);
   uint32_t state = 7;
@@ -101,7 +117,13 @@ class PackStoreTest : public ::testing::Test {
   }
 
   std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
-    return std::make_shared<PackStore>(stores.api(i), time, blocking.get_executor(), options);
+    return std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options);
+  }
+  // What `owner` holds of node `i`'s retained memory.
+  uint64_t held(size_t i, dannan::sched::MemoryOwner owner) {
+    const auto stats = nodes.node(i).memory().stats();
+    const auto at = stats.owner_bytes.find(owner);
+    return at == stats.owner_bytes.end() ? 0 : at->second;
   }
   static PackStoreOptions small() {
     PackStoreOptions out;
@@ -159,6 +181,38 @@ TEST_F(PackStoreTest, APackWrittenOnOneNodeIsReadOnAnother) {
   EXPECT_TRUE(none->bytes.empty());
 }
 
+// The piece cache is charged to the node's retained memory at the pieces' own
+// size, as speculative work that sheds (discipline 5, law 4): a cached piece
+// keeps no store read's lease, which is sized to a whole extent, and a
+// foreground holder that would otherwise wait takes the cache's bytes.
+TEST_F(PackStoreTest, CachedPiecesAreChargedAtTheirSizeAndShedForForeground) {
+  using dannan::sched::WorkClass;
+  const auto bytes = pack_bytes(2500);
+  const auto written = write(0, bytes);
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  const auto got = read(1, written->bytes, 0, 2500);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_EQ(held(1, piece_cache_owner), 2500u);
+  auto& memory = nodes.node(1).memory();
+  const auto before = memory.stats();
+  EXPECT_GE(before.reclaimable_bytes, 2500u);
+
+  // All foreground may hold once what sheds is shed: it waits only after
+  // asking the cache to let go, which it does.
+  const uint64_t room = before.capacity_bytes - before.control_reserve_bytes - (before.used_bytes - before.reclaimable_bytes);
+  auto lease = memory.acquire(WorkClass::foreground, dannan::sched::MemoryOwner::hosted_first, room, dannan::contract::Clock::now() + std::chrono::seconds(10));
+  ASSERT_TRUE(lease) << "foreground waited out its deadline behind the piece cache";
+  EXPECT_EQ(held(1, piece_cache_owner), 0u);
+  EXPECT_GT(memory.stats().shed_requests, before.shed_requests);
+  lease.reset();
+
+  // Read again, the pieces are cached and charged again.
+  const auto again = read(1, written->bytes, 900, 200);
+  ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
+  EXPECT_EQ(again->bytes, std::vector<uint8_t>(bytes.begin() + 900, bytes.begin() + 1100));
+  EXPECT_EQ(held(1, piece_cache_owner), 2000u);
+}
+
 TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   auto& store = *packs.at(0);
@@ -171,7 +225,7 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.read({2500, 0, {}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
   EXPECT_THROW(store.write_pieces(spool, 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
-  EXPECT_THROW(PackStore(stores.api(0), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(PackStore(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {

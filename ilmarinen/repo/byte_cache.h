@@ -56,6 +56,19 @@ class ByteCache {
     }
   }
 
+  // Drops `key` while it holds the value at `expected`, and gives that value
+  // back (its holder lets it go, outside any lock it must not be freed under);
+  // none when the key holds another value or nothing.
+  std::shared_ptr<const Value> erase(const Key& key, const Value* expected) {
+    const auto at = _at.find(key);
+    if (at == _at.end() || std::get<1>(*at->second).get() != expected) return nullptr;
+    auto out = std::move(std::get<1>(*at->second));
+    _bytes -= std::get<2>(*at->second);
+    _order.erase(at->second);
+    _at.erase(at);
+    return out;
+  }
+
   size_t bytes() const noexcept { return _bytes; }
   size_t size() const noexcept { return _order.size(); }
 

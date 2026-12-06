@@ -50,8 +50,8 @@ root; a cached piece is Ilmarinen's own copy of the bytes, charged to an
 Ilmarinen owner as speculative and reclaimable, its shed erasing it from
 the cache; Dagda's buffer is let go at once; a piece the ledger refuses is
 served uncached. Dagda told separately: a read's lease is never sized
-down once the object's size is known. Also: site A's kernel reports
-undervoltage repeatedly (hardware; tell Tom).
+down once the object's size is known (asked whether by design). Lir
+approved the fix (2026-12-06).
 
 **Next, in order.**
 1. Finish 4b: the piece-cache fix (gate release and check, deploy
