@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-06: operational checks 8 and 9, the split, on the cluster
+
+- 08:40:20Z: on site A (site A) an nft table dropped ilmarinend's cluster
+  traffic to and from site B and site C (7447 in; user ilmarinen out,
+  except git's 8443), with a 30-minute revert armed and a board note. Macha,
+  HAProxy and git were untouched. The cluster sessions dropped by 08:40:54Z.
+- Check 8: a different commit was pushed to `main` on each side (A to
+  site A, B to site C), and both were acknowledged. Each side advertised
+  its own commit.
+- Check 9: the rule was removed at 08:41:25Z and the revert disarmed; the
+  sessions were back within 3 s. By 08:41:32Z all three nodes advertised
+  `main` as the candidate the cluster's order puts first, and both candidates
+  under `refs/ilmarinen/conflicts/refs/heads/main/{1,2}`. A client fetched
+  both, merged them and pushed through site C with old value candidate 1.
+  By 08:41:57Z all three advertised `main` whole (b965444, no conflict refs).
+  A fresh clone from site A passed fsck.
+- Afterwards: no rule and no timer were left; macha, haproxy and ilmarinen
+  were active.
+
 ## 2026-12-06: the copy census (on `feature/repo-store`)
 
 - `repo/copy_census.{h,cpp}`: `CopyCensus` lists what a repository's
