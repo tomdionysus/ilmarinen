@@ -74,6 +74,11 @@ pin):
    the suite green with the reproduction, the gate, redeploy with armed
    reverts, stage, and the debs' location and architectures to Lir at once.
    Until then count keep-alive 500s in the proof loops (Lir), to compare.
+   Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
+   its repositories on git.tomcully.com over HTTPS (no SSH served yet);
+   details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
+   per-session repo:write tokens (0600 files under
+   `<token directory>/`) wait on the maintainer's approval.
 2. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
@@ -104,10 +109,10 @@ pin):
 
 **Who waits on what.** Dannan: the 0.14.1 tag (fix at 4826417). Lir: the git-client list for the relaxations; the
 debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
-copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the zone's move
+copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the TTL near 0 on `_acme-challenge` and both TXT values kept
+(check 2's alert). Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
-nothing. Tom:
-"Waiting on Tom".
+nothing. Tom (through Lir): the session tokens for mirroring; "Waiting on Tom".
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
