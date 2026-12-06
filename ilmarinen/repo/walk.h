@@ -34,6 +34,15 @@
 // commits passed on the way are unshallowed, their parents sent. Every
 // shallow commit's parents are cut from the walk.
 //
+// Given the repository's reachability index (repo/reach_view.h), the walk
+// reads no commit the index's commit-graph holds: its tree, parents and
+// commit time come from the graph (design, section 4.5). A commit the index
+// lacks, one with a parent outside it, or one whose time the graph clamped
+// is read as without one, so the walk lists the same either way. Commits it
+// does read are read a generation at a time: while one commit's parents are
+// owed, the parents of every commit queued are asked with them, up to
+// `WalkLimits::batch`, so a round trip covers the whole frontier.
+//
 // The walk reads nothing itself: it is sans-IO, so it waits on nothing and
 // is tested without a store. Its caller asks `requests()` which objects to
 // look up, looks them up however it reads (the multi-pack index, then the
@@ -52,6 +61,8 @@
 #include "ilmarinen/protocol/v2.h"
 
 namespace ilmarinen::repo {
+
+class ReachView;
 
 // A fetch the walk cannot answer: a wanted object, or one a wanted object
 // reaches, that the repository lacks or that is not what its referrer says,
@@ -107,19 +118,23 @@ inline constexpr HavesLater haves_later{0};
 struct WalkLimits {
   // Objects the walk may know of, listed or not: its memory's bound.
   size_t max_objects = size_t{1} << 24;
+  // Commits asked ahead in one round trip, beyond the one being walked.
+  size_t batch = 256;
 };
 
 class Walk {
  public:
-  // Throws WalkError for an id of another format than `format`.
+  // `graph`, the repository's reachability index or null, answers the
+  // commits it holds. Throws WalkError for an id of another format than
+  // `format`.
   Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter = {},
-       WalkLimits limits = {}, Deepen deepen = {});
+       WalkLimits limits = {}, Deepen deepen = {}, std::shared_ptr<const ReachView> graph = nullptr);
   // A walk whose haves are given later, by `give_haves()`: protocol v0
   // answers a shallow fetch before it negotiates (git's upload-pack.c,
   // receive_needs then get_common_commits), so the walk settles its shallow
   // answer first and asks for nothing more until it has them.
   Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, HavesLater, std::vector<protocol::Filter> filter = {}, WalkLimits limits = {},
-       Deepen deepen = {});
+       Deepen deepen = {}, std::shared_ptr<const ReachView> graph = nullptr);
   ~Walk();
   Walk(const Walk&) = delete;
   Walk& operator=(const Walk&) = delete;
@@ -165,7 +180,7 @@ class Walk {
 
  private:
   void start(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
-             WalkLimits limits, Deepen deepen);
+             WalkLimits limits, Deepen deepen, std::shared_ptr<const ReachView> graph);
 
   struct State;
   std::unique_ptr<State> _state;

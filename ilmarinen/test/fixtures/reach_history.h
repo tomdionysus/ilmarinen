@@ -118,6 +118,7 @@ class Store {
   }
 
   ObjectType type(const ObjectId& id) const { return _objects.at(id).looked.type; }
+  const Looked& looked(const ObjectId& id) const { return _objects.at(id).looked; }
 
   std::map<ObjectId, int> reads;
 

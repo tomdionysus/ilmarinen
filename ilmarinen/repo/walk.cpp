@@ -17,6 +17,7 @@
 
 #include "ilmarinen/git/commit.h"
 #include "ilmarinen/git/tree.h"
+#include "ilmarinen/repo/reach_view.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -101,6 +102,7 @@ struct Walk::State {
 
   git::ObjectFormat format;
   WalkLimits limits;
+  std::shared_ptr<const ReachView> graph;
   Phase phase = Phase::tips;
   // False for a walk whose haves come later, until they do.
   bool haves_given = true;
@@ -162,13 +164,40 @@ struct Walk::State {
     return nodes.emplace(id, Node{}).first->second;
   }
 
-  // Asks for an object unless it is asked for or known already.
+  // Asks for an object unless it is asked for or known already, or the
+  // commit-graph answers it.
   void ask(const ObjectId& id) {
     Node& n = node(id);
     if (n.load != Load::none) return;
+    if (from_graph(id, n)) return;
     n.load = Load::asked;
     asked.push_back(id);
     ++owed;
+  }
+
+  // A commit the graph holds whole: every parent in it, its time not
+  // clamped (the builder holds a negative committer date as 0).
+  bool from_graph(const ObjectId& id, Node& n) const {
+    if (!graph) return false;
+    const auto at = graph->position(id);
+    if (!at) return false;
+    const auto number = graph->commit_at(*at);
+    if (!number) return false;
+    const ReachCommit& commit = graph->commits()[*number];
+    if (commit.time == 0 || commit.time > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) return false;
+    std::vector<ObjectId> parents;
+    parents.reserve(commit.parents.size());
+    for (const uint32_t parent : commit.parents) {
+      if (parent == reach_outside) return false;
+      parents.push_back(graph->object(graph->commits()[parent].position).id);
+    }
+    n.load = Load::loaded;
+    n.type = ObjectType::commit;
+    n.size = graph->object(*at).size;
+    n.tree = graph->object(commit.tree).id;
+    n.parents = std::move(parents);
+    n.date = static_cast<int64_t>(commit.time);
+    return true;
   }
 
   bool loaded_as(const Node& n, ObjectType type) const { return n.load == Load::loaded && n.type == type && !n.malformed; }
@@ -490,7 +519,23 @@ struct Walk::State {
       current = top.id;
       const auto parents = n.parents;
       for (const auto& parent : parents) ask(parent);
-      if (owed > 0) return;
+      if (owed > 0) {
+        ask_ahead();
+        return;
+      }
+    }
+  }
+
+  // While a pop's parents are owed, the parents of the commits queued,
+  // newest first: the next generation in the same round trip.
+  void ask_ahead() {
+    const size_t bound = owed + limits.batch;
+    for (const auto& entry : queue) {
+      if (owed >= bound) return;
+      const Node& n = node(entry.id);
+      if (!loaded_as(n, ObjectType::commit)) continue;
+      const auto parents = n.parents;
+      for (const auto& parent : parents) ask(parent);
     }
   }
 
@@ -642,16 +687,17 @@ struct Walk::State {
 };
 
 Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
-           WalkLimits limits, Deepen deepen)
+           WalkLimits limits, Deepen deepen, std::shared_ptr<const ReachView> graph)
     : _state(std::make_unique<State>()) {
-  start(format, std::move(wants), std::move(haves), std::move(filter), limits, std::move(deepen));
+  start(format, std::move(wants), std::move(haves), std::move(filter), limits, std::move(deepen), std::move(graph));
 }
 
 void Walk::start(git::ObjectFormat format, std::vector<git::ObjectId> wants, std::vector<git::ObjectId> haves, std::vector<protocol::Filter> filter,
-                 WalkLimits limits, Deepen deepen) {
+                 WalkLimits limits, Deepen deepen, std::shared_ptr<const ReachView> graph) {
   State& s = *_state;
   s.format = format;
   s.limits = limits;
+  s.graph = std::move(graph);
   const auto check = [format](const std::vector<git::ObjectId>& ids, const char* what) {
     for (const auto& id : ids)
       if (id.format() != format) throw WalkError(std::string("walk: ") + what + " of another object format: " + id.hex());
@@ -692,10 +738,11 @@ void Walk::start(git::ObjectFormat format, std::vector<git::ObjectId> wants, std
   s.advance();
 }
 
-Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, HavesLater, std::vector<protocol::Filter> filter, WalkLimits limits, Deepen deepen)
+Walk::Walk(git::ObjectFormat format, std::vector<git::ObjectId> wants, HavesLater, std::vector<protocol::Filter> filter, WalkLimits limits, Deepen deepen,
+           std::shared_ptr<const ReachView> graph)
     : _state(std::make_unique<State>()) {
   _state->haves_given = false;
-  start(format, std::move(wants), {}, std::move(filter), limits, std::move(deepen));
+  start(format, std::move(wants), {}, std::move(filter), limits, std::move(deepen), std::move(graph));
 }
 
 bool Walk::settled() const noexcept { return _state->phase >= State::Phase::waiting; }

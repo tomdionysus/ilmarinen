@@ -88,7 +88,7 @@ struct V0FetchCommand::State {
   }
 
   void start_shallow() {
-    walk = std::make_unique<Walk>(format, request.arguments.wants, haves_later, request.arguments.filter, limits.walk, deepen);
+    walk = std::make_unique<Walk>(format, request.arguments.wants, haves_later, request.arguments.filter, limits.walk, deepen, reach);
     phase = Phase::shallow;
   }
 
@@ -300,7 +300,7 @@ V0FetchCommand::V0FetchCommand(git::ObjectFormat format, protocol::UploadRequest
     protocol::Filter commits;
     commits.kind = protocol::Filter::Kind::object_type;
     commits.type = git::ObjectType::commit;
-    s.reach_walk = std::make_unique<Walk>(format, s.non_tips, advertised, std::vector<protocol::Filter>{commits}, s.limits.walk);
+    s.reach_walk = std::make_unique<Walk>(format, s.non_tips, advertised, std::vector<protocol::Filter>{commits}, s.limits.walk, Deepen{}, s.reach);
     s.phase = State::Phase::reach;
   }
   s.pump();
