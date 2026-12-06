@@ -26,54 +26,38 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 6ecdfe6 (pushed). Boost now
-comes only through `dannan::dannan` (18eaf2e): gated from an empty tree on
-build-4, release 540, check clean, `pinned-boost` 0 paths under
-`/usr/include/boost` (1.92 paths: ilmarinend 7, libdannan 55, libdagda 5),
-and a second configure on the same tree rebuilt nothing (bytes unchanged).
-Staged as opt-new11 (ilmarinend 7f59b523, libdannan 2e971a42, libdagda
-f72d75ba), deployed on all three (site B, site C 15:35Z, site A
-15:38Z), each behind an armed revert with the proof loop running, reverts
-disarmed. One clone through site A at 15:40:27Z got HTTP 500 on the POST
-ls-refs. Cause found (Dannan's, not a dropped Ilmarinen path): Dannan's
-`~Exchange` posts `connection->unanswered()`, which reads the connection's
-current state and not which exchange is dropping
-(`dannan/http/server.cpp:536-543,619-621` at 0.14.0 and develop). git keeps
-one connection through a clone; the GET info/refs's Call was still held
-after its answer (a Dagda Deadline's cancelled wait owns the completion
-until its handler runs on its strand), the POST had begun on the same
-connection, and the release answered it 500. Reproduced: `http_git_service_test.cpp`,
-`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`
-fails on Dannan 0.14.0 (500, not 202); its git-shaped sibling
-`AClonesRequestsOnOneConnectionAreEachAnsweredInTurn` passes in the
-simulation. Sent to Dannan (a per-exchange serial, and the WARN on an
-unanswered exchange) and to Lir (cause and test, 16:15Z). Lir: stage no
-packages on 0.14.0; wait for 0.14.1. Dannan's fix is on
-`fix/exchange-serial-0.14` at 4826417 (0.14.1, untagged; the tag waits on
-hosted CI and the maintainer): a late respond, write, end or read on a stale
-exchange does nothing; `head()`, `client()` and `scheme()` still read the
-current request until 0.15.0 (every Ilmarinen read of `head()` precedes its
-answer, checked); a Server built with a ScopedLogger WARNs on an exchange
-dropped unanswered.
-Item 8 (LFS) proved on opt-new11: miach's 19 objects (3.1 GB) pushed to
-site A in 290 s, then an LFS clone from each site, every object identical
-to GitHub's and refs equal (site A 169 s, site C 1041 s, site B 909 s).
-Step 5 (the name) in place: certbot DNS-01 ECDSA renewal dry-runs pass on
-all three (site B's first failed on a stale TXT answer, the rerun passed).
-The copy census (`GET /api/v1/repos/{id}/copies`, e748bea) is not deployed;
-it goes out with the repin to Dagda's CONTROL owed copies. Stage only with
-`build/first-cluster/stage.sh`; deploy with
-`build/first-cluster/deploy-one.sh`, run per node. Real git against a
-node: `build/first-cluster/gp.sh <ip> <git args>` (WebPKI, token).
+**State.** Branch `feature/repo-store` at 1b7e289 (pushed). Deployed on
+all three nodes: opt-new11 (ilmarinend 7f59b523, Dannan 0.14.0, Dagda 0.7.0),
+from 18eaf2e. Item 8 (LFS) and step 5 (the name, certbot DNS-01 ECDSA) are
+proved on it (COMPLETED.md, 2026-12-06). The keep-alive 500 on 0.14.0 is
+Dannan's: `~Exchange` posts `connection->unanswered()` against the
+connection's current request, so a late release of an answered exchange
+answers git's next request on the same connection 500. Reproduced in
+`http_git_service_test.cpp`,
+`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`.
+Baseline on 0.14.0: 3 in 4,653 site A clones over 30 minutes, none in
+1,929 site B or 2,064 site C clones (round-trip time: site A about
+2 ms, site C 43, site B 140 to 200); 4 in about 13,000 clones in all.
+The site C localhost control on 0.14.0 (Lir) is running. Dannan 0.14.1 is
+tagged at 3191601 (2026-12-06, CI green): a late respond, write, end or read
+on a stale exchange does nothing; `head()`, `client()` and `scheme()` still
+read the current request until 0.15.0 (every Ilmarinen read of `head()`
+precedes its answer, checked); a Server built with a ScopedLogger WARNs on an
+exchange dropped unanswered. The copy census (e748bea) is not deployed; it
+goes out with the next deploy. Stage only with `build/first-cluster/stage.sh`;
+deploy with `build/first-cluster/deploy-one.sh`, per node. Real git against a
+node: `build/first-cluster/gp.sh <ip> <git args>`.
 
 **Next, in order** (Lir, 2026-12-06: "check_openapi, then steps 5-8";
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. At Dannan's 0.14.1 tag: repin, build the Server with a ScopedLogger,
+1. Dannan 0.14.1 (tagged): repin, build the Server with a ScopedLogger,
    the suite green with the reproduction, the gate, redeploy with armed
-   reverts, stage, and the debs' location and architectures to Lir at once.
-   Until then count keep-alive 500s in the proof loops (Lir), to compare.
+   reverts; then the two 30-minute loops (site A over the LAN, site C
+   on localhost) with zero 500s and the stale-exchange WARN count, against
+   the 0.14.0 baseline, to Lir. Any 500 goes to Lir before staging. Then
+   stage, and the debs' location and architectures to Lir at once.
    Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
    its repositories on git.tomcully.com over HTTPS (no SSH served yet);
    details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
@@ -108,15 +92,11 @@ pin):
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
 
-**Who waits on what.** Dannan: the 0.14.1 tag (fix at 4826417). Lir: the git-client list for the relaxations; the
+**Who waits on what.** Lir: the git-client list for the relaxations; the
 debs' location and architectures when any exist. Dagda: the 0.8.0 tag (CONTROL owed
 copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is tagged and needs no redeploy. Manannan: the `_acme-challenge` TTL 0 cap is on its develop at 59331c5
 (suite 372/372; both values kept, each delete its own); live only when
-manannan-dev on site A is rebuilt, on Tom's go. Lir: 0.14.1's proof is
-the same 30-minute loop with zero 500s at site A, and the stale-exchange
-WARN count; any 500 left goes to Lir before staging. Only site A showed
-the 500 on 0.14.0 because it alone is about 2 ms away (site C 43 ms,
-site B 140 to 200 ms). Manannan: the zone's move
+manannan-dev on site A is rebuilt, on Tom's go. Lir: the 0.14.1 comparison (item 1). Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
 nothing. Tom (through Lir): the session tokens for mirroring; "Waiting on Tom".
 
