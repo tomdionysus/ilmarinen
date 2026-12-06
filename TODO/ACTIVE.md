@@ -26,10 +26,16 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-06. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at e676a4e. The nodes run 83aa61db.
-Gated and staged, not deployed: e1968aa (lazy index build) plus 83614ca
-(progress from `Walk::found()`), release 510 passed, check passed, staged
-as `build/first-cluster/opt-new4`.
+**State.** Branch `feature/repo-store` at b0a9f24. All three nodes run
+opt-new4 (ilmarinend ccb7b286: e1968aa lazy index build plus 83614ca
+progress from `Walk::found()`; release 510 passed, check passed), deployed
+2026-12-06 04:08Z, Lir told. site C runs at log level debug
+(`/etc/ilmarinen/config.yaml.before-debug` is the original; restore after
+the 4b rerun). Clones of 1945 after deploy: site A 1.6 s, site B 0.7 s,
+site C 0.6 s. Warm-up through site A: ramdisk 0.4 s; srsRAN_4G and
+docker cut at 120.6 s (a `-q` clone sends `no-progress`, so only a faster
+walk, the index and then the commit-graph, keeps it alive); their index
+builds were running.
 
 **4b on 83aa61db, finished:** site A 118 ok, 2 failed (srsRAN_4G,
 docker: the 120 s cut the progress fix addresses), 378 s; site B the
@@ -46,8 +52,12 @@ adapters, RSA never selected. Inventory sent to Lir 2026-12-06:
 Ilmarinen has no primitives of its own; it uses Dannan's identity (token
 SHA-256 at `auth/token.cpp:45`, CSPRNG at :55, constant-time compare at :68;
 SSH key fingerprints SHA-256 at `directory/records.cpp:339,362`) and
-Dannan's TLS listener (`tools/ilmarinend.cpp:172,197-205`). Plan, on
-Dannan's crypto port design (awaited; not invented here): token hashing
+Dannan's TLS listener (`tools/ilmarinend.cpp:172,197-205`). Dannan's port
+design is `../dannan` branch feature/crypto-ports,
+`TODO/2026-12-06-crypto-ports.md` (0.15.0: ports in `dannan/crypto/`, one
+ports struct from the root with no defaults, `identity::` crypto deprecated
+in 0.15.x and removed in 0.16.0, handshake v3 only, so the cluster restarts
+onto it together). Dannan agreed the plan below (2026-12-06). Plan: token hashing
 to SHA-384 through the hash port with a record version bump; the HTTPS
 listener's group X25519MLKEM768 selected in the root; SSH (design 6.3)
 with `mlkem768x25519-sha256` and an Ed25519 host key. External classical
@@ -55,13 +65,19 @@ cases: the WebPKI ECDSA certificate, OpenSSH host and user keys. Git and
 LFS hashes are content addressing and stay.
 
 **Next, in order.**
-1. Deploy opt-new4 to all three (armed reverts, a board note), site C
-   with `net` at debug; tell Lir when it is on all three.
-2. Fetch srsRAN_4G, docker and ramdisk to build their indexes; rerun 4b
-   and time srsRAN_4G and docker from each site and GitHub; send Lir one
+1. Once the srsRAN_4G and docker index builds are logged: rerun 4b and
+   time srsRAN_4G and docker from each site and GitHub; send Lir one
    report for all three sites (site C may fail until Dannan 0.14: say
-   so). Send Dannan site C's close lines and ledger figures
-   (`budget().stats()`; logging them needs code).
+   so).
+2. Dannan's ask (2026-12-06): site C at debug shows control-lane redials
+   with no close line, which on 0.13 means a silent close (reconciliation
+   retiring, a client stop, or an identity reset). Log once a minute, on
+   every node, `budget().stats()` (used, peak, capacity, shed) and
+   `Node::client_stats()` (dials, connections_created, retired,
+   dial_failures), gate, deploy, and send Dannan the counts: `retired`
+   rising with `connections_created` is reconciliation churn (a Dannan
+   bug); flat means a reset or stop. Ilmarinen's `/health` lists no
+   Dannan readiness checks: wire `node.readiness().checks()` into it.
 3. The commit-graph with batched walk commit reads (Lir's order, below),
    fixing in the same step the IoC breaches in `repo/snapshot.cpp` and
    `repo/pack_store.cpp` (clock and timer reads).
