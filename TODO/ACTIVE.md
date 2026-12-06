@@ -39,6 +39,21 @@ site A redialled about 22 times a minute during its run; the close
 reason is logged only at debug (logger `net`), so it is not yet shown to
 be Dannan 0.13's fixed bug.
 
+**P0 (the maintainer through Lir, 2026-12-06; outranks the mission):** all
+cryptography on post-quantum algorithms, behind ports, each algorithm an
+adapter selected in the composition root; RSA and ECC code kept as
+adapters, RSA never selected. Inventory sent to Lir 2026-12-06:
+Ilmarinen has no primitives of its own; it uses Dannan's identity (token
+SHA-256 at `auth/token.cpp:45`, CSPRNG at :55, constant-time compare at :68;
+SSH key fingerprints SHA-256 at `directory/records.cpp:339,362`) and
+Dannan's TLS listener (`tools/ilmarinend.cpp:172,197-205`). Plan, on
+Dannan's crypto port design (awaited; not invented here): token hashing
+to SHA-384 through the hash port with a record version bump; the HTTPS
+listener's group X25519MLKEM768 selected in the root; SSH (design 6.3)
+with `mlkem768x25519-sha256` and an Ed25519 host key. External classical
+cases: the WebPKI ECDSA certificate, OpenSSH host and user keys. Git and
+LFS hashes are content addressing and stay.
+
 **Next, in order.**
 1. Deploy opt-new4 to all three (armed reverts, a board note), site C
    with `net` at debug; tell Lir when it is on all three.
