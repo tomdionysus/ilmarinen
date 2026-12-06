@@ -467,6 +467,14 @@ that is not.
 
 ## Decisions
 
+- 2026-12-06 (the coordinator): the suite's real-time waits come from
+  Dagda's `dagda::test::run_paced` (`dagda/test/fixtures/sim_nodes.h:39-64`),
+  which paces the simulated world to real time; about 5.8 s per HTTP and API
+  test, 299 s of the suite's 309 s in 69 tests. Raised with Dagda as an IoC
+  finding, fixed after P0. Ilmarinen's tests are not rewritten to avoid the
+  paced cluster. A package build of a gated commit runs with
+  `DEB_BUILD_OPTIONS=nocheck` (test once).
+
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
