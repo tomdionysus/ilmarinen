@@ -59,8 +59,8 @@ pin):
    0.14.2 (`head()` is fixed in 0.15.0). F1 (api/service.cpp:126) withdrawn:
    Dannan answers or closes on every `read_whole` failure, so no 500 is
    possible. F2: the four completions can throw only `std::bad_alloc`, which
-   ends the process (Dannan's io threads have no catch); no fix proposed,
-   sent to Lir. The arm64 debs from 0f4a0c5 are in `build/debs/`, with Lir
+   ends the process (Dannan's io threads have no catch); no fix. Lir
+   accepted both 2026-12-07. The arm64 debs from 0f4a0c5 are in `build/debs/`, with Lir
    for the maintainer's signature. site A, site B and site C are all
    arm64, so no amd64 deb is owed.
    Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
@@ -71,7 +71,12 @@ pin):
    Tom's word in this session: Aonbharr's made 2026-12-06 (aonbharr-f6, id
    af6cd896); Dannan, Dagda, Manannan, Macha, Tir ML, Pi5 WiFi SDR and Lir
    wait on it.
-2. SSH push (the maintainer, 2026-12-06; Decisions): to P0, test first.
+2. In progress: SSH push (the maintainer, 2026-12-06; Decisions): to P0,
+   test first (Lir, 2026-12-07: go). Read 2026-12-07: all three nodes run
+   OpenSSH 10.0p2 with mlkem768x25519-sha256 first, Ed25519 and ECDSA host
+   keys only (drop-in 00-no-rsa.conf), no `git` user yet. Next: the key
+   helper and forced command over the local socket (design 6.3), tests
+   first, then the sshd drop-in per node with an armed revert.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
