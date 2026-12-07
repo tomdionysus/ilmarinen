@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-06. `COMPLETED.md` is the record. The design, with
+Last updated: 2026-12-07. `COMPLETED.md` is the record. The design, with
 every design decision and its reason, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -23,77 +23,58 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-Updated 2026-12-07. At the compaction hook, rationalise this file and carry
-on.
+Updated 2026-12-07 (after the squash). At the compaction hook, rationalise
+this file and carry on.
 
-**State.** Branch `feature/repo-store` at 2f0e781 (pushed). Deployed on
-all three nodes: opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
-library), reverts disarmed. The keep-alive 500 on 0.14.0 was Dannan's:
-`~Exchange` posted `connection->unanswered()` against the connection's
-current request, so a late release of an answered exchange answered git's
-next request 500 (`http_git_service_test.cpp`,
-`AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler`; 500
-on 0.14.0, passes on 0.14.1). It is load-dependent because the last
-reference drops on a blocking thread. The cause is settled by reasoning and
-the test; 0.14.1's per-exchange serial closes it by construction, and the
-10,000-clone bar is withdrawn (the maintainer through Lir, 2026-12-06: no
-more load runs). Three runs on 0.14.1 under the full load (site A 4,618,
-6,217 and 2,949 clones) had 0 500s, 0 other failures and 0 WARNs on every
-node; results kept in `build/first-cluster/run{1,2,3}-0141.keep`, sent to
-Lir. 0.14.1's `unanswered()` returns silently for a stale exchange
-(`dannan/http/server.cpp:570-582` at the tag), so any WARN now is a current
-exchange really dropped. `head()`, `client()` and `scheme()` still read the
-connection's current request until 0.15.0. Dagda 0.7.1 is repinned
-(0793f20; release 542 and check clean). The copy census (e748bea) goes out
-with the next deploy. Stage only with `build/first-cluster/stage.sh`;
-deploy with `build/first-cluster/deploy-one.sh`, per node. Real git against
-a node: `build/first-cluster/gp.sh <ip> <git args>`.
+**State.** develop and main are both d7026ff (pushed). That commit is
+feature/repo-store squashed, with the CHANGELOG and the docs for 0.1.0;
+main was made on the maintainer's word through Lir. The 0.1.0 gate is
+running once on main at d7026ff on build-1, one step at a time
+(`build/gate.sh`, synced from the detached worktree `build/wt-main`):
+
+- check passed;
+- release, clang, asan, tsan, coverage, fuzz (60 s per target) and admin
+  follow.
+
+Each step's counts go to Lir. On a pass, Lir cuts the annotated tag 0.1.0
+at d7026ff. Then `tools/build-deb.sh --stage <incoming>` (nocheck, one
+core), and Lir is alerted. On a failure: fix on develop, merge to main, gate
+again. The nodes still run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1,
+Dagda 0.7.0 library), with the reverts disarmed. Stage only with
+`build/first-cluster/stage.sh`. Deploy with
+`build/first-cluster/deploy-one.sh`, per node. Real git against a node:
+`build/first-cluster/gp.sh <ip> <git args>`.
 
 **Next, in order** (Lir, 2026-12-06: "check_openapi, then steps 5-8";
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. Done 2026-12-07, Lir answered: the two exchange lists
-   (`build/findings-exchange-2026-12-06.md`). No read of `head()`,
-   `client()` or `scheme()` after an answer, which is why Dannan needs no
-   0.14.2 (`head()` is fixed in 0.15.0). F1 (api/service.cpp:126) withdrawn:
-   Dannan answers or closes on every `read_whole` failure, so no 500 is
-   possible. F2: the four completions can throw only `std::bad_alloc`, which
-   ends the process (Dannan's io threads have no catch); no fix. Lir
-   accepted both 2026-12-07. The arm64 debs from 0f4a0c5 are in `build/debs/`, with Lir
-   for the maintainer's signature. site A, site B and site C are all
-   arm64, so no amd64 deb is owed.
-   Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
-   its repositories on git.tomcully.com over HTTPS (no SSH served yet);
-   details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
-   per-session repo:write tokens (0600 files under
-   `<token directory>/`, named for the session) are made only on
-   Tom's word in this session: Aonbharr's made 2026-12-06 (aonbharr-f6, id
-   af6cd896); Dannan, Dagda, Manannan, Macha, Tir ML, Pi5 WiFi SDR and Lir
-   wait on it.
-2. In progress: SSH push (the maintainer, 2026-12-06; Decisions): to P0,
-   test first (Lir, 2026-12-07: go). Plan and pieces:
-   `TODO/2026-12-07-ssh.md`. The maintainer chose (c) on 2026-12-07: the
-   hosts' own sshd on 22 offers mlkem768x25519-sha256 only, for every
-   account (Decisions). The client inventory, the nodes' sshd state and
-   points on Lir's procedure went to Lir on 2026-12-07
-   (`build/ssh-inventory-2026-12-07.md`); no sshd is touched before Lir's
-   word; Lir accepted the inventory and points a to e, and holds every sshd
-   change until the maintainer identifies <an outside address> and the Nov 24
-   logins from site C's site (F3). Then site A first; site B and
-   site C a day after. Code: `Push::whole()` done (d71cf76, 19 green).
-   In progress: the outbox's writer as a port, `repo::AnswerWriter` in
-   `repo/outbox.h`, with `http/exchange_writer.h` its HTTP adapter and
-   `http/outbox.*` removed; OutboxTest (6) watched red on a stub, the green
-   run with the HTTP tests under way on build-4. Next `ssh::Session` over a
-   byte-stream port, the helper protocol and `ilmarinen-ssh`, tests first.
-   Dannan is asked (through Lir) for a local stream listener.
-   Release rule (Lir, 2026-12-07, 2f0e781): `tools/build-deb.sh` calls a deb
-   a release and stages it only at an exact x.y.z tag on main with a clean
-   tree; snapshot debs go to the nodes directly, never to tomcully-apt.
-   0.1.0 waits on the maintainer (through Lir): merging to develop, making
-   main, the scope (recommended: what is deployed; SSH in 0.2.0), then
-   CHANGELOG.md, the docs checked against the code, and the full matrix once.
+1. The 0.1.0 gate, above. Mirroring is live (Tom, 2026-12-07, in this
+   session): eight repo:write tokens for tomdionysus, named
+   `session-<name>` (ilmarinen, dannan, dagda, manannan, macha, tir-ml,
+   pi5-wifi-sdr, lir), each in a 0600 file under
+   `<token directory>/<name>.token`, each session told.
+   Ilmarinen pushes to the remote `forge` after each push to origin
+   (`git push forge --all` and `--tags`; never `--mirror` or force).
+2. SSH, for 0.2.0 (`TODO/2026-12-07-ssh.md`; Decisions): the hosts'
+   sshd on 22 with a `git` user, `AuthorizedKeysCommand` and the forced
+   command `ilmarinen-ssh serve`, a byte pipe over an `ilmarinen-ssh/1`
+   upgrade to `ilmarinend`. Asked of Dannan: U1, an HTTP/1.1 upgrade to a
+   raw stream (server and client): accepted by Dannan, in its 0.15.0
+   after G1 and the crypto steps (the maintainer's yes, 2026-12-07);
+   `dannan::ssh` is held. Lir
+   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the key REST endpoints, the command parser
+   and frame codec (with fuzz), `ilmarinen-ssh keys`, the git session over
+   a stream port, and stateful v0 negotiation. Kept: `Push::whole()`
+   (d71cf76); `repo::AnswerWriter` and `http::ExchangeWriter` on
+   feature/ssh 3018cce (23 green), which needs a plain merge from develop
+   with `http/outbox.*` kept deleted.
+
+   Host sshd kex (c): site A is mlkem768x25519-sha256 only since
+   2026-12-07 (Tom's word in this session). Done by points a to e: armed
+   revert, reload, fresh logins as root and tom, a classical client
+   refused, then the timer stopped. Site B and site C wait at least a
+   day, each on Tom's own word here.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
@@ -128,7 +109,7 @@ copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1
 (suite 372/372; both values kept, each delete its own); live only when
 manannan-dev on site A is rebuilt, on Tom's go. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
-nothing. Tom (through Lir): the session tokens for mirroring; "Waiting on Tom".
+nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Dannan: U1, in 0.15.0.
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
@@ -507,6 +488,23 @@ that is not.
 Not reopened without asking Tom. All Tom's, 2026-11-29, unless said. The
 design document has the detail and the reasons.
 
+- **0.1.0's scope** (the maintainer, through Lir, 2026-12-07): "0.1.0 is
+  what runs now, with no SSH: smart HTTP, the REST API and the package."
+  The OpenAPI conformance test and `DirectoryTest.MembersAreListedInPages`
+  are recorded as known. SSH is 0.2.0. Main was made from develop at
+  d7026ff; the tag is Lir's, after one full gate on main.
+- **SSH shares port 22 with the hosts' sshd, piped to ilmarinend** (Tom,
+  2026-12-07, in this session). This is the standard way, GitLab's and
+  Gitea's: `AuthorizedKeysCommand` and a forced command for the `git`
+  user; the forced command is a plain byte pipe over an HTTP upgrade on
+  the existing HTTPS listener, and `ilmarinend` runs the whole stateful
+  git session. Refused before it: a local-socket listener ("weirdo
+  design"), a relay mapping SSH onto stateless HTTP requests ("a bad
+  hack"), and native SSH (it would wait on Dannan 0.16.0, and on 22 would
+  move the admin sshd). Plan: `TODO/2026-12-07-ssh.md`. Then (Tom,
+  2026-12-07): the account is `git`, one `ssh.secret` per cluster, and
+  host identity is an Ed25519 SSH host CA kept off the nodes, signing each
+  node's existing host key for `git.tomcully.com` and its own name.
 - **Every session mirrors to git.tomcully.com** (the maintainer, through
   Lir, 2026-12-06): all repositories and branches, over HTTPS, under user
   tomdionysus; each session has its own repo:write token, separately

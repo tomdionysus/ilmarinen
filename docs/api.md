@@ -31,6 +31,12 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `DELETE /api/v1/users/{id}/tokens/{token}` | the token's user, an administrator | revokes a token |
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
+| `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
+
+The census counts the packs' pieces only. The pack indexes, the multi-pack
+index and the reachability index are the store's CONTROL objects, which it
+does not count, and are listed as uncounted; Git LFS objects are not counted
+yet.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future. A repository is made in its shard space
