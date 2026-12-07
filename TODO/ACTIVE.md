@@ -21,8 +21,16 @@ again cold. feature/ssh is clean and pushed at 45ee637.
    empty build directory with -j 2 on whichever node the queue grants
    (`build/gate.sh`, synced from the detached worktree `build/wt-main`).
    Passed: check; release and clang cold, each 543 passed, 1 skipped
-   (`MembersAreListedInPages`). Running: asan, cold, on build-3
-   (rerun after the pause). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   (`MembersAreListedInPages`). asan failed: UBSan in
+   `HttpLfsTest.BoundsContentTypesAndTheLocksApi`'s teardown, a Dannan
+   timer firing on a test fixture's own sim `Time`, destroyed before the
+   base fixture's stores drained (the daemon is unaffected: its clock
+   outlives the node program). The fix, uncommitted in `build/wt-develop`:
+   `HttpGitServiceTest` and `ApiServiceTest` borrow `SimRepositories::time`,
+   declared before the stores; asan incremental on build-3 is
+   checking it. On a pass (Tom, 2026-12-07: merge once asan passes):
+   commit on develop, merge develop to main, and run asan cold on the new
+   main commit. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
    `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
    Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
    one core) and Lir is told. On a failure: fix on develop, merge to main,
@@ -86,9 +94,8 @@ again cold. feature/ssh is clean and pushed at 45ee637.
    a test that an in-flight claim survives a pass): claim the pieces and the
    index at write time, test first, as Aonbharr does.
 
-**Open questions.** Whether the SSH host CA key's path may be recorded in
-`CLAUDE.local.md` (asked of Tom). One name meeting three host keys is
-answered by the host CA (Decisions).
+**Open questions.** None open with Tom today; the site B kex question
+is asked (AskUserQuestion, never in prose) not before 2026-12-08.
 
 **Who waits on what.**
 
@@ -195,6 +202,16 @@ Each with its owner and what it waits on.
 
 ## Decisions
 
+- The asan finding's fix (test fixtures borrow the base fixture's sim time)
+  merges from develop to main once its asan check passes, and asan runs
+  cold again on the new main before the gate goes on (Tom, 2026-12-07).
+  Reason: the gate is run on what is tagged.
+- The SSH host CA key's path, the path only, is recorded in
+  `CLAUDE.local.md`, never committed (Tom, 2026-12-07), so later sessions
+  find it at gate 8.
+- Questions to Tom go by AskUserQuestion only, with options and the
+  recommendation first; a prose question is not read (Tom via Lir,
+  2026-12-07).
 - site B joins the cluster by connecting out and takes no inbound connection, so
   no site's HAProxy uses it as a git backup; site A and site C back each other
   (Tom, 2026-12-07). The backup line that had been DOWN since it was added was
