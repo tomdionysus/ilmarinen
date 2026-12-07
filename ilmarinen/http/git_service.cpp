@@ -27,6 +27,7 @@
 #include "ilmarinen/protocol/receive_pack.h"
 #include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/advertisement.h"
+#include "ilmarinen/repo/answers.h"
 #include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/repo/ls_refs.h"
 #include "ilmarinen/repo/outbox.h"
@@ -122,8 +123,6 @@ std::optional<uint64_t> length_of(std::string_view text) {
   }
   return out;
 }
-
-std::string error_packet(const std::string& why) { return protocol::encode_data("ERR " + why); }
 
 std::string service_header(std::string_view service) { return protocol::encode_data("# service=" + std::string(service) + "\n") + protocol::encode_flush(); }
 
@@ -251,8 +250,26 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                 });
   }
 
+  // The response's bytes, appended to `outbox`.
+  static repo::ResponseSink sink(const std::shared_ptr<repo::Outbox>& outbox) {
+    return [outbox](std::string_view bytes) { outbox->append(bytes); };
+  }
+
+  // Ends an answer that could not finish (repo::unfinished): a raw pack cut
+  // short drops the exchange, so the client sees the stream end before the
+  // pack does.
+  void end_unfinished(const std::shared_ptr<repo::Outbox>& outbox, bool pack_started, bool side_band, const std::string& why) {
+    auto ending = repo::unfinished(pack_started, side_band, why);
+    if (ending.cut) {
+      exchange.reset();
+      return outbox->abort();
+    }
+    outbox->append(ending.bytes);
+    outbox->end();
+  }
+
   // An answer of only an ERR packet.
-  void refuse(const std::string& why) { respond_git(exchange, result_type(kind), error_packet(why)); }
+  void refuse(const std::string& why) { respond_git(exchange, result_type(kind), repo::error_packet(why)); }
 
   // --- info/refs --------------------------------------------------------------------------------
 
@@ -271,30 +288,17 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     protocol::V0Capabilities capabilities{target.format, options().agent, true};
     std::shared_ptr<repo::LsRefsCommand> command;
     try {
-      command = std::make_shared<repo::LsRefsCommand>(
-          target.format, capabilities, version == 1, snapshot->meta, snapshot->refs, snapshot->locator(), snapshot->packs,
-          [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command.reader);
+      command = repo::advertisement_command(snapshot, capabilities, version == 1, sink(outbox), options().fetch_command.reader);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return end_unfinished(outbox, false, false, error.what());
     }
-    stream(repo::commanded(command), outbox, [outbox](const std::string& why) {
-      outbox->append(error_packet(why));
-      outbox->end();
-    });
+    stream(repo::commanded(command), outbox, [self = shared_from_this(), outbox](const std::string& why) { self->end_unfinished(outbox, false, false, why); });
   }
 
   void advertise_receive_pack() {
-    std::vector<protocol::AdvertisedRef> refs;
-    for (const auto& entry : repo::advertised_refs(snapshot->meta, snapshot->refs))
-      if (entry.name != "HEAD" && entry.id) refs.push_back({entry.name, *entry.id});
     protocol::ReceivePackCapabilities capabilities = options().push_options.capabilities;
-    capabilities.format = target.format;
     capabilities.agent = options().agent;
-    std::string body = service_header(kind);
-    if (version == 1) body += protocol::encode_data("version 1\n");
-    body += protocol::encode_receive_pack_advertisement(refs, capabilities);
-    respond_git(exchange, advertisement_type(kind), std::move(body));
+    respond_git(exchange, advertisement_type(kind), service_header(kind) + repo::receive_pack_advertisement(*snapshot, capabilities, version == 1));
   }
 
   // --- POST git-upload-pack ----------------------------------------------------------------------
@@ -351,45 +355,24 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     auto outbox = answer(exchange, result_type(kind));
     std::shared_ptr<repo::LsRefsCommand> command;
     try {
-      command = std::make_shared<repo::LsRefsCommand>(
-          target.format, arguments, snapshot->meta, snapshot->refs, snapshot->locator(), snapshot->packs,
-          [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command.reader);
+      command = repo::ls_refs_command(snapshot, arguments, sink(outbox), options().fetch_command.reader);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return end_unfinished(outbox, false, false, error.what());
     }
-    stream(repo::commanded(command), outbox, [outbox](const std::string& why) {
-      outbox->append(error_packet(why));
-      outbox->end();
-    });
+    stream(repo::commanded(command), outbox, [self = shared_from_this(), outbox](const std::string& why) { self->end_unfinished(outbox, false, false, why); });
   }
 
   void fetch_v2(const protocol::FetchArguments& arguments) {
     auto outbox = answer(exchange, result_type(kind));
-    const auto held = snapshot;
-    index_if_behind(*held);
-    const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
+    index_if_behind(*snapshot);
     std::shared_ptr<repo::FetchCommand> command;
     try {
-      command = std::make_shared<repo::FetchCommand>(
-          target.format, arguments, resolve, held->tags(), held->locator(), held->packs, [outbox](std::string_view bytes) { outbox->append(bytes); },
-          options().fetch_command, held->reach);
+      command = repo::fetch_command(snapshot, arguments, sink(outbox), options().fetch_command);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return end_unfinished(outbox, false, true, error.what());
     }
-    stream(repo::commanded(command), outbox, [outbox, command](const std::string& why) {
-      // Once the pack has begun, its side-band carries the error.
-      if (command->pack_started()) {
-        const std::string message = "fatal: " + why + "\n";
-        outbox->append(
-            protocol::encode_sideband(protocol::Band::error, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(message.data()), message.size())));
-        outbox->append(protocol::encode_flush());
-      } else {
-        outbox->append(error_packet(why));
-      }
-      outbox->end();
-    });
+    stream(repo::commanded(command), outbox,
+           [self = shared_from_this(), outbox, command](const std::string& why) { self->end_unfinished(outbox, command->pack_started(), true, why); });
   }
 
   void upload_v0(const std::vector<protocol::Packet>& packets) {
@@ -404,34 +387,16 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   void fetch_v0(const protocol::UploadRequest& request) {
     auto outbox = answer(exchange, result_type(kind));
-    const auto held = snapshot;
-    index_if_behind(*held);
-    const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
+    index_if_behind(*snapshot);
+    const bool side_band = request.side_band_64k;
     std::shared_ptr<repo::V0FetchCommand> command;
     try {
-      command = std::make_shared<repo::V0FetchCommand>(
-          target.format, request, resolve, held->advertised(), held->tags(), held->locator(), held->packs,
-          [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command, held->reach);
+      command = repo::v0_fetch_command(snapshot, request, sink(outbox), options().fetch_command);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return end_unfinished(outbox, false, side_band, error.what());
     }
-    const bool sideband = request.side_band_64k;
-    stream(repo::commanded(command), outbox, [self = shared_from_this(), outbox, command, sideband](const std::string& why) {
-      if (!command->pack_started()) {
-        outbox->append(error_packet(why));
-        return outbox->end();
-      }
-      if (!sideband) {
-        // A raw pack cut short: the client sees the stream end before the pack does.
-        self->exchange.reset();
-        return outbox->abort();
-      }
-      const std::string message = "fatal: " + why + "\n";
-      outbox->append(
-          protocol::encode_sideband(protocol::Band::error, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(message.data()), message.size())));
-      outbox->append(protocol::encode_flush());
-      outbox->end();
+    stream(repo::commanded(command), outbox, [self = shared_from_this(), outbox, command, side_band](const std::string& why) {
+      self->end_unfinished(outbox, command->pack_started(), side_band, why);
     });
   }
 

@@ -46,6 +46,7 @@ add_library(ilmarinen STATIC
   protocol/upload_pack.cpp
   protocol/v2.cpp
   repo/advertisement.cpp
+  repo/answers.cpp
   repo/bitmap.cpp
   repo/copy_census.cpp
   repo/fetch_command.cpp
