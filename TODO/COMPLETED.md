@@ -2,6 +2,881 @@
 
 The record, newest first.
 
+## 2026-12-07: SSH's first pieces, the release rule, the sshd inventory
+
+- d71cf76: `Push::whole()` tells a stream transport (SSH) that a push's body
+  is complete without its end of stream: no commands, no pack expected, or
+  the pack's checksum read (`ReceivedPack::checksummed()`). Watched red, then
+  19 green (PushTest, ReceivedPack*) on build-4.
+- 2f0e781: `tools/build-deb.sh` calls a deb a release, and `--stage` copies
+  it, only at an exact x.y.z tag on main with a clean tree; anything else is
+  a snapshot, said so in its changelog line (Lir, 2026-12-07: deb signing
+  withdrawn, snapshots go to the nodes directly). Syntax-checked; not yet run.
+- The sshd inventory for the maintainer's choice (c), mlkem768x25519-sha256
+  only on port 22, sent to Lir (`build/ssh-inventory-2026-12-07.md`) and
+  accepted with points a to e; held on F3 (an unknown address and logins).
+- Lir told what 0.1.0 owes: the maintainer's word on merging and main, the
+  scope, CHANGELOG.md, the docs against the code, the full matrix once.
+
+## 2026-12-06: Dannan 0.14.1 and Dagda 0.7.1 repinned, opt-new12 deployed
+
+- 62e8e03: Dannan 0.14.1 (a stale exchange's late respond, write, end or
+  read does nothing), and the HTTP server built with its own logger, so a
+  current exchange dropped unanswered WARNs. Release 542 on build-4,
+  the reproduction passing; check clean. Staged as opt-new12 (ilmarinend
+  b9a2026c) and deployed on site B, site A and site C, each with
+  health, info/refs and a clone, 0 WARNs.
+- The site C control on 0.14.0: 0 500s in 8,059 sequential clones through
+  its own HAProxy (the first attempt was void: straight to :8443 without
+  PROXY v2, every connection reset).
+- 0793f20: Dagda 0.7.1 (0.7.0's library, a test fixed; the apt
+  repository's release) and `debian/control` moved to Dannan 0.14.1 and Dagda
+  0.7.1. Release 542 and check clean on build-3 (a first run failed
+  the Boost check on a stale libdannan.so.0.13.0 in the warm tree, removed).
+- Aonbharr's forge token made on Tom's word; Aonbharr mirrors to
+  tomdionysus/aonbharr.
+- The 0.14.1 proof: three runs under the full concurrent load (site A
+  4,618, 6,217 and 2,949 clones; run 2 without site C's local loop, a
+  quoting bug in the script, fixed) had 0 500s, 0 other failures and 0 WARNs
+  on every node. Run 3 stopped on order when the bar was withdrawn.
+- 0f4a0c5: `debian/rules` installs into debian/tmp, so
+  `debian/ilmarinen.install` governs what ships (the first package build
+  found nothing to install). `build/deb-in-container.sh` builds in a clean
+  trixie container (`--userns=host`, the nodes' docker remaps users).
+
+## 2026-12-06: item 8 (Git LFS) and step 5 (the name) proved on opt-new11
+
+- LFS: `git lfs push --all` of miach (19 objects, 3.1 GB) to site A in
+  290 s, through `build/first-cluster/lfs-proxy.py` (which now also tunnels
+  the public origin, :443, that the nodes name in LFS hrefs; its 403 on
+  that name was the first push's "Forbidden", not Ilmarinen's). Then an LFS
+  clone from each site with `lfs-verify.sh`: all 19 objects identical to
+  GitHub's and refs equal, site A 169 s, site C 1041 s, site B (ssh
+  tunnel to its LAN :8443) 909 s.
+- Step 5: certbot DNS-01 (rfc2136, ECDSA) renewal dry-runs pass on all
+  three nodes; site B's first failed on a stale TXT answer at the CA, its
+  rerun passed.
+- The keep-alive 500: Dannan's fix is on `fix/exchange-serial-0.14` at
+  4826417 (0.14.1, untagged), with Ilmarinen's reproduction as its test.
+  Every Ilmarinen read of `head()` precedes its answer, so the remaining
+  0.14.1 limit (head, client, scheme read the current request) does not
+  apply. Packages wait for the tag (Lir).
+- Gate: none run this session (no code change); suite as at d888d75.
+
+## 2026-12-06: Boost only through Dannan, redeployed as opt-new11
+
+- 18eaf2e: Ilmarinen takes Boost only through `dannan::dannan`, and
+  `tools/ci.sh pinned-boost` refuses a build that reads `/usr/include/boost`.
+  This is the cause fix for the differing library builds: Boost was found
+  twice (Lir approved it as a cause fix).
+- Gate, from an empty tree on build-4: release 540 passed, check clean.
+  `pinned-boost` found 0 system Boost paths; the 1.92 paths were ilmarinend 7,
+  libdannan 55 and libdagda 5. A second configure rebuilt nothing, and the
+  bytes were unchanged.
+- opt-new11 is ilmarinend 7f59b523, libdannan 2e971a42 and libdagda f72d75ba.
+  It went out one node at a time, each behind an armed revert with
+  `restart-proof.sh` running: site B, then site C (15:35Z), then site A
+  (15:38Z). All reverts were disarmed, and all three nodes run identical bytes.
+- The proof loops: site B all ok, site C all ok, site A 1 failure in 333
+  clones. At 15:40:27Z the POST ls-refs got HTTP 500, which is Dannan's answer
+  to an Exchange dropped unanswered. It is open as Next 1 in ACTIVE.md.
+
+## 2026-12-06: operational checks 8 and 9, the split, on the cluster
+
+- 08:40:20Z: on site A (site A) an nft table dropped ilmarinend's cluster
+  traffic to and from site B and site C (7447 in; user ilmarinen out,
+  except git's 8443), with a 30-minute revert armed and a board note. Macha,
+  HAProxy and git were untouched. The cluster sessions dropped by 08:40:54Z.
+- Check 8: a different commit was pushed to `main` on each side (A to
+  site A, B to site C), and both were acknowledged. Each side advertised
+  its own commit.
+- Check 9: the rule was removed at 08:41:25Z and the revert disarmed; the
+  sessions were back within 3 s. By 08:41:32Z all three nodes advertised
+  `main` as the candidate the cluster's order puts first, and both candidates
+  under `refs/ilmarinen/conflicts/refs/heads/main/{1,2}`. A client fetched
+  both, merged them and pushed through site C with old value candidate 1.
+  By 08:41:57Z all three advertised `main` whole (b965444, no conflict refs).
+  A fresh clone from site A passed fsck.
+- Afterwards: no rule and no timer were left; macha, haproxy and ilmarinen
+  were active.
+
+## 2026-12-06: the copy census (on `feature/repo-store`)
+
+- `repo/copy_census.{h,cpp}`: `CopyCensus` lists what a repository's
+  record names at one head (each present pack's index and pieces, the
+  multi-pack and reach indexes, each once, bounded by `max_objects`) and
+  asks Dagda's copy count (`Objects::copies`, an injected `CopyCounter`)
+  of each piece, at most `in_flight` at once. The indexes are CONTROL
+  objects Dagda does not count: listed as `uncounted`, never as held.
+- `GET /api/v1/repos/{id}/copies`, administrators only (anonymous 401,
+  others 404, 503 until the shard spaces are open or the census
+  finishes); `copies_json`; openapi.json; wired in `tools/ilmarinend.cpp`.
+- The tests were written after the code, not before. The first gate
+  (537 passed, 3 failed) found that Dagda counts DATA only, which the
+  census now follows.
+- Found: a CONTROL object written by a lone node never reaches nodes that
+  return (Dagda's gap, confirmed by Dagda; the maintainer decides its
+  fix). Check 7 waits on it.
+
+Gate (build-4): release 540 passed of 540, check clean.
+
+## 2026-12-06: 4d, the repin to Dannan 0.14.0 and Dagda 0.7.0
+
+- ee8734c: pins at Dannan 0.14.0 (data-lane reassembly pauses a reader the
+  ledger cannot hold instead of dropping the control session; Boost
+  1.92.0) and Dagda 0.7.0 (contract 7, unchanged). `ReaderLimits::
+  pieces_in_flight` and its held/release mechanism removed, as Lir ordered,
+  with `PackLayouts::piece_bytes`, its only user. The test that proved the
+  piece bound was rewritten to prove the bound that remains (`in_flight`):
+  count unchanged. `PackStoreOptions::pieces_in_flight`, the store's own
+  bound, stays.
+- b136c8e: the counters line carries `release_waiters` and
+  `release_waits` (Dannan 0.14's readers paused on a full ledger), to watch
+  on site C; the test failed on the old line first (531 passed, 1
+  failed), then passed.
+- Gates on build-4: release 532 passed, check clean, for each; the
+  last from an empty build tree.
+- Deployed: opt-new9 (ilmarinend 40236f96, libdannan.so.0.14 113abf9d,
+  libdagda.so.0.7.0 bd0c4bf6) to all three 07:10-07:13Z, then opt-new10
+  (ilmarinend 58d5b317, the same libraries, from the clean build)
+  07:58-08:00Z, each behind an armed revert, ready within a second of
+  catching up, Macha and HAProxy untouched, revert disarmed after checks.
+  Docker clone, warm: site A 4-5 s (7.3 before), site B 24 s (34.3),
+  site C 28-33 s (185.0); clones fsck clean.
+- Incident: the first opt-new10 was staged with opt-new9's libraries while
+  its binary was linked against libraries the red run had rebuilt
+  (libdannan f72d75ba, libdagda 2e971a42, both different from the same
+  tags' clean build); it crash-looped on site B (glibc mutex
+  assertions, SIGSEGV) about 07:38Z and was reverted by hand within two
+  minutes. Fixed in procedure: `build/first-cluster/stage.sh` copies the
+  binary and the libraries `ldd` names from one build tree and compares
+  hashes. Cause found later the same day: Boost found twice (`ACTIVE.md`,
+  Next 2): a fresh tree compiles against Debian's 1.83, a reconfigured one
+  against the stack's 1.92.
+
+## 2026-12-06: the restart 503, fixed and proved
+
+- Cause (site B, opt-new7): readiness turned ready when the shard spaces
+  opened; a fetch was told caught up at a head not yet decoded and the
+  meta read there failed, a 503 HAProxy (TCP mode) passed on; and a stop
+  closed the listener with no not-ready window. Lir approved three cause
+  fixes, test first, no timer but the drain's.
+- (b) 386ef79: a snapshot load whose read at a caught-up head fails takes
+  its peers' heads once and reads there. Its test
+  (`ANodeBackFromAwayLoadsWhatItsPeersPushedMeanwhileAtTheFirstLoad`)
+  passed before the fix as well: the simulation decodes the head before
+  the load asks, so the test guards the behaviour but did not reproduce
+  the race. A finding, not hidden.
+- (a) f9d8a18: `node::CaughtUpGate`: ready only once every shard space and
+  the directory's has caught up with its peers (or no peer holds it) and
+  read converged once; a failed read retries on the next notice. Five
+  tests, the lone node among them. One test first asked that a node cut
+  off again just after ready still read every tree node; that is Dagda's
+  owed copies, not readiness, and the test now reads while connected.
+- (c) aa89779: `node::ServiceDrain` and `https.drain_grace_ms` (default
+  15 s, HAProxy's (fall + 1) x inter, refused unless shorter than
+  node.drain_ms); stepped-clock tests: readiness falls first, the listener
+  closes only after the grace. Wired in 1a5c936.
+- Gates on build-4: release 532 passed (from 523), check clean.
+- Deployed as opt-new8 (ilmarinend 9bb53b67) to all three, and on each
+  the `ilmarinen` backend gained `option redispatch`, `retries 2` and the
+  comment tying the check to the grace (`/etc/haproxy/haproxy.cfg.before-
+  redispatch` kept), each under an armed revert, checked (git, Macha,
+  athenasip) and disarmed. site C's log level is back to info
+  (`/etc/ilmarinen/config.yaml.debug` kept). systemd's stop timeout is
+  90 s, above the 30 s drain.
+- Proof (`build/first-cluster/restart-proof.sh`): site B restarted at
+  06:50:10Z while clones and info/refs looped through each site for 180 s:
+  730 clones and 961 info/refs, all ok, zero 503s, zero refused connects.
+  site B: not ready 06:50:10, listener closed 06:50:25, caught up and
+  ready 06:50:25.
+- The opt-new7 verify: 120 of 120 through every site, site C included.
+
+## 2026-12-06: the piece cache charged to the ledger
+
+- 6ab6b33: PackStore's cached pieces were Dagda read buffers, each pinning
+  a 16 MiB extent lease, which filled site A's retained memory (726 of
+  768 MiB, nothing reclaimable) and cut five clones of the 4b verify. A
+  cached piece is now a copy charged to `piece_cache_owner` (hosted_first
+  + 16) as speculative and reclaimable memory, shed for a higher class
+  (law 4, discipline 5); a piece refused by the ledger is served uncached.
+  `ByteCache::erase` drops a key only while it holds the value named.
+  Tests: `ByteCache.ErasesAKeyOnlyWhileItHoldsTheValueNamed`,
+  `PackStoreTest.CachedPiecesAreChargedAtTheirSizeAndShedForForeground`.
+  Gates on build-3: release 523 passed (from 521), check clean.
+  Staged as opt-new7; deploy waits for site C's verify.
+
+## 2026-12-06: the commit-graph walk, injected deadlines, the client probe
+
+- The commit-graph walk (4499542; design 4.5 amended): the reachability
+  index answers a walked commit's tree, parents and time with no read; a
+  commit it lacks, or one whose parent or time it cannot vouch for, is
+  read; the parents of every queued commit are asked together
+  (`WalkLimits::batch`, 256), a generation per round trip. Both fetch
+  paths pass the snapshot's ReachView. Gap, reported to Lir: a single
+  first-parent line with no index yet still reads one commit per round
+  trip. Five tests (`repo_walk_graph_test.cpp`).
+- IoC (3808faf): PackStore and the snapshot load measure deadlines by
+  Dannan's `TimeSource` (the root's `SteadyTimeSource`, the simulated
+  world's time in the fixtures); `PackStore::make` removed; the deadline
+  timer sleeps `wake_within` and looks again. `lfs_store`, `push` and
+  `serve` still read the steady clock: IoC conformance, later.
+- Gate on build-3: release 521 passed (516 before, plus five),
+  check passed. Deployed as opt-new6 (ilmarinend 18c3e77b) to all three
+  nodes with armed reverts, each cancelled after a clone, Macha and
+  HAProxy checked.
+- The git HTTPS client probe (`TODO/2026-12-06-git-clients.md`): Debian
+  13's git (libcurl-gnutls, GnuTLS 3.8.9 without leancrypto) cannot reach
+  an X25519MLKEM768-only listener and cannot be configured to; Debian's
+  OpenSSL curl can.
+
+## 2026-12-06: the counters line, and Ilmarinen's Dagda ids for v20
+
+- The node's counters line (978783b, node/counters.h, Dannan's ask): once
+  a minute the retained-memory ledger (used, peak, capacity, reclaimable,
+  shed, cancelled, waits) and the client's dials, connections_created,
+  canonical, retired, dial_failures, pings and reused, logger
+  `ilmarinen.counters`, to tell Dannan 0.13's silent closes apart. Six
+  tests. Gate on build-3: release 516 passed, check passed.
+- Answered Lir on layout v20: the Dagda ids Ilmarinen stores, with
+  file:line, and the cascade through content-addressed pack indexes
+  (ACTIVE.md, "Dagda storage layout v20").
+- `/health` lists only checks that are not ready (Dannan 0.13.1,
+  server.cpp:409-411); an empty list on a ready node is right. Dannan
+  agreed.
+
+## 2026-12-04: the IoC audit, and the progress counted while a walk runs
+
+- Progress (83614ca): the walk filled `listed` only at its end, so a large
+  fetch showed 0 objects until then and HAProxy cut it at the 120 s
+  no-progress deadline (srsRAN_4G, docker). `Walk::found()` counts what
+  the walk has found so far; both fetch commands feed it to band-2
+  progress. Gate on build-4: release 510 passed, check passed.
+- 4b on 83aa61db: site A and site B 118 of 120 (srsRAN_4G and docker
+  cut at 120 s); site C 57 of 120 in 44426 s.
+- The user-level IoC rule rewritten from the originals (T.O.M.S, AthenaSIP
+  and Blackraven, the Macha and Tenkai rulings); Ilmarinen audited against
+  it, read-only, for Lir (ACTIVE.md, "IoC conformance").
+
+## 2026-12-03: deployed, and the index built for a fetch that finds it behind
+
+- The 678e376 build (ilmarinend 83aa61db) deployed to all three nodes on
+  Dannan 0.13 and Dagda as installed, each with an armed revert: healthy
+  within 2 s, a clone through each public :443, Macha and HAProxy up.
+- Found on deploying: the index was built only after a push, so every
+  repository stored before then, and one whose build a lost node never
+  finished, walked until its next push. `Snapshot::indexes_behind` (packs
+  present, no usable index covering them all); a fetch that finds it so
+  calls `Maintenance::after_fetch`, never waiting (law 2). A build that
+  ended short is not repeated for a fetch until a push asks, the set
+  bounded by `waiting` (discipline 2). Design 4.5 amended.
+- Three tests (repo_maintenance_test): when the snapshot's indexes are
+  behind; a fetch has them built; a failed build is not repeated for a
+  fetch until a push.
+- Gate on build-4: release 509 passed (506 + 3), check passed.
+
+## 2026-12-03: the fetch answered from the reachability index
+
+- repo/reach_select.h, `ReachSelect`. A fetch whose wants all have
+  bitmaps sends the union of their bitmaps less the haves'. A have without
+  a bitmap is walked back over the commit-graph to bitmapped commits, and
+  the passed commits' trees are read for what no bitmap covers. A have
+  tree is read the same way. blob:none drops unwanted blobs. It is sans-IO
+  through the fetch's ObjectReader, and bounded by `max_objects`. A
+  shallow fetch, any other filter, or a want without a bitmap walks.
+- PackSender takes a listed vector and a `client_has`, from the walk or
+  the selection. FetchCommand and V0FetchCommand take the snapshot's view,
+  which GitService passes.
+- Found in the gate, before commit: the first form marked only the gap
+  commits' root trees. It sent again every object introduced between a
+  have and its nearest bitmap; the fixture's have c2 got blob1 and blob2
+  back. Design 4.5 is amended to read those trees, as git's pack-bitmap.c
+  does.
+- The reach-history fixture moved out of the builder test unchanged (its
+  own commit).
+- Tests:
+  - repo_reach_select_test: 8, exact against a plain walk's reach, reads
+    only uncovered trees;
+  - fetch: 3, including a pack whose have-side trees and blobs are
+    unreadable, served only with the index;
+  - v0: 1.
+- Gate on build-4: release 506 passed (494 + 12), check passed.
+
+## 2026-12-03: the snapshot loads the reachability index
+
+- `PackStore::reach`: read, parsed and bound to the multi-pack index it
+  names, cached within `reach_cache_bytes`, one read per id at once;
+  ReachView may hold its multi-pack index. `Snapshot::reach` and
+  `reach_why`: candidates at the snapshot's head, at most
+  `reach_candidates`, each within `reach_load`, used only while every pack
+  covered is present; one that cannot be used leaves the fetch walking.
+- Three tests (repo_maintenance_test): every node's snapshot holds the
+  built index, one view shared; an index covering a removed pack is not
+  used; bytes that are no index leave the load finished.
+- Gate on build-4: release 494 passed (491 + 3), check passed. The
+  walk does not use it yet.
+
+## 2026-12-03: the indexes stored and maintained (c07c482, daac461, 468340c)
+
+- The `<repo>/reach` key and `SetReachIndex`, named beside
+  `SetMultiPackIndex` in one commit; `Repositories::reach_index`;
+  repo/reach_command.h, the builder fed through an ObjectReader (2 tests).
+  Gate on build-1: release 485 passed (480 + 5), check passed.
+- repo/maintenance.h: the build under the lease `repo/<id>/maint`, with
+  re-reads after its commit and its release (design 4.5 amended), builds
+  and takings bounded by `rounds`; `after_push` one at a time per node,
+  bounded wait; wired into GitService's committed push and ilmarinend
+  (6 tests).
+- Found in the gate: a claim `lost` because this node had not yet heard
+  the standing record (another's claim, or a release) was ended short; it
+  is now read by what stands.
+- Gate on build-4: release 491 passed (485 + 6), check passed. Not
+  deployed. Fetches do not use the index yet.
+
+## 2026-12-03: the reachability index, built (98fe7c0, 623f41d)
+
+- `PackIndex::locate`: an id's entry number (git_pack_index_test, 1).
+- repo/bitmap.h: the set and its one greedy run-length coding, checked
+  without decoding (4 tests). repo/reach_index.h: "ILRX" v1, its parser
+  bounded and refusing (4 tests), fuzz target `reach_index` (registered,
+  in FuzzSmoke). repo/reach_view.h: the index bound to its multi-pack
+  index (2 tests). repo/reach_builder.h: sans-IO builder (6 tests, every
+  bitmap checked against a plain walk).
+- Found in the gate: one test case was wrong (an empty set of 7 codes as
+  one of 6, so it was a valid set); the case now sets a bit past the
+  objects.
+- Gate on build-1 at 623f41d: release 480 passed (463 + 17), check
+  passed. Nothing stores or uses the index yet.
+
+## 2026-12-03: the piece bound and progress (dcaa811, d8baa61, b2d30b7)
+
+- ObjectReader holds ranges so its outstanding ones touch at most
+  `ReaderLimits::pieces_in_flight` (2) distinct pieces: a fetch's memory is
+  bounded by its reader, the node cap gone. Test
+  TheRangesOutstandingTouchAtMostTheBoundOfPieces.
+- git's progress on band 2 (repo/progress.h, 4 tests), unless the client
+  sends `no-progress` or takes no side-band; v2's "packfile" sent as the
+  walk starts unless shallow-info comes first; three command tests.
+- node/init.h no longer says a shard commit is majority-acknowledged.
+- Gate on build-1 at the tree of d8baa61: release 463 passed (455 +
+  8), check passed.
+
+## 2026-12-03: the fetch streamed, the stopgaps removed (on `feature/repo-store`)
+
+Lir for Tom: "Remove the keepalive and fix the real problem. We're not
+writing a toy", and strip the node cap on piece loads.
+
+- The node cap on pieces loading and its 120 s per-piece bound removed
+  (d37858d); the fetch keepalive removed (d4712a9). Tests removed with
+  them: PiecesAreLoadedAFewAtATimeHoweverManyReadsAsk,
+  NoPiecesLoadingAtOnceIsRefused,
+  APackfileOpensBeforeTheWalkAndAQuietOneIsKeptAlive,
+  AQuietWalkOnSideBandIsKeptAliveAfterTheNak.
+- PackWriter copies a stored entry's stream in parts (1e60845).
+- The design's streamed fetch, progress lines and reachability index
+  (8319ce1, design 4.5).
+- FetchPack streams in stored order (3e28d56): header at once, entries
+  oldest pack first by offset, spans within a piece, two in flight; a delta
+  whose base comes later is read again after it; the header prepass gone.
+  New tests: the header before any read, stored-order spans within pieces
+  answered out of order, a delta stored before its base.
+- Dannan sent the reproduction of control traffic starved by reassembly;
+  its fix ships in 0.14.0.
+- Gate at 3e28d56 (build-4): release 455 passed, check passed.
+
+## 2026-12-02: the first cluster, and no special nodes (on `feature/repo-store`)
+
+Plan item 12, steps 1 to 3 (details of the nodes in `CLAUDE.local.md`).
+
+- Installed on the three nodes under `/opt` from a build against Dagda
+  fc97bdc; custody as a sealed systemd credential (065b2bb), the unit making
+  the DATA directory (f344763). HAProxy SNI pass-through on each, behind an
+  armed revert, every other service proved before it was cancelled.
+- `init`, a user and a repository through the REST API; the real `git`
+  cloned, pushed to each node, fetched from the others, with a node down
+  and with a restarted node catching up. On that (majority) binary a node
+  alone refused a push with a bare "unpacker error".
+- Tom's rule (2026-12-02): no special nodes; every write is accepted, even
+  by a node alone (fc4c1ac, 43a59ac). Shards are not majority spaces;
+  pieces `persisted`; a push acknowledged by its node; a fetch asks a
+  bounded caught-up question and otherwise serves what the node has. The
+  store's refusal of a pack is logged (2186d13).
+- SSH goes through each host's own sshd (b9e0e54, 4e82c40).
+- Gates: release at 4e82c40 431 run, 429 passed, 2 skipped; at 2186d13
+  (Dagda fc97bdc, the cut test unskipped) check passed, release 432 run, 431 passed, 1
+  skipped (DirectoryTest.MembersAreListedInPages).
+
+## 2026-12-02: the minimal REST API (on `feature/repo-store`)
+
+Plan item 10 is done but for its OpenAPI test, which waits on Dannan
+0.14.0's `check_openapi`. The Dagda pin moved to b2d6ca3 first (9bb4d40).
+
+- `api/model.h`: the request bodies (a new user, token, repository) read as
+  untrusted input: one JSON object of at most 64 KiB, every member known,
+  typed and within the directory's bounds, refusals naming the member
+  only; RFC 3339 times in one spelling; records as the API shows them.
+  Fuzz target `api_body`.
+- `api/service.h`: `POST /api/v1/users`, `GET /api/v1/users/{id}`,
+  `POST /api/v1/users/{id}/tokens` (the text shown once),
+  `DELETE /api/v1/users/{id}/tokens/{token}`, `POST /api/v1/repos`
+  (founded in its shard, majority held, then named), `GET
+  /api/v1/repos/{id}`, and `GET /api/v1/openapi.json`, the document written
+  in `ilmarinen/api/openapi.json` and carried into the library as it is.
+  Errors are `{"error": {"code", "message"}}`.
+- `auth/`: Bearer tokens beside Basic; a fourth scope, `admin`, which
+  administers through the API for an administrator and reaches no
+  repository through git. `access::resolve` by repository id.
+- `directory`: a user and its first token in one commit.
+- `node/init.h`: init makes the administrator (`init.admin`, default
+  `admin`) with one `admin` token, printed once on standard output; run
+  again it makes none; a name held by anyone else is refused.
+- `node/settings.h`: `init.admin`, `https.public_url` (clone URLs).
+- `docs/api.md`; `docs/install.md` and `config/config.yaml` for init's
+  token and the first accounts.
+
+Gate on the branch: release 429 passed of 431 (2 skipped: Dagda's list
+clock, and the push with node 2 of three cut off, pending Dagda's survey
+fix), check clean. 23 new tests and one fuzz target.
+
+## 2026-12-02: smart HTTP and the package's files (on `feature/repo-store`)
+
+Plan item 9 is done (e5750ca); item 11's files are written (e48cd65).
+
+- `auth/token.h`: personal access tokens, `ilm_<id hex>_<secret base64url>`,
+  one spelling, the record holding the secret's SHA-256, checked in
+  constant time, expiry inclusive; scopes `repo:read` and `repo:write`.
+- `auth/authenticate.h`: HTTP Basic (RFC 7617, canonical base64, bounded),
+  the token's password checked against the directory, the user active and
+  holding its name; no field is anonymous, anything else is refused.
+- `access/access.h`: one level rule (public read, owner, administrator,
+  organisation owner and member, grant), capped by the token's scope, and
+  `resolve` over the directory's reads.
+- `http/body.h` and `http/outbox.h`: a body read piece by piece, gzip
+  inflated to a limit; an answer streamed with a high-water mark that holds
+  store reads while the client is behind.
+- `http/git_service.h`: `info/refs`, `git-upload-pack` (v2 `ls-refs` and
+  `fetch`, v0/v1 stateless rounds) and `git-receive-pack`, the
+  `Git-Protocol` header, 401 with a Basic challenge, 403, 404, 415, 413,
+  and 503 with `Retry-After` until the shard spaces open or while the node
+  is behind. An error after a v2 pack has started goes on side-band 3.
+- `node/settings.h`: `https.listen.*`, `https.tls.*` (Dannan's listener
+  settings), `https.trusted_proxies`, `https.idle_ms`. `ilmarinend` serves
+  on the `https` listener with Dannan's `/health`, TLS required at start,
+  reloaded on SIGHUP, the server stopped on drain.
+- Tests: tokens, Basic and the level rule as units; and end to end over an
+  in-memory connection to Dannan's server on three simulated nodes: a v2
+  clone and a v0 round, a gzipped request, a push reported and then
+  fetched, private-repository refusals, bad tokens, 503 before the shard
+  spaces open.
+- Packaging (not yet built: `libdagda-dev` 0.6.0): `debian/` after Lir's,
+  the hardened unit, `config/config.yaml`, `deploy/haproxy.cfg`,
+  `tools/build-deb.sh`, `docs/install.md`. The installed Dagda is found by
+  `ILMARINEN_DAGDA_VERSION`, not the fetched commit.
+
+Gate on the branch: release 406 passed of 408 (2 skipped), check clean.
+
+## 2026-12-02: the daemon (on `feature/repo-store`)
+
+Plan item 8 is done.
+
+- `directory`: `settings/shards`, the cluster's shard count K (1 to 1024),
+  written once (`set_shards`, conditional on none) and read (`shards`).
+- `node/settings.h`: ilmarinend's own settings (storage.data.* required,
+  storage.spool.path, storage.blocking_threads, init.shards), the Dagda
+  store's options as Lir's with DATA required, the pack store's pieces cut
+  at the store's extent size, the program's reader, and the command word
+  taken out of a command line as that reader finds it.
+- `node/init.h`: `ilmarinend init` writes K once; again with the same K it
+  succeeds, with another it is refused naming the cluster's. It writes
+  nothing into the shards: a first "mark" commit into each was built and
+  dropped, as a shard commit needs a majority of the nodes holding the
+  space, and the others open it only once they read K (the tests showed it:
+  "held by 1 of the 2 nodes a majority of 3 needs"). A shard is founded by
+  its first repository's commit.
+- `node/await_shards.h`: a node started before init waits for K on Dagda's
+  change notice and caught-up notice for the directory, converging before
+  each read on the latter. A node's first head moves no head it had, so
+  the change notice alone never told of it (proved with a probe: the
+  caught-up signal went false, then true, as the head arrived).
+- `tools/ilmarinend.cpp`: the composition root on Lir's pattern: the Dagda
+  node made in `prepare`, the spool made, an Asio blocking pool (the pack
+  store takes an executor; each call is bounded), the directory, the wait
+  for K, the K shard spaces, readiness `ilmarinen.repos`; the stop order
+  wait, services, pool, store. `ilmarinend init` runs the helper again
+  without the word, with a node.
+
+Gate on the branch: release 384 passed of 386 (2 skipped), check clean.
+
+## 2026-12-02: the store driver (on `feature/repo-store`)
+
+Plan item 7 is done, one test skipped on Dagda's fix.
+
+- `repo/pack_store.h`: a pack's bytes cut at the node's extent size,
+  each piece a DATA object at `replicated`, at most `pieces_in_flight` in
+  flight; its index put as a CONTROL object and offered, taken only once
+  `index_holders` nodes hold it; ranges read back by piece through a
+  bounded piece cache, indexes through a bounded cache that keeps one whole
+  (`repo/byte_cache.h`); two reads of one piece or index at once are one.
+  Dagda's blocking CONTROL calls and file reads run on an injected
+  executor whose threads may block.
+- `repo/snapshot.h`: a repository at one head: a fresh caught-up query
+  first (not caught up: `behind`, for HTTP 503), then meta, refs, packs
+  (newest first by stamp) and multi-pack indexes at the head that query
+  compared, every pack's index loaded. `Repositories::caught_up` added.
+- `repo/serve.h`: any sans-IO command's ranges answered from a range
+  source (`stored_ranges` over a snapshot), and `read_objects` over an
+  ObjectReader.
+- `repo/push.h`: one stateless push: the body fed a packet at a time, the
+  pack scanned and spooled, outside bases and .gitmodules read, checked,
+  written again, stored, the push command's ancestry read from the stored
+  packs and the new one's local file, one commit, the report; spool files
+  removed either way. A push starts with the fresh caught-up query too.
+- Findings, told to Dagda and acknowledged: (1) a majority commit with one
+  of three nodes cut off runs to its deadline when that node ranks first in
+  `Exchange::confirm`'s one-at-a-time offers (also why the repositories'
+  split test takes 300 s): Dagda fixes it;
+  `ServeTest.APushIsAcknowledgedWithAnyOneNodeCutOff` is skipped until
+  then. (2) After a fresh caught-up "true", the current view may not yet
+  hold the head the query compared; reading at `CaughtUp::at` does (seen
+  failing first in `PushTest.ASecondPushNamesWhatTheRepositoryHolds`).
+
+Gate on the branch: release 369 passed of 371 (2 skipped), check clean.
+
+## 2026-12-02: the push command (on `feature/repo-store`)
+
+Plan item 6 is done: push, sans-IO.
+
+- `repo/push_command.h`: `PushCommand` takes the request `PushReader` read,
+  the pack's refusal or the `AddPack` the store driver wrote, whether the
+  principal may force, and a Presence over the repository and the pack.
+  Each command is checked as receive-pack's update checks it: refs under
+  `refs/ilmarinen/` are the server's; a new tip held nowhere is "missing
+  necessary objects"; HEAD's branch is not deleted; unless the principal
+  may force, a branch's update whose old commit is not an ancestor of its
+  new one is "non-fast-forward", and one whose old or new is not a commit
+  "bad ref". The ancestry is git's in_merge_bases (paint_down_to_common):
+  its cost is the size of the divergence, not of the history, bounded by
+  `max_visits`. The commands left are one commit, `AddPack` first,
+  `UpdateRef` without force (the compare-and-swap stays, as `--force` still
+  sends the old value), all or nothing when atomic. The report is
+  report-status or v2, on side-band when asked, from `Committed`'s
+  outcomes: a stale old value "failed to update ref", an atomic commit
+  refused "atomic transaction failed" for the rest, a commit short of a
+  majority "cluster could not confirm the update".
+- `repo::Listed` (the repositories' page) renamed `Listing`: it clashed
+  with the walk's `Listed`, so no file could include both headers.
+- Finding: the received pack's entry below said "check clean", but
+  `received_pack.cpp` and its fuzz target were not formatted; the check
+  step refused them here and they are formatted now (740e47e).
+
+Tests first, seen failing against a stub (19 of 20; the one passing checks
+an empty report). Gate on the branch: release 354 passed of 355 (1
+skipped), check clean.
+
+## 2026-12-02: the received pack (on `feature/repo-store`)
+
+Plan item 6, its first half: the pack a push sends, checked and made ready
+to store (design 4.1 and 6.2).
+
+- `git/pack.h`: `resolve_deltas` takes an `ObjectVisitor`, which sees each
+  object it wants once, with its content, as the deltas resolve; a whole
+  object is read only when wanted or a base.
+- `repo/received_pack.h`: `ReceivedPack`, sans-IO. The pack is scanned as
+  it arrives while the caller spools it (never held whole); a thin pack's
+  candidate bases (ref-delta bases no whole object of the pack is) are
+  read by the caller and given, within `max_outside_bytes`. `check` resolves
+  every delta, runs git's fsck on every commit, tree and tag (an error
+  refuses, a warning does not, as receive.fsckObjects), checks a .gitmodules
+  blob in the pack at once and lists one the repository holds for the
+  caller to read and give (git's fsck_finish), and checks the pack's links
+  as index-pack --strict: every object named in the pack or the repository,
+  of the type named, gitlinks not followed. `write` stores the pack as it
+  came, or as git's --fix-thin completes it (count, bases after the entries
+  as whole objects, checksum made again over the spool); `index` once the
+  caller says where the bytes went. Refusals are `UnpackError`, whose
+  message is report-status's unpack reason.
+- Fuzz target `received_pack`.
+- Finding, for repack: the connectivity check trusts that what the
+  repository holds is closed under its links, since each pack was checked
+  when it came. A geometric repack that keeps a large pack and drops, as
+  unreachable, an object a kept object names would break that; repack must
+  keep what kept packs name (recorded under "After the cluster").
+
+Tests first, each seen failing against a stub (visitor 1, received pack
+13). Gate on the branch: release 334 passed of 335 (1 skipped), check
+clean.
+
+## 2026-12-02: v0's upload-pack exchange (on `feature/repo-store`)
+
+Plan item 5 is done: fetch over v0 for the clients that do not ask for v2.
+
+- The finding recorded with include-tag is closed: git 2.56's pack-objects
+  (sparse or not) sends blob1 too, for `want orphan`, `have c3`, since it
+  marks only the trees of the sent commits' uninteresting parents and an
+  orphan has none. Pinned by
+  `FetchCommandTest.AnOrphanWantSendsWhatItSharesWithAnUnrelatedHaveAsGitDoes`.
+- `repo/walk.h`: a walk may be built with `haves_later`, settle its shallow
+  answer, then take its haves (`give_haves`), since v0 writes the shallow
+  lines before it negotiates. A walk that lists nothing below the commits
+  reads no tree.
+- `protocol/upload_pack.h`: `UploadRequestReader`, the stateless v0
+  request. Each line becomes the v2 fetch argument of the same name and is
+  checked by `parse_fetch` as it comes; capabilities not advertised, or
+  another object format, are refused. Fuzz target `upload_request`.
+- `repo/ready_check.h`: git's got_oid and ok_to_give_up, moved out of
+  `FetchCommand`. It records haves in order, says which are new to
+  have_obj, and may be checked again as haves arrive.
+- `repo/pack_sender.h`: what follows a settled fetch (include-tag,
+  FetchPack, side-band 1 and a flush, or a raw pack), moved out of
+  `FetchCommand`.
+- `repo/v0_fetch_command.h`: `V0FetchCommand`, one stateless request
+  answered as `git upload-pack --stateless-rpc` answers it. A want not
+  advertised must be reachable from an advertised ref (check_non_tip) or is
+  refused, "not our ref". Shallow lines (no LF) and a flush come first.
+  multi_ack_detailed's "common" and "ready" (a ready also after a have not
+  held), the plain ACK while have_obj holds one object, NAK, the final ACK
+  with done or with no-done after a ready. The pack goes on side-band-64k
+  or raw, with no progress. Each expected answer was taken from git 2.56's
+  own for the same request, probed locally.
+- `LsRefsCommand` gained a v0 constructor: every annotated tag peeled, and
+  `encode_v0_advertisement` in place of ls-refs' answer.
+
+Tests first, each seen failing against a stub (walk 3, reader 8, ready
+check 8, v0 command 15, advertisement 1). Gate on the branch: release 320
+passed of 321 (1 skipped), check clean.
+
+## 2026-12-02: v0's upload-pack advertisement (on `feature/repo-store`)
+
+- `protocol/response.h`: `encode_v0_advertisement`, the ref advertisement
+  for clients that do not ask for v2 (gitprotocol-pack, "Reference
+  Discovery"): the first ref's line carries the capabilities after a NUL,
+  "symref=HEAD:<branch>" when HEAD is born; each annotated tag followed by
+  its "^{}" line; "<zero id> capabilities^{}" with nothing to list; "version
+  1" first when asked. The capabilities promise what the v0 negotiation is
+  to serve: multi_ack_detailed, thin-pack, side-band-64k, ofs-delta,
+  shallow, deepen-since/-not/-relative, no-progress, include-tag, filter,
+  no-done over a stateless exchange; no allow-*-sha1-in-want.
+
+Tests first, the 3 seen failing against a stub. Gate on the branch:
+release 282 passed of 283 (1 skipped), check clean.
+
+## 2026-12-02: ls-refs and include-tag (on `feature/repo-store`)
+
+- `repo/ls_refs.h`: `LsRefsCommand`, upload-pack's v2 `ls-refs` over a
+  stored repository: what `advertised_refs` lists, each annotated tag
+  peeled on "peel" through its chain of tags, read through the object
+  reader (a tag read once however many chains meet it; one that will not
+  parse, or a chain past the depth bound, left unpeeled). Sans-IO as the
+  fetch command is. The test fixture `test/fixtures/stored_repository.h`
+  is shared by both commands' tests.
+- `repo/fetch_command.h`: "include-tag", as git's pack-objects
+  --include-tag (add_ref_tag, add_tag_chain): the caller passes the ids of
+  the refs under refs/tags/; each annotated one whose chain peels to an
+  object the pack sends goes with it, with every tag of its chain. The
+  fixture gained `tag2`, a tag on `tag`. Plan item 5; v0's advertisement
+  is what is left of it.
+- Found, not fixed: with `want orphan`, `have c3` and "done", the pack
+  holds three objects, presumably orphan, t1 and blob1, though blob1 is in
+  c3's tree. git marks an uninteresting commit's tree uninteresting
+  (mark_edges_uninteresting), so it would leave blob1 out. To be checked
+  against the walk's design before anything changes.
+
+Tests first, each seen failing (ls-refs 3 against a stub; include-tag 3
+with it switched off). Gate on the branch: release 279 passed of 280 (1
+skipped), check clean.
+
+## 2026-12-01: what a repository advertises (on `feature/repo-store`)
+
+- `repo/advertisement.h`: `advertised_refs`, from a repository's meta and
+  ref slots, as design 4.3 says: HEAD first as a symref to its branch,
+  unborn when the branch is not there; every ref in name order; a deleted
+  ref not listed; candidates that agree one value; a conflicted ref under
+  its name with the cluster's first candidate (nothing when that is a
+  deletion) and every candidate with a value again under
+  `refs/ilmarinen/conflicts/<ref>/<n>`. Peeling is the ls-refs command's,
+  next. Plan item 5.
+- The plan was rewritten around the working cluster (Tom, 2026-12-01),
+  with the minimal REST API and its OpenAPI endpoint as item 10.
+
+Tests first, seen failing against a stub (the stub run also crashed in the
+test's own indexing of an empty result). Gate on the branch: release 273
+passed and 1 skipped of 274, check clean.
+
+## 2026-12-01: upload-pack's fetch command (on `feature/repo-store`)
+
+- `repo/fetch_command.h`: `FetchCommand`, the v2 `fetch` command over a
+  stored repository: want-ref and deepen-not resolved by the caller's refs
+  (an unknown one refused); the haves the repository holds acknowledged;
+  while negotiating, "ready" and the pack on the first common object, or
+  the acknowledgments and a flush (always under wait-for-done); then the
+  sections the request calls for (acknowledgments, shallow-info,
+  wanted-refs), "packfile", the pack on side-band 1 in full packets, and a
+  flush. The walk is answered by an ObjectReader, the pack by FetchPack:
+  all of it sans-IO over byte ranges of stored packs.
+- "ready" is git's ok_to_give_up (Tom, 2026-12-01: "Git checks more
+  carefully first - and so should you"; the first version said ready on
+  the first common object): every have the repository holds and each have
+  commit's parents are the client's, and every wanted commit, tags peeled,
+  must reach one through commits no older than the oldest have
+  (can_all_from_reach_with_flag), read through the object reader. Three
+  tests; the old rule failed the two that are not ready. Release 267
+  passed and 1 skipped of 268, check clean. `git::committer_date` now
+  serves the walk and this check alike. Not yet: include-tag.
+
+Tests first, seen failing against a stub (the stub run also crashed in
+the test's own parsing of an empty response). Gate on the branch: release
+264 passed and 1 skipped of 265, check clean.
+
+## 2026-12-01: reading objects from stored packs (on `feature/repo-store`)
+
+- `repo/object_reader.h`: `PackLayouts` (an entry's length and id at an
+  offset, from a pack's own index) and `ObjectReader` (an object's type,
+  size and content by id, sans-IO over byte ranges of stored packs: each
+  link of a chain read as one range, ofs- and ref-deltas followed across
+  packs within max_delta_depth and applied back up, the result checked
+  against the index's size; a blob's type and size from the index alone;
+  several objects at once, a range two need asked once, entries read lately
+  kept within `cache_bytes`). Its errors are `StoredPackError`.
+- `FetchPack` now rebuilds through it and finds entries through
+  `PackLayouts`, so neither is written twice; `FetchPackError` derives
+  from `StoredPackError`. The two-pack fixture moved to
+  `test/fixtures/stored_packs.h`.
+- The whole fetch is now sans-IO over one request, a byte range of a
+  stored pack: the walk is answered by the reader, the pack by itself.
+
+Tests first, seen failing against a stub (all 6); the first implementation
+asked again for an entry a chain had already read, which the cache fixed.
+Gate on the branch: release 257 passed and 1 skipped of 258, check clean.
+
+## 2026-12-01: the pack a fetch sends (on `feature/repo-store`)
+
+- `repo/fetch_pack.h`: `FetchPack`, from the walk's list and the stored
+  packs, as `git pack-objects` reuses what is packed: every object's entry
+  found by the Locator and its header read in bounded batches; a stored
+  whole object's stream copied verbatim; a stored delta whose base goes too
+  copied after its base, as an ofs-delta for a client that takes them and
+  a ref-delta otherwise; any other delta rebuilt whole from its chain, one
+  chain at a time, within max_delta_depth. No delta goes on a base outside
+  the pack. Sans-IO: it asks for byte ranges of stored packs and is
+  answered; the pack goes to the sink as it is made.
+- Thin packs: `Walk::client_has` (a have, what the walk reached below one,
+  what an edge's tree holds) and `FetchPackOptions::client_has`; a stored
+  delta on a base the client holds goes as a ref-delta on it, outside the
+  pack, as git's `--thin` allows. Tested first against stubs (both
+  failed); release 251 passed and 1 skipped of 252, check clean.
+- Not yet: a window of streams in flight rather than one at a time.
+
+Tests first, seen failing against a stub (all 7). Gate on the branch:
+release 249 passed and 1 skipped of 250, check clean.
+
+## 2026-12-01: a pack's index says where its bytes are (on `feature/repo-store`)
+
+- Found: the record names a pack by its index alone, and `AddPack` names
+  its data objects only to claim them, so nothing told a reader where a
+  pack's bytes were. A pack's index (`git::PackBytes`) now holds the pack's
+  length, the piece size it was cut at (the storing node's extent size,
+  a per-node setting of Dagda's) and its pieces in order; every entry
+  lies within the pack. Still version 1, since nothing is stored yet.
+  Design 4.1 says so.
+
+Tests first, seen failing against a stub (4). Gate on the branch: release
+242 passed and 1 skipped of 243, check clean.
+
+Tom asked (2026-12-01) for the first cluster on the three live
+nodes when Ilmarinen is ready: recorded in the plan, step 9.
+
+## 2026-12-01: a stored entry's header read at random (on `feature/repo-store`)
+
+- `git::parse_entry_header`: the header and base of the entry at an
+  offset of a stored pack, as a fetch reads one to copy it: its kind, its
+  inflated size, an ofs-delta's base as an offset or a ref-delta's id, and
+  where its stream starts; nothing while the bytes end before the header,
+  which is at most `max_entry_header` bytes. Stored bytes come from other
+  nodes, so it is a parser of untrusted input with its fuzz target,
+  `pack_entry` (eleven targets now).
+- Tested against git's own packs (ofs, ref and thin): at every entry it
+  reads what the scanner read in passing.
+
+Tests first, seen failing against a stub (both). Gate on the branch:
+release 241 passed and 1 skipped of 242, check clean; the new target's
+seeds and mutations held in the smoke test.
+
+## 2026-12-01: the object lookup across packs (on `feature/repo-store`)
+
+- `repo/locator.h`: `Locator`, where a repository's object is (design
+  4.1): its multi-pack indexes first, then the packs no multi-pack index
+  names, newest first. A multi-pack index's entries count only for packs
+  the record still names, since two repacks made apart leave one naming a
+  withdrawn pack. `uncovered` says which packs' own indexes must be loaded,
+  so only those are. It reads nothing; the caller loads indexes through a
+  bounded cache.
+
+Tests first, seen failing against a stub (5 of 6; the one that passed
+expects nothing found). Gate on the branch: release 239 passed and 1
+skipped of 240, check clean.
+
+Dagda's caught-up design (feature/caught-up 8b735e8) was reviewed: it
+serves the health signal, but its table answer leaves a window in which a
+node outside a push's acknowledging majority serves a fetch without it,
+against design 4.5. Asked Dagda for a fresh query (every holder refreshed
+at the call, by the majority rule); the guarantee goes to Tom if not.
+
+## 2026-12-01: shallow fetches in the walk (on `feature/repo-store`)
+
+- `repo::Deepen` and the walk's shallow phase, as git's upload-pack
+  settles a shallow fetch before its walk (deepen, deepen_by_rev_list,
+  send_shallow, send_unshallow; shallow.c): `deepen <n>` counted from the
+  wants level by level so a commit counts where it is shallowest,
+  `deepen-relative` from the client's shallow commits, `deepen-since` and
+  `deepen-not` (refs resolved by the caller) by their border, the infinite
+  depth of `fetch --unshallow`. New shallow commits the client did not have
+  as such are `shallow()`; its shallow commits passed are `unshallow()`,
+  their parents sent and themselves an edge; every shallow commit's
+  parents are cut. A client shallow commit not here is passed over, one
+  not a commit refused, and a since/not selecting nothing refused, as git
+  does. deepen-since stops at an older commit where git carries the mark
+  to its parents: they differ only under a skewed clock, and this keeps
+  more.
+- Found and fixed: `FetchLimits::max_deepen` was 2^30, so the
+  `deepen 2147483647` of `git fetch --unshallow` was refused. It is now
+  `protocol::infinite_depth`, git's INFINITE_DEPTH.
+
+Tests first, seen failing against a stub (12 of 14; the two that passed
+expect nothing shallow). Gate on the branch: release 233 passed and 1
+skipped of 234, check clean.
+
+## 2026-12-01: the fetch's object walk (on `feature/repo-store`)
+
+- `repo/walk.h`: `Walk`, the objects a fetch sends for its wants and
+  haves, as `git rev-list --objects <wants> --not <haves>` lists them for
+  upload-pack: commits newest first by committer date with git's
+  limit_list and its slop, uninteresting marks carried down through
+  commits already read, the trees of the sent commits' uninteresting
+  parents marked with all they hold (mark_edges_uninteresting), then the
+  sent commits' trees walked level by level, each object listed once.
+  Tags are peeled; a wanted tree or blob is walked from; a gitlink is not
+  followed; the haves the repository holds are its `common()`. Partial
+  clone's filters (blob:none, blob:limit, tree:<depth> counted where a tree
+  is shallowest, object:type, combine) leave out what they omit; a wanted
+  object is listed whatever the filter, as git lists provided objects.
+- It is sans-IO: the caller looks up what `requests()` names and answers
+  with `supply()`, so it waits on nothing and is tested over an in-memory
+  store. Every object is looked up once; a blob's content never.
+- Missing or mistyped objects a want reaches, and a walk past its object
+  bound, are refused (`WalkError`); the uninteresting side is lenient, as
+  git's is.
+
+Tests were written first and seen failing against a stub (26 of 28; the
+two that passed expect nothing listed or no lookup repeated). Gate on
+`feature/repo-store`: release and clang 219 passed and 1 skipped of 220,
+check clean. Not a parser of outside bytes (it reads stored objects through
+the fuzzed parsers), so no new fuzz target.
+
+Lugh recut 0.7.0 and moved its tag (2dfffc1, 2026-12-01).
+`tools/fetch-admin-ui.sh` now pins the tag's commit and refuses a moved
+tag (526365a, on `develop`); the recut's `lugh/ui` is byte-identical, the
+admin step passes. Lugh's maintainer agreed later fixes ship as new tags.
+
 ## 2026-12-01: the repack's choice and the multi-pack index's build
 
 - `repo/repack.h`: `geometric_roll_up`, which packs a repack rolls into

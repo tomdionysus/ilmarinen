@@ -12,7 +12,9 @@
 // other is conflicted with the deletion a member; a push whose old value is
 // a candidate resolves the ref; packs added apart are both kept and a
 // removal is kept; a repack's multi-pack index supersedes the one it saw,
-// and two made apart both stand. The merge reads only the two sides, and is commutative,
+// and two made apart both stand; an LFS object (design 4.7) is a register of
+// where its bytes are, two writes apart both serving, and its pieces are
+// what its length takes. The merge reads only the two sides, and is commutative,
 // associative and idempotent, so every node folding a pair mints one state.
 // Entries are versioned from 1, canonical, and bounded.
 
@@ -45,6 +47,17 @@ const git::ObjectId null = git::ObjectId::null(git::ObjectFormat::sha1);
 // A ref written once at `value` by author 1, sequence 1: the base both sides
 // of a split start from.
 RefSlot base(uint8_t value = 1) { return write<RefValue>(std::nullopt, commit(value), {author(1), 1}, 100); }
+
+// An LFS object's bytes: `length` in pieces of 4 bytes, each named `n`.
+LfsValue lfs_bytes(uint64_t length, uint8_t n) {
+  LfsValue out;
+  out.length = length;
+  out.piece_bytes = length == 0 ? 0 : 4;
+  git::PackName piece{};
+  piece.fill(n);
+  out.pieces.assign(static_cast<size_t>((length + 3) / 4), piece);
+  return out;
+}
 
 Entry a_meta() { return Entry{write<Meta>(std::nullopt, {git::ObjectFormat::sha256, "refs/heads/main"}, {author(1), 1}, 5)}; }
 
@@ -160,6 +173,68 @@ TEST(RepoRecords, TheMultiPackIndexIsARegisterOfItsId) {
   EXPECT_FALSE(lapsed(Entry{written}, deletion_window_ns * 2));
 }
 
+TEST(RepoRecords, TheReachabilityIndexIsARegisterOfItsId) {
+  // Design 4.5: `<repo>/reach` is a multi-value register of the index's
+  // object id, as the multi-pack index's is.
+  const auto reach = [](uint8_t n) {
+    ReachValue out;
+    out.index.bytes.fill(n);
+    return out;
+  };
+  const auto written = write<ReachValue>(std::nullopt, reach(0x41), {author(1), 1}, 100);
+  // The next build's index supersedes the one it saw.
+  const auto rebuilt = write<ReachValue>(written, reach(0x42), {author(2), 1}, 200);
+  EXPECT_EQ(values(merge(written, rebuilt)), std::vector<ReachValue>{reach(0x42)});
+  // Two builds made apart both stand, the newer first.
+  const auto apart = write<ReachValue>(written, reach(0x43), {author(3), 1}, 150);
+  EXPECT_EQ(values(merge(rebuilt, apart)), (std::vector<ReachValue>{reach(0x42), reach(0x43)}));
+  EXPECT_EQ(values(merge(apart, rebuilt)), (std::vector<ReachValue>{reach(0x42), reach(0x43)}));
+  EXPECT_FALSE(lapsed(Entry{written}, deletion_window_ns * 2));
+  // It is its own kind: never merged with the multi-pack index's.
+  EXPECT_THROW((void)merge(Entry{written}, Entry{write<PackId>(std::nullopt, reach(0x41).index, {author(1), 1}, 100)}), MalformedEntry);
+}
+
+TEST(RepoRecords, AnLfsObjectIsARegisterOfWhereItsBytesAre) {
+  const auto here = write<LfsValue>(std::nullopt, lfs_bytes(10, 1), {author(1), 1}, 100);
+  // The same object stored apart: its bytes are the same by their hash, so
+  // either list of pieces serves, and both stand.
+  const auto there = write<LfsValue>(std::nullopt, lfs_bytes(10, 2), {author(2), 1}, 200);
+  EXPECT_EQ(values(merge(here, there)), (std::vector<LfsValue>{lfs_bytes(10, 2), lfs_bytes(10, 1)}));
+  EXPECT_EQ(merge(here, there), merge(there, here));
+  EXPECT_EQ(merge(here, here), here);
+  // It is never dropped: objects live until their repository is deleted.
+  EXPECT_FALSE(lapsed(Entry{here}, deletion_window_ns * 2));
+}
+
+TEST(RepoRecords, AnLfsObjectsPiecesAreWhatItsLengthTakes) {
+  const auto entry = [](LfsValue value) { return Entry{write<LfsValue>(std::nullopt, std::move(value), {author(1), 1}, 1)}; };
+  EXPECT_NO_THROW((void)encode(entry(lfs_bytes(0, 1))));
+  EXPECT_NO_THROW((void)encode(entry(lfs_bytes(8, 1))));
+  auto short_of = lfs_bytes(9, 1);
+  short_of.pieces.pop_back();
+  EXPECT_THROW((void)encode(entry(short_of)), std::invalid_argument);
+  auto past = lfs_bytes(8, 1);
+  past.pieces.push_back(past.pieces.front());
+  EXPECT_THROW((void)encode(entry(past)), std::invalid_argument);
+  auto no_size = lfs_bytes(8, 1);
+  no_size.piece_bytes = 0;
+  EXPECT_THROW((void)encode(entry(no_size)), std::invalid_argument);
+  auto empty_with = lfs_bytes(0, 1);
+  empty_with.piece_bytes = 4;
+  EXPECT_THROW((void)encode(entry(empty_with)), std::invalid_argument);
+  auto too_many = lfs_bytes(uint64_t{4} * (lfs_pieces_max + 1), 1);
+  EXPECT_THROW((void)encode(entry(too_many)), std::invalid_argument);
+
+  // The same refusal reading: a peer's piece count is checked against the
+  // length it names. The last 32 bytes are the one piece's name, after its
+  // count; dropping the piece and setting the count to 0 leaves 4 bytes
+  // without a piece.
+  auto bytes = encode(entry(lfs_bytes(4, 1)));
+  bytes.resize(bytes.size() - 32);
+  bytes[bytes.size() - 1] = 0;
+  EXPECT_THROW((void)decode_entry(bytes), MalformedEntry);
+}
+
 TEST(RepoRecords, TheMergeIsCommutativeAssociativeAndIdempotent) {
   // Three nodes write one ref, each on what it has folded so far, folding
   // in a random order; every order of folding the three reaches one slot.
@@ -204,8 +279,10 @@ TEST(RepoRecords, EveryEntryRoundTrips) {
   const auto conflicted_ref = merge(write<RefValue>(base(), commit(2), {author(2), 1}, 300), write<RefValue>(base(), std::nullopt, {author(3), 1}, 200));
   PackId midx{};
   midx.bytes.fill(0x5a);
-  for (const auto& entry : {a_meta(), Entry{base()}, Entry{conflicted_ref}, Entry{write<PackValue>(std::nullopt, true, {author(1), 1}, -4)},
-                            Entry{write<PackId>(std::nullopt, midx, {author(2), 9}, 77)}}) {
+  for (const auto& entry :
+       {a_meta(), Entry{base()}, Entry{conflicted_ref}, Entry{write<PackValue>(std::nullopt, true, {author(1), 1}, -4)},
+        Entry{write<PackId>(std::nullopt, midx, {author(2), 9}, 77)}, Entry{write<ReachValue>(std::nullopt, ReachValue{midx}, {author(3), 7}, 78)},
+        Entry{write<LfsValue>(std::nullopt, lfs_bytes(9, 3), {author(4), 2}, 8)}, Entry{write<LfsValue>(std::nullopt, lfs_bytes(0, 0), {author(4), 3}, 9)}}) {
     const auto bytes = encode(entry);
     EXPECT_EQ(decode_entry(bytes), entry);
     EXPECT_EQ(encode(decode_entry(bytes)), bytes);
@@ -278,6 +355,13 @@ TEST(RepoRecords, KeysNameTheRepositoryById) {
   EXPECT_EQ(pack_prefix(repo), hex + "/pack/");
   EXPECT_EQ(pack_key(repo, pack), hex + "/pack/" + pack_hex);
   EXPECT_EQ(midx_key(repo), hex + "/midx");
+  EXPECT_EQ(reach_key(repo), hex + "/reach");
+  LfsOid oid{};
+  oid.fill(0xcd);
+  std::string oid_hex;
+  for (int i = 0; i < 32; ++i) oid_hex += "cd";
+  EXPECT_EQ(lfs_prefix(repo), hex + "/lfs/");
+  EXPECT_EQ(lfs_key(repo, oid), hex + "/lfs/" + oid_hex);
   EXPECT_THROW((void)ref_key(repo, "HEAD"), std::invalid_argument);
   EXPECT_THROW((void)ref_key(repo, "refs/heads/" + std::string(ref_name_max, 'a')), std::invalid_argument);
 }

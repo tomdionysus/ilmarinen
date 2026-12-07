@@ -1,0 +1,143 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/serve.h"
+
+#include <boost/asio/post.hpp>
+#include <mutex>
+#include <stdexcept>
+#include <utility>
+
+namespace ilmarinen::repo {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+class Pump : public std::enable_shared_from_this<Pump> {
+ public:
+  Pump(RangeSource source, Commanded command, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Served)> done)
+      : _source(std::move(source)), _command(std::move(command)), _until(Clock::now() + deadline), _executor(std::move(executor)), _done(std::move(done)) {}
+
+  // Asks the command what it wants next and reads it; ends it when it wants
+  // nothing more and nothing is still being read.
+  void step() {
+    std::vector<Range> ranges;
+    std::chrono::milliseconds left{0};
+    {
+      std::lock_guard lock(_mutex);
+      if (_ended) return;
+      left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
+      if (left.count() <= 0) return end_locked("serving the repository: past its deadline");
+      try {
+        ranges = _command.requests();
+      } catch (const std::exception& error) {
+        return end_locked(error.what());
+      }
+      _outstanding += ranges.size();
+      if (_outstanding == 0) {
+        if (_command.finished()) {
+          _ended = true;
+          post({true, {}});
+          return;
+        }
+        return end_locked("the command asks for nothing and has not finished");
+      }
+    }
+    for (const auto& range : ranges) {
+      try {
+        _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
+      } catch (const std::exception& error) {
+        std::lock_guard lock(_mutex);
+        --_outstanding;
+        end_locked(error.what());
+      }
+    }
+  }
+
+ private:
+  void arrived(const Range& range, RangeRead got) {
+    {
+      std::lock_guard lock(_mutex);
+      --_outstanding;
+      if (_ended) return;
+      if (!got.finished) return end_locked(got.why);
+      try {
+        _command.supply(range, got.bytes);
+      } catch (const std::exception& error) {
+        return end_locked(error.what());
+      }
+    }
+    step();
+  }
+
+  void end_locked(std::string why) {
+    if (_ended) return;
+    _ended = true;
+    post({false, std::move(why)});
+  }
+  void post(Served out) {
+    boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
+  }
+
+  RangeSource _source;
+  Commanded _command;
+  const Clock::time_point _until;
+  const boost::asio::any_io_executor _executor;
+  std::function<void(Served)> _done;
+
+  std::mutex _mutex;
+  size_t _outstanding = 0;
+  bool _ended = false;
+};
+
+}  // namespace
+
+RangeSource stored_ranges(std::shared_ptr<PackStore> packs, std::shared_ptr<const Snapshot> snapshot) {
+  return [packs = std::move(packs), snapshot = std::move(snapshot)](const Range& range, std::chrono::milliseconds deadline,
+                                                                    boost::asio::any_io_executor executor, std::function<void(RangeRead)> done) {
+    const git::PackBytes* where = nullptr;
+    try {
+      where = &snapshot->bytes_of(range.pack);
+    } catch (const std::out_of_range&) {
+      throw std::invalid_argument("a range of a pack the repository does not name");
+    }
+    packs->read(*where, range.offset, range.length, deadline, std::move(executor), std::move(done));
+  };
+}
+
+void serve(RangeSource source, Commanded command, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Served)> done) {
+  if (deadline.count() <= 0) throw std::invalid_argument("serve: a deadline that is not positive");
+  auto start = executor;
+  auto pump = std::make_shared<Pump>(std::move(source), std::move(command), deadline, std::move(executor), std::move(done));
+  // The first step runs on the executor, so nothing completes inline.
+  boost::asio::post(start, [pump] { pump->step(); });
+}
+
+void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std::vector<std::pair<git::ObjectId, bool>> wanted,
+                  std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(ObjectsRead)> done) {
+  auto found = std::make_shared<ObjectsRead>();
+  for (const auto& [id, content] : wanted) reader->want(id, content);
+  const auto take = [reader, found] {
+    for (auto& object : reader->take()) found->objects.push_back(std::move(object));
+  };
+  Commanded command{[reader, take] {
+                      take();
+                      return reader->requests();
+                    },
+                    [reader, take](const Range& range, std::span<const uint8_t> bytes) {
+                      reader->supply(range, bytes);
+                      take();
+                    },
+                    [reader] { return reader->idle(); }};
+  serve(std::move(source), std::move(command), deadline, std::move(executor), [found, done = std::move(done)](Served served) {
+    found->finished = served.finished;
+    found->why = std::move(served.why);
+    done(std::move(*found));
+  });
+}
+
+}  // namespace ilmarinen::repo

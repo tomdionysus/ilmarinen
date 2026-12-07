@@ -1,0 +1,73 @@
+# Changelog
+
+Every release of Ilmarinen, newest first. Versions are semver; the tag, the
+CMake project version, the package and `ilmarinend --version` are one number.
+
+## 0.1.0
+
+The first release: a distributed git server serving smart HTTP and a minimal
+REST API from every node of a cluster, packaged for Debian trixie. Built on
+Dannan 0.14.1 and Dagda 0.7.1.
+
+### Git
+
+- Smart HTTP (`info/refs`, `git-upload-pack`, `git-receive-pack`) to the
+  standard git client, over TLS only, with gzip request bodies and bodies
+  streamed both ways.
+- Fetch over protocol v2 (`ls-refs` and `fetch`: shallow, deepen,
+  deepen-since and deepen-not, include-tag, partial clone's `filter`) and
+  over v0 and v1 (one
+  stateless round of negotiation per POST, as git's http-backend serves it),
+  with side-band progress and errors.
+- Push over v0, with report-status, push options and atomic pushes; a push is
+  acknowledged once the node that took it has stored it, and spreads from
+  there.
+- Repositories held in Dagda: packs stored in pieces with their indexes, a
+  multi-pack index and a reachability index kept up to the packs after each
+  push, so a fetch is answered from the index rather than a full walk.
+- Every node serves every repository and accepts every push; no node is
+  special, and one alone still serves what it holds. A fetch reads from a
+  snapshot loaded after a bounded check that the node is caught up.
+- Git LFS: the batch API with the basic transfer adapter at the
+  repository's `info/lfs`, with git's credentials and access. Objects are
+  checked against their oid as they are stored.
+
+### Accounts and the REST API
+
+- Users, personal access tokens (scopes `repo:read`, `repo:write`, `admin`)
+  and repositories, public and private, as GitHub has them, kept in Dagda.
+- `/api/v1`: users, tokens, repositories and a repository's copy census, with
+  its OpenAPI 3.1 document at `/api/v1/openapi.json` (`docs/api.md`).
+- `ilmarinend init` makes the cluster once: its shard count and the first
+  administrator, whose token it prints once.
+- Anonymous clients are refused with a challenge wherever they may not go, so
+  a private repository's existence is not told.
+
+### Operating
+
+- The Debian package: `ilmarinend`, a hardened systemd unit, the example
+  configuration, key custody sealed as a systemd credential, TLS reload on
+  `systemctl reload`, drain on stop (`docs/install.md`).
+- `GET /health` for the load balancer, and HAProxy configurations for TCP
+  pass-through with PROXY v2, SNI sharing with other HTTPS services, and
+  fallback between sites (`deploy/haproxy.cfg`, `docs/install.md`).
+- A release package is built only at an `x.y.z` tag on `main` from a clean
+  tree; anything else is a snapshot (`tools/build-deb.sh`).
+
+### Not in this release
+
+- SSH. It comes in 0.2.0.
+- The administration interface (`admin/`) is a placeholder.
+- The Git LFS locks API is not served.
+- Nothing is garbage collected: Ilmarinen registers no reachability provider
+  with Dagda's collector yet.
+- The copy census does not count the pack, multi-pack and reachability
+  indexes (Dagda CONTROL objects) or Git LFS objects.
+
+### Known
+
+- The OpenAPI conformance test, which holds `openapi.json` to the routes
+  served, waits on Dannan 0.15.0's `http::check_openapi`; until then the
+  document and the routes are kept in step by hand.
+- `DirectoryTest.MembersAreListedInPages` is skipped until Dagda's
+  `Registers::list` takes its clock from the injected time source.

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -134,6 +135,29 @@ TEST(GitPack, ResolvesRefDeltasAsGitDoes) {
   EXPECT_EQ(entries[8].length, 36u);
   EXPECT_EQ(entries[9].offset, 936u);
   expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, false);
+}
+
+// A push's checks see each object they want once, with the content its id
+// hashes: here every commit, tag and tree, and the one blob whose id is
+// asked for, a delta at depth 1, but not the blobs not asked for.
+TEST(GitPack, ShowsTheVisitorEachObjectItWantsOnce) {
+  const auto pack = fixture("ofs.pack");
+  const auto entries = scan(pack, pack.size());
+  const auto delta_blob = id("1a97f5ed1f4c7ddb3d59bd461e8ead75c28332ef");
+  std::map<ObjectId, int> seen;
+  ObjectVisitor visitor{[&](ObjectType type, const ObjectId& object) { return type != ObjectType::blob || object == delta_blob; },
+                        [&](const ResolvedObject& object, std::span<const uint8_t> content) {
+                          EXPECT_EQ(object_id(ObjectFormat::sha1, object.type, content), object.id);
+                          EXPECT_EQ(content.size(), object.size);
+                          ++seen[object.id];
+                        }};
+  resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}, visitor);
+  std::map<ObjectId, int> expected;
+  for (const auto& row : ofs_pack) {
+    if (row.type != ObjectType::blob) expected[id(row.id)] = 1;
+  }
+  expected[delta_blob] = 1;
+  EXPECT_EQ(seen, expected);
 }
 
 TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
@@ -290,6 +314,57 @@ std::span<const uint8_t> stream_of(std::span<const uint8_t> pack, const PackEntr
   return bytes.subspan(at);
 }
 
+// An entry read at random, as a fetch reads a stored one: at every entry of
+// git's packs the header says what the scanner read in passing, and the
+// stream starts where it says.
+TEST(GitPackEntry, EveryEntryOfGitsPacksReadsAsTheScannerReadIt) {
+  for (const auto* name : {"ofs.pack", "ref.pack", "thin.pack"}) {
+    SCOPED_TRACE(name);
+    const auto pack = fixture(name);
+    PackScanner scanner(ObjectFormat::sha1, {});
+    std::vector<PackEntry> entries;
+    scanner.feed(pack, entries);
+    ASSERT_FALSE(entries.empty());
+    for (const auto& entry : entries) {
+      const auto bytes = std::span<const uint8_t>(pack).subspan(entry.offset);
+      const auto header = parse_entry_header(ObjectFormat::sha1, entry.offset, bytes);
+      ASSERT_TRUE(header.has_value()) << entry.offset;
+      EXPECT_EQ(header->kind, entry.kind);
+      EXPECT_EQ(header->size, entry.size);
+      EXPECT_EQ(header->base_offset, entry.base_offset);
+      EXPECT_EQ(header->base_id, entry.base_id);
+      EXPECT_EQ(header->length + stream_of(pack, entry).size(), entry.length);
+      // Short of its header, it asks for more.
+      for (size_t cut = 0; cut < header->length; ++cut) EXPECT_EQ(parse_entry_header(ObjectFormat::sha1, entry.offset, bytes.first(cut)), std::nullopt);
+      // A few bytes past it change nothing.
+      const auto first = parse_entry_header(ObjectFormat::sha1, entry.offset, bytes.first(std::min(bytes.size(), max_entry_header)));
+      ASSERT_TRUE(first.has_value());
+      EXPECT_EQ(first->length, header->length);
+    }
+  }
+}
+
+TEST(GitPackEntry, RefusesWhatAStoredPackCannotHold) {
+  const auto sha1 = ObjectFormat::sha1;
+  // Type 5 is no entry; nor is 0.
+  EXPECT_THROW(parse_entry_header(sha1, 12, std::vector<uint8_t>{0x50}), MalformedPack);
+  EXPECT_THROW(parse_entry_header(sha1, 12, std::vector<uint8_t>{0x00}), MalformedPack);
+  // A size past 64 bits.
+  std::vector<uint8_t> huge{0xbf};
+  for (int i = 0; i < 9; ++i) huge.push_back(0xff);
+  huge.push_back(0x7f);
+  EXPECT_THROW(parse_entry_header(sha1, 12, huge), MalformedPack);
+  // An ofs-delta (type 6, size 1) whose base is zero back, before the pack's
+  // first entry, or past 64 bits.
+  EXPECT_THROW(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x00}), MalformedPack);
+  EXPECT_THROW(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x59}), MalformedPack);  // 89 back: offset 11
+  EXPECT_EQ(parse_entry_header(sha1, 100, std::vector<uint8_t>{0x61, 0x58})->base_offset, 12u);  // 88 back: the first entry
+  std::vector<uint8_t> far{0x61};
+  for (int i = 0; i < 10; ++i) far.push_back(0xff);
+  far.push_back(0x7f);
+  EXPECT_THROW(parse_entry_header(sha1, 100, far), MalformedPack);
+}
+
 TEST(GitPackWriter, CopyingGitsStoredStreamsGivesBackGitsPack) {
   for (const auto* name : {"ofs.pack", "ref.pack"}) {
     SCOPED_TRACE(name);
@@ -304,6 +379,27 @@ TEST(GitPackWriter, CopyingGitsStoredStreamsGivesBackGitsPack) {
     const auto checksum = writer.finish();
     EXPECT_EQ(written, pack);
     EXPECT_EQ(std::vector<uint8_t>(checksum.raw().begin(), checksum.raw().end()), std::vector<uint8_t>(pack.end() - 20, pack.end()));
+  }
+}
+
+TEST(GitPackWriter, AStreamCopiedInPartsIsTheStreamCopiedWhole) {
+  for (const auto* name : {"ofs.pack", "ref.pack"}) {
+    SCOPED_TRACE(name);
+    const auto pack = fixture(name);
+    const auto entries = scan(pack, pack.size());
+    std::vector<uint8_t> written;
+    PackWriter writer(ObjectFormat::sha1, static_cast<uint32_t>(entries.size()),
+                      [&](std::span<const uint8_t> bytes) { written.insert(written.end(), bytes.begin(), bytes.end()); });
+    EXPECT_THROW(writer.copy_more(std::vector<uint8_t>{1}), std::logic_error);  // no entry begun
+    for (const auto& entry : entries) {
+      EXPECT_EQ(writer.begin_copy(entry.kind, entry.size, entry.base_offset, entry.base_id), entry.offset);
+      const auto stream = stream_of(pack, entry);
+      for (size_t at = 0; at < stream.size(); at += 7) writer.copy_more(std::span<const uint8_t>(stream).subspan(at, std::min<size_t>(7, stream.size() - at)));
+    }
+    EXPECT_EQ(writer.written(), pack.size() - 20);
+    writer.finish();
+    EXPECT_EQ(written, pack);
+    EXPECT_THROW(writer.copy_more(std::vector<uint8_t>{1}), std::logic_error);
   }
 }
 
@@ -346,7 +442,9 @@ TEST(GitPackWriter, WritesWholeObjectsAndBothDeltasThatReadBack) {
     EXPECT_EQ(resolved.objects[2].depth, 2u);
     EXPECT_EQ(resolved.objects[3].id, object_id(format, ObjectType::blob, {}));
 
-    const auto index = PackIndex::parse(index_of(format, resolved));
+    const PackBytes stored{pack.size(), 1 << 24, {PackName{}}};
+    const auto index = PackIndex::parse(index_of(format, resolved, stored));
+    EXPECT_EQ(index.pack_bytes(), stored);
     EXPECT_EQ(index.size(), 4u);
     for (const auto& object : resolved.objects) EXPECT_EQ(index.find(object.id), (IndexEntry{object.id, object.type, object.size, 0, object.offset}));
     // The delta's entry carries its object's size, not the delta's.

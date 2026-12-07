@@ -9,7 +9,8 @@
 # container or a build node; .github/workflows/ci.yml runs each as its own job.
 #
 #   tools/ci.sh check      the header block on every source, and clang-format
-#   tools/ci.sh release    g++ release build, warnings as errors, and the tests
+#   tools/ci.sh release    g++ release build, warnings as errors, the stack's Boost
+#                          only (pinned-boost), and the tests
 #   tools/ci.sh clang      the same with clang++ (and -Wthread-safety)
 #   tools/ci.sh asan       AddressSanitizer and UndefinedBehaviorSanitizer
 #   tools/ci.sh tsan       ThreadSanitizer
@@ -27,7 +28,7 @@
 # node). Dannan and Dagda are fetched at their pinned tags from the sibling
 # checkouts when there are any, else from their public repositories
 # (ILMARINEN_DANNAN_REPOSITORY and ILMARINEN_DAGDA_REPOSITORY to name others).
-# Needs g++ cmake ninja-build libboost-dev libssl-dev zlib1g-dev
+# Needs g++ cmake ninja-build dannan-boost1.92-dev libssl-dev zlib1g-dev
 # libyaml-cpp-dev libgtest-dev openssl, and for its step clang, clang-format, lcov or nodejs
 # and npm.
 
@@ -74,7 +75,21 @@ instrumented() {
   done
 }
 
+# Fails if ilmarinend, libdannan or libdagda was compiled against any Boost
+# but the stack's: Boost comes only through dannan::dannan, at Dannan's exact
+# pin, and Debian's own copy under /usr/include must never be compiled in.
+pinned_boost() {
+  for file in "$out/$1/ilmarinend" $(find "$out/$1" -name 'libdannan.so.*' -type f) $(find "$out/$1" -name 'libdagda.so.*' -type f); do
+    count=$(strings -a "$file" | grep -c '/usr/include/boost/' || true)
+    echo "$file: $count paths under /usr/include/boost"
+    [ "$count" -eq 0 ]
+  done
+}
+
 case "$step" in
+  pinned-boost)
+    pinned_boost "${2:?the build directory under build-ci/}"
+    ;;
   check)
     cd "$top"
     missing=0
@@ -89,10 +104,12 @@ case "$step" in
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release
+    pinned_boost release
     "$out/release/ilmarinen_tests"
     ;;
   clang)
     CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
+    pinned_boost clang
     "$out/clang/ilmarinen_tests"
     ;;
   asan)

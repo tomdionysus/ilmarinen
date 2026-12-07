@@ -22,10 +22,18 @@
 // type must be one of the four, every pack number must be one the index
 // declares, and a multi-pack index names no pack twice.
 //
+// A pack's index also says where the pack's bytes are, since the record names
+// a pack by its index alone: the pack's length and the Dagda data objects that
+// hold it, cut at `piece_bytes` (the extent size of the node that stored it,
+// a setting of that node), the last piece shorter or equal. Each of its
+// entries lies within the pack, after its header and before its checksum.
+//
 // Version 1, all integers big-endian:
 //   "ILPX", version (u32 = 1), object format (u8: 1 sha1, 2 sha256), kind
 //   (u8: 1 a pack's index, 2 the multi-pack index), two zero bytes, pack
-//   count (u32: 1 for a pack's index), object count (u32), the pack names
+//   count (u32: 1 for a pack's index), object count (u32), a pack's index's
+//   pack length (u64), piece size (u64) and piece ids (32 bytes each, as many
+//   as the length takes), the pack names
 //   (a multi-pack index only, 32 bytes each), fan-out (256 u32: the count of
 //   ids whose first byte is at most each value), the ids (sorted, raw), their
 //   types (u8 each, as a pack numbers them), their pack numbers (u32 each),
@@ -68,10 +76,21 @@ struct IndexEntry {
   friend bool operator==(const IndexEntry&, const IndexEntry&) = default;
 };
 
-// A single pack's index of `entries`, in any order, each in pack 0. Throws
-// std::invalid_argument for an id not of `format`, the same id twice, or a
-// pack number other than 0.
-std::vector<uint8_t> encode_pack_index(ObjectFormat format, std::vector<IndexEntry> entries);
+// Where a pack's bytes are: `length` bytes in `pieces`, each `piece_bytes`
+// long but the last, which holds the rest.
+struct PackBytes {
+  uint64_t length = 0;
+  uint64_t piece_bytes = 0;
+  std::vector<PackName> pieces;
+  friend bool operator==(const PackBytes&, const PackBytes&) = default;
+};
+
+// A single pack's index of `entries`, in any order, each in pack 0, its pack
+// at `bytes`. Throws std::invalid_argument for an id not of `format`, the same
+// id twice, a pack number other than 0, a pack shorter than its header and
+// checksum, a piece size of zero, pieces other than the length takes, or an
+// entry outside the pack.
+std::vector<uint8_t> encode_pack_index(ObjectFormat format, const PackBytes& bytes, std::vector<IndexEntry> entries);
 
 // The multi-pack index of `entries` over `packs`, pack number n being
 // packs[n]. Throws std::invalid_argument for an id not of `format`, the same
@@ -104,9 +123,13 @@ class PackIndex {
   uint32_t packs() const noexcept { return _packs; }
   // A multi-pack index's packs, in number order; empty for a single pack's.
   const std::vector<PackName>& pack_names() const noexcept { return _names; }
+  // A pack's index's pack: where its bytes are. Empty for a multi-pack index.
+  const PackBytes& pack_bytes() const noexcept { return _pack; }
   size_t size() const noexcept { return _count; }
   IndexEntry entry(size_t index) const;
   std::optional<IndexEntry> find(const ObjectId& id) const;
+  // The number of `id`'s entry, for entry().
+  std::optional<size_t> locate(const ObjectId& id) const;
 
  private:
   PackIndex() = default;
@@ -116,6 +139,7 @@ class PackIndex {
   bool _multi = false;
   uint32_t _packs = 0;
   std::vector<PackName> _names;
+  PackBytes _pack;
   size_t _count = 0;
   size_t _fanout = 0;
   size_t _ids = 0;

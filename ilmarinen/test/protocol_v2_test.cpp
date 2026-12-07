@@ -138,6 +138,14 @@ TEST(ProtocolV2Fetch, DeepenSinceAndNotAreParsed) {
   EXPECT_EQ(parsed.deepen_not, std::vector<std::string>{"refs/tags/v1"});
 }
 
+// `git fetch --unshallow` asks for git's INFINITE_DEPTH (shallow.h), 0x7fffffff.
+TEST(ProtocolV2Fetch, UnshallowsInfiniteDepthIsTaken) {
+  const auto parsed = parse_fetch(git::ObjectFormat::sha1, {"want " + want, "deepen 2147483647"});
+  EXPECT_EQ(parsed.deepen, infinite_depth);
+  EXPECT_EQ(infinite_depth, 0x7fffffffu);
+  EXPECT_THROW(parse_fetch(git::ObjectFormat::sha1, {"deepen 2147483648"}), ProtocolError);
+}
+
 TEST(ProtocolV2Fetch, RefusesWhatUploadPackRefuses) {
   const auto sha1 = git::ObjectFormat::sha1;
   EXPECT_THROW(parse_fetch(sha1, {"want " + want.substr(1)}), ProtocolError);

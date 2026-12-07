@@ -25,12 +25,13 @@ option(ILMARINEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(ILMARINEN_BUILD_FUZZING "Build each fuzz target as a libFuzzer binary (ilmarinen/fuzz/), with clang" OFF)
 # Every parser of untrusted bytes, ilmarinen/fuzz/<format>_fuzz.cpp: smoked
 # by ilmarinen_tests, and each its own binary with ILMARINEN_BUILD_FUZZING.
-set(ILMARINEN_FUZZ_TARGETS delta directory_record gitmodules object pack pack_index pkt_line push_request repo_entry v2_request)
+set(ILMARINEN_FUZZ_TARGETS api_body delta directory_record gitmodules lfs_batch object pack pack_entry pack_index pkt_line push_request reach_index received_pack repo_entry upload_request v2_request)
 # On: Dannan and Dagda are the installed packages (find_package), never copies, and the install
 # rules are defined, as a Debian build has it. Off: each is fetched at its pin.
 option(ILMARINEN_SYSTEM_DEPENDENCIES "Build against the installed Dannan and Dagda and define the install rules" OFF)
 
-find_package(Boost 1.83 CONFIG REQUIRED COMPONENTS headers)
+# Boost comes only through dannan::dannan, at Dannan's exact pin: a Boost found here first
+# would define Boost::headers from another copy (Debian's), and Dannan's own lookup would reuse it.
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto SSL)
 find_package(Threads REQUIRED)
 include(GNUInstallDirs)
@@ -59,18 +60,22 @@ endif()
 set(ILMARINEN_DANNAN_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dannan" CACHE STRING "Dannan's repository, a path or a URL")
 set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRING "Dagda's repository, a path or a URL")
 # Not cache variables: a moved pin must take effect in a build tree that already exists.
-# Dannan is pinned at a develop commit until 0.13.0 is tagged: its zlib and its SHA-1 with
-# collision detection, which packs need, are there and in no release yet. The version is the one
-# that commit builds, for a system package.
-set(ILMARINEN_DANNAN_TAG "9c650bfd0f1eeb9802843e12bc1c9e10be715642")
-set(ILMARINEN_DANNAN_VERSION "0.13.0")
-set(ILMARINEN_DAGDA_TAG "0.5.0")
+# Dannan 0.14.1: its zlib and SHA-1 with collision detection, which packs need, its HTTP server,
+# and data-lane reassembly that pauses a reader the memory ledger cannot hold rather than dropping
+# the control session; on the stack's Boost 1.92.0. 0.14.1: an exchange released late no longer
+# answers the next request on its connection.
+set(ILMARINEN_DANNAN_TAG "0.14.1")
+set(ILMARINEN_DANNAN_VERSION "0.14.1")
+# Dagda 0.7.1: the caught-up signal, owed copies with the copy count (contract 7), and the stalled
+# heal fixed; 0.7.1 is 0.7.0's library with a test fixed, and the release the apt repository holds.
+set(ILMARINEN_DAGDA_TAG "0.7.1")
+set(ILMARINEN_DAGDA_VERSION "0.7.1")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
   # matches its release exactly: no release promises another's ABI yet.
   find_package(dannan ${ILMARINEN_DANNAN_VERSION} CONFIG REQUIRED)
-  find_package(dagda ${ILMARINEN_DAGDA_TAG} EXACT CONFIG REQUIRED)
+  find_package(dagda ${ILMARINEN_DAGDA_VERSION} EXACT CONFIG REQUIRED)
 else()
   # One process, one Dannan: a build that already has it keeps its own.
   if(NOT TARGET dannan::dannan)

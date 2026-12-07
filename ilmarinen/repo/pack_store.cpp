@@ -1,0 +1,532 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/pack_store.h"
+
+#include <algorithm>
+#include <atomic>
+#include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <utility>
+
+namespace ilmarinen::repo {
+namespace {
+
+// An operation's one completion: the first finish() posts `done` to the
+// caller's executor, every later one does nothing, and the deadline, as the
+// time source measures it, finishes it unfinished when nothing has before.
+// The timer only wakes it to look again (Dannan's TimeSource::wake_within:
+// the whole remainder on the real clock, a step on a stepped one).
+template <class T>
+class Completion : public std::enable_shared_from_this<Completion<T>> {
+ public:
+  Completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
+      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline), _timer(_executor) {}
+
+  // Arms the deadline's timer: before any work that may finish it starts.
+  void arm(std::string what) {
+    _what = std::move(what);
+    look();
+  }
+
+  void finish(T value) {
+    if (_ended.exchange(true)) return;
+    {
+      std::lock_guard lock(_timer_mutex);
+      _timer.cancel();
+    }
+    boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
+  }
+
+  bool ended() const noexcept { return _ended.load(); }
+  // What is left of the deadline, at least a millisecond: what each call to
+  // the store is given.
+  std::chrono::milliseconds left() const {
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
+    return std::max(rest, std::chrono::milliseconds(1));
+  }
+  const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
+
+ private:
+  // Past the deadline, finishes it; otherwise sleeps until the source says
+  // to look again.
+  void look() {
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
+    if (rest.count() <= 0) {
+      T out;
+      out.why = _what + ": past its deadline";
+      return finish(std::move(out));
+    }
+    std::lock_guard lock(_timer_mutex);
+    if (ended()) return;
+    _timer.expires_after(_time.wake_within(rest));
+    _timer.async_wait([self = this->shared_from_this()](const boost::system::error_code& error) {
+      if (error || self->ended()) return;
+      self->look();
+    });
+  }
+
+  const dannan::contract::TimeSource& _time;
+  boost::asio::any_io_executor _executor;
+  std::function<void(T)> _done;
+  dannan::contract::TimePoint _until;
+  std::string _what;
+  // finish() may run on any thread while look() rearms the timer.
+  std::mutex _timer_mutex;
+  boost::asio::steady_timer _timer;
+  std::atomic<bool> _ended{false};
+};
+
+template <class T>
+std::shared_ptr<Completion<T>> completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done,
+                                          std::chrono::milliseconds deadline, std::string what) {
+  if (deadline.count() <= 0) throw std::invalid_argument("pack store: a deadline that is not positive");
+  if (!done) throw std::invalid_argument("pack store: no completion");
+  auto out = std::make_shared<Completion<T>>(time, std::move(executor), std::move(done), deadline);
+  out->arm(std::move(what));
+  return out;
+}
+
+std::string text_of(const dagda::store::ObjectId& id) { return dagda::store::to_string(id); }
+
+uint64_t pieces_for(uint64_t length, uint64_t piece_bytes) { return (length - 1) / piece_bytes + 1; }
+
+// Bytes [offset, offset + length) of `file`, exactly, or throws.
+std::vector<uint8_t> read_file(const std::filesystem::path& file, uint64_t offset, size_t length) {
+  std::ifstream in(file, std::ios::binary);
+  if (!in) throw std::runtime_error("the spool " + file.string() + " could not be opened");
+  in.seekg(static_cast<std::streamoff>(offset));
+  std::vector<uint8_t> out(length);
+  in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
+  if (static_cast<size_t>(in.gcount()) != length) throw std::runtime_error("the spool " + file.string() + " is shorter than the pack");
+  return out;
+}
+
+const char* end_name(dagda::store::ReadEnd end) {
+  switch (end) {
+    case dagda::store::ReadEnd::served:
+      return "served";
+    case dagda::store::ReadEnd::not_found:
+      return "held by no node";
+    case dagda::store::ReadEnd::cancelled:
+      return "cancelled";
+    case dagda::store::ReadEnd::timed_out:
+      return "past its deadline";
+    case dagda::store::ReadEnd::unavailable:
+      return "unavailable";
+  }
+  return "unknown";
+}
+
+}  // namespace
+
+dagda::store::ObjectId object_of(const git::PackName& name) {
+  dagda::store::ObjectId out{};
+  std::copy(name.begin(), name.end(), out.bytes.begin());
+  return out;
+}
+
+git::PackName name_of(const dagda::store::ObjectId& id) {
+  git::PackName out{};
+  std::copy(id.bytes.begin(), id.bytes.end(), out.begin());
+  return out;
+}
+
+PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+                     boost::asio::any_io_executor blocking, PackStoreOptions options)
+    : _context(context),
+      _memory(memory),
+      _time(time),
+      _blocking(std::move(blocking)),
+      _options(options),
+      _indexes(options.index_cache_bytes),
+      _pieces(options.piece_cache_bytes),
+      _reaches(options.reach_cache_bytes) {
+  if (_options.piece_bytes == 0) throw std::invalid_argument("pack store: pieces of no bytes");
+  if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
+}
+
+// Writing: each piece read from the spool on `blocking`, then written, at
+// most pieces_in_flight of them between the two at once; the last written
+// finishes it.
+void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                             Wrote done) {
+  if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");
+  struct Writing {
+    std::mutex mutex;
+    std::filesystem::path file;
+    uint64_t length = 0;
+    uint64_t count = 0;
+    uint64_t next = 0;
+    uint64_t written = 0;
+    std::vector<dagda::store::ObjectId> pieces;
+  };
+  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
+  auto writing = std::make_shared<Writing>();
+  writing->file = std::move(file);
+  writing->length = length;
+  writing->count = pieces_for(length, _options.piece_bytes);
+  writing->pieces.resize(writing->count);
+
+  auto self = shared_from_this();
+  auto step = std::make_shared<std::function<void()>>();
+  // The step holds itself only through the calls it starts, so it goes when
+  // the last of them has.
+  std::weak_ptr<std::function<void()>> weak_step = step;
+  const uint64_t piece_bytes = _options.piece_bytes;
+  *step = [self, finish, writing, weak_step, piece_bytes] {
+    uint64_t at = 0;
+    {
+      std::lock_guard lock(writing->mutex);
+      if (finish->ended() || writing->next == writing->count) return;
+      at = writing->next++;
+    }
+    auto again = weak_step.lock();
+    boost::asio::post(self->_blocking, [self, finish, writing, at, again, piece_bytes] {
+      if (finish->ended()) return;
+      const uint64_t offset = at * self->_options.piece_bytes;
+      const auto size = static_cast<size_t>(std::min(self->_options.piece_bytes, writing->length - offset));
+      try {
+        auto bytes = read_file(writing->file, offset, size);
+        dagda::store::WriteOptions options;
+        // On this node's disk, or the next in placement order: a push is
+        // acknowledged where it was taken and spreads from there (design 4.4).
+        options.ack_level = dagda::store::Durability::persisted;
+        options.frame = dannan::sched::FrameType::foreground;
+        self->_context.objects().write(
+            std::move(bytes), options, finish->left(), finish->executor(), [finish, writing, at, again, piece_bytes](dagda::store::WriteEvidence evidence) {
+              if (!evidence.met || evidence.cancelled) {
+                PiecesWritten out;
+                out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) +
+                          ") is not persisted: " + std::to_string(evidence.acknowledged()) + " of " + std::to_string(evidence.sought) + " acknowledged";
+                finish->finish(std::move(out));
+                return;
+              }
+              bool last = false;
+              {
+                std::lock_guard lock(writing->mutex);
+                writing->pieces[at] = evidence.id;
+                last = ++writing->written == writing->count;
+              }
+              if (last) {
+                PiecesWritten out;
+                out.finished = true;
+                out.bytes.length = writing->length;
+                out.bytes.piece_bytes = piece_bytes;
+                for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
+                finish->finish(std::move(out));
+              } else if (again) {
+                (*again)();
+              }
+            });
+      } catch (const std::exception& error) {
+        PiecesWritten out;
+        out.why = "piece " + std::to_string(at) + " of the pack: " + error.what();
+        finish->finish(std::move(out));
+      }
+    });
+  };
+  const auto first = std::min<uint64_t>(_options.pieces_in_flight, writing->count);
+  for (uint64_t i = 0; i < first; ++i) (*step)();
+}
+
+void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done) {
+  if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
+  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index");
+  boost::asio::post(_blocking, [self = shared_from_this(), finish, bytes = std::move(bytes)] {
+    if (finish->ended()) return;
+    IndexWritten out;
+    out.id = dagda::store::object_id(bytes);
+    try {
+      if (!self->_context.control().put(out.id, bytes)) {
+        out.why = "the index " + text_of(out.id) + ": this node's control store did not take it";
+      } else {
+        const auto offer = self->_context.control().offer({out.id});
+        out.held_by = offer.held_by;
+        if (offer.held_by < self->_options.index_holders)
+          out.why = "the index " + text_of(out.id) + " is held by " + std::to_string(offer.held_by) + " nodes, short of " +
+                    std::to_string(self->_options.index_holders);
+        else
+          out.finished = true;
+      }
+    } catch (const std::exception& error) {
+      out.why = "the index " + text_of(out.id) + ": " + error.what();
+    }
+    finish->finish(std::move(out));
+  });
+}
+
+// Loading: the first caller for an id starts the load on `blocking`, later
+// ones wait on it; the load ends every waiter, each through its own
+// completion, so each keeps its own deadline.
+void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Loaded done) {
+  auto finish = completion<IndexRead>(_time, std::move(executor), std::move(done), deadline, "reading the index " + text_of(id));
+  IndexDone waiter = [finish](std::shared_ptr<const git::PackIndex> index, std::string why) {
+    IndexRead out;
+    out.finished = index != nullptr;
+    out.index = std::move(index);
+    out.why = std::move(why);
+    finish->finish(std::move(out));
+  };
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (auto held = _indexes.find(id)) {
+      lock.unlock();
+      waiter(std::move(held), {});
+      return;
+    }
+    auto& waiting = _loading_indexes[id];
+    waiting.push_back(std::move(waiter));
+    if (waiting.size() > 1) return;
+  }
+  boost::asio::post(_blocking, [self = shared_from_this(), id] {
+    std::shared_ptr<const git::PackIndex> index;
+    size_t size = 0;
+    std::string why;
+    try {
+      auto bytes = self->_context.control().get(id);
+      if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
+      if (!bytes) {
+        why = "the index " + text_of(id) + ": no node could supply it";
+      } else {
+        size = bytes->size();
+        index = std::make_shared<const git::PackIndex>(git::PackIndex::parse(*bytes));
+      }
+    } catch (const std::exception& error) {
+      why = "the index " + text_of(id) + ": " + error.what();
+      index = nullptr;
+    }
+    std::vector<IndexDone> waiting;
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      if (index) self->_indexes.put(id, index, size);
+      waiting = std::move(self->_loading_indexes[id]);
+      self->_loading_indexes.erase(id);
+    }
+    for (auto& each : waiting) each(index, why);
+  });
+}
+
+// As index(): one load for an id, bound from the first caller's `multis`;
+// each waiter checks that the view is bound to one of its own.
+void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done) {
+  auto finish = completion<ReachRead>(_time, std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id));
+  std::set<git::PackName> names;
+  for (const auto& [name, midx] : multis) names.insert(name);
+  ReachDone waiter = [finish, id, names](std::shared_ptr<const ReachView> view, std::string why) {
+    ReachRead out;
+    if (view && !names.contains(view->midx())) {
+      out.why = "the reachability index " + text_of(id) + " is built with a multi-pack index the repository does not name";
+    } else {
+      out.finished = view != nullptr;
+      out.view = std::move(view);
+      out.why = std::move(why);
+    }
+    finish->finish(std::move(out));
+  };
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (auto held = _reaches.find(id)) {
+      lock.unlock();
+      waiter(std::move(held), {});
+      return;
+    }
+    auto& waiting = _loading_reaches[id];
+    waiting.push_back(std::move(waiter));
+    if (waiting.size() > 1) return;
+  }
+  boost::asio::post(_blocking, [self = shared_from_this(), id, multis = std::move(multis)] {
+    std::shared_ptr<const ReachView> view;
+    size_t size = 0;
+    std::string why;
+    try {
+      auto bytes = self->_context.control().get(id);
+      if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
+      if (!bytes) {
+        why = "the reachability index " + text_of(id) + ": no node could supply it";
+      } else {
+        auto index = parse_reach_index(*bytes);
+        const auto midx = multis.find(index.midx);
+        if (midx == multis.end()) {
+          why = "the reachability index " + text_of(id) + " is built with a multi-pack index the repository does not name";
+        } else {
+          const auto name = midx->first;
+          view = std::make_shared<const ReachView>(std::move(index), midx->second, name);
+          // Its stored form and the inverse of its order.
+          size = bytes->size() + size_t{4} * view->objects();
+        }
+      }
+    } catch (const std::exception& error) {
+      why = "the reachability index " + text_of(id) + ": " + error.what();
+      view = nullptr;
+    }
+    std::vector<ReachDone> waiting;
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      if (view) self->_reaches.put(id, view, size);
+      waiting = std::move(self->_loading_reaches[id]);
+      self->_loading_reaches.erase(id);
+    }
+    for (auto& each : waiting) each(view, why);
+  });
+}
+
+void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                      PieceDone done) {
+  PieceDone waiter = [id, expected, done = std::move(done)](std::shared_ptr<const Piece> piece, std::string why) {
+    if (piece && piece->bytes.size() != expected) {
+      done(nullptr, "the stored piece " + text_of(id) + " is " + std::to_string(piece->bytes.size()) + " bytes, not the " + std::to_string(expected) +
+                        " its place in the pack takes");
+      return;
+    }
+    done(std::move(piece), std::move(why));
+  };
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (auto held = _pieces.find(id)) {
+      lock.unlock();
+      waiter(std::move(held), {});
+      return;
+    }
+    auto& waiting = _loading_pieces[id];
+    waiting.push_back(std::move(waiter));
+    if (waiting.size() > 1) return;
+  }
+  dagda::store::ReadOptions options;
+  options.frame = dannan::sched::FrameType::foreground;
+  _context.objects().read(id, options, deadline, std::move(executor), [self = shared_from_this(), id](dagda::store::ReadResult result) {
+    std::shared_ptr<const Piece> piece;
+    std::string why;
+    if (result.end == dagda::store::ReadEnd::served && result.object)
+      piece = self->keep(id, *result.object);
+    else
+      why = "the piece " + text_of(id) + ": " + end_name(result.end);
+    // Dagda's buffer, and the extent's lease it holds, go now.
+    result.object.reset();
+    std::vector<PieceDone> waiting;
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      waiting = std::move(self->_loading_pieces[id]);
+      self->_loading_pieces.erase(id);
+    }
+    for (auto& each : waiting) each(piece, why);
+  });
+}
+
+std::shared_ptr<const PackStore::Piece> PackStore::keep(const dagda::store::ObjectId& id, const dagda::store::ObjectBuffer& read) {
+  auto piece = std::make_shared<Piece>();
+  piece->bytes.assign(read.bytes.begin(), read.bytes.end());
+  // Asked outside the cache's lock: the ledger never waits here, and its shed
+  // callback takes that lock.
+  auto lease = _memory.try_acquire(dannan::sched::WorkClass::speculative, piece_cache_owner, piece->bytes.size(), true,
+                                   [weak = weak_from_this(), id, address = piece.get()] {
+                                     if (auto self = weak.lock()) self->shed(id, address);
+                                   });
+  if (!lease) return piece;
+  piece->lease = std::move(*lease);
+  std::shared_ptr<const Piece> kept = piece;
+  {
+    dannan::contract::Lock lock(_mutex);
+    _pieces.put(id, kept, kept->bytes.size());
+  }
+  return kept;
+}
+
+void PackStore::shed(const dagda::store::ObjectId& id, const Piece* piece) {
+  std::shared_ptr<const Piece> dropped;
+  {
+    dannan::contract::Lock lock(_mutex);
+    dropped = _pieces.erase(id, piece);
+  }
+  // Let go outside the lock; its charge ends when its last reader lets go.
+}
+
+// Reading: the pieces the range spans, at most pieces_in_flight asked at
+// once, each copied into place as it comes; the last finishes it.
+void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                     Read done) {
+  if (where.piece_bytes == 0 || where.length == 0 || where.pieces.size() != pieces_for(where.length, where.piece_bytes))
+    throw std::invalid_argument("pack store: pieces other than the pack's length takes");
+  if (offset > where.length || length > where.length - offset) throw std::invalid_argument("pack store: a range past the pack");
+  if (length > std::numeric_limits<size_t>::max()) throw std::invalid_argument("pack store: a range past what memory holds");
+  auto finish = completion<RangeRead>(_time, std::move(executor), std::move(done), deadline, "reading a pack");
+  if (length == 0) {
+    RangeRead out;
+    out.finished = true;
+    finish->finish(std::move(out));
+    return;
+  }
+  struct Reading {
+    std::mutex mutex;
+    git::PackBytes where;
+    uint64_t offset = 0;
+    uint64_t first = 0;
+    uint64_t count = 0;
+    uint64_t next = 0;
+    uint64_t copied = 0;
+    std::vector<uint8_t> bytes;
+  };
+  auto reading = std::make_shared<Reading>();
+  reading->where = where;
+  reading->offset = offset;
+  reading->first = offset / where.piece_bytes;
+  reading->count = (offset + length - 1) / where.piece_bytes - reading->first + 1;
+  reading->bytes.resize(static_cast<size_t>(length));
+
+  auto self = shared_from_this();
+  auto step = std::make_shared<std::function<void()>>();
+  std::weak_ptr<std::function<void()>> weak_step = step;
+  *step = [self, finish, reading, weak_step] {
+    uint64_t at = 0;
+    {
+      std::lock_guard lock(reading->mutex);
+      if (finish->ended() || reading->next == reading->count) return;
+      at = reading->first + reading->next++;
+    }
+    auto again = weak_step.lock();
+    const auto& pack = reading->where;
+    const uint64_t start = at * pack.piece_bytes;
+    const uint64_t expected = std::min(pack.piece_bytes, pack.length - start);
+    self->piece(object_of(pack.pieces[at]), expected, finish->left(), finish->executor(),
+                [finish, reading, start, again](std::shared_ptr<const Piece> piece, std::string why) {
+                  if (!piece) {
+                    RangeRead out;
+                    out.why = std::move(why);
+                    finish->finish(std::move(out));
+                    return;
+                  }
+                  // The part of this piece the range holds.
+                  const uint64_t from = std::max(start, reading->offset);
+                  const uint64_t to = std::min(start + piece->bytes.size(), reading->offset + reading->bytes.size());
+                  bool last = false;
+                  {
+                    std::lock_guard lock(reading->mutex);
+                    std::memcpy(reading->bytes.data() + (from - reading->offset), piece->bytes.data() + (from - start), static_cast<size_t>(to - from));
+                    last = ++reading->copied == reading->count;
+                  }
+                  if (last) {
+                    RangeRead out;
+                    out.finished = true;
+                    out.bytes = std::move(reading->bytes);
+                    finish->finish(std::move(out));
+                  } else if (again) {
+                    (*again)();
+                  }
+                });
+  };
+  const auto first = std::min<uint64_t>(_options.pieces_in_flight, reading->count);
+  for (uint64_t i = 0; i < first; ++i) (*step)();
+}
+
+}  // namespace ilmarinen::repo

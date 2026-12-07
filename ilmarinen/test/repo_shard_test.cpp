@@ -15,6 +15,9 @@
 // so does the merge's. A deleted ref is dropped once older than the window.
 // A pack added names its index and extents for the commit's claims, and a
 // repack's multi-pack index is named and claimed with the packs it changes.
+// An LFS object stored names its pieces for the commit's claims (design
+// 4.7), only in a repository that exists, and only when its pieces are what
+// its length takes.
 
 #include <gtest/gtest.h>
 
@@ -168,6 +171,7 @@ TEST_F(RepoShardTest, APushToNoRepositoryOrOfAnotherFormatIsRefused) {
   auto outcomes = std::make_shared<Outcomes>();
   EXPECT_THROW((void)attempt(state, {UpdateRef{a_repo(2), "refs/heads/main", null, commit(1)}}, {author(1), 3}, 1000, false, outcomes), Refused);
   EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+  EXPECT_TRUE(outcomes->refused);
 
   std::array<uint8_t, 32> wide{};
   wide.fill(9);
@@ -240,6 +244,36 @@ TEST_F(RepoShardTest, APackAddedNamesItsIndexAndExtentsForTheClaims) {
   EXPECT_THROW((void)attempt(removed, {RemovePack{a_repo(), other}}, {author(1), 5}), Refused);
 }
 
+TEST_F(RepoShardTest, AnLfsObjectStoredNamesItsPiecesForTheClaims) {
+  LfsOid oid{};
+  oid.fill(0x40);
+  git::PackName piece{};
+  piece.fill(0x41);
+  const LfsValue bytes{10, 8, {piece, piece}};
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {AddLfsObject{a_repo(), oid, bytes}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  const auto base = made();
+  const auto added = attempt(base, {AddLfsObject{a_repo(), oid, bytes}}, {author(1), 3});
+  dagda::store::ObjectId object{};
+  object.bytes.fill(0x41);
+  EXPECT_TRUE(added.introduced.control.empty());
+  EXPECT_EQ(added.introduced.data, (std::vector<dagda::store::ObjectId>{object, object}));
+  EXPECT_EQ(added.introduced.brought, (std::vector<dagda::store::ObjectId>{object, object}));
+  EXPECT_EQ(values(std::get<LfsSlot>(read(added.state, lfs_key(a_repo(), oid))->slot)), std::vector<LfsValue>{bytes});
+
+  // An object of length zero has no pieces and claims nothing.
+  LfsOid empty{};
+  empty.fill(0x42);
+  const auto nothing = attempt(added.state, {AddLfsObject{a_repo(), empty, {}}}, {author(1), 4});
+  EXPECT_TRUE(nothing.introduced.data.empty());
+  EXPECT_TRUE(read(nothing.state, lfs_key(a_repo(), empty)));
+
+  // Pieces that are not what the length takes are refused before any commit.
+  EXPECT_THROW((void)owner.mutation({AddLfsObject{a_repo(), oid, {10, 8, {piece}}}}, false), std::invalid_argument);
+}
+
 TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   PackId midx{};
   midx.bytes.fill(0x60);
@@ -247,6 +281,7 @@ TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   auto outcomes = std::make_shared<Outcomes>();
   EXPECT_THROW((void)attempt(founded, {SetMultiPackIndex{a_repo(), midx}}, {author(1), 1}, 1000, false, outcomes), Refused);
   EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+  EXPECT_TRUE(outcomes->refused);
 
   // A repack: the new pack and the index over it named, the old pack
   // withdrawn, all or nothing; the index is claimed as the pack's is.
@@ -263,6 +298,24 @@ TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   EXPECT_EQ(values(std::get<MidxSlot>(read(repacked.state, midx_key(a_repo()))->slot)), std::vector<PackId>{midx});
   EXPECT_TRUE(present(std::get<PackSlot>(read(repacked.state, pack_key(a_repo(), new_pack))->slot)));
   EXPECT_FALSE(present(std::get<PackSlot>(read(repacked.state, pack_key(a_repo(), old_pack))->slot)));
+}
+
+TEST_F(RepoShardTest, ABuildNamesItsMultiPackIndexAndReachabilityIndexInOneCommit) {
+  // Design 4.5: the build names the multi-pack index and the reachability
+  // index in one commit, each claimed as a control object.
+  PackId midx{};
+  midx.bytes.fill(0x63);
+  PackId reach{};
+  reach.bytes.fill(0x64);
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {SetReachIndex{a_repo(), reach}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  const auto built = attempt(made(), {SetMultiPackIndex{a_repo(), midx}, SetReachIndex{a_repo(), reach}}, {author(1), 3}, 1000, true);
+  EXPECT_EQ(built.introduced.control, (std::vector<dagda::store::ObjectId>{midx, reach}));
+  EXPECT_TRUE(built.introduced.data.empty());
+  EXPECT_EQ(values(std::get<MidxSlot>(read(built.state, midx_key(a_repo()))->slot)), std::vector<PackId>{midx});
+  EXPECT_EQ(values(std::get<ReachSlot>(read(built.state, reach_key(a_repo()))->slot)), std::vector<ReachValue>{ReachValue{reach}});
 }
 
 TEST_F(RepoShardTest, ADeletedRefIsDroppedOnceOlderThanTheWindow) {
@@ -302,7 +355,8 @@ TEST_F(RepoShardTest, ARepositoryHasOneShardOfTheCount) {
   EXPECT_EQ(shard_name(3), "ilmarinen.repos.3");
   const auto spec = owner.spec(5);
   EXPECT_EQ(spec.name, "ilmarinen.repos.5");
-  EXPECT_TRUE(spec.majority);
+  // Design 4.2, 4.4: a commit is accepted by the node that makes it.
+  EXPECT_FALSE(spec.majority);
 }
 
 TEST_F(RepoShardTest, OperationsPastTheBoundsAreRefusedBeforeAnyCommit) {
