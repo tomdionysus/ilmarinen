@@ -34,7 +34,12 @@ running once on main at d7026ff on build-1, one step at a time
 
 - check passed;
 - release, clang, asan, tsan, coverage, fuzz (60 s per target) and admin
-  follow.
+  follow, each from an empty build directory (Lir, 2026-12-07: a warm
+  tree's result is not one of record; `build/gate.sh` empties
+  `build-ci/<step>` first). The first release run failed `pinned_boost`
+  on a stale `libdannan.so.0.13.0` from an old pin, before the suite; it
+  is running again cold. After 0.1.0, `pinned_boost` checks what `ldd`
+  resolves, not every library file it finds.
 
 Each step's counts go to Lir. On a pass, Lir cuts the annotated tag 0.1.0
 at d7026ff. Then `tools/build-deb.sh --stage <incoming>` (nocheck, one
