@@ -61,6 +61,9 @@ in the queue. feature/ssh has develop merged in (d333f67).
    upgrade at all three sites: `dannan-custody upgrade` (custody v2), the
    CA and node certificates re-issued, the cluster id changed (SHA-384).
    Ilmarinen seals nothing itself, so `derive_local_v1` is not used.
+   OpenSSL 3.5 is the floor (Dannan 5f3ee35): our `find_package(OpenSSL)`
+   and `debian/control` move to 3.5 with the pin. `Client::upgrade` stays
+   in U1 (Dannan, 2026-12-07); D6's streaming client is not needed.
    Dagda 0.9.0's prepare: `Objects::register_migration_consumer("ilmarinen")`
    once per node. Audit read 2026-12-07 from Dannan feature/crypto-ports
    and Dagda's plan.
