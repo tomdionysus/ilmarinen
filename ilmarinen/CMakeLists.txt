@@ -81,6 +81,7 @@ add_library(ilmarinen STATIC
   ssh/command.cpp
   ssh/frame.cpp
   ssh/public_key.cpp
+  ssh/session.cpp
   version.cpp
 )
 target_include_directories(ilmarinen

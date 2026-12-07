@@ -67,6 +67,7 @@ add_executable(ilmarinen_tests
   ssh_command_test.cpp
   ssh_frame_test.cpp
   ssh_public_key_test.cpp
+  ssh_session_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
 )
