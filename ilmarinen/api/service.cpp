@@ -8,6 +8,7 @@
 #include "ilmarinen/api/service.h"
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <cctype>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <variant>
 
+#include "dannan/encoding/base.h"
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/access/access.h"
 #include "ilmarinen/api/model.h"
@@ -53,6 +55,17 @@ template <class Id>
 std::optional<Id> id_in_path(const std::string& text) {
   if (text.size() != 32 || !std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) return std::nullopt;
   return Id::parse(text);
+}
+
+// A key in a path: its SHA-256 fingerprint in 64 lower-case hex digits, the
+// one spelling the API gives.
+std::optional<std::array<uint8_t, 32>> key_in_path(const std::string& text) {
+  if (text.size() != 64 || !std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) return std::nullopt;
+  const auto bytes = dannan::encoding::unhex(text);
+  if (!bytes || bytes->size() != 32) return std::nullopt;
+  std::array<uint8_t, 32> out{};
+  std::copy(bytes->begin(), bytes->end(), out.begin());
+  return out;
 }
 
 Status status_of(const Problem& problem) { return problem.code == code_malformed ? Status::bad_request : Status::unprocessable_entity; }
@@ -245,6 +258,68 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     });
   }
 
+  void create_key() {
+    const auto id = id_in_path<directory::UserId>(exchange->parameters().at("id"));
+    if (!id || !(administer || is_self(*id))) return not_found("user");
+    if (!administer) return forbidden("only an administrator's admin token adds keys");
+    body([self = shared_from_this(), id = *id](std::string text) {
+      auto read = read_new_key(text);
+      NewKey asked;
+      if (!self->take(read, asked)) return;
+      self->names()->user(id, self->options().lookup, self->strand, [self, id, asked](directory::Found<directory::Named<directory::User>> found) {
+        if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+        if (!found.value) return self->not_found("user");
+        directory::SshKey made;
+        made.fingerprint = ssh::fingerprint_of(asked.key.blob);
+        made.user = id;
+        made.title = asked.title;
+        made.algorithm = std::string(ssh::key_type_name(asked.key.type));
+        made.blob.assign(asked.key.blob.begin(), asked.key.blob.end());
+        made.created_ns = self->service->now_ns();
+        self->names()->add_key(made, self->options().write, self->strand, [self, made](directory::Written written) {
+          // Whose key it is, is not said: a key names no one to another.
+          if (written.outcome == directory::Written::Outcome::conflict) return self->problem(Status::conflict, code_conflict, "the key is already held");
+          if (!written.done()) return self->unavailable("the key could not be written: " + written.why);
+          const auto key_id = dannan::encoding::hex(made.fingerprint);
+          self->log().info("key " + ssh::fingerprint_text(made.fingerprint) + " added for user " + dannan::identity::to_string(made.user));
+          Headers headers;
+          headers.set(bhttp::field::location, "/api/v1/users/" + dannan::identity::to_string(made.user) + "/keys/" + key_id);
+          self->send(Status::created, key_json(made), std::move(headers));
+        });
+      });
+    });
+  }
+
+  // The key, when it is the user's and the caller may see it; `then` runs for
+  // it, and anything else is a 404.
+  void users_key(std::function<void(directory::SshKey)> then) {
+    const auto& parameters = exchange->parameters();
+    const auto id = id_in_path<directory::UserId>(parameters.at("id"));
+    const auto key = key_in_path(parameters.at("key"));
+    if (!id || !key || !(administer || is_self(*id))) return not_found("key");
+    names()->key(*key, options().lookup, strand, [self = shared_from_this(), id = *id, then = std::move(then)](directory::Found<directory::SshKey> found) {
+      if (!found.finished) return self->unavailable("the key could not be read: " + found.why);
+      if (!found.value || found.value->user != id) return self->not_found("key");
+      then(std::move(*found.value));
+    });
+  }
+
+  void get_key() {
+    users_key([self = shared_from_this()](directory::SshKey key) { self->send(Status::ok, key_json(key)); });
+  }
+
+  void delete_key() {
+    users_key([self = shared_from_this()](directory::SshKey key) {
+      self->names()->remove_key(key.fingerprint, self->options().write, self->strand, [self, key](directory::Written written) {
+        if (!written.done()) return self->unavailable("the key could not be removed: " + written.why);
+        self->log().info("key " + ssh::fingerprint_text(key.fingerprint) + " removed");
+        dannan::http::Response response;
+        response.status = Status::no_content;
+        self->exchange->respond(std::move(response));
+      });
+    });
+  }
+
   void create_repo() {
     body([self = shared_from_this()](std::string text) {
       auto read = read_new_repo(text);
@@ -390,6 +465,9 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/users/{id}", handle(false, &Call::get_user), small);
   router.add(dannan::http::Verb::post, "/api/v1/users/{id}/tokens", handle(false, &Call::create_token), small);
   router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}/tokens/{token}", handle(false, &Call::delete_token), small);
+  router.add(dannan::http::Verb::post, "/api/v1/users/{id}/keys", handle(false, &Call::create_key), small);
+  router.add(dannan::http::Verb::get, "/api/v1/users/{id}/keys/{key}", handle(false, &Call::get_key), small);
+  router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}/keys/{key}", handle(false, &Call::delete_key), small);
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}", handle(true, &Call::get_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(false, &Call::get_copies), small);

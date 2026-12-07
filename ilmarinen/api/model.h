@@ -31,6 +31,7 @@
 #include "dannan/json/json.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/ssh/public_key.h"
 
 namespace ilmarinen::api {
 
@@ -87,6 +88,13 @@ struct NewRepo {
   bool operator==(const NewRepo&) const = default;
 };
 
+// POST /api/v1/users/{id}/keys.
+struct NewKey {
+  std::string title;
+  // Its comment is not kept: the title names it.
+  ssh::PublicKey key;
+};
+
 template <class T>
 using Read = std::variant<T, Problem>;
 
@@ -98,6 +106,10 @@ Read<NewToken> read_new_token(std::string_view body);
 // `owner` and `name` (required), `visibility` ("private" or "public"),
 // `description`, `default_branch`, `object_format` ("sha1" or "sha256").
 Read<NewRepo> read_new_repo(std::string_view body);
+// `title` (required) and `key` (required): a .pub file's line, `type base64
+// [comment]` with one line end allowed, ssh-ed25519 or ecdsa-sha2-nistp256
+// only (design, section 6.3; ssh/public_key.h).
+Read<NewKey> read_new_key(std::string_view body);
 
 // A time as RFC 3339 in UTC to the second; nanoseconds past it are dropped.
 std::string rfc3339(int64_t ns);
@@ -109,6 +121,10 @@ std::optional<int64_t> parse_rfc3339(std::string_view text);
 json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
+// An SSH key: {"id": its SHA-256 fingerprint in 64 lower-case hex digits,
+// "fingerprint": as ssh-keygen -l prints it, "user", "title", "type", "key":
+// its type and base64 without a comment, "created_at"}.
+json::value key_json(const directory::SshKey& key);
 // A repository, under its owner's name; with a public URL, its clone URL.
 json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
 // A finished copy census of a repository: {"repository", "complete",

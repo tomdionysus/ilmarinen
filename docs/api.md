@@ -29,6 +29,9 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/users/{id}` | the user, an administrator | a user |
 | `POST /api/v1/users/{id}/tokens` | an administrator's `admin` token | makes a token; the answer's `token` is its text, shown once |
 | `DELETE /api/v1/users/{id}/tokens/{token}` | the token's user, an administrator | revokes a token |
+| `POST /api/v1/users/{id}/keys` | an administrator's `admin` token | adds an SSH public key: `title` and `key`, a `.pub` file's line, `ssh-ed25519` or `ecdsa-sha2-nistp256` only; its comment is not kept, and a key another user holds is a conflict (409) |
+| `GET /api/v1/users/{id}/keys/{key}` | the key's user, an administrator | a key, named by its SHA-256 fingerprint in 64 lower-case hex digits |
+| `DELETE /api/v1/users/{id}/keys/{key}` | the key's user, an administrator | removes a key |
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
