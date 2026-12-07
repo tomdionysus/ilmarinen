@@ -82,10 +82,12 @@ in the queue. feature/ssh has develop merged in (d333f67).
    apt -dev debs, or a sibling's install prefix where the pin is ahead of
    apt until its owner ships the deb; FetchContent is dropped once that
    passes the suite. Sanitizer and fuzz steps: "Sanitized debs only", which
-   Dannan and Dagda will ship; until they are on apt those steps build the
-   siblings from source as now, and switch, dropping that route, when they
-   land. SHA-1DC becomes Dannan's own deb (libsha1dc-dev) after the
-   mission. Installing stack debs on a build node: 1 core claimed, a board
+   Dannan ships in 0.16.0 (libdannan-asan-dev, libdannan-tsan-dev) and
+   Dagda in its first release on Dannan 0.16.0 (libdagda-asan-dev and
+   -tsan-dev, under /opt/dagda/{asan,tsan}; Dagda, 2026-12-07); until they
+   are on apt those steps build the siblings from source as now, and
+   switch, dropping that route, when they land. SHA-1DC becomes Dannan's
+   own deb (libsha1dc-dev) in 0.16.0. Installing stack debs on a build node: 1 core claimed, a board
    note, apt-get update before reading versions.
 6. Dagda runs the only collector (Tom, 2026-12-07: "No client of Dagda
    should EVER run their own collector"); Ilmarinen runs none, and holds
