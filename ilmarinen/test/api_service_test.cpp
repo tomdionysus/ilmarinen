@@ -90,9 +90,15 @@ struct Answer {
   }
 };
 
-class ApiServiceTest : public repo::testing::SimRepositories {
+// The times a test makes. The fixture's first base, so they outlive the stores'
+// drain, where a call they bound may still end.
+struct OwnTimes {
+  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
+};
+
+class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
  protected:
-  ApiServiceTest() : time(world) {
+  ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
       directory::Directory::open(stores.api(0), time, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
@@ -257,9 +263,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return made.status == 201 ? "Bearer " + std::string(made.value().at("token").as_string()) : std::string();
   }
 
-  dannan::test::sim::Time time;
   FixedWall wall;
-  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
   std::shared_ptr<http::GitService> git;

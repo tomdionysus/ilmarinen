@@ -115,7 +115,11 @@ class SimRepositories : public ::testing::Test {
   }
 
   dannan::test::sim::World world;
-  // The world's time: every pack store deadline is measured by it.
+  // The world's time: every pack store deadline is measured by it, and every
+  // listener and server a test makes borrows it. It is declared before the
+  // stores, so it outlives the drain in their destructor, where a timer a
+  // connection armed may still fire (Dannan: "The TimeSource must outlive the
+  // wait"). A test fixture never declares a time of its own.
   dannan::test::sim::Time time{world};
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
