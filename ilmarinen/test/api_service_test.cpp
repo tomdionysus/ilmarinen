@@ -117,7 +117,13 @@ struct Answer {
   }
 };
 
-class ApiServiceTest : public repo::testing::SimRepositories {
+// The times a test makes. The fixture's first base, so they outlive the stores'
+// drain, where a call they bound may still end.
+struct OwnTimes {
+  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
+};
+
+class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
  protected:
   ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
@@ -397,7 +403,6 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   }
 
   FixedWall wall;
-  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};

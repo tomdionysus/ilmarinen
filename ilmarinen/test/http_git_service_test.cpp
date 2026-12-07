@@ -165,7 +165,14 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
 
 std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 
-class HttpGitServiceTest : public repo::testing::SimRepositories {
+// The times a test moves itself. The fixture's first base, so they outlive the
+// stores' drain, where a timer a connection armed by one may still fire.
+struct OwnTimes {
+  std::optional<ilmarinen::testing::PassingTime> passing;
+  dannan::test::SteppedTime stepped;
+};
+
+class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
  protected:
   HttpGitServiceTest() { names = directory_on(time); }
 
@@ -508,8 +515,6 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   }
 
   StoredRepository r;
-  std::optional<ilmarinen::testing::PassingTime> passing;
-  dannan::test::SteppedTime stepped;
   boost::asio::io_context by_hand;
   FixedWall wall;
   std::shared_ptr<const directory::Directory> names;
