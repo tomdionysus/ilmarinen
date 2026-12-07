@@ -4,6 +4,15 @@ The record, newest first.
 
 ## 2026-12-07: stateful v0 negotiation; 0.1.0 clang step
 
+- Forge tokens for Mimir, Louhi and Kvasir (Tom's word here, one
+  AskUserQuestion each): repo:write for tomdionysus, each in a 0600 file
+  beside the others, never printed, each proved by an ls-remote of its
+  repository (all three there since the 2026-12-03 copy); each session
+  told the remote, the credential helper and the push rules.
+- The asan finding fixed (428fb60, the fixtures borrow the base fixture's
+  sim time) and main fast-forwarded to it (Tom's word); asan runs cold on
+  428fb60. The plan audited against its dependencies' code and plans
+  (b875dac).
 - Lugh mirrors to git.tomcully.com (Tom's word here, while paused): a ninth
   repo:write token, `lugh.token` (0600, never printed), proved by an
   ls-remote of tomdionysus/lugh (there since the 2026-12-03 copy); Lugh
