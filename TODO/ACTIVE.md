@@ -62,8 +62,8 @@ pin):
    upgrade to `ilmarinend`. Asked of Dannan: U1, an HTTP/1.1 upgrade to a
    raw stream (server and client): accepted by Dannan, in its 0.15.0
    after G1 and the crypto steps (the maintainer's yes, 2026-12-07);
-   `dannan::ssh` is held. Next:
-   Lir's acceptance; meanwhile the key REST endpoints, the command parser
+   `dannan::ssh` is held. Lir
+   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the key REST endpoints, the command parser
    and frame codec (with fuzz), `ilmarinen-ssh keys`, the git session over
    a stream port, and stateful v0 negotiation. Kept: `Push::whole()`
    (d71cf76); `repo::AnswerWriter` and `http::ExchangeWriter` on
@@ -109,7 +109,7 @@ copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1
 (suite 372/372; both values kept, each delete its own); live only when
 manannan-dev on site A is rebuilt, on Tom's go. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
-nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Lir: the SSH plan (sshd and pipe), before any code. Dannan: U1, in 0.15.0.
+nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Tom: confirm the SSH user `git` and one `ssh.secret` per cluster. Dannan: U1, in 0.15.0.
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
