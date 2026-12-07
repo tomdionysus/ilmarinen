@@ -45,8 +45,9 @@ in the queue. feature/ssh has develop merged in (d333f67).
 **Next, in order.**
 0. **The stack update, and nothing else** (Tom via Lir, 2026-12-07: new
    development unrelated to updating to Dannan and Dagda is paused). After
-   the 0.1.0 tag: repin Dagda from 0.7.1 to 0.8.1 (not tagged yet; 0.8.0
-   is its latest), Dannan staying at 0.14.1; fix only what the repin
+   the 0.1.0 tag: repin Dagda from 0.7.1 to 0.8.2 (Lir, 2026-12-07: 0.8.1's
+   tag does not compile its own suite and was never packaged; 0.8.2 is the
+   same code with a test fix, package libdagda0.8.2), Dannan staying at 0.14.1; fix only what the repin
    breaks, by its cause; gate it and release it as a patch (0.1.1). Check 7
    and the `MembersAreListedInPages` unskip ride on it only where the
    repin itself needs them. Then Dannan 0.15.0 (item 3) and Dagda's v20
@@ -107,7 +108,7 @@ in the queue. feature/ssh has develop merged in (d333f67).
    to the AddPack commit, safe inside Dagda's `garbage_grace` (30 days by
    default, counted from a node's first sighting of the object unreferenced
    and unclaimed, so at least from the write; Ilmarinen never sets it).
-   The collector fix is Dagda 0.8.1. A claim before its commit needs a dot
+   The collector fix is Dagda 0.8.1, taken as 0.8.2. A claim before its commit needs a dot
    `Context` does not expose (`Claims::retain` takes one); Dagda plans one
    "staged hold" for Ath, Aonbharr and Ilmarinen. At that release: hold
    the pieces and the index at write time, test first.
