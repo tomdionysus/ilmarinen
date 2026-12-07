@@ -51,15 +51,19 @@ in the queue. feature/ssh has develop merged in (d333f67).
    adds; the pin moves after 0.1.0 is tagged) (CONTROL owed
    copies, contract 8's `Control::copies`): the census counts the indexes,
    test first against that signature. No workaround here.
-3. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
-   (`check_openapi`), the TLS relaxations, the v20 id rewrite. Its
-   adoption (Lir, 2026-12-07): `Node(io, suite, config)` and
-   `run_node_program(argc, argv, suite, spec, host)` take a Suite, built once
-   in the root as `crypto::openssl::StandardSuite` (`es256` for node
-   certificates until handshake v3); custody v2 is required, so
-   `dannan-custody upgrade` runs in the node upgrade at all three sites;
-   `derive(label)` is HKDF-SHA384, so a key sealed under the old derivation
-   is opened with `derive_local_v1(label)` and sealed again.
+3. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19, on Dannan 0.15.0):
+   the OpenAPI test (`check_openapi(document, router, prefix)`), the TLS
+   relaxations. `Node(io, suite, config)` and `run_node_program(argc, argv,
+   suite, spec, host)` take a Suite, built once in the root as the default
+   `crypto::openssl::StandardSuite()` (ML-DSA-65; handshake v3 ships in
+   0.15.0, Dannan 2026-12-07). The listener and server take main's
+   SteadyTimeSource (`steady_time_source()` is removed in 0.15.0). The node
+   upgrade at all three sites: `dannan-custody upgrade` (custody v2), the
+   CA and node certificates re-issued, the cluster id changed (SHA-384).
+   Ilmarinen seals nothing itself, so `derive_local_v1` is not used.
+   Dagda 0.9.0's prepare: `Objects::register_migration_consumer("ilmarinen")`
+   once per node. Audit read 2026-12-07 from Dannan feature/crypto-ports
+   and Dagda's plan.
 4. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
    library file it finds.
 5. After 0.1.0, link dependencies, never copy them (Tom, 2026-12-07: "You
@@ -85,10 +89,12 @@ in the queue. feature/ssh has develop merged in (d333f67).
    what it keeps by the claims its commits make (`repo/shard.h`, AddPack to
    AddLfsObject). A push's pieces and index are unclaimed from their write
    to the AddPack commit, safe inside Dagda's `garbage_grace` (30 days by
-   default, counted from the write; Ilmarinen never sets it). At the Dagda
-   patch that fixes the register-space provider (after its wrap2 gate, with
-   a test that an in-flight claim survives a pass): claim the pieces and the
-   index at write time, test first, as Aonbharr does.
+   default, counted from a node's first sighting of the object unreferenced
+   and unclaimed, so at least from the write; Ilmarinen never sets it).
+   The collector fix is Dagda 0.8.1. A claim before its commit needs a dot
+   `Context` does not expose (`Claims::retain` takes one); Dagda plans one
+   "staged hold" for Ath, Aonbharr and Ilmarinen. At that release: hold
+   the pieces and the index at write time, test first.
 
 **Open questions.** None open with Tom today; the site B kex question
 is asked (AskUserQuestion, never in prose) not before 2026-12-08.
@@ -98,9 +104,9 @@ is asked (AskUserQuestion, never in prose) not before 2026-12-08.
 | Who | Waits on |
 |---|---|
 | Lir | the 0.1.0 gate's counts; the git-client list for the relaxations; the debs' location |
-| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda v20 |
+| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, the Suite, the clock); Dagda 0.8.1, 0.9.0, 0.10.0 (v20), the staged hold |
 | Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the items below |
-| Manannan | the `_acme-challenge` TTL cap live on site A, on Tom's go |
+| Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. Stage with `build/first-cluster/stage.sh`,
@@ -115,8 +121,9 @@ Each with its owner and what it waits on.
 
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
-  on Manannan 0.5.0 with each node's own ECDSA certificate by DNS-01:
-  Manannan 0.5.0 and inbound 53 at each site (Tom). The cutover from `/opt`
+  on Manannan with each node's own ECDSA certificate by DNS-01:
+  Manannan 0.5.1, then 0.6.0 for three-site DNS and answering from the
+  arrival address, and inbound 53 at each site (Tom). The cutover from `/opt`
   to the package: the stack's packages in the apt repository. A SIGSEGV at
   shutdown on site A after the drain timed out: not yet looked at.
 - **Collection** (Ilmarinen, with repack). No `ReachabilityProvider` is
@@ -135,14 +142,15 @@ Each with its owner and what it waits on.
   tokens move to SHA-384 with a record version bump; SSH fingerprints stay
   SHA-256 (OpenSSH's); the HTTPS listener's groups come from the Suite.
   No code before the adapters land.
-- **Dagda v20** (Dagda, at Dannan 0.15.0). Ilmarinen stores Dagda object
+- **Dagda v20** (Dagda 0.10.0, contract 9, on Dannan 0.15.x; 0.9.0 only
+  prepares). Ilmarinen stores Dagda object
   ids in `PackBytes.pieces` (`git/pack_index.h`), `<repo>/pack/<id>`, the
   midx slot and names and `<repo>/reach` (`repo/records.h`), and the reach
   index's midx (`repo/reach_index.h`). At the first v20 start, before
   serving: pieces mapped through `Objects::migrated_id`, each pack index
   written anew, pack keys and midx rewritten in one commit per repository,
   reach indexes dropped for maintenance to rebuild, formats to version 2,
-  then `Objects::migration_done()`. `Dot.author` stays a NodeId. Agreed in
+  then `Objects::migration_done("ilmarinen")`; ids become 48 bytes. `Dot.author` stays a NodeId. Agreed in
   Dagda's `TODO/2026-12-06-layout-v20.md` (Q4).
 - **IoC conformance** (Ilmarinen, after the mission; breaches in code a
   step rewrites are fixed in that step). Audited 2026-12-04: (1) static
@@ -171,7 +179,7 @@ Each with its owner and what it waits on.
   `@lugh/admin-ui` at Lugh 0.7.0): public and private repositories, pull
   requests and issues, approximating GitHub's interface (its own name and
   look). New nouns get a design section sent to Tom first.
-- **LFS onto the shared pieces** (Dagda G1 and G2, Dannan D3 and D1):
+- **LFS onto the shared pieces** (Dagda's G1 and G2, Dannan's D3 and D1):
   large objects written and read as streams, the writer refusing before
   commit on a SHA-256 mismatch. `../aonbharr/TODO/2026-12-06-requests.md`.
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
@@ -179,8 +187,9 @@ Each with its owner and what it waits on.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
 - **Hosted CI** (Tom, when unrefused): the workflows install Debian's
   `libboost-dev`; they need the stack's apt repository.
-- **`DirectoryTest.MembersAreListedInPages`** skipped on Dagda's
-  `Registers::list` clock fix (Dagda).
+- **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
+  `Registers::list` clock fix, which is in Dagda 0.5.1 (the 0.7.1 pin has
+  it). After 0.1.0: unskip it and run it (Ilmarinen).
 
 ## Waiting on Tom
 
