@@ -76,6 +76,8 @@ add_library(ilmarinen STATIC
   repo/snapshot.cpp
   repo/v0_fetch_command.cpp
   repo/walk.cpp
+  ssh/command.cpp
+  ssh/frame.cpp
   version.cpp
 )
 target_include_directories(ilmarinen
