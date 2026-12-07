@@ -49,8 +49,11 @@ in the queue. feature/ssh has develop merged in (d333f67).
    is its latest), Dannan staying at 0.14.1; fix only what the repin
    breaks, by its cause; gate it and release it as a patch (0.1.1). Check 7
    and the `MembersAreListedInPages` unskip ride on it only where the
-   repin itself needs them. The items below wait until then; the forge
-   and its tokens are still run here.
+   repin itself needs them. Then Dannan 0.15.0 (item 3) and Dagda's v20
+   releases (0.9.0, 0.10.0) as each lands, each its own pin, fix, gate and
+   release (Tom via Lir, 2026-12-07: the single focus is the latest Dannan
+   and Dagda; no other development, feature/ssh included). The other items
+   wait; the forge and its tokens are still run here.
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
    endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
    `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
