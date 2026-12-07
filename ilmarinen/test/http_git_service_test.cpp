@@ -129,7 +129,7 @@ std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 
 class HttpGitServiceTest : public repo::testing::SimRepositories {
  protected:
-  HttpGitServiceTest() : time(world) {
+  HttpGitServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
       directory::Directory::open(stores.api(0), deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
@@ -308,7 +308,6 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   }
 
   StoredRepository r;
-  dannan::test::sim::Time time;
   FixedWall wall;
   std::shared_ptr<const directory::Directory> names;
   directory::User alice, bob, carol;
