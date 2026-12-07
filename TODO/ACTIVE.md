@@ -17,20 +17,17 @@ in the queue. The asan step, stopped at the pause with no result, runs
 again cold. feature/ssh is clean and pushed at 45ee637.
 
 **In progress.**
-1. The 0.1.0 gate, once, on main at d7026ff, one step at a time from an
+1. The 0.1.0 gate, once, on main (d7026ff, then 428fb60), one step at a time from an
    empty build directory with -j 2 on whichever node the queue grants
    (`build/gate.sh`, synced from the detached worktree `build/wt-main`).
    Passed: check; release and clang cold, each 543 passed, 1 skipped
-   (`MembersAreListedInPages`). asan failed: UBSan in
-   `HttpLfsTest.BoundsContentTypesAndTheLocksApi`'s teardown, a Dannan
-   timer firing on a test fixture's own sim `Time`, destroyed before the
-   base fixture's stores drained (the daemon is unaffected: its clock
-   outlives the node program). The fix, uncommitted in `build/wt-develop`:
-   `HttpGitServiceTest` and `ApiServiceTest` borrow `SimRepositories::time`,
-   declared before the stores; asan incremental on build-3 is
-   checking it. On a pass (Tom, 2026-12-07: merge once asan passes):
-   commit on develop, merge develop to main, and run asan cold on the new
-   main commit. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   (`MembersAreListedInPages`). asan failed there: UBSan in a test
+   fixture's teardown, a Dannan timer firing on the fixture's own sim
+   `Time`, destroyed before the stores drained (the daemon is unaffected).
+   Fixed in 428fb60 (the fixtures borrow `SimRepositories::time`; asan
+   incremental 543 passed, 1 skipped, no reports) and main fast-forwarded
+   to it (Tom, 2026-12-07). Running: asan cold on main 428fb60, on
+   build-3. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
    `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
    Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
    one core) and Lir is told. On a failure: fix on develop, merge to main,
