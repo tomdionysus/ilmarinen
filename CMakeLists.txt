@@ -25,7 +25,7 @@ option(ILMARINEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(ILMARINEN_BUILD_FUZZING "Build each fuzz target as a libFuzzer binary (ilmarinen/fuzz/), with clang" OFF)
 # Every parser of untrusted bytes, ilmarinen/fuzz/<format>_fuzz.cpp: smoked
 # by ilmarinen_tests, and each its own binary with ILMARINEN_BUILD_FUZZING.
-set(ILMARINEN_FUZZ_TARGETS api_body delta directory_record gitmodules lfs_batch object pack pack_entry pack_index pkt_line push_request reach_index received_pack repo_entry upload_request v2_request)
+set(ILMARINEN_FUZZ_TARGETS api_body delta directory_record gitmodules lfs_batch object pack pack_entry pack_index pkt_line push_request reach_index received_pack repo_entry ssh_command ssh_frame upload_request v2_request)
 # On: Dannan and Dagda are the installed packages (find_package), never copies, and the install
 # rules are defined, as a Debian build has it. Off: each is fetched at its pin.
 option(ILMARINEN_SYSTEM_DEPENDENCIES "Build against the installed Dannan and Dagda and define the install rules" OFF)
