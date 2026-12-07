@@ -11,12 +11,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**Paused** (Tom via Lir, 2026-12-07 13:57Z: "Pause everything except tir
+ml"). Start nothing until he says resume. The asan step was stopped under
+half done (build not finished, suite not started) and holds no result; on
+resume it runs again, cold. No claims are held, no wait is queued.
+feature/ssh is clean and pushed at 45ee637.
+
 **In progress.**
 1. The 0.1.0 gate, once, on main at d7026ff, on build-1, one step
    at a time from an empty build directory (`build/gate.sh`, synced from
    the detached worktree `build/wt-main`). Passed: check; release and clang
-   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Running:
-   asan, cold (resumed on Lir's word, 2026-12-07). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Next:
+   asan, cold (stopped at the pause, to be run again). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
    `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
    Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
    one core) and Lir is told. On a failure: fix on develop, merge to main,
