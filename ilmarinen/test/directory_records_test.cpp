@@ -97,6 +97,20 @@ TEST(DirectoryRecords, EachRoundTrips) {
   EXPECT_EQ(decode_owner_name(encode(holder)), holder);
   const RepoName named{RepoId::random()};
   EXPECT_EQ(decode_repo_name(encode(named)), named);
+  EXPECT_EQ(decode_shards(encode(Shards{16})), Shards{16});
+}
+
+TEST(DirectoryRecords, TheShardCountIsBounded) {
+  // Design 4.2: K is at least one, and bounded so a count read from a peer
+  // cannot make a node open more spaces than it can hold.
+  EXPECT_THROW((void)encode(Shards{0}), std::invalid_argument);
+  EXPECT_THROW((void)encode(Shards{shards_max + 1}), std::invalid_argument);
+  EXPECT_EQ(decode_shards(encode(Shards{shards_max})).count, shards_max);
+  auto bytes = encode(Shards{1});
+  bytes.back() = 0;
+  EXPECT_THROW(decode_shards(bytes), MalformedRecord);
+  EXPECT_THROW(decode_shards(encode(Member{OrgRole::member})), MalformedRecord);
+  EXPECT_EQ(shards_key(), "settings/shards");
 }
 
 TEST(DirectoryRecords, AnotherVersionIsRefused) {

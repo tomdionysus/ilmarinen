@@ -5,23 +5,344 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-// ilmarinend: one node of Ilmarinen, a Dannan node that will serve git. Every node is the same;
+// ilmarinend: one node of Ilmarinen, a Dannan node with its Dagda store. Every node is the same;
 // there is no node of any other kind. Its main is Dannan's node-program helper: the settings
-// (cluster.*, log.*, node.*; `ilmarinend --help` lists them), the node, signals and the drain.
-// It serves nothing yet: the git service is built on it step by step (TODO/ACTIVE.md).
+// (cluster.*, log.*, node.* and Ilmarinen's own, ilmarinen/node/settings.h; `ilmarinend --help`
+// lists them), the node, signals and the drain. This is the composition root (design, section 3):
+// every component is made here and given its collaborators.
+//
+// Serving, it opens the directory and waits for the cluster's shard count (node/await_shards.h),
+// then opens the K shard spaces; until they are open its readiness check `ilmarinen.repos` is not
+// ready, saying why, and it stays not ready until every shard space and the directory's has caught
+// up with its peers and taken their heads (node/caught_up_gate.h). Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
+// directory's opening, every git route answering 503 until the shard spaces are open, beside the
+// REST API (api/service.h), which makes repositories only once they are; Dannan's
+// GET /health on the same listener says the node's readiness to the load balancer. A reload
+// signal reloads the listener's certificate. The drain (node/service_drain.h) says not ready, serves
+// on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
+// waiting for the exchanges in flight.
+//
+// `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
+// stopped (the store's lock is one process's), it joins as that node, writes the shard count
+// (init.shards), makes the administrator (init.admin) and prints its token on standard output,
+// once, then exits: 0 once both stand, 1 otherwise, saying why.
+//
+// The blocking pool is an Asio thread pool of storage.blocking_threads: the pack store takes an
+// executor whose threads may block (repo/pack_store.h), each of its calls bounded by Dagda's control
+// call bound and by its pieces in flight. Dannan's WorkerPool, whose class gates order background
+// work against foreground, is for repack when it comes.
 
+#include <boost/asio/thread_pool.hpp>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "dagda/context.h"
+#include "dagda/node.h"
+#include "dannan/contract/thread_safety.h"
+#include "dannan/http/server.h"
+#include "dannan/listen/certificates.h"
+#include "dannan/listen/listener.h"
 #include "dannan/supervise/node_program.h"
+#include "ilmarinen/api/service.h"
+#include "ilmarinen/directory/directory.h"
+#include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/await_shards.h"
+#include "ilmarinen/node/caught_up_gate.h"
+#include "ilmarinen/node/counters.h"
+#include "ilmarinen/node/init.h"
+#include "ilmarinen/node/service_drain.h"
+#include "ilmarinen/node/settings.h"
+#include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/version.h"
+
+namespace {
+
+using namespace ilmarinen;
+
+// Each open and read at start; init's write may be the directory's first commit, which surveys
+// the peers.
+constexpr std::chrono::milliseconds open_deadline{60000};
+constexpr std::chrono::milliseconds init_deadline{120000};
+constexpr const char* readiness_check = "ilmarinen.repos";
+// The node's counters line (node/counters.h), once a minute.
+constexpr std::chrono::milliseconds counters_period{60000};
+
+// What the node serves from, once the shard spaces are open: written once, from the io context.
+struct Serving {
+  dannan::contract::Mutex mutex;
+  std::shared_ptr<const repo::Repositories> repositories DANNAN_GUARDED_BY(mutex);
+  // The gate into service, from the spaces' opening until it is ready or the node stops.
+  std::shared_ptr<node::CaughtUpGate> gate DANNAN_GUARDED_BY(mutex);
+};
+
+template <class T, class Start>
+T wait_for(Start&& start) {
+  auto promise = std::make_shared<std::promise<T>>();
+  auto future = promise->get_future();
+  start([promise](T value) { promise->set_value(std::move(value)); });
+  return future.get();
+}
+
+// The directory's space opened on this node, waited for: the host runs on the main thread.
+std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Context& context, boost::asio::any_io_executor executor) {
+  using Opened = std::pair<std::shared_ptr<const ilmarinen::directory::Directory>, std::string>;
+  auto opened = wait_for<Opened>([&](auto done) {
+    ilmarinen::directory::Directory::open(
+        context, open_deadline, executor,
+        [done](std::shared_ptr<const ilmarinen::directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
+  });
+  if (!opened.first) throw std::runtime_error(opened.second);
+  return std::move(opened.first);
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
   dannan::supervise::ProgramSpec spec;
   spec.name = "ilmarinend";
-  spec.prefix = "ILMARINEN";
-  spec.version = ilmarinen::kVersion;
-  spec.default_config = "/etc/ilmarinen/config.yaml";
+  spec.prefix = std::string(node::settings_prefix);
+  spec.version = kVersion;
+  spec.default_config = node::default_config;
+  spec.settings = [](dannan::config::Reader& reader) { node::add_settings(reader); };
 
-  return dannan::supervise::run_node_program(argc, argv, spec, [](dannan::supervise::Program& program) {
+  // Read and checked before any node is built, so a setting that cannot be used stops the start
+  // (exit 2), naming it.
+  node::NodeSettings settings;
+  dagda::NodeOptions store_options;
+  repo::PackStoreOptions pack_options;
+  spec.configure = [&](const dannan::config::Settings& read, dannan::NodeConfig& config) {
+    node::require_node(read, config);
+    settings = node::node_settings(read, config);
+    store_options = node::store_options(read, config);
+    pack_options = node::pack_options(store_options);
+  };
+  // The store is made on the Dannan node before it starts, registering Dagda's message types
+  // before the routes freeze.
+  std::unique_ptr<dagda::Node> store;
+  spec.prepare = [&](dannan::Node& built) { store = std::make_unique<dagda::Node>(built.context(), std::move(store_options)); };
+
+  // The one steady time source every deadline below is measured by.
+  const dannan::contract::SteadyTimeSource steady_time;
+  std::unique_ptr<node::CountersLog> counters;
+  std::unique_ptr<boost::asio::thread_pool> blocking;
+  std::shared_ptr<repo::PackStore> packs;
+  std::shared_ptr<repo::Maintenance> maintenance;
+  std::shared_ptr<const ilmarinen::directory::Directory> directory;
+  std::shared_ptr<node::AwaitShards> awaiting;
+  Serving serving;
+  std::shared_ptr<http::GitService> git;
+  std::shared_ptr<api::ApiService> api_service;
+  std::shared_ptr<dannan::listen::Certificates> certificates;
+  std::unique_ptr<dannan::listen::StreamListener> listener;
+  std::unique_ptr<dannan::http::Server> server;
+
+  const auto serve = [&](dannan::supervise::Program& program) {
+    auto& context = program.context();
     auto log = program.logger("ilmarinen.node");
-    log.info("node started; no git service is built yet");
-  });
+    // In this order before the node stops: the listener and the server, the wait, then what
+    // serves, then the blocking pool, whose calls into the store end before the store under them
+    // closes.
+    program.on_stop([&] {
+      counters.reset();
+      if (listener) listener->stop();
+      server.reset();
+      listener.reset();
+      git.reset();
+      api_service.reset();
+      if (awaiting) awaiting->stop();
+      awaiting.reset();
+      {
+        dannan::contract::Lock lock(serving.mutex);
+        if (serving.gate) serving.gate->stop();
+        serving.gate.reset();
+        serving.repositories.reset();
+      }
+      directory.reset();
+      maintenance.reset();
+      packs.reset();
+      if (blocking) blocking->join();
+      blocking.reset();
+      if (store) store->stop();
+      store.reset();
+    });
+    store->context().require_version(dagda::context_version);
+
+    std::error_code made;
+    std::filesystem::create_directories(settings.spool, made);
+    if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
+    blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
+    auto& dannan_node = program.node();
+    packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
+    counters = std::make_unique<node::CountersLog>(
+        [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
+        node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); }},
+        [counters_log = program.logger("ilmarinen.counters")](std::string line) { counters_log.info(line); });
+    counters->start();
+
+    if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
+    directory = open_directory(store->context(), program.io().get_executor());
+    context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
+
+    // Smart HTTP, answering 503 until the shard spaces are open.
+    http::GitServiceOptions git_options;
+    git_options.agent = std::string("ilmarinen/") + kVersion;
+    git_options.spool = settings.spool;
+    git_options.idle = settings.https.idle;
+    git_options.public_url = settings.https.public_url;
+    git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
+    if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
+      throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
+                                        std::to_string(pack_options.piece_bytes) + " bytes, hold");
+    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"),
+                                 &dannan::contract::system_wall_clock(), maintenance);
+    api::ApiOptions api_options;
+    api_options.public_url = settings.https.public_url;
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"));
+    dannan::http::Router router;
+    api_service->route(router);
+    git->route(router);
+    dannan::http::ServerOptions server_options;
+    server_options.trusted_proxies = settings.https.trusted_proxies;
+    // With a logger, Dannan WARNs on each exchange dropped unanswered or before its answer ended.
+    server = std::make_unique<dannan::http::Server>(program.io().get_executor(), std::move(server_options), std::move(router), &context.readiness(),
+                                                    program.logger("ilmarinen.server"));
+    certificates = std::make_shared<dannan::listen::Certificates>(*settings.https.listener.tls);
+    dannan::listen::ListenerConfig https;
+    https.name = "https";
+    if (!settings.https.listener.address.empty()) https.host = settings.https.listener.address;
+    https.port = settings.https.listener.port;
+    https.certificates = certificates;
+    https.tls.alpn = {"http/1.1"};
+    https.proxies = settings.https.trusted_proxies;
+    listener = std::make_unique<dannan::listen::StreamListener>(program.io(), std::move(https));
+    server->serve(*listener);
+    log.info("serving smart HTTP on port " + std::to_string(listener->port()));
+    program.on_reload([&, log] {
+      try {
+        certificates->reload();
+        log.info("the HTTPS certificate is reloaded");
+      } catch (const std::exception& error) {
+        log.error(std::string("the HTTPS certificate could not be reloaded; the old one stays: ") + error.what());
+      }
+    });
+    // Dannan's drain has already said the node is draining; the check says so too, then the
+    // server serves on for the grace (https.drain_grace_ms, HAProxy's (fall + 1) x inter).
+    auto drain = std::make_shared<node::ServiceDrain>(
+        [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, settings.https.drain_grace,
+        [&context] { context.readiness().set(readiness_check, dannan::status::Health::not_ready, "stopping"); },
+        [&](std::function<void()> done) {
+          if (!server) return done();
+          server->stop(std::move(done));
+        });
+    program.on_drain([drain, log](dannan::contract::Deadline, std::function<void()> done) {
+      log.info("draining: not ready, serving on for the grace before the listener closes");
+      drain->drain(std::move(done));
+    });
+    auto* program_ptr = &program;
+    awaiting = node::AwaitShards::start(
+        store->context(), directory, open_deadline, program.io().get_executor(),
+        [&context, log](std::string why) {
+          log.warn(why);
+          context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+        },
+        [&, program_ptr, log](uint32_t shards) {
+          log.info("the cluster has " + std::to_string(shards) + " shards; opening them");
+          repo::Repositories::open(store->context(), shards, open_deadline, program_ptr->io().get_executor(),
+                                   [&, program_ptr, log, shards](std::shared_ptr<const repo::Repositories> repositories, std::string why) {
+                                     if (!repositories) {
+                                       log.error("the shard spaces did not open: " + why);
+                                       context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+                                       program_ptr->stop();
+                                       return;
+                                     }
+                                     if (git) git->serve_repositories(repositories);
+                                     if (api_service) {
+                                       auto& objects = store->context().objects();
+                                       api_service->serve_repositories(
+                                           repositories, std::make_shared<const repo::CopyCensus>(
+                                                             repositories, packs,
+                                                             [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline,
+                                                                        boost::asio::any_io_executor executor, std::function<void(repo::CopyCount)> done) {
+                                                               objects.copies(id, deadline, std::move(executor), std::move(done));
+                                                             }));
+                                     }
+                                     auto spaces = repositories->spaces();
+                                     spaces.push_back(directory->space());
+                                     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
+                                     log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
+                                     dannan::contract::Lock lock(serving.mutex);
+                                     serving.repositories = std::move(repositories);
+                                     try {
+                                       serving.gate = node::CaughtUpGate::start(
+                                           store->context(), std::move(spaces), open_deadline, program_ptr->io().get_executor(),
+                                           [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                                           [&context, log] {
+                                             context.readiness().set(readiness_check, dannan::status::Health::ready);
+                                             log.info("caught up with the peers in every space; ready");
+                                           });
+                                     } catch (const std::exception& error) {
+                                       log.error(std::string("the caught-up gate could not start: ") + error.what());
+                                       program_ptr->stop();
+                                     }
+                                   });
+        });
+  };
+
+  // `ilmarinend init`: the helper once more without the word, joining as this node to make the
+  // cluster, then stopping.
+  spec.commands["init"] = [&](const dannan::config::Settings&) -> int {
+    const auto reader = node::program_reader();
+    const auto rest = node::arguments_without(reader, std::vector<std::string>(argv + 1, argv + argc), "init");
+    if (!rest) throw std::runtime_error("init: the command word could not be told from the flags");
+    std::vector<std::string> words{argv[0]};
+    words.insert(words.end(), rest->begin(), rest->end());
+    std::vector<char*> args;
+    for (auto& word : words) args.push_back(word.data());
+    args.push_back(nullptr);
+
+    auto init_spec = spec;
+    init_spec.commands.clear();
+    return dannan::supervise::run_node_program(static_cast<int>(words.size()), args.data(), init_spec, [&](dannan::supervise::Program& program) {
+      auto log = program.logger("ilmarinen.init");
+      program.on_stop([&] {
+        if (store) store->stop();
+        store.reset();
+      });
+      store->context().require_version(dagda::context_version);
+      log.info("making the cluster with " + std::to_string(settings.init_shards) + " shards");
+      const auto names = open_directory(store->context(), program.io().get_executor());
+      const node::Administrator admin{settings.init_admin, static_cast<int64_t>(dannan::contract::system_wall_clock().unix_ms()) * 1'000'000};
+      const auto made = wait_for<node::Initialised>(
+          [&](auto done) { node::initialise(names, settings.init_shards, admin, init_deadline, program.io().get_executor(), done); });
+      if (!made.finished) throw std::runtime_error("init: " + made.why);
+      log.info(std::string(made.counted_before ? "the cluster's count was already " : "the cluster is made with ") + std::to_string(made.shards) + " shards");
+      if (made.token) {
+        // The one time the token's text exists outside the client: on standard output, never in
+        // the log.
+        const auto text = made.token->reveal();
+        std::fwrite(text.data(), 1, text.size(), stdout);
+        std::fputc('\n', stdout);
+        std::fflush(stdout);
+        log.info("the administrator " + made.admin + " is made; its token is printed once, on standard output, and kept nowhere");
+      } else {
+        log.info("the administrator " + made.admin + " was made before; no token is made");
+      }
+      program.stop();
+    });
+  };
+
+  return dannan::supervise::run_node_program(argc, argv, spec, serve);
 }

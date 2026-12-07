@@ -1,0 +1,515 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/repo/push.h"
+
+#include <boost/asio/post.hpp>
+#include <fstream>
+#include <random>
+#include <stdexcept>
+#include <utility>
+
+#include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/serve.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+constexpr const char* unstored = "cluster could not store the pack";
+
+std::string spool_name() {
+  std::random_device random;
+  const uint64_t n = (uint64_t{random()} << 32) | random();
+  static const char* digits = "0123456789abcdef";
+  std::string out = "push-";
+  for (int shift = 60; shift >= 0; shift -= 4) out += digits[(n >> shift) & 0xf];
+  return out;
+}
+
+// The length of the packet that `bytes` begins with, its four digits
+// included; none until four bytes are there. Throws MalformedPacket as the
+// reader does.
+std::optional<size_t> packet_length(const std::vector<uint8_t>& bytes) {
+  if (bytes.size() < 4) return std::nullopt;
+  size_t length = 0;
+  for (size_t i = 0; i < 4; ++i) {
+    const auto c = bytes[i];
+    length <<= 4;
+    if (c >= '0' && c <= '9')
+      length |= static_cast<size_t>(c - '0');
+    else if (c >= 'a' && c <= 'f')
+      length |= static_cast<size_t>(c - 'a' + 10);
+    else
+      throw protocol::MalformedPacket("pkt-line: a length that is not four hex digits");
+  }
+  if (length < 4) return 4;  // flush, delim and response-end are their digits alone; the reader refuses 0003
+  if (length > protocol::max_packet) throw protocol::MalformedPacket("pkt-line: a packet past its largest");
+  return length;
+}
+
+std::vector<uint8_t> read_range(std::ifstream& in, const std::filesystem::path& file, uint64_t offset, size_t length) {
+  in.clear();
+  in.seekg(static_cast<std::streamoff>(offset));
+  std::vector<uint8_t> out(length);
+  in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
+  if (static_cast<size_t>(in.gcount()) != length) throw std::runtime_error("the spool " + file.string() + " is shorter than asked");
+  return out;
+}
+
+}  // namespace
+
+struct Push::State : std::enable_shared_from_this<Push::State> {
+  std::shared_ptr<const Repositories> repositories;
+  std::shared_ptr<PackStore> packs;
+  boost::asio::any_io_executor blocking;
+  std::shared_ptr<const Snapshot> snapshot;
+  bool may_force = false;
+  PushOptions options;
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+
+  // The body.
+  protocol::PushReader reader;
+  std::vector<uint8_t> head;  // bytes towards the next packet of the commands
+  std::optional<protocol::PushRequest> request;
+  std::optional<std::string> refused;
+  ReceivedPack received;
+  std::optional<std::string> unpack_error;
+  std::string unstored_why;  // what the store said, when it refused the pack
+  std::filesystem::path spool_path;
+  std::ofstream spool_out;
+  uint64_t spooled = 0;
+
+  // The end.
+  Clock::time_point until;
+  boost::asio::any_io_executor executor;
+  std::function<void(Pushed)> done;
+  std::ifstream spool_in;
+  std::filesystem::path stored_path;
+  std::ifstream stored_in;
+  std::optional<AddPack> add_pack;
+  std::shared_ptr<const git::PackIndex> new_index;
+  std::unique_ptr<Locator> locator;
+  std::unique_ptr<PackLayouts> layouts;
+  Presence present_before;
+  Presence present_after;
+  std::shared_ptr<PushCommand> command;
+
+  State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
+        std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, bool may_force_, PushOptions options_)
+      : repositories(std::move(repositories_)),
+        packs(std::move(packs_)),
+        blocking(std::move(blocking_)),
+        snapshot(std::move(snapshot_)),
+        may_force(may_force_),
+        options(std::move(options_)),
+        format(snapshot->meta.format),
+        reader(advertised(options, format), options.request),
+        received(format, options.receive) {
+    const auto name = spool_name();
+    spool_path = spool / (name + ".pack");
+    stored_path = spool / (name + ".stored");
+    present_before = [snapshot = snapshot](const git::ObjectId& id) -> std::optional<git::ObjectType> {
+      if (const auto found = snapshot->locator().find(id)) return found->type;
+      return std::nullopt;
+    };
+  }
+  ~State() {
+    std::error_code ignored;
+    std::filesystem::remove(spool_path, ignored);
+    std::filesystem::remove(stored_path, ignored);
+  }
+
+  static protocol::ReceivePackCapabilities advertised(const PushOptions& options, git::ObjectFormat format) {
+    auto out = options.capabilities;
+    out.format = format;
+    return out;
+  }
+
+  std::optional<std::chrono::milliseconds> left() const {
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
+    if (rest.count() <= 0) return std::nullopt;
+    return rest;
+  }
+
+  void end(Pushed out) {
+    spool_in.close();
+    stored_in.close();
+    std::error_code ignored;
+    std::filesystem::remove(spool_path, ignored);
+    std::filesystem::remove(stored_path, ignored);
+    boost::asio::post(executor, [finish = std::move(done), out = std::move(out)]() mutable { finish(std::move(out)); });
+  }
+  void fail(std::string why) {
+    Pushed out;
+    out.why = std::move(why);
+    end(std::move(out));
+  }
+
+  // Runs `work` on the blocking executor, then `next` on the caller's; what
+  // `work` throws fails the push, an UnpackError the pack alone.
+  template <class Work, class Next>
+  void off_thread(Work work, Next next) {
+    boost::asio::post(blocking, [self = shared_from_this(), work = std::move(work), next = std::move(next)]() mutable {
+      std::optional<std::string> failed;
+      try {
+        work();
+      } catch (const UnpackError& error) {
+        if (!self->unpack_error) self->unpack_error = error.what();
+      } catch (const std::exception& error) {
+        failed = error.what();
+      }
+      boost::asio::post(self->executor, [self, failed = std::move(failed), next = std::move(next)]() mutable {
+        if (failed) return self->fail(*failed);
+        next();
+      });
+    });
+  }
+
+  SpoolReader spool_reader() {
+    return [this](uint64_t offset, size_t length) { return read_range(spool_in, spool_path, offset, length); };
+  }
+
+  // The new pack's ranges from its local file, the rest from the store.
+  RangeSource sources() {
+    auto stored = stored_ranges(packs, snapshot);
+    if (!add_pack) return stored;
+    const auto name = name_of(add_pack->pack);
+    return [self = shared_from_this(), stored, name](const Range& range, std::chrono::milliseconds deadline, boost::asio::any_io_executor on,
+                                                     std::function<void(RangeRead)> finish) {
+      if (range.pack != name) return stored(range, deadline, std::move(on), std::move(finish));
+      if (range.offset > self->new_index->pack_bytes().length || range.length > self->new_index->pack_bytes().length - range.offset)
+        throw std::invalid_argument("a range past the new pack");
+      boost::asio::post(self->blocking, [self, range, on = std::move(on), finish = std::move(finish)]() mutable {
+        RangeRead out;
+        try {
+          out.bytes = read_range(self->stored_in, self->stored_path, range.offset, static_cast<size_t>(range.length));
+          out.finished = true;
+        } catch (const std::exception& error) {
+          out.why = error.what();
+        }
+        boost::asio::post(on, [finish = std::move(finish), out = std::move(out)]() mutable { finish(std::move(out)); });
+      });
+    };
+  }
+
+  std::shared_ptr<ObjectReader> reader_over_snapshot() {
+    if (!layouts) layouts = std::make_unique<PackLayouts>(format, snapshot->packs);
+    return std::make_shared<ObjectReader>(format, snapshot->locator(), *layouts, options.reader);
+  }
+
+  // ---- The body -------------------------------------------------------------
+
+  void take(std::vector<uint8_t> bytes, std::function<void(std::optional<std::string>)> taken) {
+    std::vector<uint8_t> rest;
+    try {
+      if (refused) throw protocol::ProtocolError(*refused);
+      size_t at = 0;
+      while (!request && at < bytes.size()) {
+        // A packet at a time, so the pack's bytes after the commands' last
+        // flush are never read as packets.
+        while (at < bytes.size() && (head.size() < 4 || head.size() < *packet_length(head))) head.push_back(bytes[at++]);
+        const auto length = packet_length(head);
+        if (!length || head.size() < *length) break;
+        protocol::PktLineReader one;
+        one.feed(head);
+        head.clear();
+        const auto packet = one.next();
+        if (!packet) throw protocol::MalformedPacket("pkt-line: a packet not whole");
+        request = reader.add(*packet);
+      }
+      rest.assign(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.end());
+      if (!rest.empty() && (!request || !request->expects_pack())) throw protocol::ProtocolError("receive-pack: bytes after a request that sends no pack");
+    } catch (const std::exception& error) {
+      refused = error.what();
+      boost::asio::post(executor, [taken = std::move(taken), why = *refused] { taken(why); });
+      return;
+    }
+    if (rest.empty()) {
+      boost::asio::post(executor, [taken = std::move(taken)] { taken(std::nullopt); });
+      return;
+    }
+    boost::asio::post(blocking, [self = shared_from_this(), rest = std::move(rest), taken = std::move(taken)]() mutable {
+      std::optional<std::string> failed;
+      try {
+        if (!self->spool_out.is_open()) {
+          self->spool_out.open(self->spool_path, std::ios::binary | std::ios::trunc);
+          if (!self->spool_out) throw std::runtime_error("the spool " + self->spool_path.string() + " could not be made");
+        }
+        self->spool_out.write(reinterpret_cast<const char*>(rest.data()), static_cast<std::streamsize>(rest.size()));
+        if (!self->spool_out) throw std::runtime_error("the spool " + self->spool_path.string() + " could not be written");
+        self->spooled += rest.size();
+        if (!self->unpack_error) {
+          try {
+            self->received.feed(rest);
+          } catch (const UnpackError& error) {
+            self->unpack_error = error.what();
+          }
+        }
+      } catch (const std::exception& error) {
+        failed = error.what();
+        self->refused = failed;
+      }
+      boost::asio::post(self->executor, [taken = std::move(taken), failed = std::move(failed)] { taken(failed); });
+    });
+  }
+
+  // ---- The end --------------------------------------------------------------
+
+  void start_end() {
+    if (refused) return fail(*refused);
+    if (!request) return fail("the request ended before its commands' flush");
+    if (request->commands.empty()) {
+      Pushed out;
+      out.finished = true;
+      return end(std::move(out));
+    }
+    if (!request->expects_pack()) return run_command();
+    off_thread(
+        [this] {
+          spool_out.close();
+          if (spooled == 0) throw UnpackError("no pack was sent");
+          spool_in.open(spool_path, std::ios::binary);
+          if (!spool_in) throw std::runtime_error("the spool " + spool_path.string() + " could not be opened");
+          received.finish();
+        },
+        [this] { read_bases(); });
+  }
+
+  void read_bases() {
+    if (unpack_error) return run_command();
+    auto wanted = received.outside_candidates();
+    if (wanted.empty() || snapshot->packs.empty()) return check();
+    const auto rest = left();
+    if (!rest) return fail("the push: past its deadline");
+    std::vector<std::pair<git::ObjectId, bool>> asks;
+    for (const auto& id : wanted) asks.emplace_back(id, true);
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), *rest, executor, [self = shared_from_this()](ObjectsRead read) {
+      if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
+      try {
+        for (auto& [id, looked] : read.objects)
+          if (looked) self->received.base(id, git::OutsideObject{looked->type, std::move(looked->content)});
+      } catch (const UnpackError& error) {
+        self->unpack_error = error.what();
+        return self->run_command();
+      }
+      self->check();
+    });
+  }
+
+  void check() {
+    off_thread([this] { received.check(spool_reader(), present_before); }, [this] { read_gitmodules(); });
+  }
+
+  void read_gitmodules() {
+    if (unpack_error) return run_command();
+    const auto& wanted = received.outside_gitmodules();
+    if (wanted.empty()) return write();
+    const auto rest = left();
+    if (!rest) return fail("the push: past its deadline");
+    std::vector<std::pair<git::ObjectId, bool>> asks;
+    for (const auto& id : wanted) asks.emplace_back(id, true);
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), *rest, executor, [self = shared_from_this()](ObjectsRead read) {
+      if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
+      try {
+        for (const auto& [id, looked] : read.objects) {
+          if (!looked) throw UnpackError(id.hex() + ": a .gitmodules blob the repository was found to hold is not there");
+          self->received.gitmodules(id, looked->content);
+        }
+      } catch (const UnpackError& error) {
+        self->unpack_error = error.what();
+        return self->run_command();
+      }
+      self->write();
+    });
+  }
+
+  void write() {
+    auto length = std::make_shared<uint64_t>(0);
+    off_thread(
+        [this, length] {
+          std::ofstream out(stored_path, std::ios::binary | std::ios::trunc);
+          if (!out) throw std::runtime_error("the spool " + stored_path.string() + " could not be made");
+          *length = received.write(spool_reader(), [&out](std::span<const uint8_t> bytes) {
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+          });
+          out.close();
+          if (!out) throw std::runtime_error("the spool " + stored_path.string() + " could not be written");
+          spool_in.close();
+          stored_in.open(stored_path, std::ios::binary);
+          if (!stored_in) throw std::runtime_error("the spool " + stored_path.string() + " could not be opened");
+        },
+        [this, length] {
+          if (unpack_error) return run_command();
+          if (received.object_count() == 0) return run_command();
+          store(*length);
+        });
+  }
+
+  void store(uint64_t length) {
+    const auto rest = left();
+    if (!rest) return fail("the push: past its deadline");
+    packs->write_pieces(stored_path, length, *rest, executor, [self = shared_from_this()](PiecesWritten pieces) {
+      if (!pieces.finished) {
+        self->unpack_error = unstored;
+        self->unstored_why = "its pieces: " + pieces.why;
+        return self->run_command();
+      }
+      std::vector<uint8_t> index;
+      try {
+        index = self->received.index(pieces.bytes);
+        self->new_index = std::make_shared<const git::PackIndex>(git::PackIndex::parse(index));
+      } catch (const std::exception& error) {
+        return self->fail(std::string("the new pack's index: ") + error.what());
+      }
+      const auto left_now = self->left();
+      if (!left_now) return self->fail("the push: past its deadline");
+      self->packs->write_index(index, *left_now, self->executor, [self, pieces = std::move(pieces)](IndexWritten written) {
+        if (!written.finished) {
+          self->unpack_error = unstored;
+          self->unstored_why = "its index: " + written.why;
+          return self->run_command();
+        }
+        AddPack add{self->snapshot->repo, written.id, {}};
+        for (const auto& piece : pieces.bytes.pieces) add.extents.push_back(object_of(piece));
+        self->add_pack = std::move(add);
+        self->run_command();
+      });
+    });
+  }
+
+  // The commands checked over the repository and the new pack.
+  void run_command() {
+    try {
+      std::vector<git::PackName> names;
+      std::vector<git::IndexedPack> indexes;
+      if (add_pack) {
+        names.push_back(name_of(add_pack->pack));
+        indexes.push_back({names.back(), new_index.get()});
+      }
+      for (const auto& pack : snapshot->packs) {
+        names.push_back(pack.name);
+        indexes.push_back(pack);
+      }
+      locator = std::make_unique<Locator>(format, names, snapshot->multis, indexes);
+      layouts = std::make_unique<PackLayouts>(format, indexes);
+      const bool checked = request->expects_pack() && !unpack_error;
+      present_after = [this, checked](const git::ObjectId& id) -> std::optional<git::ObjectType> {
+        if (checked)
+          if (const auto type = received.type_of(id)) return type;
+        if (const auto found = locator->find(id)) return found->type;
+        return std::nullopt;
+      };
+      command = std::make_shared<PushCommand>(format, snapshot->repo, snapshot->meta.head, *request, unpack_error, add_pack, may_force, present_after,
+                                              options.command);
+    } catch (const std::exception& error) {
+      return fail(std::string("the push's commands: ") + error.what());
+    }
+    auto reader_after = std::make_shared<ObjectReader>(format, *locator, *layouts, options.reader);
+    auto pushing = command;
+    Commanded commanded{[pushing, reader_after] {
+                          for (;;) {
+                            const auto ids = pushing->requests();
+                            for (const auto& id : ids) reader_after->want(id);
+                            auto taken = reader_after->take();
+                            for (auto& [id, looked] : taken) pushing->supply(id, std::move(looked));
+                            if (ids.empty() && taken.empty()) break;
+                          }
+                          return reader_after->requests();
+                        },
+                        [pushing, reader_after](const Range& range, std::span<const uint8_t> bytes) {
+                          reader_after->supply(range, bytes);
+                          for (auto& [id, looked] : reader_after->take()) pushing->supply(id, std::move(looked));
+                        },
+                        [pushing] { return pushing->idle(); }};
+    const auto rest = left();
+    if (!rest) return fail("the push: past its deadline");
+    serve(sources(), std::move(commanded), *rest, executor, [self = shared_from_this()](Served served) {
+      if (!served.finished) return self->fail("the push's checks could not be made: " + served.why);
+      self->commit();
+    });
+  }
+
+  std::string pack_refused() const {
+    if (!unpack_error) return {};
+    return unstored_why.empty() ? *unpack_error : *unpack_error + " (" + unstored_why + ")";
+  }
+
+  void commit() {
+    std::vector<Operation> operations;
+    try {
+      operations = command->operations();
+    } catch (const std::exception& error) {
+      return fail(std::string("the push's commands: ") + error.what());
+    }
+    if (operations.empty()) {
+      Pushed out;
+      out.finished = true;
+      out.report = command->report(std::nullopt);
+      out.pack_refused = pack_refused();
+      return end(std::move(out));
+    }
+    const auto rest = left();
+    if (!rest) return fail("the push: past its deadline");
+    repositories->commit(std::move(operations), command->atomic(), *rest, executor, [self = shared_from_this()](Committed committed) {
+      Pushed out;
+      out.finished = true;
+      out.report = self->command->report(committed);
+      out.pack_refused = self->pack_refused();
+      out.committed = std::move(committed);
+      self->end(std::move(out));
+    });
+  }
+};
+
+Push::Push(std::shared_ptr<State> state) : _state(std::move(state)) {}
+Push::~Push() = default;
+
+void Push::start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
+                 std::filesystem::path spool, bool may_force, PushOptions options, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 std::function<void(PushStarted)> done) {
+  auto limits = options.snapshot;
+  auto loading_packs = packs;
+  auto loading_repositories = repositories;
+  load_snapshot(
+      std::move(loading_repositories), std::move(loading_packs), repo, true, deadline, executor,
+      [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), may_force,
+       options = std::move(options), done = std::move(done)](SnapshotLoaded loaded) mutable {
+        PushStarted out;
+        out.why = std::move(loaded.why);
+        out.finished = loaded.finished;
+        if (loaded.snapshot) {
+          auto state = std::make_shared<State>(std::move(repositories), std::move(packs), std::move(blocking), std::move(loaded.snapshot), std::move(spool),
+                                               may_force, std::move(options));
+          out.push = std::make_shared<Push>(std::move(state));
+        }
+        done(std::move(out));
+      },
+      limits);
+}
+
+void Push::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, std::function<void(std::optional<std::string>)> done) {
+  _state->executor = std::move(executor);
+  _state->take(std::move(bytes), std::move(done));
+}
+
+bool Push::whole() const {
+  const auto& s = *_state;
+  if (s.refused || s.unpack_error || !s.request) return false;  // a broken body is told by its end
+  return s.request->commands.empty() || !s.request->expects_pack() || s.received.checksummed();
+}
+
+void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
+  if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
+  _state->executor = std::move(executor);
+  _state->done = std::move(done);
+  _state->until = Clock::now() + deadline;
+  _state->start_end();
+}
+
+}  // namespace ilmarinen::repo

@@ -8,3 +8,12 @@ CLAUDE.local.md
 .basemind/
 .DS_Store
 /.cache/
+# What tools/build-deb.sh and debhelper write.
+/debian/changelog
+/debian/build/
+/debian/tmp/
+/debian/.debhelper/
+/debian/debhelper-build-stamp
+/debian/files
+/debian/*.substvars
+/debian/ilmarinen/

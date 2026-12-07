@@ -151,6 +151,24 @@ Commit parse_commit(ObjectFormat format, std::span<const uint8_t> content) {
   return commit;
 }
 
+int64_t committer_date(const Commit& commit) noexcept {
+  if (!commit.committer) return 0;
+  const std::string_view line = commit.committer->line;
+  size_t at = line.find('>');
+  if (at == std::string_view::npos) return 0;
+  ++at;
+  while (at < line.size() && line[at] == ' ') ++at;
+  int64_t seconds = 0;
+  bool any = false;
+  for (; at < line.size() && line[at] >= '0' && line[at] <= '9'; ++at) {
+    const int digit = line[at] - '0';
+    if (seconds > (std::numeric_limits<int64_t>::max() - digit) / 10) return 0;
+    seconds = seconds * 10 + digit;
+    any = true;
+  }
+  return any ? seconds : 0;
+}
+
 std::vector<Finding> check_commit(ObjectFormat format, std::span<const uint8_t> content) {
   const auto text = as_text(content);
   if (auto finding = verify_headers(text)) return {*finding};

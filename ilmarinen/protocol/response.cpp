@@ -46,6 +46,28 @@ std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefs
   return out;
 }
 
+std::string encode_v0_advertisement(const std::vector<LsRefsEntry>& entries, const V0Capabilities& capabilities, bool version_1) {
+  std::string caps = "thin-pack side-band-64k ofs-delta shallow deepen-since deepen-not deepen-relative no-progress include-tag multi_ack_detailed";
+  if (capabilities.stateless) caps += " no-done";
+  for (const auto& entry : entries)
+    if (entry.name == "HEAD" && entry.id && entry.symref_target) caps += " symref=HEAD:" + *entry.symref_target;
+  caps += " object-format=" + std::string(git::format_name(capabilities.format)) + " filter agent=" + capabilities.agent;
+  std::string out;
+  if (version_1) out += encode_data("version 1\n");
+  bool first = true;
+  for (const auto& entry : entries) {
+    if (!entry.id) continue;
+    std::string line = entry.id->hex() + " " + entry.name;
+    if (first) line += std::string(1, '\0') + caps;
+    first = false;
+    out += encode_data(line + "\n");
+    if (entry.peeled) out += encode_data(entry.peeled->hex() + " " + entry.name + "^{}\n");
+  }
+  if (first) out += encode_data(git::ObjectId::null(capabilities.format).hex() + " capabilities^{}" + std::string(1, '\0') + caps + "\n");
+  out += encode_flush();
+  return out;
+}
+
 namespace {
 
 std::string acknowledgment_lines(const Acknowledgments& acknowledgments) {

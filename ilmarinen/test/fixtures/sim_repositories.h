@@ -1,0 +1,129 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// Three of Dagda's simulated nodes, each with a DATA backend, the
+// repositories' shard spaces open and a pack store, for the store driver's
+// tests: a pack stored as a push stores it (its pieces, its index), commits
+// made and read, and a node brought up to its peers' heads.
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/thread_pool.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "ilmarinen/git/pack.h"
+#include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/test/fixtures/sim_store.h"
+
+namespace ilmarinen::repo::testing {
+
+class SimRepositories : public ::testing::Test {
+ protected:
+  static constexpr std::chrono::milliseconds deadline{20000};
+  static constexpr uint32_t shards = 2;
+  static constexpr uint64_t piece_bytes = 1000;
+
+  SimRepositories() : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
+    nodes.start_all();
+    if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
+      auto why = std::make_shared<std::string>();
+      Repositories::open(stores.api(i), shards, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Repositories> got, std::string reason) {
+        *opened = std::move(got);
+        *why = std::move(reason);
+      });
+      if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
+      repositories.push_back(opened->value_or(nullptr));
+      PackStoreOptions options;
+      options.piece_bytes = piece_bytes;
+      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options));
+    }
+    spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "sim_repositories" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    std::filesystem::create_directories(spool);
+  }
+  ~SimRepositories() override { blocking.join(); }
+
+  static dannan::test::sim::NetworkFaults faults() {
+    dannan::test::sim::NetworkFaults out;
+    out.max_delay_ms = 10;
+    return out;
+  }
+  static dagda::test::SimStoreOptions store_options() {
+    dagda::test::SimStoreOptions out;
+    out.keeps_backend = true;
+    return out;
+  }
+
+  Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
+    const auto done = call<Committed>(world, [&](auto executor, auto finish) { repositories.at(i)->commit(operations, atomic, deadline, executor, finish); });
+    if (done) return *done;
+    Committed never;
+    never.why = "never answered";
+    return never;
+  }
+
+  // Lets node `i` take its peers' heads of `repo`'s shard: a converged read.
+  void converge(size_t i, const RepoId& repo) {
+    (void)call<dagda::HeadReadEvidence>(world, [&](auto executor, auto done) {
+      stores.api(i).heads().read(repositories.at(i)->space_of(repo), dagda::HeadRead::converged, deadline, executor, done);
+    });
+  }
+
+  // The pack `bytes` stored through node `i` as a push stores it: its pieces,
+  // then its index; the AddPack that names them.
+  std::optional<AddPack> store_pack(size_t i, const RepoId& repo, const std::vector<uint8_t>& bytes, git::ObjectFormat format = git::ObjectFormat::sha1) {
+    const auto file = spool / ("pack-" + std::to_string(stored++));
+    {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    const auto pieces = call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(file, bytes.size(), deadline, executor, done); });
+    if (!pieces || !pieces->finished) {
+      ADD_FAILURE() << "pieces: " << (pieces ? pieces->why : "never answered");
+      return std::nullopt;
+    }
+    git::PackScanner scanner(format, {});
+    std::vector<git::PackEntry> entries;
+    scanner.feed(bytes, entries);
+    scanner.finish();
+    const auto resolved = git::resolve_deltas(format, entries, git::memory_reader(bytes, format, 1 << 20), {}, {});
+    const auto index_bytes = git::index_of(format, resolved, pieces->bytes);
+    const auto index = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_index(index_bytes, deadline, executor, done); });
+    if (!index || !index->finished) {
+      ADD_FAILURE() << "index: " << (index ? index->why : "never answered");
+      return std::nullopt;
+    }
+    AddPack out{repo, index->id, {}};
+    for (const auto& piece : pieces->bytes.pieces) out.extents.push_back(object_of(piece));
+    return out;
+  }
+
+  dannan::test::sim::World world;
+  // The world's time: every pack store deadline is measured by it.
+  dannan::test::sim::Time time{world};
+  dannan::test::sim::SimNodes nodes;
+  dagda::test::SimStore stores;
+  boost::asio::thread_pool blocking;
+  std::vector<std::shared_ptr<const Repositories>> repositories;
+  std::vector<std::shared_ptr<PackStore>> packs;
+  std::filesystem::path spool;
+  size_t stored = 0;
+};
+
+}  // namespace ilmarinen::repo::testing

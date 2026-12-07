@@ -61,6 +61,10 @@ struct Tag {
 };
 
 Commit parse_commit(ObjectFormat format, std::span<const uint8_t> content);
+
+// The committer line's seconds, as git's parse_commit_date reads them: the
+// digits after the first '>', zero when there are none or too many.
+int64_t committer_date(const Commit& commit) noexcept;
 Tag parse_tag(ObjectFormat format, std::span<const uint8_t> content);
 
 // git's fsck of a commit's bytes: nulInHeader, unterminatedHeader,

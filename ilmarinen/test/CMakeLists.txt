@@ -6,6 +6,10 @@
 #
 
 add_executable(ilmarinen_tests
+  access_test.cpp
+  api_model_test.cpp
+  api_service_test.cpp
+  auth_token_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp
@@ -17,13 +21,47 @@ add_executable(ilmarinen_tests
   git_pack_test.cpp
   git_ref_name_test.cpp
   git_tree_test.cpp
+  http_git_service_test.cpp
+  lfs_batch_test.cpp
+  node_caught_up_gate_test.cpp
+  node_counters_test.cpp
+  node_init_test.cpp
+  node_service_drain_test.cpp
+  node_settings_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
   protocol_response_test.cpp
+  protocol_upload_pack_test.cpp
   protocol_v2_test.cpp
+  repo_advertisement_test.cpp
+  repo_bitmap_test.cpp
+  repo_copy_census_test.cpp
+  repo_fetch_command_test.cpp
+  repo_fetch_pack_test.cpp
+  repo_locator_test.cpp
+  repo_lfs_store_test.cpp
+  repo_ls_refs_test.cpp
+  repo_maintenance_test.cpp
+  repo_object_reader_test.cpp
+  repo_pack_store_test.cpp
+  repo_progress_test.cpp
+  repo_push_command_test.cpp
+  repo_push_test.cpp
+  repo_reach_builder_test.cpp
+  repo_reach_command_test.cpp
+  repo_reach_index_test.cpp
+  repo_reach_select_test.cpp
+  repo_reach_view_test.cpp
+  repo_ready_check_test.cpp
+  repo_received_pack_test.cpp
   repo_records_test.cpp
   repo_repack_test.cpp
+  repo_repositories_test.cpp
+  repo_serve_test.cpp
   repo_shard_test.cpp
+  repo_v0_fetch_command_test.cpp
+  repo_walk_graph_test.cpp
+  repo_walk_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
 )

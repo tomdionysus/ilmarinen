@@ -9,7 +9,18 @@
 # else is included from the repository root as "ilmarinen/<subsystem>/x.h".
 
 # The server, linked into ilmarinend and the tests; static, as no other program links it.
+# The OpenAPI document as written, carried into the library as it is (api/service.h).
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/api/openapi.json" ILMARINEN_OPENAPI_DOCUMENT)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/api/openapi.json")
+configure_file(api/openapi.cpp.in "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp" @ONLY)
+
 add_library(ilmarinen STATIC
+  "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp"
+  access/access.cpp
+  api/model.cpp
+  api/service.cpp
+  auth/authenticate.cpp
+  auth/token.cpp
   directory/directory.cpp
   directory/records.cpp
   git/commit.cpp
@@ -20,13 +31,50 @@ add_library(ilmarinen STATIC
   git/pack_index.cpp
   git/ref_name.cpp
   git/tree.cpp
+  http/body.cpp
+  http/git_service.cpp
+  http/outbox.cpp
+  lfs/batch.cpp
+  node/await_shards.cpp
+  node/caught_up_gate.cpp
+  node/counters.cpp
+  node/init.cpp
+  node/settings.cpp
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
   protocol/response.cpp
+  protocol/upload_pack.cpp
   protocol/v2.cpp
+  repo/advertisement.cpp
+  repo/bitmap.cpp
+  repo/copy_census.cpp
+  repo/fetch_command.cpp
+  repo/fetch_pack.cpp
+  repo/locator.cpp
+  repo/lfs_store.cpp
+  repo/ls_refs.cpp
+  repo/maintenance.cpp
+  repo/object_reader.cpp
+  repo/pack_sender.cpp
+  repo/pack_store.cpp
+  repo/progress.cpp
+  repo/push.cpp
+  repo/push_command.cpp
+  repo/reach_builder.cpp
+  repo/reach_command.cpp
+  repo/reach_index.cpp
+  repo/reach_select.cpp
+  repo/reach_view.cpp
+  repo/ready_check.cpp
+  repo/received_pack.cpp
   repo/records.cpp
   repo/repack.cpp
+  repo/repositories.cpp
+  repo/serve.cpp
   repo/shard.cpp
+  repo/snapshot.cpp
+  repo/v0_fetch_command.cpp
+  repo/walk.cpp
   version.cpp
 )
 target_include_directories(ilmarinen
@@ -36,6 +84,6 @@ target_include_directories(ilmarinen
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>
 )
 target_link_libraries(ilmarinen
-  PUBLIC dannan::dannan dagda::dagda Boost::headers OpenSSL::SSL OpenSSL::Crypto Threads::Threads
+  PUBLIC dannan::dannan dagda::dagda OpenSSL::SSL OpenSSL::Crypto Threads::Threads
   PRIVATE ilmarinen_warnings
 )

@@ -1,0 +1,220 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+// A repository's packs in Dagda (design, section 4.1): the store driver's
+// half that moves bytes. A pack's bytes are Dagda DATA objects, cut at the
+// storing node's extent size (`piece_bytes`), each written at `persisted`;
+// its index (git/pack_index.h) is a CONTROL object, put here and offered to
+// the other nodes, named by its id. Claims come with the commit that names
+// them (`AddPack`, repo/shard.h), under that commit's dot, so nothing here
+// claims anything.
+//
+// Writing reads the pack from the local file it was spooled to, at most
+// `pieces_in_flight` pieces read or written at once (discipline 5). Reading
+// maps a range of a pack to its pieces by the index's `PackBytes` alone,
+// reads each piece through Objects::read, and keeps the pieces read lately
+// within `piece_cache_bytes`. A cached piece is a copy of its bytes, Dagda's
+// read buffer let go at once (its lease is sized to a whole extent, whatever
+// the piece's size), charged to the node's retained-memory ledger at its own
+// size as speculative work that sheds: a higher class that would wait drops
+// it from the cache (law 4), and a piece the ledger has no room for is served
+// uncached. Indexes are kept within `index_cache_bytes`,
+// and reachability indexes, bound to their multi-pack index, within
+// `reach_cache_bytes`, each always at least one whole (discipline 5). Two
+// reads of one piece or one index at once are one read of the store.
+//
+// Dagda's CONTROL calls block their caller's thread (Control::put, offer,
+// get, ensure_local), and so do the spool file's reads: they run on
+// `blocking`, an executor whose threads may block, never on the caller's.
+// Dagda bounds each of them itself (its control call bound); the operation
+// still completes by its deadline.
+//
+// Contract. Every call takes a deadline and the caller's executor, and
+// completes there exactly once, never inline, at the latest when the
+// deadline passes (then unfinished, saying so, and the work may yet land).
+// `finished` false means it could not happen, and `why` says why, naming
+// ids, never content. Arguments past the bounds throw std::invalid_argument
+// before anything starts.
+//
+// Waits: writes as Objects::write and Control::offer do, reads as
+// Objects::read and Control::ensure_local do; the ledger is only asked,
+// never waited on. Thread-safe; kept alive by each call it starts. Its
+// caches share one lock, never held across a call to the store or a request
+// to the ledger; lock order: that lock, then the ledger's (a lease let go
+// under it).
+
+#include <boost/asio/any_io_executor.hpp>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dagda/context.h"
+#include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
+#include "dannan/sched/retained_memory.h"
+#include "dannan/sched/work.h"
+#include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/repo/byte_cache.h"
+#include "ilmarinen/repo/reach_view.h"
+#include "ilmarinen/repo/records.h"
+
+namespace ilmarinen::repo {
+
+struct PackStoreOptions {
+  // The extent size of this node's store (DistributedStoreOptions::extent_size):
+  // the bytes of each piece a pack is cut into here.
+  uint64_t piece_bytes = uint64_t{16} << 20;
+  // Pieces read or written at once by one call.
+  size_t pieces_in_flight = 4;
+  // The nodes that must hold a new index, this one counted, before it may be
+  // named: as a piece's `persisted`, this node alone (design 4.4).
+  size_t index_holders = 1;
+  size_t index_cache_bytes = size_t{64} << 20;
+  size_t piece_cache_bytes = size_t{64} << 20;
+  size_t reach_cache_bytes = size_t{64} << 20;
+};
+
+// A pack's pieces as written: where its bytes are, to make its index from.
+struct PiecesWritten {
+  bool finished = false;
+  git::PackBytes bytes;
+  std::string why;
+};
+
+// A new index, put here and offered: `held_by` nodes hold it.
+struct IndexWritten {
+  bool finished = false;
+  PackId id{};
+  size_t held_by = 0;
+  std::string why;
+};
+
+struct IndexRead {
+  bool finished = false;
+  std::shared_ptr<const git::PackIndex> index;
+  std::string why;
+};
+
+struct ReachRead {
+  bool finished = false;
+  std::shared_ptr<const ReachView> view;
+  std::string why;
+};
+
+struct RangeRead {
+  bool finished = false;
+  std::vector<uint8_t> bytes;
+  std::string why;
+};
+
+// Ilmarinen's owner of the node's retained memory for its piece cache.
+// Dannan's owners are below hosted_first and Dagda's start just after it;
+// Ilmarinen's start at hosted_first + 16.
+inline constexpr dannan::sched::MemoryOwner piece_cache_owner =
+    static_cast<dannan::sched::MemoryOwner>(static_cast<uint16_t>(dannan::sched::MemoryOwner::hosted_first) + 16);
+
+// A git::PackName as Dagda names the object, and back.
+dagda::store::ObjectId object_of(const git::PackName& name);
+git::PackName name_of(const dagda::store::ObjectId& id);
+
+class PackStore : public std::enable_shared_from_this<PackStore> {
+ public:
+  static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
+
+  using Wrote = std::function<void(PiecesWritten)>;
+  using Indexed = std::function<void(IndexWritten)>;
+  using Loaded = std::function<void(IndexRead)>;
+  using Read = std::function<void(RangeRead)>;
+  using ReachLoaded = std::function<void(ReachRead)>;
+
+  const PackStoreOptions& options() const noexcept { return _options; }
+  // What every deadline here is measured by; a load that drives this store
+  // measures its own by it too.
+  const dannan::contract::TimeSource& time() const noexcept { return _time; }
+
+  // The `length` bytes of the pack spooled to `file`, written as pieces at
+  // `persisted`. Throws for a length of zero.
+  void write_pieces(std::filesystem::path file, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
+  // A pack's index, put here and offered; unfinished when fewer than
+  // `index_holders` nodes hold it after. Throws for no bytes.
+  void write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);
+  // A pack's index or a multi-pack index by its id, from the cache, this
+  // node's control store, or a peer that holds it. Unfinished when no node
+  // could supply it (a record names it, so it should be there) or its bytes
+  // are no index (MalformedIndex's message).
+  void index(const PackId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Loaded done);
+  // The multi-pack indexes a reachability index may be bound to, by name.
+  using Multis = std::map<git::PackName, std::shared_ptr<const git::PackIndex>>;
+  // The reachability index `id`, read as index() reads an index, bound to the
+  // one of `multis` it names. Unfinished, as index() is, and also when its
+  // bytes are no reachability index, it names none of `multis`, or it does
+  // not fit the one it names (MalformedReach's message). Two calls at once
+  // for one id are one read, bound from the first call's `multis`.
+  void reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done);
+  // `length` bytes of the pack `where` says, from `offset`. Throws for a
+  // range past the pack or a `where` whose pieces are not what its length
+  // takes; a length of zero reads nothing. Unfinished for a piece that could
+  // not be read or is not the length its place in the pack takes.
+  void read(const git::PackBytes& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+            Read done);
+
+  // `context`, `memory` (the node's retained-memory ledger, which the piece
+  // cache is charged to) and `time`, which every deadline is measured by,
+  // outlive this and every completion it posts; `blocking`'s threads may
+  // block. Throws std::invalid_argument for a piece size of zero or no pieces
+  // in flight. A piece size past this node's extent size fails each write,
+  // saying so.
+  PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+            boost::asio::any_io_executor blocking, PackStoreOptions options = {});
+
+ private:
+  // A piece's bytes, and their charge to the ledger while cached (none when
+  // the ledger had no room and it is served uncached).
+  struct Piece {
+    std::vector<uint8_t> bytes;
+    dannan::sched::RetainedMemoryLedger::Lease lease;
+  };
+  using PieceDone = std::function<void(std::shared_ptr<const Piece>, std::string why)>;
+  using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, std::string why)>;
+  using ReachDone = std::function<void(std::shared_ptr<const ReachView>, std::string why)>;
+
+  // One piece, from the cache or the store, `expected` bytes long; `done` on
+  // `executor`'s thread or the store's completion, not posted.
+  void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
+
+  // The piece Dagda's read gave, copied and charged; cached when the ledger
+  // has room.
+  std::shared_ptr<const Piece> keep(const dagda::store::ObjectId& id, const dagda::store::ObjectBuffer& read);
+  // The ledger asks for a cached piece's bytes back: drops it from the cache
+  // if it is still there.
+  void shed(const dagda::store::ObjectId& id, const Piece* piece);
+
+  dagda::Context& _context;
+  dannan::sched::RetainedMemoryLedger& _memory;
+  const dannan::contract::TimeSource& _time;
+  const boost::asio::any_io_executor _blocking;
+  const PackStoreOptions _options;
+
+  mutable dannan::contract::Mutex _mutex;
+  ByteCache<PackId, git::PackIndex> _indexes DANNAN_GUARDED_BY(_mutex);
+  ByteCache<dagda::store::ObjectId, Piece> _pieces DANNAN_GUARDED_BY(_mutex);
+  ByteCache<PackId, ReachView> _reaches DANNAN_GUARDED_BY(_mutex);
+  // The loads under way, each with the callers waiting on it.
+  std::map<PackId, std::vector<IndexDone>> _loading_indexes DANNAN_GUARDED_BY(_mutex);
+  std::map<dagda::store::ObjectId, std::vector<PieceDone>> _loading_pieces DANNAN_GUARDED_BY(_mutex);
+  std::map<PackId, std::vector<ReachDone>> _loading_reaches DANNAN_GUARDED_BY(_mutex);
+};
+
+}  // namespace ilmarinen::repo

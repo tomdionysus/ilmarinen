@@ -1,0 +1,495 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// The REST API's first part (design, section 7; Tom, 2026-12-01: the first cluster's accounts are
+// made through it with the administrator token `ilmarinend init` prints), served by Dannan's HTTP
+// server on one of three simulated Dagda nodes, requests written by hand:
+//
+// - the OpenAPI document is served as written, at /api/v1/openapi.json, to anyone;
+// - an administrator's admin token makes a user and its tokens, the text shown once; with one of
+//   them the user makes its repository, founded in its shard and named in the directory, and git
+//   can use the token;
+// - only an administrator's admin token makes users and tokens (403 otherwise), anonymous is
+//   asked for a Bearer token (401), and a token that does not check is 401;
+// - `admin` is given only to an administrator; a token cannot be made already expired;
+// - a user sees itself and no one else (404); a token is revoked by its user;
+// - a repository is made by its owner with repo:write, or by an owner of its organisation, not by
+//   a member or another user; its name is held once (409);
+// - a private repository is 404 to those who may not read it and 401 to anonymous; a public one is
+//   read by anyone;
+// - bodies: not JSON is 400, a wrong member 422, another content type 415, each as
+//   {"error": {"code", "message"}};
+// - until the shard spaces are open, making a repository is 503 with Retry-After;
+// - a repository's copy census is an administrator's admin token's only: its pack's index and
+//   pieces, each with Dagda's copy count, every copy held once made; 404 to anyone else, even its
+//   owner, 401 to anonymous, 503 until the shard spaces are open.
+
+#include <gtest/gtest.h>
+
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http.hpp>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "dannan/http/server.h"
+#include "dannan/json/json.h"
+#include "dannan/listen/listener.h"
+#include "dannan/status/log.h"
+#include "ilmarinen/api/service.h"
+#include "ilmarinen/auth/token.h"
+#include "ilmarinen/directory/directory.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::api {
+namespace {
+
+namespace bhttp = boost::beast::http;
+namespace json = dannan::json;
+using repo::testing::call;
+
+class FixedWall final : public dannan::contract::WallClock {
+ public:
+  uint64_t unix_ms() const noexcept override { return 1'800'000'000'000; }
+};
+
+struct Answer {
+  unsigned status = 0;
+  std::map<std::string, std::string> headers;
+  std::string body;
+  std::string header(const std::string& name) const {
+    const auto it = headers.find(name);
+    return it == headers.end() ? std::string() : it->second;
+  }
+  json::value value() const {
+    auto parsed = json::parse(body);
+    EXPECT_TRUE(parsed) << "not JSON: " << body;
+    return parsed ? *parsed : json::value();
+  }
+  std::string code() const {
+    const auto parsed = json::parse(body);
+    if (!parsed || !parsed->is_object() || !parsed->as_object().contains("error")) return "(no error body: " + body + ")";
+    return std::string(parsed->at("error").at("code").as_string());
+  }
+};
+
+class ApiServiceTest : public repo::testing::SimRepositories {
+ protected:
+  ApiServiceTest() : time(world) {
+    auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
+      directory::Directory::open(stores.api(0), deadline, executor,
+                                 [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
+    });
+    if (!opened || !opened->first) {
+      ADD_FAILURE() << "the directory did not open: " << (opened ? opened->second : "never answered");
+      return;
+    }
+    names = opened->first;
+  }
+
+  void SetUp() override {
+    ASSERT_TRUE(names);
+    root = make_user("root", true);
+    root_admin = token_for(root, {"admin"});
+    root_write = token_for(root, {"repo:write"});
+  }
+
+  void TearDown() override {
+    if (server) {
+      bool stopped = false;
+      server->stop([&] { stopped = true; });
+      dagda::test::run_paced(world, [&] { return stopped; }, std::chrono::seconds(10));
+    }
+    if (listener) listener->stop();
+    server.reset();
+    listener.reset();
+  }
+
+  template <class Start>
+  bool write(Start&& start) {
+    const auto written = call<directory::Written>(world, start);
+    if (!written || !written->done()) ADD_FAILURE() << "a directory write: " << (written ? written->why + written->conflict : "never answered");
+    return written && written->done();
+  }
+
+  directory::User make_user(const std::string& name, bool admin = false) {
+    directory::User user;
+    user.id = directory::UserId::random();
+    user.name = name;
+    user.admin = admin;
+    write([&](auto executor, auto done) { names->create_user(user, deadline, executor, done); });
+    return user;
+  }
+
+  // The token's Bearer field.
+  std::string token_for(const directory::User& user, std::vector<std::string> scopes) {
+    auto made = auth::make_token(user.id, "test", std::move(scopes), std::nullopt, 0);
+    write([&](auto executor, auto done) { names->add_token(made.record, deadline, executor, done); });
+    const auto text = made.text.reveal();
+    return "Bearer " + std::string(reinterpret_cast<const char*>(text.data()), text.size());
+  }
+
+  // The service on node 0, its shard spaces open unless told.
+  void serve(bool open = true) {
+    ApiOptions options;
+    options.lookup = deadline;
+    options.write = deadline;
+    options.public_url = "https://git.example.org";
+    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(dannan::status::null_sink(), "api"), &wall);
+    if (open) {
+      auto& objects = stores.api(0).objects();
+      api->serve_repositories(repositories.at(0),
+                              std::make_shared<const repo::CopyCensus>(
+                                  repositories.at(0), packs.at(0),
+                                  [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }));
+    }
+    dannan::http::Router router;
+    api->route(router);
+    dannan::http::ServerOptions server_options;
+    server_options.time = &time;
+    server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
+    dannan::listen::ListenerConfig config;
+    config.name = "https";
+    config.host = "127.0.0.1";
+    listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, &time);
+    server->serve(*listener);
+  }
+
+  // One exchange over a connection of its own.
+  Answer exchange(bhttp::verb method, const std::string& target, std::optional<std::string> authorization = std::nullopt,
+                  std::optional<std::string> body = std::nullopt, std::string content_type = "application/json") {
+    auto injected = listener->inject(world.io.get_executor());
+    auto client = std::shared_ptr<dannan::listen::Carrier>(std::move(injected.client));
+    auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
+    request->set(bhttp::field::host, "git.example.org");
+    if (authorization) request->set(bhttp::field::authorization, *authorization);
+    if (body) {
+      request->set(bhttp::field::content_type, content_type);
+      request->body() = *body;
+    }
+    request->prepare_payload();
+    auto buffer = std::make_shared<boost::beast::flat_buffer>();
+    auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
+    auto done = std::make_shared<std::optional<std::string>>();
+    bhttp::async_write(*client, *request, [client, request, buffer, parser, done](boost::system::error_code error, size_t) {
+      if (error) {
+        *done = "write: " + error.message();
+        return;
+      }
+      bhttp::async_read(*client, *buffer, *parser, [client, buffer, parser, done](boost::system::error_code failed, size_t) {
+        *done = failed ? "read: " + failed.message() : std::string();
+      });
+    });
+    if (!dagda::test::run_paced(world, [&] { return done->has_value(); })) {
+      ADD_FAILURE() << method << " " << target << " never answered";
+      return {};
+    }
+    if (!done->value().empty()) ADD_FAILURE() << method << " " << target << ": " << done->value();
+    Answer out;
+    const auto& response = parser->get();
+    out.status = response.result_int();
+    for (const auto& field : response) out.headers[std::string(field.name_string())] = std::string(field.value());
+    out.body = response.body();
+    return out;
+  }
+
+  Answer post(const std::string& target, std::optional<std::string> authorization, std::string body) {
+    return exchange(bhttp::verb::post, target, std::move(authorization), std::move(body));
+  }
+  Answer get(const std::string& target, std::optional<std::string> authorization = std::nullopt) {
+    return exchange(bhttp::verb::get, target, std::move(authorization));
+  }
+
+  // A user made through the API by root; its id.
+  std::string api_user(const std::string& name) {
+    const auto made = post("/api/v1/users", root_admin, R"({"name":")" + name + R"("})");
+    EXPECT_EQ(made.status, 201u) << made.body;
+    return made.status == 201 ? std::string(made.value().at("id").as_string()) : std::string();
+  }
+  // A token made through the API by root for user `id`; its Bearer field.
+  std::string api_token(const std::string& id, const std::string& scopes) {
+    const auto made = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"t","scopes":)" + scopes + "}");
+    EXPECT_EQ(made.status, 201u) << made.body;
+    return made.status == 201 ? "Bearer " + std::string(made.value().at("token").as_string()) : std::string();
+  }
+
+  dannan::test::sim::Time time;
+  FixedWall wall;
+  std::shared_ptr<const directory::Directory> names;
+  std::shared_ptr<ApiService> api;
+  std::unique_ptr<dannan::listen::StreamListener> listener;
+  std::unique_ptr<dannan::http::Server> server;
+  directory::User root;
+  std::string root_admin;
+  std::string root_write;
+};
+
+TEST_F(ApiServiceTest, TheOpenApiDocumentIsServedAsWrittenToAnyone) {
+  serve();
+  const auto answer = get("/api/v1/openapi.json");
+  ASSERT_EQ(answer.status, 200u);
+  EXPECT_EQ(answer.header("Content-Type"), "application/json");
+  EXPECT_EQ(answer.body, openapi_document());
+  const auto document = answer.value();
+  EXPECT_EQ(document.at("openapi").as_string(), "3.1.0");
+  for (const auto& path : document.at("paths").as_object()) EXPECT_TRUE(std::string_view(path.key()).starts_with("/api/v1/")) << path.key();
+}
+
+TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsRepository) {
+  serve();
+  const auto made = post("/api/v1/users", root_admin, R"({"name":"Ada","full_name":"Ada Lovelace","email":"ada@example.org"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const auto user = made.value();
+  const std::string id(user.at("id").as_string());
+  EXPECT_EQ(made.header("Location"), "/api/v1/users/" + id);
+  EXPECT_EQ(user.at("name").as_string(), "Ada");
+  EXPECT_FALSE(user.at("admin").as_bool());
+  EXPECT_FALSE(user.at("needs_rename").as_bool());
+  EXPECT_EQ(user.at("created_at").as_string(), "2027-01-15T08:00:00Z");
+
+  const auto token = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"laptop","scopes":["repo:write"],"expires_at":"2027-06-01T00:00:00Z"})");
+  ASSERT_EQ(token.status, 201u) << token.body;
+  const auto shown = token.value();
+  const std::string text(shown.at("token").as_string());
+  ASSERT_TRUE(auth::parse_token(text));
+  EXPECT_EQ(shown.at("user").as_string(), id);
+  EXPECT_EQ(shown.at("expires_at").as_string(), "2027-06-01T00:00:00Z");
+  const auto ada = "Bearer " + text;
+
+  // The user sees itself with its token, and makes its repository.
+  EXPECT_EQ(get("/api/v1/users/" + id, ada).status, 200u);
+  const auto repo = post("/api/v1/repos", ada, R"({"owner":"ada","name":"engine","description":"the analytical one","default_branch":"trunk"})");
+  ASSERT_EQ(repo.status, 201u) << repo.body;
+  const auto record = repo.value();
+  const std::string repo_id(record.at("id").as_string());
+  EXPECT_EQ(record.at("full_name").as_string(), "Ada/engine");
+  EXPECT_EQ(record.at("clone_url").as_string(), "https://git.example.org/Ada/engine.git");
+  EXPECT_EQ(record.at("visibility").as_string(), "private");
+  EXPECT_EQ(repo.header("Location"), "/api/v1/repos/" + repo_id);
+
+  // Founded in its shard, HEAD at its default branch; named in the directory at its path.
+  const auto parsed = directory::RepoId::parse(repo_id);
+  ASSERT_TRUE(parsed);
+  const auto meta =
+      call<repo::Found<repo::MetaSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->meta(*parsed, std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(meta && meta->finished && meta->value) << (meta ? meta->why : "never answered");
+  const auto at_path = call<directory::Found<directory::Entry<directory::Repo>>>(
+      world, [&](auto executor, auto done) { names->repo_at_path("ada", "engine", deadline, executor, done); });
+  ASSERT_TRUE(at_path && at_path->value);
+  EXPECT_EQ(at_path->value->record.id, *parsed);
+
+  const auto read = get("/api/v1/repos/" + repo_id, ada);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  EXPECT_EQ(read.value().at("default_branch").as_string(), "trunk");
+}
+
+TEST_F(ApiServiceTest, OnlyAnAdministratorsAdminTokenMakesUsersAndTokens) {
+  serve();
+  const auto plain = make_user("plain");
+  // `admin` on a user who is not an administrator gives nothing.
+  const auto plain_admin = token_for(plain, {"admin"});
+  for (const auto& who : {root_write, plain_admin}) {
+    const auto answer = post("/api/v1/users", who, R"({"name":"eve"})");
+    EXPECT_EQ(answer.status, 403u) << answer.body;
+    EXPECT_EQ(answer.code(), "forbidden");
+  }
+  const auto own = post("/api/v1/users/" + dannan::identity::to_string(plain.id) + "/tokens", plain_admin, R"({"name":"t","scopes":["repo:read"]})");
+  EXPECT_EQ(own.status, 403u) << own.body;
+
+  const auto anonymous = post("/api/v1/users", std::nullopt, R"({"name":"eve"})");
+  EXPECT_EQ(anonymous.status, 401u);
+  EXPECT_EQ(anonymous.header("WWW-Authenticate"), "Bearer realm=\"Ilmarinen\"");
+  EXPECT_EQ(anonymous.code(), "unauthenticated");
+  const auto wrong = post("/api/v1/users", "Bearer ilm_00000000000000000000000000000000_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", R"({"name":"eve"})");
+  EXPECT_EQ(wrong.status, 401u);
+  EXPECT_EQ(post("/api/v1/users", "Bearer nonsense", R"({"name":"eve"})").status, 401u);
+}
+
+TEST_F(ApiServiceTest, BodiesAreRefusedAsTheyAreWrong) {
+  serve();
+  const auto malformed = post("/api/v1/users", root_admin, "{");
+  EXPECT_EQ(malformed.status, 400u);
+  EXPECT_EQ(malformed.code(), "malformed");
+  const auto invalid = post("/api/v1/users", root_admin, R"({"name":"ada","role":"x"})");
+  EXPECT_EQ(invalid.status, 422u);
+  EXPECT_EQ(invalid.code(), "invalid");
+  const auto unsupported = exchange(bhttp::verb::post, "/api/v1/users", root_admin, std::string(R"({"name":"ada"})"), "text/plain");
+  EXPECT_EQ(unsupported.status, 415u);
+  EXPECT_EQ(unsupported.code(), "unsupported_media_type");
+  EXPECT_EQ(exchange(bhttp::verb::post, "/api/v1/users", root_admin, std::string(R"({"name":"ada"})"), "Application/JSON; charset=utf-8").status, 201u);
+
+  const auto taken = post("/api/v1/users", root_admin, R"({"name":"ADA"})");
+  EXPECT_EQ(taken.status, 409u);
+  EXPECT_EQ(taken.code(), "conflict");
+}
+
+TEST_F(ApiServiceTest, AdminIsGivenOnlyToAnAdministratorAndNoTokenIsMadeExpired) {
+  serve();
+  const auto id = api_user("ada");
+  const auto admin = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"t","scopes":["admin"]})");
+  EXPECT_EQ(admin.status, 422u) << admin.body;
+  const auto expired = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"t","scopes":["repo:read"],"expires_at":"2020-01-01T00:00:00Z"})");
+  EXPECT_EQ(expired.status, 422u) << expired.body;
+  const auto nobody = post("/api/v1/users/" + std::string(32, '0') + "/tokens", root_admin, R"({"name":"t","scopes":["repo:read"]})");
+  EXPECT_EQ(nobody.status, 404u);
+  const auto other_admin = post("/api/v1/users/" + dannan::identity::to_string(root.id) + "/tokens", root_admin, R"({"name":"t","scopes":["admin"]})");
+  EXPECT_EQ(other_admin.status, 201u) << other_admin.body;
+}
+
+TEST_F(ApiServiceTest, AUserSeesItselfAndNoOneElseAndRevokesItsToken) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto bob = api_user("bob");
+  const auto ada_token = api_token(ada, R"(["repo:read"])");
+  EXPECT_EQ(get("/api/v1/users/" + ada, ada_token).status, 200u);
+  EXPECT_EQ(get("/api/v1/users/" + bob, ada_token).status, 404u);
+  EXPECT_EQ(get("/api/v1/users/" + bob, root_admin).status, 200u);
+  EXPECT_EQ(get("/api/v1/users/" + bob).status, 401u);
+  EXPECT_EQ(get("/api/v1/users/NOT-AN-ID", root_admin).status, 404u);
+
+  const auto parsed = auth::parse_token(ada_token.substr(7));
+  ASSERT_TRUE(parsed);
+  const auto token_id = dannan::identity::to_string(parsed->id);
+  // Another user's token is not there to bob.
+  const auto bob_token = api_token(bob, R"(["repo:read"])");
+  EXPECT_EQ(exchange(bhttp::verb::delete_, "/api/v1/users/" + ada + "/tokens/" + token_id, bob_token).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::delete_, "/api/v1/users/" + bob + "/tokens/" + token_id, bob_token).status, 404u);
+  const auto revoked = exchange(bhttp::verb::delete_, "/api/v1/users/" + ada + "/tokens/" + token_id, ada_token);
+  EXPECT_EQ(revoked.status, 204u) << revoked.body;
+  EXPECT_EQ(get("/api/v1/users/" + ada, ada_token).status, 401u);
+}
+
+TEST_F(ApiServiceTest, ARepositoryIsMadeByItsOwnerOrAnOwnerOfItsOrganisation) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto bob = api_user("bob");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto ada_read = api_token(ada, R"(["repo:read"])");
+  const auto bob_write = api_token(bob, R"(["repo:write"])");
+
+  EXPECT_EQ(post("/api/v1/repos", ada_read, R"({"owner":"ada","name":"r"})").status, 403u);
+  EXPECT_EQ(post("/api/v1/repos", bob_write, R"({"owner":"ada","name":"r"})").status, 403u);
+  EXPECT_EQ(post("/api/v1/repos", ada_write, R"({"owner":"nobody","name":"r"})").status, 422u);
+  EXPECT_EQ(post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"r"})").status, 201u);
+  const auto twice = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"R"})");
+  EXPECT_EQ(twice.status, 409u) << twice.body;
+  EXPECT_EQ(post("/api/v1/repos", root_admin, R"({"owner":"bob","name":"r"})").status, 201u);
+
+  // An organisation ada owns and bob is a member of.
+  directory::Org org;
+  org.id = directory::OrgId::random();
+  org.name = "forge";
+  const auto ada_id = directory::UserId::parse(ada);
+  const auto bob_id = directory::UserId::parse(bob);
+  ASSERT_TRUE(ada_id && bob_id);
+  ASSERT_TRUE(write([&](auto executor, auto done) { names->create_org(org, *ada_id, deadline, executor, done); }));
+  ASSERT_TRUE(
+      write([&](auto executor, auto done) { names->set_member(org.id, *bob_id, directory::Member{directory::OrgRole::member}, deadline, executor, done); }));
+  EXPECT_EQ(post("/api/v1/repos", bob_write, R"({"owner":"forge","name":"r"})").status, 403u);
+  const auto owned = post("/api/v1/repos", ada_write, R"({"owner":"forge","name":"r","visibility":"public"})");
+  ASSERT_EQ(owned.status, 201u) << owned.body;
+  EXPECT_EQ(owned.value().at("owner").at("kind").as_string(), "org");
+  EXPECT_EQ(owned.value().at("full_name").as_string(), "forge/r");
+}
+
+TEST_F(ApiServiceTest, APrivateRepositoryIsHiddenAndAPublicOneIsReadByAnyone) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto bob = api_user("bob");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto bob_read = api_token(bob, R"(["repo:read"])");
+  const auto closed = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"closed"})");
+  const auto open = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"open","visibility":"public"})");
+  ASSERT_EQ(closed.status, 201u);
+  ASSERT_EQ(open.status, 201u);
+  const std::string closed_id(closed.value().at("id").as_string());
+  const std::string open_id(open.value().at("id").as_string());
+
+  EXPECT_EQ(get("/api/v1/repos/" + closed_id, bob_read).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + closed_id).status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/" + closed_id, root_admin).status, 200u);
+  EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f'), bob_read).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + open_id).status, 200u);
+  EXPECT_EQ(get("/api/v1/repos/" + open_id, bob_read).status, 200u);
+}
+
+TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto made = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"counted"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const std::string id(made.value().at("id").as_string());
+  const auto repo = directory::RepoId::parse(id);
+  ASSERT_TRUE(repo);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *repo, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  std::set<std::string> named;
+  for (const auto& extent : pack->extents) named.insert(dagda::store::to_string(extent));
+
+  Answer answer;
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    answer = get("/api/v1/repos/" + id + "/copies", root_admin);
+    ASSERT_EQ(answer.status, 200u) << answer.body;
+    if (answer.value().at("short").to_number<int64_t>() == 0) break;
+    dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  const auto census = answer.value();
+  EXPECT_EQ(census.at("repository").as_string(), id);
+  EXPECT_TRUE(census.at("complete").as_bool());
+  EXPECT_EQ(census.at("short").to_number<int64_t>(), 0);
+  std::set<std::string> listed;
+  for (const auto& object : census.at("objects").as_array()) {
+    listed.insert(std::string(object.at("id").as_string()));
+    const std::string kind(object.at("kind").as_string());
+    EXPECT_EQ(kind, "pack_piece");
+    EXPECT_GT(object.at("wanted").to_number<int64_t>(), 0);
+    EXPECT_EQ(object.at("held").to_number<int64_t>(), object.at("wanted").to_number<int64_t>());
+    EXPECT_EQ(static_cast<int64_t>(object.at("holders").as_array().size()), object.at("held").to_number<int64_t>());
+    EXPECT_TRUE(object.at("unanswered").as_array().empty());
+    EXPECT_TRUE(object.at("absent").is_array());
+    EXPECT_TRUE(object.at("owed").is_bool());
+  }
+  EXPECT_EQ(listed, named);
+  const auto& uncounted = census.at("uncounted").as_array();
+  ASSERT_EQ(uncounted.size(), 1u);
+  EXPECT_EQ(uncounted.front().at("id").as_string(), dagda::store::to_string(pack->pack));
+  EXPECT_EQ(uncounted.front().at("kind").as_string(), "pack_index");
+
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies", ada_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies", root_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/" + id + "/copies").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f') + "/copies", root_admin).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/not-an-id/copies", root_admin).status, 404u);
+}
+
+TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
+  serve(false);
+  const auto answer = get("/api/v1/repos/" + std::string(32, 'f') + "/copies", root_admin);
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(answer.code(), "unavailable");
+}
+
+TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenMakingARepositoryIs503) {
+  serve(false);
+  const auto answer = post("/api/v1/repos", root_admin, R"({"owner":"root","name":"r"})");
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(answer.code(), "unavailable");
+}
+
+}  // namespace
+}  // namespace ilmarinen::api

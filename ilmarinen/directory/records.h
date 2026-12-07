@@ -181,6 +181,14 @@ struct RepoName {
   bool operator==(const RepoName&) const = default;
 };
 
+// `settings/shards`: the count of the repositories' shard spaces, chosen at
+// `ilmarinend init` and fixed after (design, section 4.2).
+inline constexpr uint32_t shards_max = 1024;
+struct Shards {
+  uint32_t count = 0;
+  bool operator==(const Shards&) const = default;
+};
+
 // The keys, each `<kind>/<ids...>`, ids in lower-case hex.
 std::string user_key(const UserId& id);
 std::string org_key(const OrgId& id);
@@ -193,6 +201,7 @@ std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint);
 std::string token_key(const TokenId& id);
 std::string owner_name_key(std::string_view name);
 std::string repo_name_key(const Owner& owner, std::string_view name);
+std::string shards_key();
 
 // Each record to its register's bytes, and back. encode throws
 // std::invalid_argument for a record outside its bounds, before anything is
@@ -207,6 +216,7 @@ Bytes encode(const SshKey& record);
 Bytes encode(const Token& record);
 Bytes encode(const OwnerName& record);
 Bytes encode(const RepoName& record);
+Bytes encode(const Shards& record);
 User decode_user(std::span<const uint8_t> bytes);
 Org decode_org(std::span<const uint8_t> bytes);
 Member decode_member(std::span<const uint8_t> bytes);
@@ -216,5 +226,6 @@ SshKey decode_ssh_key(std::span<const uint8_t> bytes);
 Token decode_token(std::span<const uint8_t> bytes);
 OwnerName decode_owner_name(std::span<const uint8_t> bytes);
 RepoName decode_repo_name(std::span<const uint8_t> bytes);
+Shards decode_shards(std::span<const uint8_t> bytes);
 
 }  // namespace ilmarinen::directory

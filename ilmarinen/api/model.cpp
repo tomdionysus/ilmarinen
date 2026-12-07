@@ -1,0 +1,324 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/api/model.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <utility>
+
+#include "dannan/identity/random_id.h"
+#include "ilmarinen/auth/token.h"
+
+namespace ilmarinen::api {
+
+namespace {
+
+constexpr int64_t ns_per_second = 1'000'000'000;
+constexpr size_t token_name_max = directory::title_max;
+
+Problem malformed(std::string message) { return {std::string(code_malformed), std::move(message)}; }
+Problem invalid(std::string message) { return {std::string(code_invalid), std::move(message)}; }
+
+// The body as one JSON object, or why not.
+std::variant<json::object, Problem> object_of(std::string_view body) {
+  if (body.size() > body_max) return malformed("the body is past " + std::to_string(body_max) + " bytes");
+  std::string why;
+  auto value = json::parse(body, &why);
+  if (!value) return malformed("the body is not JSON: " + why);
+  if (!value->is_object()) return malformed("the body is not a JSON object");
+  return std::move(value->as_object());
+}
+
+// Text with no control characters.
+bool printable(std::string_view text) {
+  return std::none_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; });
+}
+
+// Reads an object's members, each by its reader; a member with no reader, or
+// one its reader refuses, is the problem.
+class Members {
+ public:
+  explicit Members(const json::object& object) : _object(object) {}
+
+  // A string member of at most `most` bytes, printable; `required` refuses
+  // its absence, and `empty` allows "".
+  void text(const char* name, size_t most, bool required, bool empty, std::string& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value) {
+      if (required) _problem = invalid(std::string(name) + " is required");
+      return;
+    }
+    if (!value->is_string()) return refuse(name, "a string");
+    const auto& held = value->as_string();
+    const std::string_view text(held.data(), held.size());
+    if (text.size() > most) return refuse(name, "at most " + std::to_string(most) + " bytes");
+    if (text.empty() && !empty) return refuse(name, "not empty");
+    if (!printable(text)) return refuse(name, "free of control characters");
+    out.assign(text);
+  }
+
+  void flag(const char* name, bool& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value) return;
+    if (!value->is_bool()) return refuse(name, "true or false");
+    out = value->as_bool();
+  }
+
+  // One of `choices`, by its spelling.
+  template <class T>
+  void choice(const char* name, const std::map<std::string, T>& choices, T& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value) return;
+    std::string spellings;
+    for (const auto& [spelling, _] : choices) spellings += (spellings.empty() ? "" : " or ") + ("\"" + spelling + "\"");
+    if (!value->is_string()) return refuse(name, spellings);
+    const auto& held = value->as_string();
+    const auto it = choices.find(std::string(held.data(), held.size()));
+    if (it == choices.end()) return refuse(name, spellings);
+    out = it->second;
+  }
+
+  // An array of strings, each read by `each`, at most `most` of them.
+  void strings(const char* name, size_t most, bool required, const std::function<bool(std::string_view)>& each, const std::string& what,
+               std::vector<std::string>& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value) {
+      if (required) _problem = invalid(std::string(name) + " is required");
+      return;
+    }
+    if (!value->is_array()) return refuse(name, "an array of " + what);
+    const auto& items = value->as_array();
+    if (items.size() > most) return refuse(name, "at most " + std::to_string(most) + " items");
+    for (const auto& item : items) {
+      if (!item.is_string()) return refuse(name, "an array of " + what);
+      const auto& held = item.as_string();
+      const std::string_view text(held.data(), held.size());
+      if (!each(text)) return refuse(name, "an array of " + what);
+      out.emplace_back(text);
+    }
+  }
+
+  // A time, or null.
+  void time(const char* name, std::optional<int64_t>& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value || value->is_null()) return;
+    if (!value->is_string()) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, or null");
+    const auto& held = value->as_string();
+    out = parse_rfc3339(std::string_view(held.data(), held.size()));
+    if (!out) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, or null");
+  }
+
+  // The checks no single member makes.
+  void check(bool holds, std::string message) {
+    if (!_problem && !holds) _problem = invalid(std::move(message));
+  }
+
+  // The problem, the first member read wrong or an unknown member.
+  std::optional<Problem> finish() {
+    if (_problem) return _problem;
+    for (const auto& member : _object) {
+      const std::string_view key(member.key().data(), member.key().size());
+      if (std::find(_known.begin(), _known.end(), key) == _known.end()) {
+        // An unknown member is named only when it is printable and short; its value never.
+        const bool nameable = key.size() <= 64 && printable(key);
+        return invalid(nameable ? "unknown member " + std::string(key) : std::string("an unknown member"));
+      }
+    }
+    return std::nullopt;
+  }
+
+ private:
+  void refuse(const char* name, const std::string& what) { _problem = invalid(std::string(name) + " must be " + what); }
+
+  const json::object& _object;
+  std::vector<std::string_view> _known;
+  std::optional<Problem> _problem;
+};
+
+bool email_like(std::string_view email) { return email.empty() || (email.find('@') != std::string_view::npos && email.find(' ') == std::string_view::npos); }
+
+std::string id_text(const std::array<uint8_t, 16>& bytes) {
+  directory::UserId id;
+  id.bytes = bytes;
+  return dannan::identity::to_string(id);
+}
+
+}  // namespace
+
+Read<NewUser> read_new_user(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  Members members(std::get<json::object>(object));
+  NewUser out;
+  members.text("name", directory::owner_name_max, true, false, out.name);
+  members.text("full_name", directory::full_name_max, false, true, out.full_name);
+  members.text("email", directory::email_max, false, true, out.email);
+  members.flag("admin", out.admin);
+  members.check(directory::valid_owner_name(out.name), "name must be 1 to 39 letters, digits and single hyphens, not starting or ending with one");
+  members.check(email_like(out.email), "email must be an address");
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<NewToken> read_new_token(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  Members members(std::get<json::object>(object));
+  NewToken out;
+  members.text("name", token_name_max, true, false, out.name);
+  members.strings(
+      "scopes", directory::scopes_max, true, [](std::string_view scope) { return auth::known_scope(scope); }, "repo:read, repo:write and admin", out.scopes);
+  members.time("expires_at", out.expires_ns);
+  members.check(!out.scopes.empty(), "scopes must hold at least one scope");
+  auto sorted = out.scopes;
+  std::sort(sorted.begin(), sorted.end());
+  members.check(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end(), "scopes must name each scope once");
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<NewRepo> read_new_repo(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  Members members(std::get<json::object>(object));
+  NewRepo out;
+  members.text("owner", directory::owner_name_max, true, false, out.owner);
+  members.text("name", directory::repo_name_max, true, false, out.name);
+  members.choice("visibility",
+                 std::map<std::string, directory::Visibility>{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}},
+                 out.visibility);
+  members.text("description", directory::description_max, false, true, out.description);
+  members.text("default_branch", directory::branch_max, false, false, out.default_branch);
+  members.choice("object_format", std::map<std::string, git::ObjectFormat>{{"sha1", git::ObjectFormat::sha1}, {"sha256", git::ObjectFormat::sha256}},
+                 out.format);
+  members.check(directory::valid_owner_name(out.owner), "owner must be a user's or an organisation's name");
+  members.check(directory::valid_repo_name(out.name), "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git");
+  members.check(directory::valid_branch_name(out.default_branch), "default_branch must be a branch name git takes");
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+std::string rfc3339(int64_t ns) {
+  using namespace std::chrono;
+  const sys_seconds at{seconds(ns >= 0 ? ns / ns_per_second : -((-ns + ns_per_second - 1) / ns_per_second))};
+  const auto day = floor<days>(at);
+  const year_month_day date{day};
+  const hh_mm_ss time{at - day};
+  char text[32];
+  std::snprintf(text, sizeof(text), "%04d-%02u-%02uT%02lld:%02lld:%02lldZ", static_cast<int>(date.year()), static_cast<unsigned>(date.month()),
+                static_cast<unsigned>(date.day()), static_cast<long long>(time.hours().count()), static_cast<long long>(time.minutes().count()),
+                static_cast<long long>(time.seconds().count()));
+  return text;
+}
+
+std::optional<int64_t> parse_rfc3339(std::string_view text) {
+  using namespace std::chrono;
+  // "YYYY-MM-DDTHH:MM:SSZ": digits where digits go, each separator where it goes.
+  constexpr std::string_view shape = "dddd-dd-ddTdd:dd:ddZ";
+  if (text.size() != shape.size()) return std::nullopt;
+  for (size_t i = 0; i < shape.size(); ++i) {
+    const bool digit = text[i] >= '0' && text[i] <= '9';
+    if (shape[i] == 'd' ? !digit : text[i] != shape[i]) return std::nullopt;
+  }
+  const auto number = [&](size_t from, size_t length) {
+    int out = 0;
+    for (size_t i = from; i < from + length; ++i) out = out * 10 + (text[i] - '0');
+    return out;
+  };
+  const year_month_day date{year{number(0, 4)}, month{static_cast<unsigned>(number(5, 2))}, day{static_cast<unsigned>(number(8, 2))}};
+  const int hour = number(11, 2), minute = number(14, 2), second = number(17, 2);
+  if (!date.ok() || date.year() < year{1970} || hour > 23 || minute > 59 || second > 59) return std::nullopt;
+  const auto at = sys_days(date) + hours(hour) + minutes(minute) + seconds(second);
+  return static_cast<int64_t>(at.time_since_epoch().count()) * ns_per_second;
+}
+
+json::value user_json(const directory::User& user, bool holds_name) {
+  return json::object{{"id", dannan::identity::to_string(user.id)},
+                      {"name", user.name},
+                      {"full_name", user.full_name},
+                      {"email", user.email},
+                      {"admin", user.admin},
+                      {"state", user.state == directory::UserState::active ? "active" : "suspended"},
+                      {"needs_rename", !holds_name},
+                      {"created_at", rfc3339(user.created_ns)}};
+}
+
+json::value token_json(const directory::Token& token) {
+  json::array scopes;
+  for (const auto& scope : token.scopes) scopes.emplace_back(scope);
+  return json::object{{"id", dannan::identity::to_string(token.id)},
+                      {"user", dannan::identity::to_string(token.user)},
+                      {"name", token.name},
+                      {"scopes", std::move(scopes)},
+                      {"expires_at", token.expires_ns ? json::value(rfc3339(*token.expires_ns)) : json::value(nullptr)},
+                      {"created_at", rfc3339(token.created_ns)}};
+}
+
+json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url) {
+  const std::string full_name = std::string(owner_name) + "/" + repo.name;
+  json::object out{{"id", dannan::identity::to_string(repo.id)},
+                   {"owner", json::object{{"kind", repo.owner.kind == directory::OwnerKind::user ? "user" : "org"},
+                                          {"id", id_text(repo.owner.id)},
+                                          {"name", std::string(owner_name)}}},
+                   {"name", repo.name},
+                   {"full_name", full_name},
+                   {"visibility", repo.visibility == directory::Visibility::public_ ? "public" : "private"},
+                   {"description", repo.description},
+                   {"default_branch", repo.default_branch},
+                   {"object_format", repo.format == git::ObjectFormat::sha1 ? "sha1" : "sha256"},
+                   {"created_at", rfc3339(repo.created_ns)}};
+  out["clone_url"] = public_url ? json::value(*public_url + "/" + full_name + ".git") : json::value(nullptr);
+  return out;
+}
+
+json::value copies_json(const directory::RepoId& repo, const repo::Census& census) {
+  const auto nodes = [](const std::vector<dannan::identity::NodeId>& ids) {
+    json::array out;
+    for (const auto& id : ids) out.emplace_back(dannan::identity::to_string(id));
+    return out;
+  };
+  json::array objects;
+  uint64_t short_of = 0;
+  for (const auto& stored : census.objects) {
+    const auto& count = stored.count;
+    if (count.held < count.wanted) ++short_of;
+    objects.emplace_back(json::object{{"id", dagda::store::to_string(stored.id)},
+                                      {"kind", std::string(repo::kind_name(stored.kind))},
+                                      {"wanted", static_cast<uint64_t>(count.wanted)},
+                                      {"held", static_cast<uint64_t>(count.held)},
+                                      {"holders", nodes(count.holders)},
+                                      {"unanswered", nodes(count.unanswered)},
+                                      {"absent", nodes(count.absent)},
+                                      {"owed", count.owed}});
+  }
+  json::array uncounted;
+  for (const auto& stored : census.uncounted)
+    uncounted.emplace_back(json::object{{"id", dagda::store::to_string(stored.id)}, {"kind", std::string(repo::kind_name(stored.kind))}});
+  return json::object{{"repository", dannan::identity::to_string(repo)},
+                      {"complete", census.complete},
+                      {"short", short_of},
+                      {"objects", std::move(objects)},
+                      {"uncounted", std::move(uncounted)}};
+}
+
+json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }
+
+}  // namespace ilmarinen::api

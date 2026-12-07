@@ -74,6 +74,31 @@ struct PackEntry {
   bool is_delta() const noexcept { return kind == PackEntryKind::ofs_delta || kind == PackEntryKind::ref_delta; }
 };
 
+// The most bytes an entry's header and base take: ten of type and size, then
+// an ofs-delta's ten of offset or a ref-delta's id.
+inline constexpr size_t max_entry_header = 10 + 32;
+
+// One entry's header and base, read at random from a stored pack (a fetch
+// copying a stored entry): what PackScanner reads of it in passing.
+struct EntryHeader {
+  PackEntryKind kind;
+  // The inflated size: the object's, or for a delta the delta's.
+  uint64_t size;
+  // An ofs-delta's base, as the offset of its entry in the pack.
+  std::optional<uint64_t> base_offset;
+  std::optional<ObjectId> base_id;
+  // Bytes the header and base take: the zlib stream starts here.
+  size_t length;
+};
+
+// The header of the entry at `offset` in a pack, from the bytes that start
+// there; nothing when they end before the header does (read again with more,
+// up to max_entry_header). The bytes are stored ones, from other nodes, so
+// they are untrusted: throws MalformedPack for a type not one of the six, a
+// size or base offset past 64 bits, and an ofs-delta base at or after the
+// entry or before the pack's first entry.
+std::optional<EntryHeader> parse_entry_header(ObjectFormat format, uint64_t offset, std::span<const uint8_t> bytes);
+
 struct PackLimits {
   uint32_t max_objects = 1u << 20;
   uint64_t max_pack_bytes = uint64_t{1} << 32;
@@ -156,18 +181,30 @@ struct ResolvedPack {
   std::vector<ObjectId> outside_bases;
 };
 
+// The contents resolve_deltas shows its caller as it resolves, so that a
+// push's checks read the pack once: each object of the pack that `wants`
+// asks for, by type and id, is given to `visit` once, in no set order. A
+// delta's content is in hand as its chain resolves; a whole object's is read
+// for it only when wanted or a base.
+struct ObjectVisitor {
+  std::function<bool(ObjectType type, const ObjectId& id)> wants;
+  std::function<void(const ResolvedObject& object, std::span<const uint8_t> content)> visit;
+};
+
 // Every object of a scanned pack with its id and type. Throws MalformedPack
 // for an ofs-delta base that is not an entry, a base the pack does not hold
 // and `lookup` does not give, a chain past the depth limit, a delta that
-// does not apply, and an id twice in the pack.
+// does not apply, and an id twice in the pack. What `visitor.visit` throws
+// passes through.
 ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits);
+                            const PackLimits& limits, const ObjectVisitor& visitor = {});
 
 // The reader over a whole pack in memory, as a test or a small pack holds it.
 EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);
 
-// Ilmarinen's index of a resolved pack: every object in pack 0 at its offset.
-std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack);
+// Ilmarinen's index of a resolved pack stored at `bytes`: every object in
+// pack 0 at its offset.
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack, const PackBytes& bytes);
 
 // Where a written pack's bytes go, in order, as they are made.
 using PackSink = std::function<void(std::span<const uint8_t> bytes)>;
@@ -195,6 +232,13 @@ class PackWriter {
   // was stored with, `base_offset` the base's offset in this pack for an
   // ofs-delta, `base_id` the base for a ref-delta.
   uint64_t copy_entry(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id, std::span<const uint8_t> stream);
+  // copy_entry in parts, for a stream larger than is held at once: the
+  // entry's header, then its stream's bytes in order by copy_more() until the
+  // next entry or finish(). Nothing checks the parts add up to the stream.
+  uint64_t begin_copy(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id);
+  void copy_more(std::span<const uint8_t> stream);
+  // The bytes written so far, the header included.
+  uint64_t written() const noexcept { return _offset; }
   // Writes the checksum and returns it: the pack's name.
   ObjectId finish();
 

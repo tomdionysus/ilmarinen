@@ -381,7 +381,11 @@ class ShardMutation final : public dagda::heads::Mutation {
       outcomes.push_back(outcome);
       if (outcome != Outcome::done && refused.empty()) refused = "operation " + std::to_string(outcomes.size()) + " refused";
     }
-    if (_outcomes) _outcomes->outcomes = outcomes;
+    const bool refuse = (_atomic && !refused.empty()) || _delta.upsert.empty();
+    if (_outcomes) {
+      _outcomes->outcomes = outcomes;
+      _outcomes->refused = refuse;
+    }
     if (_atomic && !refused.empty()) throw Refused("atomic repository commit refused: " + refused);
     if (_delta.upsert.empty()) throw Refused("repository commit with nothing to write");
   }
@@ -420,7 +424,8 @@ class ShardMutation final : public dagda::heads::Mutation {
   Bytes delta() const override { return encode_delta_bytes(_delta); }
 
   // A pack added names its index, CONTROL, and its extents, DATA a node
-  // present must hold; a multi-pack index named is CONTROL too.
+  // present must hold; a multi-pack or reachability index named is CONTROL
+  // too, and an LFS object's pieces are DATA.
   dagda::heads::Introduced introduced(const dagda::heads::MutationContext& context) const override {
     (void)context;
     dagda::heads::Introduced out;
@@ -430,6 +435,11 @@ class ShardMutation final : public dagda::heads::Mutation {
       out.brought.insert(out.brought.end(), pack->extents.begin(), pack->extents.end());
     }
     out.control.insert(out.control.end(), _indexes.begin(), _indexes.end());
+    for (const auto* lfs : _lfs)
+      for (const auto& piece : lfs->bytes.pieces) {
+        out.data.push_back(object_of(piece));
+        out.brought.push_back(object_of(piece));
+      }
     return out;
   }
 
@@ -500,6 +510,26 @@ class ShardMutation final : public dagda::heads::Mutation {
     return Outcome::done;
   }
 
+  Outcome apply_op(const SetReachIndex& op, const dagda::heads::MutationContext& context) {
+    if (!meta(op.repo, context)) return Outcome::missing;
+    put<ReachValue>(reach_key(op.repo), ReachValue{op.index}, context);
+    _indexes.push_back(op.index);
+    return Outcome::done;
+  }
+
+  Outcome apply_op(const AddLfsObject& op, const dagda::heads::MutationContext& context) {
+    if (!meta(op.repo, context)) return Outcome::missing;
+    put<LfsValue>(lfs_key(op.repo, op.oid), op.bytes, context);
+    _lfs.push_back(&op);
+    return Outcome::done;
+  }
+
+  static dagda::store::ObjectId object_of(const git::PackName& name) {
+    dagda::store::ObjectId out{};
+    out.bytes = name;
+    return out;
+  }
+
   const ShardHead _parent;
   std::shared_ptr<ShardHead> _next;
   const std::shared_ptr<const ShardTree> _tree;
@@ -511,6 +541,7 @@ class ShardMutation final : public dagda::heads::Mutation {
   std::map<std::string, std::optional<Entry>> _parents;
   std::vector<const AddPack*> _added;
   std::vector<PackId> _indexes;
+  std::vector<const AddLfsObject*> _lfs;
   ShardDelta _delta;
 };
 
@@ -525,6 +556,8 @@ void check_operation(const Operation& operation) {
           if (op.old.format() != op.now.format()) throw std::invalid_argument("repository commit: a ref update across object formats");
         } else if constexpr (std::is_same_v<O, AddPack>) {
           if (op.extents.size() > 65536) throw std::invalid_argument("repository commit: a pack of more extents than the bound");
+        } else if constexpr (std::is_same_v<O, AddLfsObject>) {
+          if (!whole(op.bytes)) throw std::invalid_argument("repository commit: an LFS object whose pieces are not what its length takes");
         }
       },
       operation);
@@ -567,7 +600,9 @@ dagda::heads::SpaceSpec ShardOwner::spec(uint32_t shard) const {
     head->root = tree->build({}, nodes);
     return head;
   };
-  spec.majority = true;
+  // Accepted by the node that makes it (design 4.2, 4.4): no node is
+  // special, and the only node working accepts every write.
+  spec.majority = false;
   return spec;
 }
 

@@ -49,6 +49,39 @@ void add_offset_byte(uint64_t& offset, bool first, uint8_t byte) {
 
 }  // namespace
 
+std::optional<EntryHeader> parse_entry_header(ObjectFormat format, uint64_t offset, std::span<const uint8_t> bytes) {
+  if (bytes.empty()) return std::nullopt;
+  const uint8_t kind = (bytes[0] >> 4) & 0x7;
+  if (!valid_kind(kind)) throw MalformedPack("pack entry: a type other than the four objects and the two deltas");
+  EntryHeader header{static_cast<PackEntryKind>(kind), uint64_t{bytes[0]} & 0x0f, std::nullopt, std::nullopt, 0};
+  size_t at = 1;
+  int shift = 4;
+  bool more = (bytes[0] & 0x80) != 0;
+  while (more) {
+    if (at == bytes.size()) return std::nullopt;
+    add_size_bits(header.size, shift, bytes[at]);
+    more = (bytes[at++] & 0x80) != 0;
+  }
+  if (header.kind == PackEntryKind::ref_delta) {
+    if (bytes.size() - at < raw_size(format)) return std::nullopt;
+    header.base_id = ObjectId::from_raw(format, bytes.subspan(at, raw_size(format)));
+    at += raw_size(format);
+  } else if (header.kind == PackEntryKind::ofs_delta) {
+    uint64_t back = 0;
+    bool first = true;
+    do {
+      if (at == bytes.size()) return std::nullopt;
+      add_offset_byte(back, first, bytes[at]);
+      first = false;
+      more = (bytes[at++] & 0x80) != 0;
+    } while (more);
+    if (back == 0 || back > offset || offset - back < pack_header_size) throw MalformedPack("pack entry: an ofs-delta base outside the pack before it");
+    header.base_offset = offset - back;
+  }
+  header.length = at;
+  return header;
+}
+
 PackScanner::PackScanner(ObjectFormat format, PackLimits limits) : _format(format), _limits(limits), _pack(format), _buffer(inflate_buffer_size) {}
 
 void PackScanner::finish() const {
@@ -227,8 +260,8 @@ namespace {
 
 class Resolver {
  public:
-  Resolver(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const PackLimits& limits)
-      : _format(format), _entries(entries), _reader(reader), _limits(limits), _resolved(entries.size()) {
+  Resolver(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const PackLimits& limits, const ObjectVisitor& visitor)
+      : _format(format), _entries(entries), _reader(reader), _limits(limits), _visitor(visitor), _resolved(entries.size()) {
     for (size_t i = 0; i < entries.size(); ++i) {
       const auto& entry = entries[i];
       if (entry.kind == PackEntryKind::ofs_delta) {
@@ -249,8 +282,10 @@ class Resolver {
     for (size_t i = 0; i < _entries.size(); ++i) {
       if (_entries[i].is_delta()) continue;
       const auto& whole = *_resolved[i];
-      if (!has_children(&_entries[i].offset, whole.id)) continue;
+      const bool wanted = wants(whole.type, whole.id);
+      if (!wanted && !has_children(&_entries[i].offset, whole.id)) continue;
       const auto content = _reader(_entries[i]);
+      if (wanted) _visitor.visit(whole, content);
       descend(content, whole.type, &_entries[i].offset, whole.id, 0);
     }
     for (size_t i = 0; i < _entries.size(); ++i) {
@@ -277,6 +312,7 @@ class Resolver {
   }
 
  private:
+  bool wants(ObjectType type, const ObjectId& id) const { return _visitor.visit && (!_visitor.wants || _visitor.wants(type, id)); }
   bool has_children(const uint64_t* offset, const ObjectId& id) const { return (offset && _by_offset.contains(*offset)) || _by_id.contains(id); }
 
   // Every delta on `base`, then theirs: one chain of contents held at a time.
@@ -298,6 +334,7 @@ class Resolver {
       }
       const auto child_id = object_id(_format, type, content);
       _resolved[child] = ResolvedObject{entry.offset, type, content.size(), child_id, depth + 1};
+      if (wants(type, child_id)) _visitor.visit(*_resolved[child], content);
       descend(content, type, &entry.offset, child_id, depth + 1);
     }
   }
@@ -306,6 +343,7 @@ class Resolver {
   std::span<const PackEntry> _entries;
   const EntryReader& _reader;
   const PackLimits& _limits;
+  const ObjectVisitor& _visitor;
   std::vector<std::optional<ResolvedObject>> _resolved;
   std::map<uint64_t, std::vector<size_t>> _by_offset;
   std::map<ObjectId, std::vector<size_t>> _by_id;
@@ -313,11 +351,11 @@ class Resolver {
 
 }  // namespace
 
-std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack) {
+std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack, const PackBytes& bytes) {
   std::vector<IndexEntry> entries;
   entries.reserve(pack.objects.size());
   for (const auto& object : pack.objects) entries.push_back({object.id, object.type, object.size, 0, object.offset});
-  return encode_pack_index(format, std::move(entries));
+  return encode_pack_index(format, bytes, std::move(entries));
 }
 
 PackWriter::PackWriter(ObjectFormat format, uint32_t count, PackSink sink, int level)
@@ -418,6 +456,16 @@ uint64_t PackWriter::copy_entry(PackEntryKind kind, uint64_t size, std::optional
   return offset;
 }
 
+uint64_t PackWriter::begin_copy(PackEntryKind kind, uint64_t size, std::optional<uint64_t> base_offset, std::optional<ObjectId> base_id) {
+  return begin_entry(kind, size, base_offset, base_id);
+}
+
+void PackWriter::copy_more(std::span<const uint8_t> stream) {
+  if (_finished) throw std::logic_error("pack writer: an entry after finish()");
+  if (_offsets.empty()) throw std::logic_error("pack writer: a stream before any entry");
+  emit(stream);
+}
+
 ObjectId PackWriter::finish() {
   if (_finished) throw std::logic_error("pack writer: finish() twice");
   if (_offsets.size() != _count) throw std::logic_error("pack writer: finish() short of its count");
@@ -428,8 +476,8 @@ ObjectId PackWriter::finish() {
 }
 
 ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits) {
-  return Resolver(format, entries, reader, limits).run(lookup);
+                            const PackLimits& limits, const ObjectVisitor& visitor) {
+  return Resolver(format, entries, reader, limits, visitor).run(lookup);
 }
 
 }  // namespace ilmarinen::git

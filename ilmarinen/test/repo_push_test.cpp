@@ -1,0 +1,233 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// A push to a repository in Dagda (design, sections 4.1, 4.4 and 6.2) on
+// three simulated nodes: a push's request and pack, fed to one node in
+// pieces, are checked, stored and committed, and reported as receive-pack
+// reports them; the ref and the pack are then served from another node, a
+// fresh load there holding the push straight after it was acknowledged. A
+// second push whose pack names objects only the repository holds is taken;
+// a non-fast-forward is refused with nothing committed; a pack that is not
+// one is "unpacker error" for every command; a body the protocol refuses
+// fails its feed; and the push says when its body is whole without its end,
+// as a stream transport needs (design 6.3).
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/push.h"
+#include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::repo {
+namespace {
+
+using testing::call;
+
+const auto sha1 = git::ObjectFormat::sha1;
+const git::ObjectId null = git::ObjectId::null(sha1);
+
+RepoId a_repo() {
+  RepoId repo;
+  repo.bytes.fill(1);
+  return repo;
+}
+
+std::vector<uint8_t> bytes_of(const std::string& text) { return {text.begin(), text.end()}; }
+
+std::vector<std::string> lines_of(const std::string& bytes) {
+  std::vector<std::string> out;
+  protocol::PktLineReader reader;
+  reader.feed(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  while (auto packet = reader.next()) out.emplace_back(packet->kind == protocol::PacketKind::flush ? "<flush>" : std::string(packet->text()));
+  return out;
+}
+
+// One pack of whole objects.
+std::vector<uint8_t> pack_of(const std::vector<std::pair<git::ObjectType, std::string>>& objects) {
+  std::vector<uint8_t> out;
+  git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { out.insert(out.end(), b.begin(), b.end()); });
+  for (const auto& [type, content] : objects) writer.add_object(type, bytes_of(content));
+  writer.finish();
+  return out;
+}
+
+class PushTest : public testing::SimRepositories {
+ protected:
+  void SetUp() override {
+    ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done());
+    for (size_t i = 1; i < nodes.size(); ++i) converge(i, a_repo());
+  }
+
+  // The body of a push: its commands, a flush, and the pack.
+  static std::vector<uint8_t> body(const std::vector<protocol::RefCommand>& commands, const std::vector<uint8_t>& pack) {
+    std::string out;
+    for (size_t i = 0; i < commands.size(); ++i) {
+      std::string line = commands[i].old_id.hex() + " " + commands[i].new_id.hex() + " " + commands[i].ref;
+      if (i == 0) line += std::string(1, '\0') + "report-status";
+      out += protocol::encode_data(line + "\n");
+    }
+    out += protocol::encode_flush();
+    auto bytes = bytes_of(out);
+    bytes.insert(bytes.end(), pack.begin(), pack.end());
+    return bytes;
+  }
+
+  std::shared_ptr<Push> started(size_t i, bool may_force = false) {
+    for (int attempt = 0; attempt < 50; ++attempt) {
+      const auto got = call<PushStarted>(world, [&](auto executor, auto done) {
+        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, may_force, {}, deadline, executor, done);
+      });
+      if (got && got->push) return got->push;
+      converge(i, a_repo());
+    }
+    return nullptr;
+  }
+
+  // Feeds `body` to a push on node `i` in pieces of `piece` bytes, then
+  // finishes it.
+  std::optional<Pushed> push(size_t i, const std::vector<uint8_t>& body, size_t piece = 97) {
+    auto pushing = started(i);
+    if (!pushing) {
+      ADD_FAILURE() << "node " << i << " never started the push";
+      return std::nullopt;
+    }
+    for (size_t at = 0; at < body.size(); at += piece) {
+      std::vector<uint8_t> part(body.begin() + static_cast<std::ptrdiff_t>(at), body.begin() + static_cast<std::ptrdiff_t>(std::min(body.size(), at + piece)));
+      const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(part), executor, done); });
+      if (!fed || *fed) {
+        ADD_FAILURE() << "feed: " << (fed ? **fed : "never answered");
+        return std::nullopt;
+      }
+    }
+    return call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); });
+  }
+
+  // The repository as node `i` serves it once `ready` holds of it.
+  template <class Ready>
+  std::shared_ptr<const Snapshot> served(size_t i, Ready ready) {
+    for (int attempt = 0; attempt < 100; ++attempt) {
+      converge(i, a_repo());
+      const auto got = call<SnapshotLoaded>(
+          world, [&](auto executor, auto done) { load_snapshot(repositories.at(i), packs.at(i), a_repo(), true, deadline, executor, done); });
+      if (got && got->snapshot && ready(*got->snapshot)) return got->snapshot;
+      dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+    }
+    return nullptr;
+  }
+
+  testing::StoredRepository r;
+};
+
+TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
+  const auto pushed = push(1, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  ASSERT_TRUE(pushed->committed && pushed->committed->done());
+  const auto snapshot = served(2, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == r.c3; });
+  ASSERT_TRUE(snapshot) << "node 2 never served the push";
+  ASSERT_EQ(snapshot->packs.size(), 1u);
+  EXPECT_TRUE(snapshot->locator().find(r.blob3));
+  // The spool files are gone.
+  EXPECT_TRUE(std::filesystem::is_empty(spool));
+}
+
+TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
+  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
+  // Straight after, with no converging, node 2's fresh load holds the push
+  // node 0 acknowledged, a peer it hears (design 4.5).
+  const auto seen =
+      call<SnapshotLoaded>(world, [&](auto executor, auto done) { load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, deadline, executor, done); });
+  ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");
+  EXPECT_EQ(seen->snapshot->resolve("refs/heads/main"), r.c3);
+  EXPECT_EQ(seen->snapshot->packs.size(), 1u);
+  const auto c4 = git::object_id(sha1, git::ObjectType::commit, bytes_of(testing::StoredRepository::commit(r.t3, r.c3, 1700000600)));
+  const auto pushed =
+      push(2, body({{r.c3, c4, "refs/heads/main"}}, pack_of({{git::ObjectType::commit, testing::StoredRepository::commit(r.t3, r.c3, 1700000600)}})));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  const auto snapshot = served(1, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == c4; });
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(snapshot->packs.size(), 2u);
+}
+
+TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
+  ASSERT_TRUE(push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack)));
+  // orphan is no descendant of c3; its objects are all held already.
+  const auto pushed = push(0, body({{r.c3, r.orphan, "refs/heads/main"}}, pack_of({})));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ng refs/heads/main non-fast-forward", "<flush>"}));
+  EXPECT_FALSE(pushed->committed);
+  EXPECT_TRUE(pushed->pack_refused.empty());
+}
+
+TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}, {null, r.c2, "refs/heads/dev"}}, bytes_of("PACK but not one at all, nowhere near")));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), 4u);
+  EXPECT_TRUE(lines[0].starts_with("unpack ")) << lines[0];
+  EXPECT_NE(lines[0], "unpack ok");
+  EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
+  EXPECT_EQ(lines[2], "ng refs/heads/dev unpacker error");
+  EXPECT_FALSE(pushed->committed);
+  EXPECT_EQ("unpack " + pushed->pack_refused, lines[0]) << "the node's log says why";
+}
+
+TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {
+  auto pushing = started(0);
+  ASSERT_TRUE(pushing);
+  const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(bytes_of("zzzz"), executor, done); });
+  ASSERT_TRUE(fed);
+  EXPECT_TRUE(*fed);
+  const auto finished = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); });
+  ASSERT_TRUE(finished);
+  EXPECT_FALSE(finished->finished);
+}
+
+// Over a stream (SSH) the body has no end of its own: git's send-pack keeps
+// its side open after a delete-only push and reads the report. The push says
+// when the body is whole, the commands' flush with no pack owed, or the
+// pack's checksum read, and not a byte before.
+TEST_F(PushTest, ThePushSaysWhenItsBodyIsWholeWithoutItsEnd) {
+  const auto whole_after = [&](std::shared_ptr<Push> pushing, std::vector<uint8_t> bytes) {
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(bytes), executor, done); });
+    EXPECT_TRUE(fed && !*fed) << (fed && *fed ? **fed : "");
+    return pushing->whole();
+  };
+
+  auto with_pack = started(0);
+  ASSERT_TRUE(with_pack);
+  EXPECT_FALSE(with_pack->whole());
+  const auto all = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  const auto commands_end = all.size() - r.pack.size();
+  EXPECT_FALSE(whole_after(with_pack, std::vector<uint8_t>(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(commands_end - 1))));
+  EXPECT_FALSE(whole_after(with_pack, std::vector<uint8_t>(all.begin() + static_cast<std::ptrdiff_t>(commands_end - 1), all.end() - 1)))
+      << "the pack's checksum is one byte short";
+  EXPECT_TRUE(whole_after(with_pack, std::vector<uint8_t>(all.end() - 1, all.end())));
+  const auto pushed = call<Pushed>(world, [&](auto executor, auto done) { with_pack->finish(deadline, executor, done); });
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+
+  auto delete_only = started(0);
+  ASSERT_TRUE(delete_only);
+  const auto deletion = body({{r.c3, null, "refs/heads/main"}}, {});
+  EXPECT_FALSE(whole_after(delete_only, std::vector<uint8_t>(deletion.begin(), deletion.end() - 1)));
+  EXPECT_TRUE(whole_after(delete_only, std::vector<uint8_t>(deletion.end() - 1, deletion.end()))) << "no pack follows a delete";
+
+  auto nothing = started(0);
+  ASSERT_TRUE(nothing);
+  EXPECT_TRUE(whole_after(nothing, bytes_of(protocol::encode_flush()))) << "a push of nothing is a flush alone";
+}
+
+}  // namespace
+}  // namespace ilmarinen::repo

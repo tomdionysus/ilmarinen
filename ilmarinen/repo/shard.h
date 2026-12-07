@@ -10,8 +10,8 @@
 // The owner of a repository shard space (design, section 4.2): Ilmarinen's
 // codec, merge and mutation over a Dagda head space whose tree holds the
 // entries of records.h. A repository lives in shard `shard_of(id, K)` of K
-// spaces named `ilmarinen.repos.<n>`, each tree-shaped and each acknowledged
-// by a majority (SpaceSpec::majority), K fixed at `ilmarinend init`.
+// spaces named `ilmarinen.repos.<n>`, each tree-shaped, a commit accepted by
+// the node that makes it (design 4.4), K fixed at `ilmarinend init`.
 //
 // The merge folds two heads key by key over the tree's diff, each key by
 // records.h's merge: a pure function of the two heads, reading no base and
@@ -19,7 +19,7 @@
 // (H8). The mutation applies a list of operations, each checked against the
 // parent this node commits on: a repository's creation, a ref's update with
 // git's compare-and-swap, a pack's addition or removal, a repack's
-// multi-pack index. A push's compare and
+// multi-pack index, a Git LFS object's addition. A push's compare and
 // swap refuses a stale push on this node's side of a split; one made on the
 // other side folds into a conflicted ref (section 4.3).
 //
@@ -93,7 +93,24 @@ struct SetMultiPackIndex {
   PackId index;
 };
 
-using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex>;
+// Names a repository's reachability index (design 4.5), as the build after
+// a push does in one commit with the multi-pack index it was built over,
+// claiming the index (CONTROL) under the commit's dot.
+struct SetReachIndex {
+  RepoId repo;
+  PackId index;
+};
+
+// Names a Git LFS object in a repository (design 4.7), claiming its pieces
+// (DATA) under the commit's dot. A second store of one object supersedes
+// the first's candidate, as any write does; either serves.
+struct AddLfsObject {
+  RepoId repo;
+  LfsOid oid{};
+  LfsValue bytes;
+};
+
+using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, SetReachIndex, AddLfsObject>;
 
 // What became of one operation on the parent it was checked against.
 enum class Outcome : uint8_t {
@@ -108,6 +125,10 @@ enum class Outcome : uint8_t {
 // committed found them.
 struct Outcomes {
   std::vector<Outcome> outcomes;
+  // Whether that attempt refused the commit (Refused): what tells a refusal
+  // from a commit that failed after it, which the mutation's caller sees
+  // only as the exception's text.
+  bool refused = false;
 };
 
 // A mutation refused whole: atomic and an operation not done, or nothing to
@@ -136,7 +157,7 @@ class ShardOwner {
   ShardOwner& operator=(const ShardOwner&) = delete;
 
   // The spec of shard `shard`: this owner's codec, merge, tree and founding,
-  // every node holding it, acknowledged by a majority.
+  // every node holding it, a commit accepted by the node that makes it.
   dagda::heads::SpaceSpec spec(uint32_t shard) const;
 
   const dagda::heads::Tree<Entry>& tree() const noexcept;

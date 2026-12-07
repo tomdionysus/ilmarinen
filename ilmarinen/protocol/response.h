@@ -48,6 +48,26 @@ struct LsRefsEntry {
 // peeled ids only with peel, unborn refs only with unborn; then a flush.
 std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefsArguments& arguments);
 
+// upload-pack's advertisement for protocol v0 and v1 (gitprotocol-pack,
+// "Reference Discovery"), for the clients that do not ask for v2. Its
+// capabilities are what the v0 negotiation serves: multi_ack_detailed,
+// thin-pack, side-band-64k, ofs-delta, shallow and the three deepens,
+// no-progress, include-tag, filter, and no-done over a stateless exchange
+// (smart HTTP). No allow-*-sha1-in-want: a v0 client wants what was
+// advertised.
+struct V0Capabilities {
+  git::ObjectFormat format = git::ObjectFormat::sha1;
+  std::string agent;
+  bool stateless = false;
+};
+
+// `entries` as advertised_refs lists them, peeled: an unborn ref is left
+// out; the first line carries the capabilities, with "symref=HEAD:<branch>"
+// when HEAD is born; each peeled id follows its ref as "<id> <name>^{}".
+// With nothing to list, "<zero id> capabilities^{}". `version_1` puts
+// "version 1" first. Then a flush.
+std::string encode_v0_advertisement(const std::vector<LsRefsEntry>& entries, const V0Capabilities& capabilities, bool version_1 = false);
+
 // fetch's answer (gitprotocol-v2, "fetch", "Response"). While the client is
 // still negotiating, only acknowledgments and a flush: "NAK" when nothing it
 // has is common, "ACK <id>" for each that is, and "ready" once the server

@@ -1,0 +1,689 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Smart HTTP (design, sections 6.1, 6.2 and 6.4; gitprotocol-http,
+// gitprotocol-v2, gitprotocol-pack) served by Dannan's HTTP server on one of
+// three simulated Dagda nodes, the client's requests written by hand over an
+// in-memory connection, as git writes them:
+//
+// - protocol v2: info/refs is the capability advertisement alone, without
+//   the "# service" header; ls-refs and fetch are POSTs, fetch's answer a
+//   packfile holding everything the wanted commit reaches;
+// - protocol v0: info/refs is "# service=git-upload-pack", a flush, and the
+//   refs with the capabilities; one stateless round with "done" is a NAK and
+//   the pack on side-band 1;
+// - a gzipped request body is inflated;
+// - a push: receive-pack's advertisement, then the commands and the pack,
+//   answered with report-status once the node has committed it, and seen by the
+//   next ls-refs;
+// - who may: anonymous reads a public repository and is asked for
+//   credentials (401, a Basic challenge) for a private one or one that is not
+//   there; a signed-in user without access is told 404, one who may read but
+//   not push 403, a token of read scope too; a token that does not check is
+//   401;
+// - smart HTTP only (no service is 403); the wrong content type is 415;
+// - until the shard spaces are open, 503 with Retry-After;
+// - Git LFS (design 6.5; git-lfs's docs/api): a batch names, per object, its
+//   upload or download action at the repository's info/lfs/objects, with the
+//   batch's Authorization; an upload PUT is stored once its SHA-256 and
+//   length are what it was named with (422 otherwise, and nothing held), is
+//   then held to a second batch and to verify, and is downloaded whole; LFS
+//   is admitted as git is (download read, upload and verify write); an
+//   object past the bound is 413, in the batch and at the PUT; the wrong
+//   content type is 415, a body that is no batch 422; the locks API is not
+//   served.
+
+#include <gtest/gtest.h>
+
+#include <boost/asio/post.hpp>
+#include <boost/beast/core/flat_buffer.hpp>
+#include <boost/beast/http.hpp>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "dannan/encoding/base.h"
+#include "dannan/encoding/zlib.h"
+#include "dannan/http/server.h"
+#include "dannan/identity/crypto.h"
+#include "dannan/json/json.h"
+#include "dannan/listen/listener.h"
+#include "dannan/status/log.h"
+#include "dannan/test/fixtures/sim/world.h"
+#include "ilmarinen/auth/token.h"
+#include "ilmarinen/directory/directory.h"
+#include "ilmarinen/git/pack.h"
+#include "ilmarinen/http/git_service.h"
+#include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/shard.h"
+#include "ilmarinen/test/fixtures/sim_repositories.h"
+#include "ilmarinen/test/fixtures/stored_repository.h"
+
+namespace ilmarinen::http {
+namespace {
+
+namespace bhttp = boost::beast::http;
+using repo::testing::call;
+using repo::testing::StoredRepository;
+
+const auto sha1 = git::ObjectFormat::sha1;
+const git::ObjectId null = git::ObjectId::null(sha1);
+
+class FixedWall final : public dannan::contract::WallClock {
+ public:
+  uint64_t unix_ms() const noexcept override { return 1'800'000'000'000; }
+};
+
+struct Answer {
+  unsigned status = 0;
+  std::map<std::string, std::string> headers;
+  std::string body;
+  std::string header(const std::string& name) const {
+    const auto it = headers.find(name);
+    return it == headers.end() ? std::string() : it->second;
+  }
+};
+
+// The packets of `bytes`: data as text, "<flush>" and "<delim>"; after a
+// "packfile" line (v2) or from `pack_from` on (v0), side-band 1's bytes go to
+// `pack` instead.
+std::vector<std::string> lines_of(const std::string& bytes, std::vector<uint8_t>* pack = nullptr, size_t pack_from = SIZE_MAX) {
+  std::vector<std::string> out;
+  protocol::PktLineReader reader;
+  reader.feed(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  bool in_pack = false;
+  while (auto packet = reader.next()) {
+    if (packet->kind == protocol::PacketKind::flush) {
+      out.push_back("<flush>");
+    } else if (packet->kind == protocol::PacketKind::delim) {
+      out.push_back("<delim>");
+    } else if (in_pack || out.size() >= pack_from) {
+      if (packet->payload[0] == 1 && pack) pack->insert(pack->end(), packet->payload.begin() + 1, packet->payload.end());
+      if (packet->payload[0] == 3) out.push_back("<error> " + std::string(packet->text().substr(1)));
+    } else {
+      out.emplace_back(packet->text());
+      in_pack = packet->text() == "packfile";
+    }
+  }
+  return out;
+}
+
+std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
+  git::PackScanner scanner(sha1, {});
+  std::vector<git::PackEntry> entries;
+  scanner.feed(pack, entries);
+  scanner.finish();
+  std::set<git::ObjectId> out;
+  for (const auto& object : git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
+  return out;
+}
+
+std::string pkt(const std::string& line) { return protocol::encode_data(line); }
+
+class HttpGitServiceTest : public repo::testing::SimRepositories {
+ protected:
+  HttpGitServiceTest() : time(world) {
+    auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
+      directory::Directory::open(stores.api(0), deadline, executor,
+                                 [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
+    });
+    if (!opened || !opened->first) {
+      ADD_FAILURE() << "the directory did not open: " << (opened ? opened->second : "never answered");
+      return;
+    }
+    names = opened->first;
+  }
+
+  void SetUp() override {
+    ASSERT_TRUE(names);
+    alice = make_user("alice");
+    bob = make_user("bob");
+    carol = make_user("carol");
+    alice_token = token_for(alice, {"repo:write"});
+    alice_read_token = token_for(alice, {"repo:read"});
+    bob_token = token_for(bob, {"repo:write"});
+    carol_token = token_for(carol, {"repo:write"});
+    open_repo = make_repo("public", directory::Visibility::public_);
+    closed_repo = make_repo("secret", directory::Visibility::private_);
+    ASSERT_TRUE(write(
+        [&](auto executor, auto done) { names->set_access(closed_repo, bob.id, directory::Access{directory::AccessLevel::read}, deadline, executor, done); }));
+  }
+
+  void TearDown() override {
+    if (server) {
+      bool stopped = false;
+      server->stop([&] { stopped = true; });
+      dagda::test::run_paced(world, [&] { return stopped; }, std::chrono::seconds(10));
+    }
+    if (listener) listener->stop();
+    server.reset();
+    listener.reset();
+  }
+
+  template <class Start>
+  bool write(Start&& start) {
+    const auto written = call<directory::Written>(world, start);
+    if (!written || !written->done()) ADD_FAILURE() << "a directory write: " << (written ? written->why + written->conflict : "never answered");
+    return written && written->done();
+  }
+
+  directory::User make_user(const std::string& name) {
+    directory::User user;
+    user.id = directory::UserId::random();
+    user.name = name;
+    user.full_name = name;
+    user.email = name + "@example.org";
+    write([&](auto executor, auto done) { names->create_user(user, deadline, executor, done); });
+    return user;
+  }
+
+  // The token's Authorization field.
+  std::string token_for(const directory::User& user, std::vector<std::string> scopes) {
+    auto made = auth::make_token(user.id, "test", std::move(scopes), std::nullopt, 0);
+    write([&](auto executor, auto done) { names->add_token(made.record, deadline, executor, done); });
+    const auto text = made.text.reveal();
+    std::string credentials = user.name + ":" + std::string(reinterpret_cast<const char*>(text.data()), text.size());
+    return "Basic " + dannan::encoding::base64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(credentials.data()), credentials.size()));
+  }
+
+  // alice's repository `name`, in the directory and in its shard: the stored
+  // repository's pack, main at c3 and the tag v3.
+  repo::RepoId make_repo(const std::string& name, directory::Visibility visibility) {
+    directory::Repo record;
+    record.id = directory::RepoId::random();
+    record.owner = directory::Owner::of(alice.id);
+    record.name = name;
+    record.visibility = visibility;
+    write([&](auto executor, auto done) { names->create_repo(record, deadline, executor, done); });
+    EXPECT_TRUE(commit(0, {repo::CreateRepo{record.id, {sha1, "refs/heads/main"}}}).done());
+    const auto pack = store_pack(0, record.id, r.pack);
+    EXPECT_TRUE(pack);
+    if (!pack) return record.id;
+    const auto pushed =
+        commit(0, {*pack, repo::UpdateRef{record.id, "refs/heads/main", null, r.c3}, repo::UpdateRef{record.id, "refs/tags/v3", null, r.tag}}, true);
+    EXPECT_TRUE(pushed.done()) << pushed.why;
+    return record.id;
+  }
+
+  // The service on node 0, its shard spaces open unless told, beside any
+  // routes `more` adds.
+  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
+    GitServiceOptions options;
+    options.agent = "ilmarinen/test";
+    options.spool = spool;
+    options.lookup = deadline;
+    options.fetch = std::chrono::milliseconds(60000);
+    options.push = std::chrono::milliseconds(60000);
+    options.lfs_max_object_bytes = lfs_max;
+    git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options,
+                           dannan::status::ScopedLogger(dannan::status::null_sink(), "http"), &wall);
+    if (open) git->serve_repositories(repositories.at(0));
+    dannan::http::Router router;
+    git->route(router);
+    if (more) more(router);
+    dannan::http::ServerOptions server_options;
+    server_options.time = &time;
+    server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
+    dannan::listen::ListenerConfig config;
+    config.name = "https";
+    config.host = "127.0.0.1";
+    listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, &time);
+    server->serve(*listener);
+  }
+
+  // A client's connection, kept alive between its requests as git's is.
+  struct Connection {
+    std::shared_ptr<dannan::listen::Carrier> client;
+    std::shared_ptr<boost::beast::flat_buffer> buffer = std::make_shared<boost::beast::flat_buffer>();
+  };
+  Connection connect() { return {std::shared_ptr<dannan::listen::Carrier>(listener->inject(world.io.get_executor()).client)}; }
+
+  // One exchange over a connection of its own.
+  Answer exchange(bhttp::verb method, const std::string& target, std::vector<std::pair<std::string, std::string>> fields = {}, std::string body = {}) {
+    auto connection = connect();
+    return exchange_on(connection, method, target, std::move(fields), std::move(body));
+  }
+
+  // The next exchange on `connection`.
+  Answer exchange_on(Connection& connection, bhttp::verb method, const std::string& target, std::vector<std::pair<std::string, std::string>> fields = {},
+                     std::string body = {}) {
+    auto client = connection.client;
+    auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
+    request->set(bhttp::field::host, "git.example.org");
+    for (const auto& [name, value] : fields) request->set(name, value);
+    request->body() = std::move(body);
+    request->prepare_payload();
+    auto buffer = connection.buffer;
+    auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
+    parser->body_limit(std::uint64_t{1} << 26);
+    auto done = std::make_shared<std::optional<std::string>>();
+    bhttp::async_write(*client, *request, [client, request, buffer, parser, done](boost::system::error_code error, size_t) {
+      if (error) {
+        *done = "write: " + error.message();
+        return;
+      }
+      bhttp::async_read(*client, *buffer, *parser, [client, buffer, parser, done](boost::system::error_code failed, size_t) {
+        *done = failed ? "read: " + failed.message() : std::string();
+      });
+    });
+    if (!dagda::test::run_paced(world, [&] { return done->has_value(); })) {
+      ADD_FAILURE() << method << " " << target << " never answered";
+      return {};
+    }
+    if (!done->value().empty()) ADD_FAILURE() << method << " " << target << ": " << done->value();
+    Answer out;
+    const auto& response = parser->get();
+    out.status = response.result_int();
+    for (const auto& field : response) out.headers[std::string(field.name_string())] = std::string(field.value());
+    out.body = response.body();
+    return out;
+  }
+
+  Answer info_refs(const std::string& repo, const std::string& service, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    return exchange(bhttp::verb::get, "/alice/" + repo + "/info/refs?service=" + service, std::move(fields));
+  }
+
+  Answer post(const std::string& repo, const std::string& service, std::string body, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.emplace_back("Content-Type", "application/x-" + service + "-request");
+    return exchange(bhttp::verb::post, "/alice/" + repo + "/" + service, std::move(fields), std::move(body));
+  }
+
+  static std::string ls_refs_request() {
+    return pkt("command=ls-refs\n") + pkt("object-format=sha1\n") + protocol::encode_delim() + pkt("peel\n") + pkt("symrefs\n") + protocol::encode_flush();
+  }
+
+  // ls-refs over v2 on `repo`: its lines.
+  std::vector<std::string> ls_refs(const std::string& repo, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.emplace_back("Git-Protocol", "version=2");
+    const auto answer = post(repo, "git-upload-pack", ls_refs_request(), std::move(fields));
+    EXPECT_EQ(answer.status, 200u) << answer.body;
+    return lines_of(answer.body);
+  }
+
+  StoredRepository r;
+  dannan::test::sim::Time time;
+  FixedWall wall;
+  std::shared_ptr<const directory::Directory> names;
+  directory::User alice, bob, carol;
+  std::string alice_token, alice_read_token, bob_token, carol_token;
+  repo::RepoId open_repo, closed_repo;
+  uint64_t lfs_max = uint64_t{2} << 30;
+  std::shared_ptr<GitService> git;
+  std::unique_ptr<dannan::listen::StreamListener> listener;
+  std::unique_ptr<dannan::http::Server> server;
+};
+
+const std::pair<std::string, std::string> v2{"Git-Protocol", "version=2"};
+
+TEST(HttpGitProtocol, TheVersionIsTheGitProtocolFieldsAndTheRepositoryNameDropsDotGit) {
+  EXPECT_EQ(requested_version(""), 0);
+  EXPECT_EQ(requested_version("version=2"), 2);
+  EXPECT_EQ(requested_version("object-format=sha1:version=1"), 1);
+  EXPECT_EQ(requested_version("version=3"), 0);
+  EXPECT_EQ(repo_name_of("forge.git"), "forge");
+  EXPECT_EQ(repo_name_of("forge"), "forge");
+}
+
+TEST_F(HttpGitServiceTest, V2InfoRefsIsTheCapabilityAdvertisementAlone) {
+  serve();
+  const auto answer = info_refs("public.git", "git-upload-pack", {v2});
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  EXPECT_EQ(answer.header("Content-Type"), "application/x-git-upload-pack-advertisement");
+  EXPECT_NE(answer.header("Cache-Control").find("no-cache"), std::string::npos);
+  const auto lines = lines_of(answer.body);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0], "version 2");
+  EXPECT_NE(std::find(lines.begin(), lines.end(), "object-format=sha1"), lines.end());
+  EXPECT_EQ(lines.back(), "<flush>");
+}
+
+TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
+  serve();
+  EXPECT_EQ(ls_refs("public.git"), (std::vector<std::string>{r.c3.hex() + " HEAD symref-target:refs/heads/main", r.c3.hex() + " refs/heads/main",
+                                                             r.tag.hex() + " refs/tags/v3 peeled:" + r.c3.hex(), "<flush>"}));
+  const auto fetched =
+      post("public", "git-upload-pack",
+           pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + r.c3.hex() + "\n") + pkt("ofs-delta\n") + pkt("done\n") + protocol::encode_flush(),
+           {v2});
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  EXPECT_EQ(fetched.header("Content-Type"), "application/x-git-upload-pack-result");
+  std::vector<uint8_t> pack;
+  const auto lines = lines_of(fetched.body, &pack);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0], "packfile");
+  EXPECT_EQ(lines.back(), "<flush>");
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// git keeps its connection alive through a clone: info/refs, ls-refs and
+// fetch, one after another on it, each answered by its own handler.
+TEST_F(HttpGitServiceTest, AClonesRequestsOnOneConnectionAreEachAnsweredInTurn) {
+  serve();
+  for (int round = 0; round < 10; ++round) {
+    auto connection = connect();
+    const auto advertised = exchange_on(connection, bhttp::verb::get, "/alice/public.git/info/refs?service=git-upload-pack", {v2});
+    ASSERT_EQ(advertised.status, 200u) << "round " << round << ": " << advertised.body;
+    const auto listed = exchange_on(connection, bhttp::verb::post, "/alice/public.git/git-upload-pack",
+                                    {v2, {"Content-Type", "application/x-git-upload-pack-request"}}, ls_refs_request());
+    ASSERT_EQ(listed.status, 200u) << "round " << round << ": " << listed.body;
+    EXPECT_EQ(lines_of(listed.body).size(), 4u);
+    const auto fetched =
+        exchange_on(connection, bhttp::verb::post, "/alice/public.git/git-upload-pack", {v2, {"Content-Type", "application/x-git-upload-pack-request"}},
+                    pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + r.c3.hex() + "\n") + pkt("done\n") + protocol::encode_flush());
+    ASSERT_EQ(fetched.status, 200u) << "round " << round << ": " << fetched.body;
+  }
+}
+
+// What the clone rests on, alone: an exchange answered and then held (a
+// completion that captured it, released later, as a cancelled deadline's
+// handler releases its call) must not answer the next request on its
+// connection when it is released. The 500 a clone met through a node two
+// minutes after its start (ls-refs, after info/refs on the same connection).
+TEST_F(HttpGitServiceTest, AnExchangeReleasedAfterItsAnswerLeavesTheNextRequestToItsOwnHandler) {
+  std::shared_ptr<dannan::http::Exchange> held;
+  serve(true, [&](dannan::http::Router& router) {
+    router.add(bhttp::verb::get, "/held", [&](std::shared_ptr<dannan::http::Exchange> exchange) {
+      dannan::http::Response answered;
+      answered.status = dannan::http::Status::ok;
+      exchange->respond(std::move(answered));
+      held = std::move(exchange);
+    });
+    router.add(bhttp::verb::get, "/next", [&](std::shared_ptr<dannan::http::Exchange> exchange) {
+      held.reset();
+      boost::asio::post(world.io, [exchange] {
+        dannan::http::Response accepted;
+        accepted.status = dannan::http::Status::accepted;
+        exchange->respond(std::move(accepted));
+      });
+    });
+  });
+  auto connection = connect();
+  ASSERT_EQ(exchange_on(connection, bhttp::verb::get, "/held").status, 200u);
+  ASSERT_TRUE(held);
+  EXPECT_EQ(exchange_on(connection, bhttp::verb::get, "/next").status, 202u);
+}
+
+TEST_F(HttpGitServiceTest, V0AdvertisesTheRefsAndAnswersOneStatelessRound) {
+  serve();
+  const auto advertised = info_refs("public", "git-upload-pack");
+  ASSERT_EQ(advertised.status, 200u) << advertised.body;
+  const auto lines = lines_of(advertised.body);
+  ASSERT_GE(lines.size(), 4u);
+  EXPECT_EQ(lines[0], "# service=git-upload-pack");
+  EXPECT_EQ(lines[1], "<flush>");
+  EXPECT_EQ(lines[2].substr(0, r.c3.hex().size() + 5), r.c3.hex() + " HEAD");
+  EXPECT_NE(lines[2].find("symref=HEAD:refs/heads/main"), std::string::npos);
+  EXPECT_EQ(lines.back(), "<flush>");
+
+  const auto fetched = post("public", "git-upload-pack", pkt("want " + r.c3.hex() + " side-band-64k ofs-delta\n") + protocol::encode_flush() + pkt("done\n"));
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  std::vector<uint8_t> pack;
+  const auto answer = lines_of(fetched.body, &pack, 1);
+  ASSERT_FALSE(answer.empty());
+  EXPECT_EQ(answer[0], "NAK");
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+TEST_F(HttpGitServiceTest, AGzippedRequestIsInflated) {
+  serve();
+  const auto request = ls_refs_request();
+  const auto zipped =
+      dannan::encoding::deflate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(request.data()), request.size()), 6, dannan::encoding::Framing::gzip);
+  const auto answer = post("public", "git-upload-pack", std::string(zipped.begin(), zipped.end()), {v2, {"Content-Encoding", "gzip"}});
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  EXPECT_EQ(lines_of(answer.body).size(), 4u);
+  // A body that is not gzip, sent as gzip, is refused.
+  EXPECT_EQ(post("public", "git-upload-pack", request, {v2, {"Content-Encoding", "gzip"}}).status, 400u);
+  EXPECT_EQ(post("public", "git-upload-pack", request, {v2, {"Content-Encoding", "br"}}).status, 415u);
+}
+
+TEST_F(HttpGitServiceTest, APrivateRepositoryIsReadOnlyByThoseGivenIt) {
+  serve();
+  const auto anonymous = info_refs("secret.git", "git-upload-pack", {v2});
+  EXPECT_EQ(anonymous.status, 401u);
+  EXPECT_EQ(anonymous.header("WWW-Authenticate"), "Basic realm=\"Ilmarinen\"");
+  // Not there looks the same to anonymous.
+  EXPECT_EQ(info_refs("nothing.git", "git-upload-pack", {v2}).status, 401u);
+  EXPECT_EQ(info_refs("secret.git", "git-upload-pack", {v2, {"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(info_refs("nothing.git", "git-upload-pack", {v2, {"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(info_refs("secret.git", "git-upload-pack", {v2, {"Authorization", bob_token}}).status, 200u);
+  EXPECT_EQ(ls_refs("secret.git", {{"Authorization", alice_token}}).size(), 4u);
+}
+
+TEST_F(HttpGitServiceTest, ATokenThatDoesNotCheckIsAskedForCredentials) {
+  serve();
+  const auto garbage = info_refs("public", "git-upload-pack", {v2, {"Authorization", "Basic Z2FyYmFnZTpnYXJiYWdl"}});
+  EXPECT_EQ(garbage.status, 401u);
+  EXPECT_EQ(garbage.header("WWW-Authenticate"), "Basic realm=\"Ilmarinen\"");
+  // Another token's id with this secret.
+  const auto forged = auth::make_token(alice.id, "never stored", {"repo:write"}, std::nullopt, 0);
+  const auto text = forged.text.reveal();
+  const std::string credentials = "alice:" + std::string(reinterpret_cast<const char*>(text.data()), text.size());
+  const auto field = "Basic " + dannan::encoding::base64(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(credentials.data()), credentials.size()));
+  EXPECT_EQ(info_refs("public", "git-upload-pack", {v2, {"Authorization", field}}).status, 401u);
+}
+
+TEST_F(HttpGitServiceTest, APushIsReportedOnceHeldAndFetchedAfter) {
+  serve();
+  const auto advertised = info_refs("public.git", "git-receive-pack", {{"Authorization", alice_token}});
+  ASSERT_EQ(advertised.status, 200u) << advertised.body;
+  EXPECT_EQ(advertised.header("Content-Type"), "application/x-git-receive-pack-advertisement");
+  const auto lines = lines_of(advertised.body);
+  ASSERT_GE(lines.size(), 4u);
+  EXPECT_EQ(lines[0], "# service=git-receive-pack");
+  EXPECT_EQ(lines[2].substr(0, r.c3.hex().size() + 16), r.c3.hex() + " refs/heads/main");
+  EXPECT_NE(lines[2].find("report-status"), std::string::npos);
+
+  // c4 on c3, with c3's tree: the pack holds only the commit.
+  const auto c4_content = StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto c4 =
+      git::object_id(sha1, git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  std::string pack;
+  git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> bytes) { pack.append(reinterpret_cast<const char*>(bytes.data()), bytes.size()); });
+  writer.add_object(git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  writer.finish();
+  const auto pushed = post("public.git", "git-receive-pack",
+                           pkt(r.c3.hex() + " " + c4.hex() + " refs/heads/main" + std::string(1, '\0') + "report-status") + protocol::encode_flush() + pack,
+                           {{"Authorization", alice_token}});
+  ASSERT_EQ(pushed.status, 200u) << pushed.body;
+  EXPECT_EQ(pushed.header("Content-Type"), "application/x-git-receive-pack-result");
+  EXPECT_EQ(lines_of(pushed.body), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+
+  const auto after = ls_refs("public");
+  ASSERT_GE(after.size(), 2u);
+  EXPECT_EQ(after[1], c4.hex() + " refs/heads/main");
+}
+
+TEST_F(HttpGitServiceTest, APushNeedsWriteAccess) {
+  serve();
+  EXPECT_EQ(info_refs("public", "git-receive-pack").status, 401u);
+  EXPECT_EQ(info_refs("secret", "git-receive-pack", {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(info_refs("public", "git-receive-pack", {{"Authorization", alice_read_token}}).status, 403u);
+  EXPECT_EQ(info_refs("public", "git-receive-pack", {{"Authorization", carol_token}}).status, 403u);
+  EXPECT_EQ(post("public", "git-receive-pack", protocol::encode_flush(), {{"Authorization", bob_token}}).status, 403u);
+}
+
+TEST_F(HttpGitServiceTest, OnlySmartHttpAndItsContentTypesAreServed) {
+  serve();
+  EXPECT_EQ(exchange(bhttp::verb::get, "/alice/public/info/refs").status, 403u);
+  EXPECT_EQ(info_refs("public", "git-upload-archive").status, 403u);
+  EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public/git-upload-pack", {{"Content-Type", "text/plain"}}, ls_refs_request()).status, 415u);
+}
+
+TEST_F(HttpGitServiceTest, UntilTheShardSpacesAreOpenEveryGitRouteIs503) {
+  serve(false);
+  const auto answer = info_refs("public", "git-upload-pack", {v2});
+  EXPECT_EQ(answer.status, 503u);
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(post("public", "git-upload-pack", ls_refs_request(), {v2}).status, 503u);
+}
+
+// --- Git LFS ----------------------------------------------------------------------------------------
+
+const std::pair<std::string, std::string> lfs_type{"Content-Type", "application/vnd.git-lfs+json"};
+
+std::string lfs_content(size_t length) {
+  std::string out(length, '\0');
+  for (size_t i = 0; i < length; ++i) out[i] = static_cast<char>((i * 37 + 11) & 0xff);
+  return out;
+}
+
+std::string lfs_oid(const std::string& content) {
+  return dannan::encoding::hex(dannan::identity::sha256(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size())).bytes);
+}
+
+class HttpLfsTest : public HttpGitServiceTest {
+ protected:
+  Answer batch(const std::string& repo, const std::string& operation, const std::string& oid, uint64_t size,
+               std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.push_back(lfs_type);
+    fields.emplace_back("Accept", "application/vnd.git-lfs+json");
+    return exchange(bhttp::verb::post, "/alice/" + repo + ".git/info/lfs/objects/batch", std::move(fields),
+                    R"({"operation":")" + operation + R"(","transfers":["basic"],"objects":[{"oid":")" + oid + R"(","size":)" + std::to_string(size) + "}]}");
+  }
+
+  // The batch answer's one object, parsed.
+  static dannan::json::object object_in(const Answer& answer) {
+    std::string why;
+    const auto value = dannan::json::parse(answer.body, &why);
+    if (!value || !value->is_object()) {
+      ADD_FAILURE() << "not JSON: " << why << ": " << answer.body;
+      return {};
+    }
+    const auto& objects = value->as_object().at("objects").as_array();
+    if (objects.size() != 1) {
+      ADD_FAILURE() << answer.body;
+      return {};
+    }
+    return objects[0].as_object();
+  }
+
+  static std::string text(const dannan::json::value& value) { return std::string(value.as_string().data(), value.as_string().size()); }
+
+  Answer put(const std::string& repo, const std::string& oid, std::string content, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.emplace_back("Content-Type", "application/octet-stream");
+    return exchange(bhttp::verb::put, "/alice/" + repo + ".git/info/lfs/objects/" + oid, std::move(fields), std::move(content));
+  }
+
+  Answer get(const std::string& repo, const std::string& oid, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    return exchange(bhttp::verb::get, "/alice/" + repo + ".git/info/lfs/objects/" + oid, std::move(fields));
+  }
+
+  Answer verify(const std::string& repo, const std::string& oid, uint64_t size, std::vector<std::pair<std::string, std::string>> fields = {}) {
+    fields.push_back(lfs_type);
+    return exchange(bhttp::verb::post, "/alice/" + repo + ".git/info/lfs/objects/verify", std::move(fields),
+                    R"({"oid":")" + oid + R"(","size":)" + std::to_string(size) + "}");
+  }
+};
+
+TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
+  serve();
+  const auto content = lfs_content(5000);  // five pieces of the fixture's 1000
+  const auto oid = lfs_oid(content);
+  const auto asked = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(asked.status, 200u) << asked.body;
+  EXPECT_EQ(asked.header("Content-Type"), "application/vnd.git-lfs+json");
+  auto object = object_in(asked);
+  ASSERT_TRUE(object.contains("actions")) << asked.body;
+  const auto& upload = object.at("actions").as_object().at("upload").as_object();
+  EXPECT_EQ(text(upload.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
+  EXPECT_EQ(text(upload.at("header").as_object().at("Authorization")), alice_token);
+  EXPECT_EQ(text(object.at("actions").as_object().at("verify").as_object().at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/verify");
+
+  const auto uploaded = put("public", oid, content, {{"Authorization", alice_token}});
+  ASSERT_EQ(uploaded.status, 200u) << uploaded.body;
+  EXPECT_EQ(verify("public", oid, content.size(), {{"Authorization", alice_token}}).status, 200u);
+  EXPECT_EQ(verify("public", oid, content.size() + 1, {{"Authorization", alice_token}}).status, 404u);
+
+  // Held: a second upload batch has no action.
+  const auto again = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(again.status, 200u) << again.body;
+  EXPECT_FALSE(object_in(again).contains("actions")) << again.body;
+
+  // A public repository's objects download anonymously, without a header.
+  const auto download = batch("public", "download", oid, content.size());
+  ASSERT_EQ(download.status, 200u) << download.body;
+  object = object_in(download);
+  const auto& action = object.at("actions").as_object().at("download").as_object();
+  EXPECT_EQ(text(action.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
+  EXPECT_FALSE(action.contains("header"));
+  const auto got = get("public", oid);
+  ASSERT_EQ(got.status, 200u) << got.body;
+  EXPECT_EQ(got.header("Content-Type"), "application/octet-stream");
+  EXPECT_EQ(got.body, content);
+}
+
+TEST_F(HttpLfsTest, AnUploadThatIsNotItsOidIsRefusedAndNotHeld) {
+  serve();
+  const auto content = lfs_content(1500);
+  const auto oid = lfs_oid(content);
+  auto other = content;
+  other[700] ^= 1;
+  EXPECT_EQ(put("public", oid, other, {{"Authorization", alice_token}}).status, 422u);
+  EXPECT_EQ(get("public", oid).status, 404u);
+  EXPECT_EQ(verify("public", oid, content.size(), {{"Authorization", alice_token}}).status, 404u);
+  const auto download = batch("public", "download", oid, content.size());
+  ASSERT_EQ(download.status, 200u) << download.body;
+  const auto object = object_in(download);
+  ASSERT_TRUE(object.contains("error")) << download.body;
+  EXPECT_EQ(object.at("error").as_object().at("code").as_int64(), 404);
+  // An object of length zero is stored and downloaded empty.
+  const auto none = lfs_oid("");
+  EXPECT_EQ(put("public", none, "", {{"Authorization", alice_token}}).status, 200u);
+  const auto empty = get("public", none);
+  EXPECT_EQ(empty.status, 200u);
+  EXPECT_TRUE(empty.body.empty());
+}
+
+TEST_F(HttpLfsTest, LfsIsAdmittedAsGitIs) {
+  serve();
+  const auto content = lfs_content(10);
+  const auto oid = lfs_oid(content);
+  ASSERT_EQ(put("secret", oid, content, {{"Authorization", alice_token}}).status, 200u);
+  // Anonymous: asked for credentials to upload anywhere, and to read a private repository.
+  EXPECT_EQ(batch("public", "upload", oid, 10).status, 401u);
+  EXPECT_EQ(batch("secret", "download", oid, 10).status, 401u);
+  EXPECT_EQ(get("secret", oid).status, 401u);
+  EXPECT_EQ(put("public", oid, content).status, 401u);
+  // A signed-in user without access is told not found; one with read may not write.
+  EXPECT_EQ(batch("secret", "download", oid, 10, {{"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(get("secret", oid, {{"Authorization", carol_token}}).status, 404u);
+  EXPECT_EQ(batch("secret", "upload", oid, 10, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(put("secret", oid, content, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(verify("secret", oid, 10, {{"Authorization", bob_token}}).status, 403u);
+  EXPECT_EQ(put("public", oid, content, {{"Authorization", alice_read_token}}).status, 403u);
+  // bob reads it.
+  const auto got = get("secret", oid, {{"Authorization", bob_token}});
+  EXPECT_EQ(got.status, 200u);
+  EXPECT_EQ(got.body, content);
+  // An object is its repository's: the same oid is not in another.
+  EXPECT_EQ(get("public", oid).status, 404u);
+}
+
+TEST_F(HttpLfsTest, BoundsContentTypesAndTheLocksApi) {
+  lfs_max = 100;
+  serve();
+  const auto content = lfs_content(101);
+  const auto oid = lfs_oid(content);
+  const auto past = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(past.status, 200u) << past.body;
+  EXPECT_EQ(object_in(past).at("error").as_object().at("code").as_int64(), 413);
+  EXPECT_EQ(put("public", oid, content, {{"Authorization", alice_token}}).status, 413u);
+  EXPECT_EQ(get("public", oid).status, 404u);
+  EXPECT_EQ(put("public", "not-an-oid", "x", {{"Authorization", alice_token}}).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {{"Content-Type", "text/plain"}}, "{}").status, 415u);
+  const auto malformed = exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {lfs_type}, R"({"operation":"delete","objects":[]})");
+  EXPECT_EQ(malformed.status, 422u);
+  EXPECT_EQ(malformed.header("Content-Type"), "application/vnd.git-lfs+json");
+  EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/locks/verify", {lfs_type, {"Authorization", alice_token}}, "{}").status, 404u);
+}
+
+}  // namespace
+}  // namespace ilmarinen::http
