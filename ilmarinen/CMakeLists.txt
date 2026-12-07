@@ -78,6 +78,7 @@ add_library(ilmarinen STATIC
   repo/walk.cpp
   ssh/command.cpp
   ssh/frame.cpp
+  ssh/public_key.cpp
   version.cpp
 )
 target_include_directories(ilmarinen
