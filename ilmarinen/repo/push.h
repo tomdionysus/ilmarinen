@@ -105,6 +105,11 @@ class Push {
   // The body's next bytes; `done` with nothing once they are taken, or why
   // the protocol refuses them.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, std::function<void(std::optional<std::string>)> done);
+  // Whether the body fed so far is whole: its commands' flush read and no
+  // pack owed after it, or the pack's checksum read. A stream transport
+  // (SSH) calls finish() then, since git's send-pack may keep its side open
+  // while it waits for the report. Between calls only.
+  bool whole() const;
   // The body has ended: the push is checked, stored, committed and reported.
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
