@@ -43,6 +43,14 @@ in the queue. feature/ssh has develop merged in (d333f67).
    waits on U1 (Next, 1).
 
 **Next, in order.**
+0. **The stack update, and nothing else** (Tom via Lir, 2026-12-07: new
+   development unrelated to updating to Dannan and Dagda is paused). After
+   the 0.1.0 tag: repin Dagda from 0.7.1 to 0.8.1 (not tagged yet; 0.8.0
+   is its latest), Dannan staying at 0.14.1; fix only what the repin
+   breaks, by its cause; gate it and release it as a patch (0.1.1). Check 7
+   and the `MembersAreListedInPages` unskip ride on it only where the
+   repin itself needs them. The items below wait until then; the forge
+   and its tokens are still run here.
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
    endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
    `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
