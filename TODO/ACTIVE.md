@@ -53,18 +53,16 @@ a node: `build/first-cluster/gp.sh <ip> <git args>`.
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. In progress: Lir's two code-finding lists, reported before any fix:
-   (a) every path in `http/git_service.cpp`, `http/outbox.cpp` and
-   `api/service.cpp` where an exchange is released with no respond, begin
-   or end (each a 500 with a WARN on 0.14.1); (b) every `head()`, `path()`,
-   `client()` or `scheme()` read that can run after its exchange's answer
-   (the first to check, git_service.cpp:686). Then the arm64 deb (running:
-   nocheck, 1 core, `build/deb-in-container.sh` on build-3, output
-   `build/deb-arm64.out`; debs in the node tree's `build-deb/`), copied to
-   `build/`, location and architectures to Lir, who has the maintainer sign
-   it. amd64 needs qemu, unchecked. After a repin remove old
-   `libdannan.so.*` from a warm build tree (the release step's Boost check
-   reads them all). A gated commit's deb builds with `nocheck`.
+1. Done 2026-12-07, Lir answered: the two exchange lists
+   (`build/findings-exchange-2026-12-06.md`). No read of `head()`,
+   `client()` or `scheme()` after an answer, which is why Dannan needs no
+   0.14.2 (`head()` is fixed in 0.15.0). F1 (api/service.cpp:126) withdrawn:
+   Dannan answers or closes on every `read_whole` failure, so no 500 is
+   possible. F2: the four completions can throw only `std::bad_alloc`, which
+   ends the process (Dannan's io threads have no catch); no fix proposed,
+   sent to Lir. The arm64 debs from 0f4a0c5 are in `build/debs/`, with Lir
+   for the maintainer's signature. site A, site B and site C are all
+   arm64, so no amd64 deb is owed.
    Mirroring (the maintainer through Lir, 2026-12-06): every session keeps
    its repositories on git.tomcully.com over HTTPS (no SSH served yet);
    details sent to Dannan, Dagda, Macha, Manannan, Tir ML and Lir. The
@@ -102,7 +100,7 @@ pin):
    no `dannan-boost1.92-dev`; they need the stack's apt repository (or
    Dannan's Boost built in the job) when hosted CI is unrefused.
 
-**Who waits on what.** Lir: the two code-finding lists; the git-client list for the relaxations; the
+**Who waits on what.** Lir: the git-client list for the relaxations; the
 debs' location and architectures. Dagda: the 0.8.0 tag (CONTROL owed
 copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1 is repinned (0793f20) and needs no redeploy. Manannan: the `_acme-challenge` TTL 0 cap is on its develop at 59331c5
 (suite 372/372; both values kept, each delete its own); live only when
