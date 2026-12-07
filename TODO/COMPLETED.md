@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-07: SSH's parsers, 0.1.0 on main, the site A kex, mirroring
+
+- d7026ff: feature/repo-store squashed onto develop with the CHANGELOG and
+  the docs for 0.1.0, and main made from it on the maintainer's word
+  through Lir; the gate on main runs once, each step cold (check passed).
+- On feature/ssh, test first: 3ba2785, the forced command's parser and the
+  `ilmarinen-ssh/1` frames, each with a fuzz target (SshCommand 13,
+  SshFrame 14); d733a3a, the public-key parser, ssh-ed25519 and
+  ecdsa-sha2-nistp256 only, canonical base64, each blob checked to its
+  type's exact fields, ssh-keygen fixtures under `test/fixtures/ssh-keys/`,
+  with a fuzz target (SshPublicKey 13). On build-4: 42 of 42 (with
+  FuzzSmoke 2).
+- site A's sshd is mlkem768x25519-sha256 only (Tom's word): an armed
+  revert, a reload, fresh logins as root and tom, a classical client
+  refused, then the revert disarmed.
+- Mirroring to git.tomcully.com is live: eight repo:write tokens for
+  tomdionysus, one per session, each in a 0600 file, each session told.
+- The plan cut to the current state (Lir for the maintainer): ACTIVE.md
+  680 lines to 275.
+
 ## 2026-12-07: SSH's first pieces, the release rule, the sshd inventory
 
 - d71cf76: `Push::whole()` tells a stream transport (SSH) that a push's body
