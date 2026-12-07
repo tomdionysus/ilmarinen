@@ -1,7 +1,7 @@
 # Installing a cluster
 
 An Ilmarinen cluster is one or more nodes, every one the same, each running
-`ilmarinend` from the `ilmarinen` Debian package (Debian trixie, x86-64 or
+`ilmarinend` from the `ilmarinen` Debian package (Debian trixie,
 arm64), with a TCP load balancer in front. No node is special: every node
 accepts every push and serves every fetch, even when it is the only one
 working. A push is acknowledged once the node that took it has stored it,

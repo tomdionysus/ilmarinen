@@ -11,10 +11,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**Resumed** (Tom via Lir, 2026-12-07: "Everyone may continue. TirML keeps 2
-cores per node, everyone else deals"): every step runs with -j 2, or waits
-in the queue. The asan step, stopped at the pause with no result, runs
-again cold. feature/ssh is clean and pushed at 45ee637.
+**Cluster** (Tom via Lir, 2026-12-07): priority Dannan, Ilmarinen, Dagda,
+Manannan; Tir ML keeps 1 core a node; every step runs with -j 2, or waits
+in the queue. feature/ssh has develop merged in (d333f67).
 
 **In progress.**
 1. The 0.1.0 gate, once, on main (d7026ff, then 428fb60), one step at a time from an
@@ -199,6 +198,19 @@ Each with its owner and what it waits on.
 
 ## Decisions
 
+- Releases are arm64 only, with no hosted CI; amd64 is dropped from the
+  release steps (Tom via Lir, 2026-12-07).
+- After 0.1.0, normal builds `find_package` libdannan-dev 0.14.1 and
+  libdagda-dev 0.8.0 from tomcully-apt (published, Lir, 2026-12-07)
+  instead of FetchContent or a prefix.
+- Dannan 0.15.0 removes `contract::steady_time_source()`: the root's
+  listener and server (`tools/ilmarinend.cpp:220-230`) take main's
+  SteadyTimeSource then (IoC item 7, done with the adoption).
+- Relayed, not yet acted on: "a minor or patch release is tagged as soon
+  as its full gate passes, with no word from the maintainer" (Tom via
+  Lir, 2026-12-07). `CLAUDE.md` says tags wait for Tom's word, and only
+  Tom amends it; the first tag this session would cut (0.2.0) is put to
+  him by AskUserQuestion first. 0.1.0 is Lir's to tag.
 - The asan finding's fix (test fixtures borrow the base fixture's sim time)
   merges from develop to main once its asan check passes, and asan runs
   cold again on the new main before the gate goes on (Tom, 2026-12-07).
