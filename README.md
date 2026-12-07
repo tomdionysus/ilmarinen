@@ -21,19 +21,17 @@ It has two components:
 
 ## Status
 
-**Ilmarinen does not serve git yet.** `ilmarinend` starts as a node of a
-Dannan cluster and serves nothing, and the admin frontend is an empty app.
-What exists is the git object model and the wire protocol's parsers and
-encoders, tested and fuzzed, with nothing yet joining them to storage or a
-listener. Progress is tracked in [`TODO/ACTIVE.md`](TODO/ACTIVE.md).
+Version 0.1.0 serves git over smart HTTP (HTTPS) from every node of a
+cluster: clone, fetch and push with the standard git client, over protocol
+v2 and v0, with Git LFS. Users, personal access tokens and public and private
+repositories are made through the REST API (`docs/api.md`), and the cluster
+is installed from the Debian package behind HAProxy (`docs/install.md`). What
+each release brings is in [`CHANGELOG.md`](CHANGELOG.md).
 
-What it is being built to do:
-
-- users and repositories as GitHub and GitLab have them;
-- users identified by their SSH keys;
-- private and public repositories;
-- a web administration interface, every function of which is also a RESTful
-  API.
+Not yet: SSH (users identified by their SSH keys), which comes in 0.2.0, and
+the administration interface, which is a placeholder; then the forge's pull
+requests and issues. Progress is tracked in
+[`TODO/ACTIVE.md`](TODO/ACTIVE.md).
 
 ## Building from source
 
