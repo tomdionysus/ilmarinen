@@ -504,6 +504,8 @@ bool Push::whole() const {
   return s.request->commands.empty() || !s.request->expects_pack() || s.received.checksummed();
 }
 
+std::shared_ptr<const Snapshot> Push::snapshot() const { return _state->snapshot; }
+
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
   _state->executor = std::move(executor);

@@ -110,6 +110,9 @@ class Push {
   // (SSH) calls finish() then, since git's send-pack may keep its side open
   // while it waits for the report. Between calls only.
   bool whole() const;
+  // The repository as the push loaded it, which its commands are checked
+  // against: what a stream transport advertises before the body.
+  std::shared_ptr<const Snapshot> snapshot() const;
   // The body has ended: the push is checked, stored, committed and reported.
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
