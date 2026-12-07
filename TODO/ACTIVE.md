@@ -70,7 +70,7 @@ answered by the host CA (Decisions).
 |---|---|
 | Lir | the 0.1.0 gate's counts; the git-client list for the relaxations; the debs' location |
 | Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda 0.8.0 (check 7) and v20 |
-| Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the stray `HEAD` branch on the forge; the items below |
+| Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the items below |
 | Manannan | the `_acme-challenge` TTL cap live on site A, on Tom's go |
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
@@ -162,10 +162,6 @@ Each with its owner and what it waits on.
   paths under `/api/v1/...`; they do not collide today. Recommendation:
   reserve `api` and the frontend's paths.
 - Release packages: where they are published (Lir asks).
-- The stray `HEAD` branch each session's first mirror push left on the
-  forge (Lugh's too, 2026-12-07, despite the negative refspec
-  `^refs/remotes/origin/HEAD`); deleting it is the maintainer's
-  (`git push forge :refs/heads/HEAD` per repository).
 
 ## Decisions
 
