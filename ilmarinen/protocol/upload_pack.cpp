@@ -28,6 +28,7 @@ std::optional<UploadRequest> UploadRequestReader::add(const Packet& packet) {
   switch (packet.kind) {
     case PacketKind::flush:
       if (_stage == Stage::done) return std::nullopt;
+      if (_stage == Stage::needs && _wants > 0 && !_advertised.stateless) return finish();
       if (_stage == Stage::needs && _wants > 0) {
         // The needs refused at once as a whole, as receive_needs refuses them.
         parse_fetch(_advertised.format, _arguments, _limits);
@@ -120,9 +121,43 @@ void UploadRequestReader::line(std::string_view argument) {
 
 UploadRequest UploadRequestReader::finish() {
   _stage = Stage::done;
+  _request.stateful = !_advertised.stateless;
   _request.arguments = parse_fetch(_advertised.format, _arguments, _limits);
   _arguments.clear();
   return std::move(_request);
+}
+
+std::optional<HavesRound> HavesReader::add(const Packet& packet) {
+  if (_spent) throw ProtocolError("upload-pack: a packet after the haves were refused");
+  if (_ended) refuse("upload-pack: a packet after done");
+  switch (packet.kind) {
+    case PacketKind::flush:
+      return std::exchange(_round, {});
+    case PacketKind::delim:
+      refuse("upload-pack: a delimiter among the haves");
+    case PacketKind::response_end:
+      refuse("upload-pack: a response-end packet from the client");
+    case PacketKind::data:
+      break;
+  }
+  const std::string_view text = packet.text();
+  if (text == "done") {
+    _ended = true;
+    auto out = std::exchange(_round, {});
+    out.done = true;
+    return out;
+  }
+  if (!text.starts_with("have ")) refuse("upload-pack: expected a have or done");
+  const auto id = git::ObjectId::from_hex(_format, text.substr(5));
+  if (!id) refuse("upload-pack: a have is not an object id of " + std::string(git::format_name(_format)));
+  if (++_haves > _limits.max_haves) refuse("upload-pack: too many haves");
+  _round.haves.push_back(*id);
+  return std::nullopt;
+}
+
+void HavesReader::refuse(const std::string& why) {
+  _spent = true;
+  throw ProtocolError(why);
 }
 
 }  // namespace ilmarinen::protocol

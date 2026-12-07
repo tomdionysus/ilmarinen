@@ -24,6 +24,15 @@
 // advertise (encode_v0_advertisement; response.h), an object format other
 // than the repository's, and capabilities after any want but the first. The
 // flush a stateless client sends after its request is passed over.
+//
+// Over a stateful connection (SSH, or git:// were it served) upload-pack
+// answers the needs, the shallow lines first, before it reads a have, and the
+// haves then come in rounds, each answered before the next is read. There the
+// request is whole at the needs' flush, marked `stateful`, with no haves, and
+// HavesReader reads the rounds: haves ended by a flush, the client still
+// negotiating, or by "done", the last. Anything else in a round is refused, as
+// get_common_commits refuses it, and the haves are bounded over every round.
+// no-done, which only a stateless exchange advertises, is refused there.
 
 #include <cstddef>
 #include <cstdint>
@@ -48,6 +57,8 @@ struct UploadRequest {
   bool multi_ack_detailed = false;
   bool no_done = false;
   bool side_band_64k = false;
+  // Read over a stateful connection: the haves are HavesReader's.
+  bool stateful = false;
 
   bool deepens() const noexcept { return arguments.deepen || arguments.deepen_since || !arguments.deepen_not.empty(); }
 };
@@ -78,6 +89,34 @@ class UploadRequestReader {
   size_t _haves = 0;
   size_t _others = 0;
   Stage _stage = Stage::needs;
+};
+
+// One round of haves over a stateful connection, in the order sent.
+struct HavesRound {
+  std::vector<git::ObjectId> haves;
+  bool done = false;  // ended by "done": the last round
+};
+
+class HavesReader {
+ public:
+  explicit HavesReader(git::ObjectFormat format, FetchLimits limits = {}) : _format(format), _limits(limits) {}
+
+  // The round once its flush or "done" comes. Throws ProtocolError for
+  // anything but a have, a flush or "done", for haves past the limit over
+  // every round, and for any packet after "done" or after a refusal.
+  std::optional<HavesRound> add(const Packet& packet);
+  // Whether "done" has ended the rounds.
+  bool ended() const noexcept { return _ended; }
+
+ private:
+  [[noreturn]] void refuse(const std::string& why);
+
+  git::ObjectFormat _format;
+  FetchLimits _limits;
+  HavesRound _round;
+  size_t _haves = 0;
+  bool _ended = false;
+  bool _spent = false;
 };
 
 }  // namespace ilmarinen::protocol

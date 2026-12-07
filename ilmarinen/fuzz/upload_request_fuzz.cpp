@@ -9,7 +9,10 @@
 // first with its capabilities), shallow, deepen and filter lines, a flush,
 // then haves ended by a flush or "done". Only MalformedPacket and
 // ProtocolError may escape, and a request that is read is within its limits,
-// with no deepen of 0 and no deepen beside deepen-since or deepen-not.
+// with no deepen of 0 and no deepen beside deepen-since or deepen-not. The
+// same bytes are read over a stateful connection too: the needs as the
+// request, then rounds of haves (HavesReader), bounded over every round, none
+// after "done".
 
 #include <span>
 #include <stdexcept>
@@ -26,17 +29,32 @@ using namespace ilmarinen::protocol;
 
 void fail(const char* what) { throw std::logic_error(std::string("upload request: ") + what); }
 
-void check(std::span<const uint8_t> data) {
+void read(std::span<const uint8_t> data, bool stateless) {
+  const FetchLimits limits{.max_wants = 8, .max_haves = 8, .max_shallows = 8, .max_deepen_not = 4, .max_deepen = infinite_depth};
   PktLineReader packets;
   V0Capabilities advertised;
   advertised.agent = "ilmarinen";
-  advertised.stateless = true;
-  UploadRequestReader reader(advertised, {.max_wants = 8, .max_haves = 8, .max_shallows = 8, .max_deepen_not = 4, .max_deepen = infinite_depth});
+  advertised.stateless = stateless;
+  UploadRequestReader reader(advertised, limits);
+  HavesReader rounds(advertised.format, limits);
+  bool needs_read = false;
+  size_t haves = 0;
   try {
     packets.feed(data);
     while (auto packet = packets.next()) {
+      if (needs_read) {
+        const bool ended = rounds.ended();
+        const auto round = rounds.add(*packet);
+        if (ended) fail("a round after done");
+        if (round) haves += round->haves.size();
+        if (haves > 8) fail("haves past their limit over the rounds");
+        continue;
+      }
       const auto request = reader.add(*packet);
       if (!request) continue;
+      if (request->stateful == stateless) fail("a request marked for the other kind of connection");
+      if (request->stateful && (!request->arguments.haves.empty() || request->arguments.done || request->no_done)) fail("a stateful request with haves");
+      needs_read = request->stateful;
       const auto& a = request->arguments;
       if (a.wants.size() > 8 || a.haves.size() > 8 || a.shallows.size() > 8 || a.deepen_not.size() > 4) fail("a request past its limits");
       if (a.deepen && (*a.deepen == 0 || a.deepen_since || !a.deepen_not.empty())) fail("a deepen it should have refused");
@@ -44,6 +62,11 @@ void check(std::span<const uint8_t> data) {
   } catch (const MalformedPacket&) {
   } catch (const ProtocolError&) {
   }
+}
+
+void check(std::span<const uint8_t> data) {
+  read(data, true);
+  read(data, false);
 }
 
 const dannan::fuzz::Registration registration("upload_request", check, [] {

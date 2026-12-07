@@ -10,7 +10,8 @@
 // upload-pack's exchange over protocol v0 and v1 for one repository
 // (gitprotocol-pack, "Packfile Negotiation"; design, section 4.5): one
 // stateless request (smart HTTP; protocol/upload_pack.h) answered as git's
-// `upload-pack --stateless-rpc` answers it (upload-pack.c).
+// `upload-pack --stateless-rpc` answers it (upload-pack.c), or over a
+// stateful connection (SSH) the needs, then each round of haves as it comes.
 //
 // Every want must be an advertised ref's id or, since the advertisement may
 // have come from another node or an older view, reachable from one (git's
@@ -30,6 +31,13 @@
 // nothing in common; then, with no-done and a ready sent, "ACK <last>" and the
 // pack. Otherwise the response ends there, and the client sends its next
 // round. A request with no want is answered with nothing.
+//
+// Over a stateful connection the request is the needs alone (`stateful`):
+// after the shallow answer the command awaits a round (awaiting_haves()), and
+// each round given by round() is answered as above, have_obj, the last held
+// have and a ready sent kept from round to round, whether a round held a have
+// or not reset at its flush, as get_common_commits keeps them; then the next
+// round is awaited, until "done" (no-done is not taken there).
 //
 // The pack is the walk's (repo/walk.h, its haves given after its shallow
 // answer), or the reachability index's selection when it can answer
@@ -79,6 +87,13 @@ class V0FetchCommand {
   bool finished() const noexcept;
   // Whether the last acknowledgment is sent and the pack's stream begun.
   bool pack_started() const noexcept;
+
+  // Over a stateful connection: whether the command waits for the client's
+  // next round of haves, its answer to the last written.
+  bool awaiting_haves() const noexcept;
+  // The next round (protocol::HavesReader), answered as requests() and
+  // supply() go on. Throws std::logic_error unless awaiting_haves().
+  void round(protocol::HavesRound round);
 
  private:
   struct State;
