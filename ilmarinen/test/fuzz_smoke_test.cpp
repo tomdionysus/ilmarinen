@@ -28,7 +28,7 @@ TEST(FuzzSmoke, EveryTargetIsRegistered) {
   std::sort(names.begin(), names.end());
   EXPECT_EQ(names, (std::vector<std::string>{"api_body", "delta", "directory_record", "gitmodules", "lfs_batch", "object", "pack", "pack_entry", "pack_index",
                                              "pkt_line", "push_request", "reach_index", "received_pack", "repo_entry", "ssh_command", "ssh_frame",
-                                             "upload_request", "v2_request"}));
+                                             "ssh_public_key", "upload_request", "v2_request"}));
 }
 
 TEST(FuzzSmoke, EveryTargetHoldsOverItsSeedsMutationsAndNoise) {
