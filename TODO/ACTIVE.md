@@ -67,9 +67,15 @@ again cold. feature/ssh is clean and pushed at 45ee637.
    GoogleTest by `find_package`, Boost through `dannan::dannan` from the
    `dannan-boost1.92-dev` deb, the admin's npm packages from its lock file;
    no vendored directory, submodule or file lifted from another project.
-   The swap: `find_package` always, FetchContent removed, `tools/ci.sh` and
-   the build nodes on the debs. The sanitizer and fuzz steps need Dannan
-   and Dagda built with the same sanitizer, which no deb is: asked of Tom.
+   Tom's rulings (via Lir, 2026-12-07): normal builds `find_package` the
+   apt -dev debs, or a sibling's install prefix where the pin is ahead of
+   apt until its owner ships the deb; FetchContent is dropped once that
+   passes the suite. Sanitizer and fuzz steps: "Sanitized debs only", which
+   Dannan and Dagda will ship; until they are on apt those steps build the
+   siblings from source as now, and switch, dropping that route, when they
+   land. SHA-1DC becomes Dannan's own deb (libsha1dc-dev) after the
+   mission. Installing stack debs on a build node: 1 core claimed, a board
+   note, apt-get update before reading versions.
 6. Dagda runs the only collector (Tom, 2026-12-07: "No client of Dagda
    should EVER run their own collector"); Ilmarinen runs none, and holds
    what it keeps by the claims its commits make (`repo/shard.h`, AddPack to
