@@ -33,7 +33,7 @@ add_library(ilmarinen STATIC
   git/tree.cpp
   http/body.cpp
   http/git_service.cpp
-  http/outbox.cpp
+  http/exchange_writer.cpp
   lfs/batch.cpp
   node/await_shards.cpp
   node/caught_up_gate.cpp
@@ -55,6 +55,7 @@ add_library(ilmarinen STATIC
   repo/ls_refs.cpp
   repo/maintenance.cpp
   repo/object_reader.cpp
+  repo/outbox.cpp
   repo/pack_sender.cpp
   repo/pack_store.cpp
   repo/progress.cpp

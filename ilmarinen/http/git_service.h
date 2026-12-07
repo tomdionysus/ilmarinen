@@ -40,7 +40,7 @@
 //
 // Bodies stream both ways (section 6.4): a request body is read in pieces,
 // inflated when gzipped (http/body.h); a fetch's answer is written as it is
-// made, its store reads held back while the client is behind (http/outbox.h).
+// made, its store reads held back while the client is behind (repo/outbox.h).
 // A request git refuses is answered as git answers it: an ERR packet for
 // upload-pack, before its pack; an error on side-band 3 once the pack has
 // begun; a cut connection for a raw v0 pack. A push's request refused by the

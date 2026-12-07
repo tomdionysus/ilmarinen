@@ -21,7 +21,7 @@
 #include "ilmarinen/access/access.h"
 #include "ilmarinen/auth/authenticate.h"
 #include "ilmarinen/http/body.h"
-#include "ilmarinen/http/outbox.h"
+#include "ilmarinen/http/exchange_writer.h"
 #include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/receive_pack.h"
@@ -29,6 +29,7 @@
 #include "ilmarinen/repo/advertisement.h"
 #include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/repo/ls_refs.h"
+#include "ilmarinen/repo/outbox.h"
 #include "ilmarinen/repo/serve.h"
 #include "ilmarinen/repo/v0_fetch_command.h"
 
@@ -234,10 +235,15 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
         options().snapshot);
   }
 
+  // A 200 of `type`, streamed to `to` through an outbox.
+  std::shared_ptr<repo::Outbox> answer(std::shared_ptr<dannan::http::Exchange> to, const std::string& type) {
+    return std::make_shared<repo::Outbox>(std::make_shared<ExchangeWriter>(std::move(to), Status::ok, git_headers(type)), options().outbox_bytes);
+  }
+
   // Runs `command` over the snapshot's packs, its response streamed through `outbox`. `failed`
   // ends the answer when it does not finish.
-  void stream(repo::Commanded command, std::shared_ptr<Outbox> outbox, std::function<void(const std::string& why)> failed) {
-    repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), options().fetch, strand,
+  void stream(repo::Commanded command, std::shared_ptr<repo::Outbox> outbox, std::function<void(const std::string& why)> failed) {
+    repo::serve(repo::Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), options().fetch, strand,
                 [self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
                   if (served.finished) return outbox->end();
                   self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
@@ -260,7 +266,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void advertise_upload_pack_v0() {
-    auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(advertisement_type(kind)), options().outbox_bytes);
+    auto outbox = answer(exchange, advertisement_type(kind));
     outbox->append(service_header(kind));
     protocol::V0Capabilities capabilities{target.format, options().agent, true};
     std::shared_ptr<repo::LsRefsCommand> command;
@@ -342,7 +348,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void ls_refs(const protocol::LsRefsArguments& arguments) {
-    auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(result_type(kind)), options().outbox_bytes);
+    auto outbox = answer(exchange, result_type(kind));
     std::shared_ptr<repo::LsRefsCommand> command;
     try {
       command = std::make_shared<repo::LsRefsCommand>(
@@ -359,7 +365,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void fetch_v2(const protocol::FetchArguments& arguments) {
-    auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(result_type(kind)), options().outbox_bytes);
+    auto outbox = answer(exchange, result_type(kind));
     const auto held = snapshot;
     index_if_behind(*held);
     const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
@@ -397,7 +403,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void fetch_v0(const protocol::UploadRequest& request) {
-    auto outbox = std::make_shared<Outbox>(exchange, Status::ok, git_headers(result_type(kind)), options().outbox_bytes);
+    auto outbox = answer(exchange, result_type(kind));
     const auto held = snapshot;
     index_if_behind(*held);
     const repo::RefResolver resolve = [held](const std::string& name) { return held->resolve(name); };
