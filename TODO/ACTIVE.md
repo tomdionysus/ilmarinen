@@ -109,7 +109,7 @@ copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1
 (suite 372/372; both values kept, each delete its own); live only when
 manannan-dev on site A is rebuilt, on Tom's go. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
-nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Tom: confirm the SSH user `git` and one `ssh.secret` per cluster. Dannan: U1, in 0.15.0.
+nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Dannan: U1, in 0.15.0.
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
@@ -501,7 +501,10 @@ design document has the detail and the reasons.
   git session. Refused before it: a local-socket listener ("weirdo
   design"), a relay mapping SSH onto stateless HTTP requests ("a bad
   hack"), and native SSH (it would wait on Dannan 0.16.0, and on 22 would
-  move the admin sshd). Plan: `TODO/2026-12-07-ssh.md`.
+  move the admin sshd). Plan: `TODO/2026-12-07-ssh.md`. Then (Tom,
+  2026-12-07): the account is `git`, one `ssh.secret` per cluster, and
+  host identity is an Ed25519 SSH host CA kept off the nodes, signing each
+  node's existing host key for `git.tomcully.com` and its own name.
 - **Every session mirrors to git.tomcully.com** (the maintainer, through
   Lir, 2026-12-06): all repositories and branches, over HTTPS, under user
   tomdionysus; each session has its own repo:write token, separately
