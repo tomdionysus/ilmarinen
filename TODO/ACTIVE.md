@@ -49,35 +49,42 @@ Dagda 0.7.0 library), with the reverts disarmed. Stage only with
 check_openapi waits on Dannan 0.15.0, step 5 on Manannan 0.5.0, steps 6
 and 7 are done; Lir: the Boost fix before LFS, so LFS is gated on the real
 pin):
-1. The 0.1.0 gate, above. Mirroring to git.tomcully.com (every session,
-   all branches, over HTTPS) is blocked for Ilmarinen too. No token is
-   made: each session's repo:write token (a 0600 file under
-   `<token directory>/`) needs Tom's own word in this session.
-   Only Aonbharr's exists.
-2. SSH, for 0.2.0 (`TODO/2026-12-07-ssh.md`).
-   - Tom refused a local socket listener ("weirdo design, brittle and
-     needlessly complex").
-   - The design sent to Lir on 2026-12-07
-     (`build/ssh-design-2026-12-07.md`): the forced command `ilmarinen-ssh`
-     is a thin client of the node's own HTTPS listener. It authenticates
-     with an `ssh`-scoped relay token, accepted only from the node's own
-     address, plus a key-fingerprint header resolved against the daemon's
-     own key records.
-   - The one Dannan gap is G1, a streamed `http::Client` exchange.
-   - Three questions are with the maintainer: v0 upload-pack over SSH
-     refused in P0; one relay account per cluster; the user named `git`.
-     Nothing is built before the answer.
-   - Code so far: `Push::whole()` (d71cf76). `repo::AnswerWriter` and
-     `http::ExchangeWriter` are on feature/ssh at 3018cce (23 green). That
-     branch is based on a1cbf65 and needs a plain merge from develop;
-     `http/outbox.*` stays deleted there.
-   - The kex change (c), mlkem768x25519-sha256 only through
-     `/etc/ssh/sshd_config.d/00-pq-kex.conf`, is cleared by Lir (F3), but
-     the permission check refused it on a relayed word. It waits on Tom's
-     approval in this session. Order: site A first, by points a to e (an
-     armed revert, fresh logins proving mlkem, then cancel), with its
-     baseline read in `build/ssh-inventory-2026-12-07.md`; site B and
-     site C a day later.
+1. The 0.1.0 gate, above. Mirroring is live (Tom, 2026-12-07, in this
+   session): eight repo:write tokens for tomdionysus, named
+   `session-<name>` (ilmarinen, dannan, dagda, manannan, macha, tir-ml,
+   pi5-wifi-sdr, lir), each in a 0600 file under
+   `<token directory>/<name>.token`, each session told.
+   Ilmarinen pushes to the remote `forge` after each push to origin
+   (`git push forge --all` and `--tags`; never `--mirror` or force).
+2. SSH, for 0.2.0: native (the maintainer, 2026-12-07: "No, that's
+   rubbish, a bad hack. Native Ilmarinen SSH git. Figure it out."). Lir's
+   ruling on the shape:
+   - The transport (RFC 4253), publickey authentication (RFC 4252) and the
+     connection layer (RFC 4254) go in Dannan, as `dannan::ssh` beside
+     `dannan::http`.
+   - Ilmarinen hosts git on an exec channel: the same pack engine,
+     stateful, v0, v1 and v2, full duplex. Keys are checked against its
+     own records, then the same access decision is made.
+   - mlkem768x25519-sha256 only, AEAD only. The Ed25519 host key is a
+     named relaxation (WARN, with a refuse setting). Ed25519 and ECDSA
+     client keys only; no RSA.
+   - The host's sshd stays on 22. Where ilmarinend listens, and how
+     git.tomcully.com reaches it, goes to the maintainer as a proposal.
+
+   Next: the plan, with the Dannan session agreeing the boundary, and the
+   RFC sections each test comes from; to Lir before any code. Superseded:
+   the forced-command and relay designs, and `ssh::Session` over a
+   byte-stream port. Still useful: `Push::whole()` (d71cf76), and
+   `repo::AnswerWriter` and `http::ExchangeWriter` on feature/ssh at
+   3018cce (23 green). That branch needs a plain merge from develop, with
+   `http/outbox.*` kept deleted. Dannan's G1 (a streamed client) is in its
+   0.15.0, for Aonbharr, not for SSH.
+
+   Host sshd kex (c): site A is mlkem768x25519-sha256 only since
+   2026-12-07 (Tom's word in this session). Done by points a to e: armed
+   revert, reload, fresh logins as root and tom, a classical client
+   refused, then the timer stopped. Site B and site C wait at least a
+   day, each on Tom's own word here.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
@@ -112,7 +119,7 @@ copies on develop at 987035d; the matrix and the maintainer's tag remain); 0.7.1
 (suite 372/372; both values kept, each delete its own); live only when
 manannan-dev on site A is rebuilt, on Tom's go. Manannan: the zone's move
 to the 0.5.0 package and site B as dns2 wait on the maintainer and block
-nothing. Tom, in this session: the kex change on site A; the mirroring tokens ("Waiting on Tom"). The maintainer: the three SSH design questions.
+nothing. Tom, in this session: the kex change on site B and site C (not before 2026-12-08). Lir: the native SSH plan, before any code.
 
 **P0, post-quantum crypto (the maintainer through Lir, 2026-12-06;
 outranks the mission).** All cryptography behind ports, each algorithm an
@@ -496,10 +503,11 @@ design document has the detail and the reasons.
   The OpenAPI conformance test and `DirectoryTest.MembersAreListedInPages`
   are recorded as known. SSH is 0.2.0. Main was made from develop at
   d7026ff; the tag is Lir's, after one full gate on main.
-- **No local listener for SSH** (Tom, 2026-12-07): "No. That's weirdo
-  design, brittle and needlessly complex. Rethink." The forced command is
-  instead a thin client of the HTTPS listener every node already serves,
-  so there is no second acceptor and no second git path.
+- **SSH is native to ilmarinend** (the maintainer, 2026-12-07). A local
+  listener was refused ("weirdo design, brittle and needlessly complex"),
+  and so was a forced command relaying to HTTPS ("rubbish, a bad hack.
+  Native Ilmarinen SSH git."). The SSH protocol layers go in Dannan as
+  `dannan::ssh`; git over exec channels is Ilmarinen's.
 - **Every session mirrors to git.tomcully.com** (the maintainer, through
   Lir, 2026-12-06): all repositories and branches, over HTTPS, under user
   tomdionysus; each session has its own repo:write token, separately
