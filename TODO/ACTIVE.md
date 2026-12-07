@@ -28,17 +28,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    only (d733a3a), each with a fuzz target; the key REST endpoints (bb87402);
    `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port, no other
    type ever printed or asked about (5d055cf). Now: the git session over a
-   stream port, with a fake; stateful v0 negotiation.
+   stream port, with a fake; first stateful v0 negotiation (the needs as the
+   request, the haves in rounds; tests written in
+   `protocol_upload_pack_test.cpp`).
 
 **Next, in order.**
-1. Merge develop into feature/ssh (the plan's commits).
-2. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
+1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
    endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
    `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
-3. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
+2. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
    copies, contract 8's `Control::copies`): the census counts the indexes,
    test first against that signature. No workaround here.
-4. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
+3. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
    (`check_openapi`), the TLS relaxations, the v20 id rewrite. Its
    adoption (Lir, 2026-12-07): `Node(io, suite, config)` and
    `run_node_program(argc, argv, suite, spec, host)` take a Suite, built once
@@ -47,7 +48,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `dannan-custody upgrade` runs in the node upgrade at all three sites;
    `derive(label)` is HKDF-SHA384, so a key sealed under the old derivation
    is opened with `derive_local_v1(label)` and sealed again.
-5. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
+4. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
    library file it finds.
 
 **Open questions.** Whether the SSH host CA key's path may be recorded in
