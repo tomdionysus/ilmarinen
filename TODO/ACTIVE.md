@@ -127,7 +127,11 @@ Each with its owner and what it waits on.
   `repo/push.cpp` and `repo/lfs_store.*`: a files port with a fake;
   (5) `Directory`, `Repositories`, PackStore, Maintenance and AwaitShards
   reach Dagda as concrete classes: ports with a Dagda adapter and a fake;
-  (6) no IoC check test, as Lugh's `node_ioc_check_test.cpp`.
+  (6) no IoC check test, as Lugh's `node_ioc_check_test.cpp`;
+  (7) the root leaves the HTTP `Server` and the `StreamListener`
+  (`tools/ilmarinend.cpp`, the HTTPS block in `serve`) on Dannan's
+  process-lifetime `steady_time_source()` default: it hands both main's
+  `SteadyTimeSource` (Lir, 2026-12-07; Dannan told of its default).
 - **The git server and the forge separated** (Ilmarinen, after IoC, before
   the full REST API): targets `ilmarinen_git` and `ilmarinen_forge`, the
   forge linking the git side only; ports `RepositoryHost` and `Identity`;
