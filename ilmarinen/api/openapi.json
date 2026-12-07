@@ -86,6 +86,53 @@
         }
       }
     },
+    "/api/v1/users/{id}/keys": {
+      "post": {
+        "summary": "Add an SSH public key",
+        "description": "An administrator's admin token only. The key is a .pub file's line, ssh-ed25519 or ecdsa-sha2-nistp256 only; its comment is not kept. A key is held by one user at most: one already held is a conflict, whoever holds it.",
+        "operationId": "createKey",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewKey"}}}},
+        "responses": {
+          "201": {"description": "The key added", "headers": {"Location": {"$ref": "#/components/headers/Location"}},
+                  "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Key"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The key is already held", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/users/{id}/keys/{key}": {
+      "get": {
+        "summary": "An SSH public key",
+        "description": "Its user, or an administrator's admin token; anyone else is told 404.",
+        "operationId": "getKey",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}, {"$ref": "#/components/parameters/KeyId"}],
+        "responses": {
+          "200": {"description": "The key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Key"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Remove an SSH public key",
+        "description": "Its user, or an administrator's admin token; anyone else is told 404.",
+        "operationId": "deleteKey",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}, {"$ref": "#/components/parameters/KeyId"}],
+        "responses": {
+          "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/repos": {
       "post": {
         "summary": "Make a repository",
@@ -144,7 +191,8 @@
       }
     },
     "parameters": {
-      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}}
+      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}},
+      "KeyId": {"name": "key", "in": "path", "required": true, "description": "The key's SHA-256 fingerprint in lower-case hex", "schema": {"$ref": "#/components/schemas/KeyId"}}
     },
     "headers": {
       "Location": {"description": "The path of what was made", "schema": {"type": "string"}}
@@ -230,6 +278,30 @@
           {"$ref": "#/components/schemas/Token"},
           {"type": "object", "required": ["token"], "properties": {"token": {"type": "string", "pattern": "^ilm_[0-9a-f]{32}_[A-Za-z0-9_-]{43}$"}}}
         ]
+      },
+      "KeyId": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+      "KeyType": {"type": "string", "enum": ["ssh-ed25519", "ecdsa-sha2-nistp256"]},
+      "NewKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "key"],
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 255},
+          "key": {"type": "string", "maxLength": 4098, "description": "A .pub file's line, <type> <base64> [comment], with one line end allowed; no authorized_keys options, no certificates."}
+        }
+      },
+      "Key": {
+        "type": "object",
+        "required": ["id", "fingerprint", "user", "title", "type", "key", "created_at"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/KeyId"},
+          "fingerprint": {"type": "string", "pattern": "^SHA256:[A-Za-z0-9+/]{43}$", "description": "As ssh-keygen -l prints it"},
+          "user": {"$ref": "#/components/schemas/Id"},
+          "title": {"type": "string"},
+          "type": {"$ref": "#/components/schemas/KeyType"},
+          "key": {"type": "string", "description": "<type> <base64>, without a comment"},
+          "created_at": {"$ref": "#/components/schemas/Time"}
+        }
       },
       "NewRepo": {
         "type": "object",

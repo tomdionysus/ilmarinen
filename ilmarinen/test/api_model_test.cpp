@@ -10,14 +10,16 @@
 // 400 for what is not one object and 422 for a member, naming the member and never its value;
 // times are RFC 3339 in UTC to the second, one spelling; records are shown with their ids in
 // lower-case hex, a token never with its secret, a repository with its clone URL when the cluster
-// has a public URL.
+// has a public URL; an SSH key is a .pub file's line of an accepted type, shown by its fingerprint.
 
 #include <gtest/gtest.h>
 
 #include <string>
 #include <variant>
 
+#include "dannan/encoding/base.h"
 #include "ilmarinen/api/model.h"
+#include "ilmarinen/ssh/public_key.h"
 
 namespace ilmarinen::api {
 namespace {
@@ -79,6 +81,51 @@ TEST(ApiModel, ANewTokenNamesKnownScopesOnceAndMayExpire) {
   EXPECT_EQ(problem_of(read_new_token(R"({"name":"x","scopes":"repo:read"})")).code, code_invalid);
   EXPECT_EQ(problem_of(read_new_token(R"({"name":"x","scopes":["repo:read"],"expires_at":"2027-01-31"})")).code, code_invalid);
   EXPECT_EQ(problem_of(read_new_token(R"({"scopes":["repo:read"]})")).message, "name is required");
+}
+
+// A .pub file's line as pasted, its one line end taken; ssh-ed25519 and ecdsa-sha2-nistp256 only
+// (design, section 6.3), refused without the key echoed.
+TEST(ApiModel, ANewKeyIsAPubLineOfAnAcceptedType) {
+  const std::string ed25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOxSs7oCgEPFvrG5835qPgJ6m7q0Lt1ENQKnLcWYUt1f";
+  for (const std::string& line : {ed25519, ed25519 + " test@ed25519", ed25519 + " test@ed25519\n", ed25519 + "\r\n"}) {
+    const auto body = json::to_bytes(json::object{{"title", "laptop"}, {"key", line}});
+    const auto read = read_new_key(std::string_view(reinterpret_cast<const char*>(body.data()), body.size()));
+    ASSERT_TRUE(std::holds_alternative<NewKey>(read)) << line;
+    const auto& key = std::get<NewKey>(read);
+    EXPECT_EQ(key.title, "laptop");
+    EXPECT_EQ(key.key.type, ssh::KeyType::ed25519);
+    EXPECT_EQ(ssh::key_line(key.key.type, key.key.blob), ed25519);
+  }
+  EXPECT_EQ(problem_of(read_new_key(R"({"key":")" + ed25519 + R"("})")).message, "title is required");
+  EXPECT_EQ(problem_of(read_new_key(R"({"title":"t"})")).message, "key is required");
+  EXPECT_EQ(problem_of(read_new_key(R"({"title":"t","key":7})")).message, "key must be a string");
+  EXPECT_EQ(problem_of(read_new_key(R"({"title":"","key":")" + ed25519 + R"("})")).code, code_invalid);
+  for (const std::string& key : {std::string("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAAQE= x"), "restrict " + ed25519, ed25519 + "\\n\\n", std::string("x")}) {
+    const auto refused = problem_of(read_new_key(R"({"title":"t","key":")" + key + R"("})"));
+    EXPECT_EQ(refused, (Problem{"invalid", "key must be an ssh-ed25519 or ecdsa-sha2-nistp256 public key"})) << key;
+  }
+}
+
+TEST(ApiModel, AKeyIsShownByItsFingerprintAndItsLineWithoutItsComment) {
+  directory::SshKey record;
+  const std::string ed25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOxSs7oCgEPFvrG5835qPgJ6m7q0Lt1ENQKnLcWYUt1f";
+  const auto key = ssh::parse_key_line(ed25519 + " test@ed25519");
+  record.blob = key.blob;
+  record.fingerprint = ssh::fingerprint_of(key.blob);
+  record.user.bytes.fill(0xab);
+  record.title = "laptop";
+  record.algorithm = "ssh-ed25519";
+  record.created_ns = *parse_rfc3339("2027-01-15T08:00:00Z");
+  const auto shown = parsed(key_json(record));
+  EXPECT_EQ(shown.at("id").as_string(), dannan::encoding::hex(record.fingerprint));
+  EXPECT_EQ(shown.at("id").as_string().size(), 64u);
+  EXPECT_EQ(shown.at("fingerprint").as_string(), "SHA256:L1kMpxIhx/NkYuossa3vJkKussqJPvI4iZbQkYqykiE");
+  EXPECT_EQ(shown.at("user").as_string(), "abababababababababababababababab");
+  EXPECT_EQ(shown.at("title").as_string(), "laptop");
+  EXPECT_EQ(shown.at("type").as_string(), "ssh-ed25519");
+  EXPECT_EQ(shown.at("key").as_string(), ed25519);
+  EXPECT_EQ(shown.at("created_at").as_string(), "2027-01-15T08:00:00Z");
+  EXPECT_EQ(shown.as_object().size(), 7u);
 }
 
 TEST(ApiModel, ANewRepoIsReadWithItsDefaultsAndItsChoices) {

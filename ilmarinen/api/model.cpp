@@ -14,6 +14,7 @@
 #include <map>
 #include <utility>
 
+#include "dannan/encoding/base.h"
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/auth/token.h"
 
@@ -66,6 +67,24 @@ class Members {
     if (!printable(text)) return refuse(name, "free of control characters");
     out.assign(text);
   }
+
+  // A string member of at most `most` bytes, as it is: its reader checks
+  // its bytes (a key line's one line end).
+  void raw(const char* name, size_t most, bool required, std::string& out) {
+    _known.push_back(name);
+    if (_problem) return;
+    const auto* value = _object.if_contains(name);
+    if (!value) {
+      if (required) _problem = invalid(std::string(name) + " is required");
+      return;
+    }
+    if (!value->is_string()) return refuse(name, "a string");
+    const auto& held = value->as_string();
+    if (held.size() > most) return refuse(name, "at most " + std::to_string(most) + " bytes");
+    out.assign(held.data(), held.size());
+  }
+
+  bool fine() const { return !_problem; }
 
   void flag(const char* name, bool& out) {
     _known.push_back(name);
@@ -216,6 +235,28 @@ Read<NewRepo> read_new_repo(std::string_view body) {
   return out;
 }
 
+Read<NewKey> read_new_key(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  Members members(std::get<json::object>(object));
+  NewKey out;
+  std::string line;
+  members.text("title", directory::title_max, true, false, out.title);
+  // A line's limit and its CRLF.
+  members.raw("key", ssh::KeyLimits{}.max_bytes + 2, true, line);
+  if (members.fine()) {
+    try {
+      out.key = ssh::parse_key_line(line);
+      out.key.comment.clear();
+    } catch (const ssh::KeyRefused&) {
+      // Why is not said: the reason could quote the key.
+      members.check(false, "key must be an ssh-ed25519 or ecdsa-sha2-nistp256 public key");
+    }
+  }
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
 std::string rfc3339(int64_t ns) {
   using namespace std::chrono;
   const sys_seconds at{seconds(ns >= 0 ? ns / ns_per_second : -((-ns + ns_per_second - 1) / ns_per_second))};
@@ -270,6 +311,16 @@ json::value token_json(const directory::Token& token) {
                       {"scopes", std::move(scopes)},
                       {"expires_at", token.expires_ns ? json::value(rfc3339(*token.expires_ns)) : json::value(nullptr)},
                       {"created_at", rfc3339(token.created_ns)}};
+}
+
+json::value key_json(const directory::SshKey& key) {
+  return json::object{{"id", dannan::encoding::hex(key.fingerprint)},
+                      {"fingerprint", ssh::fingerprint_text(key.fingerprint)},
+                      {"user", dannan::identity::to_string(key.user)},
+                      {"title", key.title},
+                      {"type", key.algorithm},
+                      {"key", key.algorithm + " " + dannan::encoding::base64(key.blob)},
+                      {"created_at", rfc3339(key.created_ns)}};
 }
 
 json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url) {

@@ -17,6 +17,10 @@
 //   asked for a Bearer token (401), and a token that does not check is 401;
 // - `admin` is given only to an administrator; a token cannot be made already expired;
 // - a user sees itself and no one else (404); a token is revoked by its user;
+// - a user's SSH keys (/api/v1/users/{id}/keys, design section 7; plan TODO/2026-12-07-ssh.md):
+//   added by an administrator's admin token as tokens are, a .pub file's line, ssh-ed25519 or
+//   ecdsa-sha2-nistp256 only (design, section 6.3); each held by one user (409); named in its path
+//   by its SHA-256 fingerprint in lower-case hex; read and removed by its user, 404 to anyone else;
 // - a repository is made by its owner with repo:write, or by an owner of its organisation, not by
 //   a member or another user; its name is held once (409);
 // - a private repository is 404 to those who may not read it and 401 to anonymous; a public one is
@@ -32,6 +36,7 @@
 
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -39,6 +44,7 @@
 #include <string>
 #include <vector>
 
+#include "dannan/encoding/base.h"
 #include "dannan/http/server.h"
 #include "dannan/json/json.h"
 #include "dannan/listen/listener.h"
@@ -46,6 +52,7 @@
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/ssh/public_key.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -366,6 +373,94 @@ TEST_F(ApiServiceTest, AUserSeesItselfAndNoOneElseAndRevokesItsToken) {
   const auto revoked = exchange(bhttp::verb::delete_, "/api/v1/users/" + ada + "/tokens/" + token_id, ada_token);
   EXPECT_EQ(revoked.status, 204u) << revoked.body;
   EXPECT_EQ(get("/api/v1/users/" + ada, ada_token).status, 401u);
+}
+
+// A key fixture's .pub line (test/fixtures/ssh-keys, made by ssh-keygen), and a body adding it.
+std::string pub_line(const std::string& name) {
+  std::ifstream in(std::string(ILMARINEN_TEST_FIXTURES) + "/ssh-keys/" + name, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+std::string key_body(const std::string& title, const std::string& key) {
+  const auto bytes = json::to_bytes(json::object{{"title", title}, {"key", key}});
+  return std::string(bytes.begin(), bytes.end());
+}
+
+TEST_F(ApiServiceTest, AKeyIsAddedByAnAdministratorAndReadAndRemovedByItsUser) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto bob = api_user("bob");
+  const auto ada_token = api_token(ada, R"(["repo:read"])");
+  const auto bob_token = api_token(bob, R"(["repo:read"])");
+  const std::string fingerprint = "SHA256:L1kMpxIhx/NkYuossa3vJkKussqJPvI4iZbQkYqykiE";
+  const auto parsed = ssh::parse_fingerprint_text(fingerprint);
+  ASSERT_TRUE(parsed);
+  const auto hex = dannan::encoding::hex(*parsed);
+
+  // The user's own token does not add a key, as it does not make a token.
+  EXPECT_EQ(post("/api/v1/users/" + ada + "/keys", ada_token, key_body("laptop", pub_line("ed25519.pub"))).status, 403u);
+
+  const auto added = post("/api/v1/users/" + ada + "/keys", root_admin, key_body("laptop", pub_line("ed25519.pub")));
+  ASSERT_EQ(added.status, 201u) << added.body;
+  EXPECT_EQ(added.header("Location"), "/api/v1/users/" + ada + "/keys/" + hex);
+  const auto shown = added.value();
+  EXPECT_EQ(shown.at("id").as_string(), hex);
+  EXPECT_EQ(shown.at("fingerprint").as_string(), fingerprint);
+  EXPECT_EQ(shown.at("user").as_string(), ada);
+  EXPECT_EQ(shown.at("title").as_string(), "laptop");
+  EXPECT_EQ(shown.at("type").as_string(), "ssh-ed25519");
+  EXPECT_EQ(shown.at("key").as_string(), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOxSs7oCgEPFvrG5835qPgJ6m7q0Lt1ENQKnLcWYUt1f");
+  EXPECT_EQ(shown.at("created_at").as_string(), "2027-01-15T08:00:00Z");
+
+  // Held in the directory under its fingerprint, for its user.
+  const auto held = call<directory::Found<directory::SshKey>>(world, [&](auto executor, auto done) { names->key(*parsed, deadline, executor, done); });
+  ASSERT_TRUE(held && held->finished && held->value);
+  EXPECT_EQ(dannan::identity::to_string(held->value->user), ada);
+  EXPECT_EQ(held->value->algorithm, "ssh-ed25519");
+
+  // A P-256 key is taken too.
+  EXPECT_EQ(post("/api/v1/users/" + ada + "/keys", root_admin, key_body("desk", pub_line("p256.pub"))).status, 201u);
+
+  // Each key is held by one user.
+  const auto again = post("/api/v1/users/" + bob + "/keys", root_admin, key_body("stolen", pub_line("ed25519.pub")));
+  EXPECT_EQ(again.status, 409u) << again.body;
+  EXPECT_EQ(again.code(), "conflict");
+
+  const auto path = "/api/v1/users/" + ada + "/keys/" + hex;
+  EXPECT_EQ(get(path, ada_token).status, 200u);
+  EXPECT_EQ(get(path, root_admin).status, 200u);
+  EXPECT_EQ(get(path, bob_token).status, 404u);
+  EXPECT_EQ(get("/api/v1/users/" + bob + "/keys/" + hex, bob_token).status, 404u);
+  EXPECT_EQ(get(path).status, 401u);
+  EXPECT_EQ(exchange(bhttp::verb::delete_, path, bob_token).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::delete_, "/api/v1/users/" + bob + "/keys/" + hex, bob_token).status, 404u);
+  const auto removed = exchange(bhttp::verb::delete_, path, ada_token);
+  EXPECT_EQ(removed.status, 204u) << removed.body;
+  EXPECT_EQ(get(path, ada_token).status, 404u);
+  // Removed, it may be added again, to anyone.
+  EXPECT_EQ(post("/api/v1/users/" + bob + "/keys", root_admin, key_body("now bob's", pub_line("ed25519.pub"))).status, 201u);
+}
+
+TEST_F(ApiServiceTest, OnlyEd25519AndP256KeysAreTakenAndAKeyIsNeverEchoed) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto target = "/api/v1/users/" + ada + "/keys";
+  const auto rsa = pub_line("rsa.pub");
+  for (const auto& key :
+       {rsa, pub_line("p384.pub"), pub_line("p256-cert.pub"), "restrict " + pub_line("ed25519.pub"), std::string("ssh-ed25519 AAAA"), std::string()}) {
+    SCOPED_TRACE(key);
+    const auto refused = post(target, root_admin, key_body("k", key));
+    EXPECT_EQ(refused.status, 422u) << refused.body;
+    EXPECT_EQ(refused.code(), "invalid");
+    EXPECT_EQ(refused.body.find("AAAA"), std::string::npos);
+  }
+  EXPECT_EQ(post(target, root_admin, R"({"key":")" + pub_line("ed25519.pub").substr(0, 80) + R"("})").status, 422u);
+  EXPECT_EQ(post(target, root_admin, R"({"title":"k"})").status, 422u);
+  EXPECT_EQ(post(target, root_admin, R"({"title":"k","key":"x","comment":"y"})").status, 422u);
+  EXPECT_EQ(post("/api/v1/users/" + std::string(32, '0') + "/keys", root_admin, key_body("k", pub_line("ed25519.pub"))).status, 404u);
+  // A fingerprint in a path is 64 lower-case hex digits, nothing else.
+  for (const auto& name : {std::string(64, 'A'), std::string(63, 'a'), std::string("SHA256:L1kMpxIhx"), std::string(64, '0')}) {
+    EXPECT_EQ(get(target + "/" + name, root_admin).status, 404u) << name;
+  }
 }
 
 TEST_F(ApiServiceTest, ARepositoryIsMadeByItsOwnerOrAnOwnerOfItsOrganisation) {
