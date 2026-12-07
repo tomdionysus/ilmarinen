@@ -13,7 +13,8 @@
 // second push whose pack names objects only the repository holds is taken;
 // a non-fast-forward is refused with nothing committed; a pack that is not
 // one is "unpacker error" for every command; a body the protocol refuses
-// fails its feed.
+// fails its feed; and the push says when its body is whole without its end,
+// as a stream transport needs (design 6.3).
 
 #include <gtest/gtest.h>
 
@@ -191,6 +192,41 @@ TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {
   const auto finished = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); });
   ASSERT_TRUE(finished);
   EXPECT_FALSE(finished->finished);
+}
+
+// Over a stream (SSH) the body has no end of its own: git's send-pack keeps
+// its side open after a delete-only push and reads the report. The push says
+// when the body is whole, the commands' flush with no pack owed, or the
+// pack's checksum read, and not a byte before.
+TEST_F(PushTest, ThePushSaysWhenItsBodyIsWholeWithoutItsEnd) {
+  const auto whole_after = [&](std::shared_ptr<Push> pushing, std::vector<uint8_t> bytes) {
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(bytes), executor, done); });
+    EXPECT_TRUE(fed && !*fed) << (fed && *fed ? **fed : "");
+    return pushing->whole();
+  };
+
+  auto with_pack = started(0);
+  ASSERT_TRUE(with_pack);
+  EXPECT_FALSE(with_pack->whole());
+  const auto all = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  const auto commands_end = all.size() - r.pack.size();
+  EXPECT_FALSE(whole_after(with_pack, std::vector<uint8_t>(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(commands_end - 1))));
+  EXPECT_FALSE(whole_after(with_pack, std::vector<uint8_t>(all.begin() + static_cast<std::ptrdiff_t>(commands_end - 1), all.end() - 1)))
+      << "the pack's checksum is one byte short";
+  EXPECT_TRUE(whole_after(with_pack, std::vector<uint8_t>(all.end() - 1, all.end())));
+  const auto pushed = call<Pushed>(world, [&](auto executor, auto done) { with_pack->finish(deadline, executor, done); });
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+
+  auto delete_only = started(0);
+  ASSERT_TRUE(delete_only);
+  const auto deletion = body({{r.c3, null, "refs/heads/main"}}, {});
+  EXPECT_FALSE(whole_after(delete_only, std::vector<uint8_t>(deletion.begin(), deletion.end() - 1)));
+  EXPECT_TRUE(whole_after(delete_only, std::vector<uint8_t>(deletion.end() - 1, deletion.end()))) << "no pack follows a delete";
+
+  auto nothing = started(0);
+  ASSERT_TRUE(nothing);
+  EXPECT_TRUE(whole_after(nothing, bytes_of(protocol::encode_flush()))) << "a push of nothing is a flush alone";
 }
 
 }  // namespace

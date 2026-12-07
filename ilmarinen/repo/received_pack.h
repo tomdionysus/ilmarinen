@@ -84,6 +84,9 @@ class ReceivedPack {
   // 1. The pack's next bytes, then its end.
   void feed(std::span<const uint8_t> bytes);
   void finish();
+  // Whether the bytes fed so far end with the pack's checksum, so its end
+  // may be told without waiting for the stream's.
+  bool checksummed() const noexcept { return _scanner.finished(); }
 
   // 2. The ids a thin pack may need from the repository, sorted: each
   // ref-delta's base that no whole object of the pack is. Some may be deltas

@@ -498,6 +498,12 @@ void Push::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executo
   _state->take(std::move(bytes), std::move(done));
 }
 
+bool Push::whole() const {
+  const auto& s = *_state;
+  if (s.refused || s.unpack_error || !s.request) return false;  // a broken body is told by its end
+  return s.request->commands.empty() || !s.request->expects_pack() || s.received.checksummed();
+}
+
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
   _state->executor = std::move(executor);

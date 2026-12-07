@@ -23,7 +23,7 @@ frontend, webhooks and repack come after (below).
 
 ## Resume here
 
-Updated 2026-12-06. At the compaction hook, rationalise this file and carry
+Updated 2026-12-07. At the compaction hook, rationalise this file and carry
 on.
 
 **State.** Branch `feature/repo-store` at 0f4a0c5 (pushed). Deployed on
@@ -72,11 +72,17 @@ pin):
    af6cd896); Dannan, Dagda, Manannan, Macha, Tir ML, Pi5 WiFi SDR and Lir
    wait on it.
 2. In progress: SSH push (the maintainer, 2026-12-06; Decisions): to P0,
-   test first (Lir, 2026-12-07: go). Read 2026-12-07: all three nodes run
-   OpenSSH 10.0p2 with mlkem768x25519-sha256 first, Ed25519 and ECDSA host
-   keys only (drop-in 00-no-rsa.conf), no `git` user yet. Next: the key
-   helper and forced command over the local socket (design 6.3), tests
-   first, then the sshd drop-in per node with an armed revert.
+   test first (Lir, 2026-12-07: go). Plan and pieces:
+   `TODO/2026-12-07-ssh.md`. The maintainer chose (c) on 2026-12-07: the
+   hosts' own sshd on 22 offers mlkem768x25519-sha256 only, for every
+   account (Decisions). The client inventory, the nodes' sshd state and
+   points on Lir's procedure went to Lir on 2026-12-07
+   (`build/ssh-inventory-2026-12-07.md`); no sshd is touched before Lir's
+   word, one node at a time, site A first. Code: `Push::whole()` red, then
+   green; next the outbox's writer as a port (`test/repo_outbox_test.cpp`
+   written, not yet in CMake), then `ssh::Session`, the helper protocol and
+   `ilmarinen-ssh`. Dannan is asked (through Lir) for a local stream
+   listener.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
@@ -466,6 +472,13 @@ that is not.
   with repack, which needs it more.
 
 ## Decisions
+
+- 2026-12-07, the maintainer through Lir: SSH key exchange is
+  mlkem768x25519-sha256 only, set host-wide on each node's own sshd (port
+  22, every account), since sshd cannot set KexAlgorithms per user (finding
+  1 of `2026-12-07-ssh.md`). Clients that cannot do mlkem are upgraded; no
+  classical exchange is kept for them. The change goes one node at a time,
+  site A first, with an armed revert, on Lir's word.
 
 - 2026-12-06 (the maintainer through Lir): no more load runs; "brute force
   debugging is stupid". The keep-alive 500's cause is established by
