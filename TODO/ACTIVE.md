@@ -11,11 +11,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**Paused** (Tom via Lir, 2026-12-07 13:57Z: "Pause everything except tir
-ml"). Start nothing until he says resume. The asan step was stopped under
-half done (build not finished, suite not started) and holds no result; on
-resume it runs again, cold. No claims are held, no wait is queued.
-feature/ssh is clean and pushed at 45ee637.
+**Resumed** (Tom via Lir, 2026-12-07: "Everyone may continue. TirML keeps 2
+cores per node, everyone else deals"): every step runs with -j 2, or waits
+in the queue. The asan step, stopped at the pause with no result, runs
+again cold. feature/ssh is clean and pushed at 45ee637.
 
 **In progress.**
 1. The 0.1.0 gate, once, on main at d7026ff, on build-1, one step
