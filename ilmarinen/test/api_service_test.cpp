@@ -90,7 +90,7 @@ struct Answer {
 
 class ApiServiceTest : public repo::testing::SimRepositories {
  protected:
-  ApiServiceTest() : time(world) {
+  ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
       directory::Directory::open(stores.api(0), deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
@@ -229,7 +229,6 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return made.status == 201 ? "Bearer " + std::string(made.value().at("token").as_string()) : std::string();
   }
 
-  dannan::test::sim::Time time;
   FixedWall wall;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;

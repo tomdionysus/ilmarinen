@@ -11,34 +11,48 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**Resumed** (Tom via Lir, 2026-12-07: "Everyone may continue. TirML keeps 2
+cores per node, everyone else deals"): every step runs with -j 2, or waits
+in the queue. The asan step, stopped at the pause with no result, runs
+again cold. feature/ssh is clean and pushed at 45ee637.
+
 **In progress.**
-1. The 0.1.0 gate, once, on main at d7026ff (develop and main both d7026ff,
-   pushed), on build-1, one step at a time from an empty build
-   directory (`build/gate.sh`, synced from the detached worktree
-   `build/wt-main`). check passed; release passed cold (543 passed, 1
-   skipped, `MembersAreListedInPages`; counts sent to Lir); clang is
-   running; then asan, tsan, coverage, fuzz (60 s a target), and admin
-   (Node 24 at `/opt/node-24` on every node). Each step's counts go to Lir.
-   On a pass Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core) and Lir is told. On a failure: fix on develop, merge
-   to main, gate again.
+1. The 0.1.0 gate, once, on main (d7026ff, then 428fb60), one step at a time from an
+   empty build directory with -j 2 on whichever node the queue grants
+   (`build/gate.sh`, synced from the detached worktree `build/wt-main`).
+   Passed: check; release and clang cold, each 543 passed, 1 skipped
+   (`MembersAreListedInPages`). asan failed there: UBSan in a test
+   fixture's teardown, a Dannan timer firing on the fixture's own sim
+   `Time`, destroyed before the stores drained (the daemon is unaffected).
+   Fixed in 428fb60 (the fixtures borrow `SimRepositories::time`; asan
+   incremental 543 passed, 1 skipped, no reports) and main fast-forwarded
+   to it (Tom, 2026-12-07). Running: asan cold on main 428fb60, on
+   build-3. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
+   Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
+   one core) and Lir is told. On a failure: fix on develop, merge to main,
+   gate again.
 2. SSH for 0.2.0, on feature/ssh, test first (`TODO/2026-12-07-ssh.md`).
    Done: the forced command's parser and the `ilmarinen-ssh/1` frames
-   (3ba2785); the public-key parser, ssh-ed25519 and ecdsa-sha2-nistp256
-   only (d733a3a), each with a fuzz target; the key REST endpoints (bb87402);
-   `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port, no other
-   type ever printed or asked about (5d055cf). Now: the git session over a
-   stream port, with a fake; stateful v0 negotiation.
+   (3ba2785); the public-key parser (d733a3a); the key REST endpoints
+   (bb87402); `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port
+   (5d055cf); stateful v0 negotiation, the haves read in rounds (15fefdb);
+   `repo/answers`, shared by HTTP and SSH (d1ae610); `Push::snapshot()`
+   (c53ba00); `ssh::Sessions` over the `ssh::Pipe` port, v2, v0 and v1
+   stateful, receive-pack reported at `Push::whole()` (45ee637; release
+   617 passed, the ten session tests watched failing first). What remains
+   waits on U1 (Next, 1).
 
 **Next, in order.**
-1. Merge develop into feature/ssh (the plan's commits).
-2. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
+1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
    endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
    `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
-3. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
+2. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (released
+   2026-12-07, tag e79e4b5, on Dannan 0.14.x; its CHANGELOG says what it
+   adds; the pin moves after 0.1.0 is tagged) (CONTROL owed
    copies, contract 8's `Control::copies`): the census counts the indexes,
    test first against that signature. No workaround here.
-4. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
+3. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
    (`check_openapi`), the TLS relaxations, the v20 id rewrite. Its
    adoption (Lir, 2026-12-07): `Node(io, suite, config)` and
    `run_node_program(argc, argv, suite, spec, host)` take a Suite, built once
@@ -47,20 +61,46 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `dannan-custody upgrade` runs in the node upgrade at all three sites;
    `derive(label)` is HKDF-SHA384, so a key sealed under the old derivation
    is opened with `derive_local_v1(label)` and sealed again.
-5. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
+4. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
    library file it finds.
+5. After 0.1.0, link dependencies, never copy them (Tom, 2026-12-07: "You
+   should be linking dependecies, NOT copying in their sources"). Audited
+   2026-12-07: Dannan and Dagda are fetched as sources by FetchContent at
+   their tags unless `ILMARINEN_SYSTEM_DEPENDENCIES=ON` (`CMakeLists.txt`,
+   the FetchContent block); their -dev debs exist and ship the test
+   fixtures the suite uses. Everything else is linked already: OpenSSL and
+   GoogleTest by `find_package`, Boost through `dannan::dannan` from the
+   `dannan-boost1.92-dev` deb, the admin's npm packages from its lock file;
+   no vendored directory, submodule or file lifted from another project.
+   Tom's rulings (via Lir, 2026-12-07): normal builds `find_package` the
+   apt -dev debs, or a sibling's install prefix where the pin is ahead of
+   apt until its owner ships the deb; FetchContent is dropped once that
+   passes the suite. Sanitizer and fuzz steps: "Sanitized debs only", which
+   Dannan and Dagda will ship; until they are on apt those steps build the
+   siblings from source as now, and switch, dropping that route, when they
+   land. SHA-1DC becomes Dannan's own deb (libsha1dc-dev) after the
+   mission. Installing stack debs on a build node: 1 core claimed, a board
+   note, apt-get update before reading versions.
+6. Dagda runs the only collector (Tom, 2026-12-07: "No client of Dagda
+   should EVER run their own collector"); Ilmarinen runs none, and holds
+   what it keeps by the claims its commits make (`repo/shard.h`, AddPack to
+   AddLfsObject). A push's pieces and index are unclaimed from their write
+   to the AddPack commit, safe inside Dagda's `garbage_grace` (30 days by
+   default, counted from the write; Ilmarinen never sets it). At the Dagda
+   patch that fixes the register-space provider (after its wrap2 gate, with
+   a test that an in-flight claim survives a pass): claim the pieces and the
+   index at write time, test first, as Aonbharr does.
 
-**Open questions.** Whether the SSH host CA key's path may be recorded in
-`CLAUDE.local.md` (asked of Tom). One name meeting three host keys is
-answered by the host CA (Decisions).
+**Open questions.** None open with Tom today; the site B kex question
+is asked (AskUserQuestion, never in prose) not before 2026-12-08.
 
 **Who waits on what.**
 
 | Who | Waits on |
 |---|---|
 | Lir | the 0.1.0 gate's counts; the git-client list for the relaxations; the debs' location |
-| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda 0.8.0 (check 7) and v20 |
-| Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the stray `HEAD` branch on the forge; the items below |
+| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda v20 |
+| Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the items below |
 | Manannan | the `_acme-challenge` TTL cap live on site A, on Tom's go |
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
@@ -118,7 +158,11 @@ Each with its owner and what it waits on.
   `repo/push.cpp` and `repo/lfs_store.*`: a files port with a fake;
   (5) `Directory`, `Repositories`, PackStore, Maintenance and AwaitShards
   reach Dagda as concrete classes: ports with a Dagda adapter and a fake;
-  (6) no IoC check test, as Lugh's `node_ioc_check_test.cpp`.
+  (6) no IoC check test, as Lugh's `node_ioc_check_test.cpp`;
+  (7) the root leaves the HTTP `Server` and the `StreamListener`
+  (`tools/ilmarinend.cpp`, the HTTPS block in `serve`) on Dannan's
+  process-lifetime `steady_time_source()` default: it hands both main's
+  `SteadyTimeSource` (Lir, 2026-12-07; Dannan told of its default).
 - **The git server and the forge separated** (Ilmarinen, after IoC, before
   the full REST API): targets `ilmarinen_git` and `ilmarinen_forge`, the
   forge linking the git side only; ports `RepositoryHost` and `Identity`;
@@ -152,10 +196,23 @@ Each with its owner and what it waits on.
   paths under `/api/v1/...`; they do not collide today. Recommendation:
   reserve `api` and the frontend's paths.
 - Release packages: where they are published (Lir asks).
-- The stray `HEAD` branch each session's first mirror push left on the
-  forge; deleting it is the maintainer's.
 
 ## Decisions
+
+- The asan finding's fix (test fixtures borrow the base fixture's sim time)
+  merges from develop to main once its asan check passes, and asan runs
+  cold again on the new main before the gate goes on (Tom, 2026-12-07).
+  Reason: the gate is run on what is tagged.
+- The SSH host CA key's path, the path only, is recorded in
+  `CLAUDE.local.md`, never committed (Tom, 2026-12-07), so later sessions
+  find it at gate 8.
+- Questions to Tom go by AskUserQuestion only, with options and the
+  recommendation first; a prose question is not read (Tom via Lir,
+  2026-12-07).
+- site B joins the cluster by connecting out and takes no inbound connection, so
+  no site's HAProxy uses it as a git backup; site A and site C back each other
+  (Tom, 2026-12-07). The backup line that had been DOWN since it was added was
+  removed at site A and site C, each with an armed revert.
 
 Not reopened without asking Tom. Tom's, 2026-11-29, unless said; the design
 has the detail.
