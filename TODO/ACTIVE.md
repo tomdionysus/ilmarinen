@@ -31,10 +31,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    decision and serving as smart HTTP. `repo/answers.h` (the command
    builders, `error_packet`, the receive-pack advertisement and
    `unfinished()`) is written and `GitService::Call` moved onto it,
-   uncommitted until the release suite proves no regression. The
-   `ssh::Pipe` port (`ssh/pipe.h`) is written; next its fake, the session's
-   tests watched failing, then `ssh::Sessions` (with `Push::snapshot()`
-   for the receive-pack advertisement).
+   uncommitted until the release suite (running on build-3) proves
+   no regression. Written, uncommitted: `Push::snapshot()` with its test;
+   the `ssh::Pipe` port (`ssh/pipe.h`; exit() only once no write is under
+   way); `ssh/session.h` (`Sessions`, `SessionOptions`, `Admitted`,
+   `Ended`) with a stub that ends every session 128; the fake pipe and ten
+   cases in `test/ssh_session_test.cpp`. Next: watch them fail on a claimed
+   node, then put in the implementation drafted at `build/session.cpp.next`.
 
 **Next, in order.**
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
