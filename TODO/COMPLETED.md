@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-07: SSH's first pieces, the release rule, the sshd inventory
+
+- d71cf76: `Push::whole()` tells a stream transport (SSH) that a push's body
+  is complete without its end of stream: no commands, no pack expected, or
+  the pack's checksum read (`ReceivedPack::checksummed()`). Watched red, then
+  19 green (PushTest, ReceivedPack*) on build-4.
+- 2f0e781: `tools/build-deb.sh` calls a deb a release, and `--stage` copies
+  it, only at an exact x.y.z tag on main with a clean tree; anything else is
+  a snapshot, said so in its changelog line (Lir, 2026-12-07: deb signing
+  withdrawn, snapshots go to the nodes directly). Syntax-checked; not yet run.
+- The sshd inventory for the maintainer's choice (c), mlkem768x25519-sha256
+  only on port 22, sent to Lir (`build/ssh-inventory-2026-12-07.md`) and
+  accepted with points a to e; held on F3 (an unknown address and logins).
+- Lir told what 0.1.0 owes: the maintainer's word on merging and main, the
+  scope, CHANGELOG.md, the docs against the code, the full matrix once.
+
 ## 2026-12-06: Dannan 0.14.1 and Dagda 0.7.1 repinned, opt-new12 deployed
 
 - 62e8e03: Dannan 0.14.1 (a stale exchange's late respond, write, end or
