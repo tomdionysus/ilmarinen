@@ -26,7 +26,7 @@ frontend, webhooks and repack come after (below).
 Updated 2026-12-07. At the compaction hook, rationalise this file and carry
 on.
 
-**State.** Branch `feature/repo-store` at 0f4a0c5 (pushed). Deployed on
+**State.** Branch `feature/repo-store` at 2f0e781 (pushed). Deployed on
 all three nodes: opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. The keep-alive 500 on 0.14.0 was Dannan's:
 `~Exchange` posted `connection->unanswered()` against the connection's
@@ -78,11 +78,22 @@ pin):
    account (Decisions). The client inventory, the nodes' sshd state and
    points on Lir's procedure went to Lir on 2026-12-07
    (`build/ssh-inventory-2026-12-07.md`); no sshd is touched before Lir's
-   word, one node at a time, site A first. Code: `Push::whole()` red, then
-   green; next the outbox's writer as a port (`test/repo_outbox_test.cpp`
-   written, not yet in CMake), then `ssh::Session`, the helper protocol and
-   `ilmarinen-ssh`. Dannan is asked (through Lir) for a local stream
-   listener.
+   word; Lir accepted the inventory and points a to e, and holds every sshd
+   change until the maintainer identifies <an outside address> and the Nov 24
+   logins from site C's site (F3). Then site A first; site B and
+   site C a day after. Code: `Push::whole()` done (d71cf76, 19 green).
+   In progress: the outbox's writer as a port, `repo::AnswerWriter` in
+   `repo/outbox.h`, with `http/exchange_writer.h` its HTTP adapter and
+   `http/outbox.*` removed; OutboxTest (6) watched red on a stub, the green
+   run with the HTTP tests under way on build-4. Next `ssh::Session` over a
+   byte-stream port, the helper protocol and `ilmarinen-ssh`, tests first.
+   Dannan is asked (through Lir) for a local stream listener.
+   Release rule (Lir, 2026-12-07, 2f0e781): `tools/build-deb.sh` calls a deb
+   a release and stages it only at an exact x.y.z tag on main with a clean
+   tree; snapshot debs go to the nodes directly, never to tomcully-apt.
+   0.1.0 waits on the maintainer (through Lir): merging to develop, making
+   main, the scope (recommended: what is deployed; SSH in 0.2.0), then
+   CHANGELOG.md, the docs checked against the code, and the full matrix once.
 3. Check 7 of `2026-12-03-operational.md`, once Dagda's CONTROL owed copies
    land: Dagda 0.8.0, contract 8, on Dannan 0.14.0, with the read-lease fix
    and a CONTROL copy count beside `Objects::copies` (Dagda, 2026-12-06;
