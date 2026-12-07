@@ -18,7 +18,9 @@
 // unless no-progress. With the reachability index (design, section 4.5),
 // the pack is what the wants reach less what the haves reach, a bitmapped
 // have's trees and blobs unread; without it, the walk's pack, which may
-// hold more of what the client has.
+// hold more of what the client has. Over a stateful connection (SSH), git's
+// get_common_commits without --stateless-rpc: the needs answered first, then
+// each round of haves at its flush, its state kept from round to round.
 
 #include <gtest/gtest.h>
 
@@ -305,6 +307,118 @@ TEST(V0FetchCommandTest, WithTheIndexThePackIsWhatTheClientLacksAndABitmappedHav
     EXPECT_EQ(with.lines, without.lines);
     EXPECT_EQ(ids_in(with.pack), ids_in(without.pack));
   }
+}
+
+// Over a stateful connection (SSH): the needs are answered, the shallow lines
+// first, before any have is read; then each round of haves is answered before
+// the next is read, as get_common_commits answers it: have_obj, the last
+// common have and a ready sent kept from round to round, whether a round held
+// a have or not reset at its flush.
+struct Stateful {
+  explicit Stateful(Repository& with, const std::vector<std::string>& needs) : r(with), locator(with.locator()) {
+    protocol::V0Capabilities advertised;
+    advertised.agent = "ilmarinen/test";
+    protocol::UploadRequestReader reader(advertised);
+    std::optional<protocol::UploadRequest> request;
+    for (const auto& line : needs) EXPECT_FALSE(reader.add(packet(line)));
+    request = reader.add(protocol::Packet{protocol::PacketKind::flush, {}});
+    EXPECT_TRUE(request && request->stateful);
+    const std::vector<ObjectId> refs = {r.c3, r.orphan, r.tag, r.tag2};
+    command = std::make_unique<V0FetchCommand>(
+        sha1, *request, [](const std::string&) { return std::optional<ObjectId>{}; }, refs, std::vector<ObjectId>{}, locator, r.packs(),
+        [this](std::string_view b) { bytes.append(b); });
+    r.run(*command);
+  }
+
+  static protocol::Packet packet(const std::string& line) {
+    const std::string text = line + "\n";
+    return protocol::Packet{protocol::PacketKind::data, std::vector<uint8_t>(text.begin(), text.end())};
+  }
+
+  // What the command wrote since the last call.
+  Response taken() { return parse(std::exchange(bytes, {})); }
+
+  // One round answered: its haves, then a flush, or "done" for the last.
+  Response round(const std::vector<ObjectId>& haves, bool done) {
+    EXPECT_TRUE(command->awaiting_haves());
+    protocol::HavesRound each{haves, done};
+    command->round(std::move(each));
+    r.run(*command);
+    return taken();
+  }
+
+  Repository& r;
+  decltype(std::declval<Repository&>().locator()) locator;
+  std::string bytes;
+  std::unique_ptr<V0FetchCommand> command;
+};
+
+const std::string stateful_detailed = "multi_ack_detailed side-band-64k thin-pack ofs-delta agent=git/2.56.1";
+
+TEST(V0FetchCommandStatefulTest, ACloneWaitsForItsDoneThenIsANakAndThePack) {
+  Repository r;
+  Stateful session(r, {want(r.c3, stateful_detailed)});
+  EXPECT_TRUE(session.taken().lines.empty());
+  EXPECT_TRUE(session.command->awaiting_haves());
+  EXPECT_FALSE(session.command->finished());
+  const auto response = session.round({}, true);
+  EXPECT_EQ(response.lines, (std::vector<std::string>{"NAK\n", "<flush>"}));
+  EXPECT_EQ(ids_in(response.pack).size(), 9u);
+  EXPECT_TRUE(session.command->finished());
+  EXPECT_FALSE(session.command->awaiting_haves());
+}
+
+TEST(V0FetchCommandStatefulTest, EachRoundIsAnsweredAtItsFlushAndTheNextIsReadAfter) {
+  Repository r;
+  Stateful session(r, {want(r.c3, stateful_detailed)});
+  // A have not held, alone: nothing in common, not ready.
+  EXPECT_EQ(session.round({stranger}, false).lines, (std::vector<std::string>{"NAK\n"}));
+  EXPECT_FALSE(session.command->finished());
+  // got_other was reset at the flush: a round of held haves alone is ready.
+  EXPECT_EQ(session.round({r.c2}, false).lines, (std::vector<std::string>{ack(r.c2, "common"), ack(r.c2, "ready"), "NAK\n"}));
+  // An empty round: nothing held in it, so no ready; NAK as multi_ack_detailed sends it.
+  EXPECT_EQ(session.round({}, false).lines, (std::vector<std::string>{"NAK\n"}));
+  // done: the last common have, from two rounds back, then the pack.
+  const auto response = session.round({}, true);
+  EXPECT_EQ(response.lines, (std::vector<std::string>{ack(r.c2), "<flush>"}));
+  EXPECT_EQ(ids_in(response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+  EXPECT_TRUE(session.command->finished());
+}
+
+TEST(V0FetchCommandStatefulTest, HaveObjIsKeptAcrossRoundsWithoutMultiAck) {
+  Repository r;
+  Stateful session(r, {want(r.c3, "side-band-64k")});
+  EXPECT_EQ(session.round({r.c2}, false).lines, (std::vector<std::string>{ack(r.c2)}));
+  // c1 is c2's parent: have_obj still holds one object, so it is acknowledged, and no NAK.
+  EXPECT_EQ(session.round({r.c1}, false).lines, (std::vector<std::string>{ack(r.c1)}));
+  const auto response = session.round({}, true);
+  EXPECT_EQ(response.lines, (std::vector<std::string>{"<flush>"}));
+  EXPECT_EQ(ids_in(response.pack), (std::set<ObjectId>{r.c3, r.t3, r.blob3}));
+}
+
+TEST(V0FetchCommandStatefulTest, TheShallowAnswerComesBeforeAnyHaveIsRead) {
+  Repository r;
+  Stateful session(r, {want(r.c3, stateful_detailed), "deepen 1"});
+  EXPECT_EQ(session.taken().lines, (std::vector<std::string>{"shallow " + r.c3.hex(), "<flush>"}));
+  EXPECT_TRUE(session.command->awaiting_haves());
+  const auto response = session.round({}, true);
+  EXPECT_EQ(response.lines, (std::vector<std::string>{"NAK\n", "<flush>"}));
+  const auto ids = ids_in(response.pack);
+  EXPECT_EQ(ids.count(r.c3), 1u);
+  EXPECT_EQ(ids.count(r.c2), 0u);
+}
+
+TEST(V0FetchCommandStatefulTest, ARoundIsTakenOnlyWhileTheCommandAwaitsOne) {
+  Repository r;
+  Stateful session(r, {want(r.c3, stateful_detailed)});
+  session.round({}, true);
+  EXPECT_THROW(session.command->round(protocol::HavesRound{}), std::logic_error);
+  // No want: nothing to answer and no round awaited.
+  Stateful nothing(r, {});
+  EXPECT_TRUE(nothing.taken().lines.empty());
+  EXPECT_TRUE(nothing.command->finished());
+  EXPECT_FALSE(nothing.command->awaiting_haves());
+  EXPECT_THROW(nothing.command->round(protocol::HavesRound{}), std::logic_error);
 }
 
 }  // namespace

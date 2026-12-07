@@ -24,8 +24,9 @@ namespace ilmarinen::repo {
 
 struct V0FetchCommand::State {
   // In order: wants not advertised checked; the shallow answer; the haves
-  // answered; the walk; the pack.
-  enum class Phase : uint8_t { reach, shallow, negotiate, select, walk, pack, done };
+  // answered, and over a stateful connection the next round awaited between
+  // rounds; the walk; the pack.
+  enum class Phase : uint8_t { reach, shallow, haves, negotiate, select, walk, pack, done };
 
   State(git::ObjectFormat with_format, const Locator& with_locator, std::vector<git::IndexedPack> with_packs, FetchCommandLimits with_limits)
       : format(with_format),
@@ -93,11 +94,33 @@ struct V0FetchCommand::State {
   }
 
   void start_negotiation() {
-    for (const auto& id : request.arguments.haves)
-      if (locator->find(id)) held.push_back(id);
     ready = std::make_unique<ReadyCheck>(format, *locator, request.arguments.wants, limits.walk.max_objects);
-    ready->read(held);
+    if (request.stateful) {
+      phase = Phase::haves;
+      return;
+    }
+    take_haves(request.arguments.haves);
     phase = Phase::negotiate;
+  }
+
+  // The haves the repository holds, recorded for the walk and read for the ready check.
+  void take_haves(const std::vector<git::ObjectId>& haves) {
+    std::vector<git::ObjectId> found;
+    for (const auto& id : haves)
+      if (locator->find(id)) found.push_back(id);
+    ready->read(found);
+    held.insert(held.end(), found.begin(), found.end());
+  }
+
+  // A stateful round: its haves after those answered, negotiation going on from there.
+  void next_round(protocol::HavesRound round) {
+    if (phase != Phase::haves) throw std::logic_error("v0 fetch command: no round awaited");
+    auto& haves = request.arguments.haves;
+    haves.insert(haves.end(), round.haves.begin(), round.haves.end());
+    request.arguments.done = round.done;
+    take_haves(round.haves);
+    phase = Phase::negotiate;
+    pump();
   }
 
   // ok_to_give_up over what is recorded so far; nothing while it reads.
@@ -162,6 +185,13 @@ struct V0FetchCommand::State {
     if (request.no_done && sent_ready) {
       line("ACK " + last->hex() + "\n");
       start_walk();
+      return true;
+    }
+    if (request.stateful) {
+      // The client's next round, after this one's answer, as get_common_commits goes on.
+      got_common = false;
+      got_other = false;
+      phase = Phase::haves;
       return true;
     }
     phase = Phase::done;
@@ -241,6 +271,8 @@ struct V0FetchCommand::State {
           // A check begun asks for what it reads: those asks go to the reader before the wait.
           if (exchange(*ready)) continue;
           return;
+        case Phase::haves:
+          return;
         case Phase::select:
           if (exchange(*select)) continue;
           if (!select->finished()) return;
@@ -313,6 +345,7 @@ std::vector<Range> V0FetchCommand::requests() {
   switch (s.phase) {
     case State::Phase::pack:
       return s.sender->requests();
+    case State::Phase::haves:
     case State::Phase::done:
       return {};
     default:
@@ -326,6 +359,7 @@ void V0FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) 
     case State::Phase::pack:
       s.sender->supply(range, bytes);
       break;
+    case State::Phase::haves:
     case State::Phase::done:
       throw std::logic_error("v0 fetch command: a range once answered");
     default:
@@ -338,5 +372,9 @@ void V0FetchCommand::supply(const Range& range, std::span<const uint8_t> bytes) 
 bool V0FetchCommand::finished() const noexcept { return _state->phase == State::Phase::done; }
 
 bool V0FetchCommand::pack_started() const noexcept { return _state->started; }
+
+bool V0FetchCommand::awaiting_haves() const noexcept { return _state->phase == State::Phase::haves; }
+
+void V0FetchCommand::round(protocol::HavesRound round) { _state->next_round(std::move(round)); }
 
 }  // namespace ilmarinen::repo

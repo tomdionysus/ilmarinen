@@ -11,7 +11,8 @@
 // and deepen lines and a filter, a flush, then the haves ended by a flush or
 // "done". Refused as git refuses them: an unknown line, a bad id, deepen 0,
 // deepen with deepen-since. Refused as well: a capability not advertised, and
-// another object format.
+// another object format. Over a stateful connection the needs are the request
+// and the haves follow in rounds (HavesReader).
 
 #include <gtest/gtest.h>
 
@@ -159,6 +160,71 @@ TEST(UploadRequestTest, ARequestPastItsBoundsIsRefused) {
   EXPECT_THROW(read({data("want " + id('a').hex()), data("want " + id('b').hex()), flush(), flush()}, stateless(), limits), ProtocolError);
   EXPECT_THROW(read({data("want " + id('a').hex()), flush(), data("have " + id('c').hex()), data("have " + id('d').hex()), flush()}, stateless(), limits),
                ProtocolError);
+}
+
+// Over a stateful connection (SSH; gitprotocol-pack, "Packfile Negotiation")
+// upload-pack answers the needs before it reads a have: the request is whole
+// at the needs' flush, and its haves come in rounds after it.
+TEST(UploadRequestTest, OverAStatefulConnectionTheRequestIsWholeAtTheNeedsFlush) {
+  V0Capabilities stateful = stateless();
+  stateful.stateless = false;
+  const auto request = read({data("want " + id('a').hex() + " multi_ack_detailed side-band-64k"), data("deepen 2"), flush()}, stateful);
+  EXPECT_TRUE(request.stateful);
+  EXPECT_EQ(request.arguments.wants, std::vector<ObjectId>{id('a')});
+  EXPECT_EQ(request.arguments.deepen, std::optional<uint32_t>(2));
+  EXPECT_TRUE(request.arguments.haves.empty());
+  EXPECT_FALSE(request.arguments.done);
+  EXPECT_FALSE(read({data("want " + id('a').hex()), flush(), flush()}).stateful);
+  // No want: nothing asked for, and nothing more read.
+  EXPECT_TRUE(read({flush()}, stateful).arguments.wants.empty());
+}
+
+// The rounds: haves ended by a flush (the client goes on negotiating) or by
+// "done", which is the last; their count bounded over every round.
+TEST(HavesReaderTest, EachRoundIsItsHavesToAFlushAndDoneEndsThem) {
+  HavesReader reader(ObjectFormat::sha1);
+  EXPECT_FALSE(reader.add(data("have " + id('c').hex())));
+  EXPECT_FALSE(reader.add(data("have " + id('d').hex())));
+  auto round = reader.add(flush());
+  ASSERT_TRUE(round);
+  EXPECT_EQ(round->haves, (std::vector<ObjectId>{id('c'), id('d')}));
+  EXPECT_FALSE(round->done);
+  EXPECT_FALSE(reader.ended());
+  // An empty round is a round.
+  round = reader.add(flush());
+  ASSERT_TRUE(round);
+  EXPECT_TRUE(round->haves.empty());
+  EXPECT_FALSE(reader.add(data("have " + id('e').hex())));
+  round = reader.add(data("done"));
+  ASSERT_TRUE(round);
+  EXPECT_EQ(round->haves, std::vector<ObjectId>{id('e')});
+  EXPECT_TRUE(round->done);
+  EXPECT_TRUE(reader.ended());
+  EXPECT_THROW(reader.add(flush()), ProtocolError);
+  EXPECT_THROW(reader.add(data("have " + id('f').hex())), ProtocolError);
+}
+
+TEST(HavesReaderTest, WhatGetCommonCommitsRefusesIsRefused) {
+  const std::vector<Packet> refused = {data("frob"),
+                                       data("have zz"),
+                                       data("have " + std::string(64, 'a')),
+                                       data("want " + id('a').hex()),
+                                       Packet{PacketKind::delim, {}},
+                                       Packet{PacketKind::response_end, {}}};
+  for (size_t at = 0; at < refused.size(); ++at) {
+    HavesReader reader(ObjectFormat::sha1);
+    EXPECT_THROW(reader.add(refused[at]), ProtocolError) << "case " << at;
+    // Spent once refused.
+    EXPECT_THROW(reader.add(flush()), ProtocolError) << "case " << at;
+  }
+  FetchLimits limits;
+  limits.max_haves = 2;
+  HavesReader bounded(ObjectFormat::sha1, limits);
+  bounded.add(data("have " + id('c').hex()));
+  ASSERT_TRUE(bounded.add(flush()));
+  bounded.add(data("have " + id('d').hex()));
+  ASSERT_TRUE(bounded.add(flush()));
+  EXPECT_THROW(bounded.add(data("have " + id('e').hex())), ProtocolError);
 }
 
 }  // namespace
