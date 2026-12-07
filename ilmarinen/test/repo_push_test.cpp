@@ -140,6 +140,23 @@ TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
   EXPECT_TRUE(std::filesystem::is_empty(spool));
 }
 
+// A stream transport (SSH) advertises the refs the push will check its
+// commands against: the snapshot the push loaded, not a second load.
+TEST_F(PushTest, ThePushHoldsTheSnapshotItChecksAgainst) {
+  auto empty = started(0);
+  ASSERT_TRUE(empty);
+  ASSERT_TRUE(empty->snapshot());
+  EXPECT_FALSE(empty->snapshot()->resolve("refs/heads/main"));
+  EXPECT_EQ(empty->snapshot()->meta.format, sha1);
+
+  ASSERT_TRUE(push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack)));
+  ASSERT_TRUE(served(1, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == r.c3; }));
+  auto next = started(1);
+  ASSERT_TRUE(next && next->snapshot());
+  EXPECT_EQ(next->snapshot()->resolve("refs/heads/main"), r.c3);
+  EXPECT_EQ(next->snapshot()->packs.size(), 1u);
+}
+
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
   const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
   ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
