@@ -63,6 +63,7 @@ add_executable(ilmarinen_tests
   repo_v0_fetch_command_test.cpp
   repo_walk_graph_test.cpp
   repo_walk_test.cpp
+  ssh_authorized_keys_test.cpp
   ssh_command_test.cpp
   ssh_frame_test.cpp
   ssh_public_key_test.cpp
