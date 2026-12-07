@@ -158,6 +158,11 @@ Each with its owner and what it waits on.
 
 ## Decisions
 
+- site B joins the cluster by connecting out and takes no inbound connection, so
+  no site's HAProxy uses it as a git backup; site A and site C back each other
+  (Tom, 2026-12-07). The backup line that had been DOWN since it was added was
+  removed at site A and site C, each with an armed revert.
+
 Not reopened without asking Tom. Tom's, 2026-11-29, unless said; the design
 has the detail.
 
