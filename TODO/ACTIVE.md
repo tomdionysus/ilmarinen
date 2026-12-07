@@ -58,6 +58,18 @@ again cold. feature/ssh is clean and pushed at 45ee637.
    is opened with `derive_local_v1(label)` and sealed again.
 4. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
    library file it finds.
+5. After 0.1.0, link dependencies, never copy them (Tom, 2026-12-07: "You
+   should be linking dependecies, NOT copying in their sources"). Audited
+   2026-12-07: Dannan and Dagda are fetched as sources by FetchContent at
+   their tags unless `ILMARINEN_SYSTEM_DEPENDENCIES=ON` (`CMakeLists.txt`,
+   the FetchContent block); their -dev debs exist and ship the test
+   fixtures the suite uses. Everything else is linked already: OpenSSL and
+   GoogleTest by `find_package`, Boost through `dannan::dannan` from the
+   `dannan-boost1.92-dev` deb, the admin's npm packages from its lock file;
+   no vendored directory, submodule or file lifted from another project.
+   The swap: `find_package` always, FetchContent removed, `tools/ci.sh` and
+   the build nodes on the debs. The sanitizer and fuzz steps need Dannan
+   and Dagda built with the same sanitizer, which no deb is: asked of Tom.
 
 **Open questions.** Whether the SSH host CA key's path may be recorded in
 `CLAUDE.local.md` (asked of Tom). One name meeting three host keys is
