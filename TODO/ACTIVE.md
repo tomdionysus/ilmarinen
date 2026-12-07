@@ -17,11 +17,12 @@ in the queue. The asan step, stopped at the pause with no result, runs
 again cold. feature/ssh is clean and pushed at 45ee637.
 
 **In progress.**
-1. The 0.1.0 gate, once, on main at d7026ff, on build-1, one step
-   at a time from an empty build directory (`build/gate.sh`, synced from
-   the detached worktree `build/wt-main`). Passed: check; release and clang
-   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Next:
-   asan, cold (stopped at the pause, to be run again). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+1. The 0.1.0 gate, once, on main at d7026ff, one step at a time from an
+   empty build directory with -j 2 on whichever node the queue grants
+   (`build/gate.sh`, synced from the detached worktree `build/wt-main`).
+   Passed: check; release and clang cold, each 543 passed, 1 skipped
+   (`MembersAreListedInPages`). Running: asan, cold, on build-3
+   (rerun after the pause). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
    `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
    Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
    one core) and Lir is told. On a failure: fix on develop, merge to main,
@@ -41,7 +42,9 @@ again cold. feature/ssh is clean and pushed at 45ee637.
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
    endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
    `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
-2. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
+2. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (released
+   2026-12-07, tag e79e4b5, on Dannan 0.14.x; its CHANGELOG says what it
+   adds; the pin moves after 0.1.0 is tagged) (CONTROL owed
    copies, contract 8's `Control::copies`): the census counts the indexes,
    test first against that signature. No workaround here.
 3. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
@@ -65,7 +68,7 @@ answered by the host CA (Decisions).
 | Who | Waits on |
 |---|---|
 | Lir | the 0.1.0 gate's counts; the git-client list for the relaxations; the debs' location |
-| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda 0.8.0 (check 7) and v20 |
+| Ilmarinen | Dannan 0.15.0 (U1, `check_openapi`, crypto adapters); Dagda v20 |
 | Tom | the kex change on site B and site C (not before 2026-12-08, his word here); the items below |
 | Manannan | the `_acme-challenge` TTL cap live on site A, on Tom's go |
 
