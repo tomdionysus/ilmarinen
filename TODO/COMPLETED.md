@@ -4,6 +4,10 @@ The record, newest first.
 
 ## 2026-12-07: stateful v0 negotiation; 0.1.0 clang step
 
+- Lugh mirrors to git.tomcully.com (Tom's word here, while paused): a ninth
+  repo:write token, `lugh.token` (0600, never printed), proved by an
+  ls-remote of tomdionysus/lugh (there since the 2026-12-03 copy); Lugh
+  told to mirror, then pause again.
 - The 0.1.0 gate on main d7026ff, build-1, cold: clang 543 passed,
   1 skipped (`DirectoryTest.MembersAreListedInPages`).
 - On feature/ssh, test first: 15fefdb, stateful v0 negotiation as git's
