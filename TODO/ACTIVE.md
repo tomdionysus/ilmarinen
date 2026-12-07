@@ -68,12 +68,14 @@ pin):
    raw stream (server and client): accepted by Dannan, in its 0.15.0
    after G1 and the crypto steps (the maintainer's yes, 2026-12-07);
    `dannan::ssh` is held. Lir
-   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the key REST endpoints, the command parser
-   and frame codec (with fuzz), `ilmarinen-ssh keys`, the git session over
+   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the
+   command parser (`ssh/command.h`, 13 tests written, the code next), then
+   its fuzz target, the frame codec (with fuzz), the key REST endpoints,
+   `ilmarinen-ssh keys`, the git session over
    a stream port, and stateful v0 negotiation. Kept: `Push::whole()`
    (d71cf76); `repo::AnswerWriter` and `http::ExchangeWriter` on
-   feature/ssh 3018cce (23 green), which needs a plain merge from develop
-   with `http/outbox.*` kept deleted.
+   feature/ssh (3018cce, merged with develop at 8a66ee1; the orphaned
+   `http/outbox.*` removed at 6cd9ef7).
 
    Host sshd kex (c): site A is mlkem768x25519-sha256 only since
    2026-12-07 (Tom's word in this session). Done by points a to e: armed
