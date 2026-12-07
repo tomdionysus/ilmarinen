@@ -34,7 +34,12 @@ running once on main at d7026ff on build-1, one step at a time
 
 - check passed;
 - release, clang, asan, tsan, coverage, fuzz (60 s per target) and admin
-  follow.
+  follow, each from an empty build directory (Lir, 2026-12-07: a warm
+  tree's result is not one of record; `build/gate.sh` empties
+  `build-ci/<step>` first). The first release run failed `pinned_boost`
+  on a stale `libdannan.so.0.13.0` from an old pin, before the suite; it
+  is running again cold. After 0.1.0, `pinned_boost` checks what `ldd`
+  resolves, not every library file it finds.
 
 Each step's counts go to Lir. On a pass, Lir cuts the annotated tag 0.1.0
 at d7026ff. Then `tools/build-deb.sh --stage <incoming>` (nocheck, one
@@ -63,11 +68,14 @@ pin):
    raw stream (server and client): accepted by Dannan, in its 0.15.0
    after G1 and the crypto steps (the maintainer's yes, 2026-12-07);
    `dannan::ssh` is held. Lir
-   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the key REST endpoints, the command parser
-   and frame codec (with fuzz), `ilmarinen-ssh keys`, the git session over
+   accepted the plan (2026-12-07). Now, on feature/ssh, test first: the
+   command parser (`ssh/command.h`, 13 tests written, the code next), then
+   its fuzz target, the frame codec (with fuzz), the key REST endpoints,
+   `ilmarinen-ssh keys`, the git session over
    a stream port, and stateful v0 negotiation. Kept: `Push::whole()`
    (d71cf76); `repo::AnswerWriter` and `http::ExchangeWriter` on
-   feature/ssh (3018cce, merged with develop at 8a66ee1).
+   feature/ssh (3018cce, merged with develop at 8a66ee1; the orphaned
+   `http/outbox.*` removed at 6cd9ef7).
 
    Host sshd kex (c): site A is mlkem768x25519-sha256 only since
    2026-12-07 (Tom's word in this session). Done by points a to e: armed
