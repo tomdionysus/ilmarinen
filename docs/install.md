@@ -22,6 +22,13 @@ tools/build-deb.sh
 The package is written to `build-deb/`. The tests run inside the build;
 `DEB_BUILD_OPTIONS=nocheck` skips them.
 
+A package is a release only when it is built at an `x.y.z` tag on `main`,
+from a clean tree, and the tag is the version `CMakeLists.txt` says; it is
+then versioned `x.y.z`. Any other build is a snapshot, versioned after the
+last tag and the commit (`0.1.0+git3.gabc1234`), for testing and direct
+installation only. `tools/build-deb.sh --stage <incoming>` copies a release
+into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
+
 ## Each node
 
 1. Install the package. The service, `ilmarinen.service`, is installed
