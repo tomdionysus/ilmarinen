@@ -25,19 +25,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Done: the forced command's parser and the `ilmarinen-ssh/1` frames
    (3ba2785); the public-key parser (d733a3a); the key REST endpoints
    (bb87402); `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port
-   (5d055cf); stateful v0 negotiation, the haves read in rounds (15fefdb).
-   Now: the git session over a stream port with a fake (v2, v0 and v1
-   stateful, receive-pack by `Push::whole()`), through the same access
-   decision and serving as smart HTTP. `repo/answers.h` (the command
-   builders, `error_packet`, the receive-pack advertisement and
-   `unfinished()`) is written and `GitService::Call` moved onto it,
-   uncommitted until the release suite (running on build-3) proves
-   no regression. Written, uncommitted: `Push::snapshot()` with its test;
-   the `ssh::Pipe` port (`ssh/pipe.h`; exit() only once no write is under
-   way); `ssh/session.h` (`Sessions`, `SessionOptions`, `Admitted`,
-   `Ended`) with a stub that ends every session 128; the fake pipe and ten
-   cases in `test/ssh_session_test.cpp`. Next: watch them fail on a claimed
-   node, then put in the implementation drafted at `build/session.cpp.next`.
+   (5d055cf); stateful v0 negotiation, the haves read in rounds (15fefdb);
+   `repo/answers`, shared by HTTP and SSH (d1ae610); `Push::snapshot()`
+   (c53ba00); `ssh::Sessions` over the `ssh::Pipe` port, v2, v0 and v1
+   stateful, receive-pack reported at `Push::whole()` (45ee637; release
+   617 passed, the ten session tests watched failing first). What remains
+   waits on U1 (Next, 1).
 
 **Next, in order.**
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
