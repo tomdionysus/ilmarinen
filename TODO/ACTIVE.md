@@ -163,7 +163,9 @@ Each with its owner and what it waits on.
   reserve `api` and the frontend's paths.
 - Release packages: where they are published (Lir asks).
 - The stray `HEAD` branch each session's first mirror push left on the
-  forge; deleting it is the maintainer's.
+  forge (Lugh's too, 2026-12-07, despite the negative refspec
+  `^refs/remotes/origin/HEAD`); deleting it is the maintainer's
+  (`git push forge :refs/heads/HEAD` per repository).
 
 ## Decisions
 
