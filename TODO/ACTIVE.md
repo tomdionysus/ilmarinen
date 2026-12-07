@@ -11,19 +11,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**Paused (Tom, through Lir, 2026-12-07 02:45Z): start nothing until he
-says resume.** No claims held, nothing running on the nodes. Where it
-stopped: the asan step was stopped a third of the way through its cold
-compile (no result; it runs again from the start); and on feature/ssh,
-`ilmarinen/repo/answers.h` is written, uncommitted in the main tree, its
-`.cpp`, the CMake entry and the Call's move onto it not yet done.
-
 **In progress.**
 1. The 0.1.0 gate, once, on main at d7026ff, on build-1, one step
    at a time from an empty build directory (`build/gate.sh`, synced from
    the detached worktree `build/wt-main`). Passed: check; release and clang
-   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Next:
-   asan, cold, from the start. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Running:
+   asan, cold (resumed on Lir's word, 2026-12-07). Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
    `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
    Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
    one core) and Lir is told. On a failure: fix on develop, merge to main,
@@ -35,10 +28,10 @@ compile (no result; it runs again from the start); and on feature/ssh,
    (5d055cf); stateful v0 negotiation, the haves read in rounds (15fefdb).
    Now: the git session over a stream port with a fake (v2, v0 and v1
    stateful, receive-pack by `Push::whole()`), through the same access
-   decision and serving as smart HTTP. First `repo/answers.h`: the command
+   decision and serving as smart HTTP. `repo/answers.h` (the command
    builders, `error_packet`, the receive-pack advertisement and
-   `unfinished()` moved out of `GitService::Call`, the HTTP tests proving
-   no regression; then the `ssh::Pipe` port and its fake, the session's
+   `unfinished()`) is written and `GitService::Call` moved onto it,
+   uncommitted until the release suite proves no regression; then the `ssh::Pipe` port and its fake, the session's
    tests watched failing, then `ssh::Session`.
 
 **Next, in order.**
