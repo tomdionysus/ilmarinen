@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-07: SSH keys over the API and the keys command; 0.1.0 release step
+
+- The 0.1.0 gate on main d7026ff, build-1, cold: release 543
+  passed, 1 skipped (`DirectoryTest.MembersAreListedInPages`); counts sent
+  to Lir.
+- On feature/ssh, test first: bb87402, the key REST endpoints
+  (`POST /api/v1/users/{id}/keys` for an administrator's admin token;
+  `GET` and `DELETE .../keys/{64 hex}` for the key's user or an
+  administrator; 409 for a key held, the comment not kept), with the
+  OpenAPI document and `docs/api.md`; ApiModel and ApiService 36 of 36.
+  5d055cf, `ilmarinen-ssh keys`'s answer (`ssh/authorized_keys.h`): one
+  `restrict,command="<helper> serve SHA256:<fp>"` line for a held key,
+  nothing otherwise, every other type refused before the `KeyDirectory`
+  port is asked, the answer posted; SshAuthorizedKeys 5, all Ssh* 45 of 45
+  on build-4.
+
 ## 2026-12-07: SSH's parsers, 0.1.0 on main, the site A kex, mirroring
 
 - d7026ff: feature/repo-store squashed onto develop with the CHANGELOG and

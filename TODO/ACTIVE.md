@@ -15,32 +15,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 1. The 0.1.0 gate, once, on main at d7026ff (develop and main both d7026ff,
    pushed), on build-1, one step at a time from an empty build
    directory (`build/gate.sh`, synced from the detached worktree
-   `build/wt-main`). check passed; release is running again cold (the first
-   run failed `pinned_boost` on a stale `libdannan.so.0.13.0`); then clang,
-   asan, tsan, coverage, fuzz (60 s a target), and admin on a node with npm.
-   Each step's counts go to Lir. On a pass Lir tags 0.1.0, then
-   `tools/build-deb.sh --stage <incoming>` (nocheck, one core) and Lir is
-   told. On a failure: fix on develop, merge to main, gate again.
+   `build/wt-main`). check passed; release passed cold (543 passed, 1
+   skipped, `MembersAreListedInPages`; counts sent to Lir); clang is
+   running; then asan, tsan, coverage, fuzz (60 s a target), and admin
+   (Node 24 at `/opt/node-24` on every node). Each step's counts go to Lir.
+   On a pass Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>`
+   (nocheck, one core) and Lir is told. On a failure: fix on develop, merge
+   to main, gate again.
 2. SSH for 0.2.0, on feature/ssh, test first (`TODO/2026-12-07-ssh.md`).
    Done: the forced command's parser and the `ilmarinen-ssh/1` frames
-   (3ba2785), the public-key parser, ssh-ed25519 and ecdsa-sha2-nistp256
-   only (d733a3a), each with a fuzz target. Now: the key REST endpoints,
-   `POST /api/v1/users/{id}/keys` (an administrator's admin token, as
-   tokens) and `GET`/`DELETE .../keys/{sha256 hex}` (the user or an
-   administrator, 404 to anyone else); tests watched failing, the model
-   written, the routes next.
+   (3ba2785); the public-key parser, ssh-ed25519 and ecdsa-sha2-nistp256
+   only (d733a3a), each with a fuzz target; the key REST endpoints (bb87402);
+   `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port, no other
+   type ever printed or asked about (5d055cf). Now: the git session over a
+   stream port, with a fake; stateful v0 negotiation.
 
 **Next, in order.**
-1. `ilmarinen-ssh keys` on `ssh/public_key.h`, with the test that no other
-   key type is ever printed.
-2. The git session over a stream port, with a fake; stateful v0
-   negotiation.
-3. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
-   endpoints, `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
-4. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
+1. Merge develop into feature/ssh (the plan's commits).
+2. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
+   endpoints, the `KeyDirectory` adapter and `ilmarinen-ssh`'s main,
+   `ilmarinen-ssh serve`, the package, gate 8, then 0.2.0.
+3. Check 7 of `2026-12-03-operational.md` at Dagda 0.8.0 (CONTROL owed
    copies, contract 8's `Control::copies`): the census counts the indexes,
    test first against that signature. No workaround here.
-5. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
+4. Dannan 0.15.0 with Dagda v20, at the restart-together: the OpenAPI test
    (`check_openapi`), the TLS relaxations, the v20 id rewrite. Its
    adoption (Lir, 2026-12-07): `Node(io, suite, config)` and
    `run_node_program(argc, argv, suite, spec, host)` take a Suite, built once
@@ -49,7 +47,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `dannan-custody upgrade` runs in the node upgrade at all three sites;
    `derive(label)` is HKDF-SHA384, so a key sealed under the old derivation
    is opened with `derive_local_v1(label)` and sealed again.
-6. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
+5. After 0.1.0: `pinned_boost` checks what `ldd` resolves, not every
    library file it finds.
 
 **Open questions.** Whether the SSH host CA key's path may be recorded in
