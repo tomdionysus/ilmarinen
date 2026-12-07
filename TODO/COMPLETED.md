@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-07: stateful v0 negotiation; 0.1.0 clang step
+
+- The 0.1.0 gate on main d7026ff, build-1, cold: clang 543 passed,
+  1 skipped (`DirectoryTest.MembersAreListedInPages`).
+- On feature/ssh, test first: 15fefdb, stateful v0 negotiation as git's
+  get_common_commits without --stateless-rpc. The needs are answered
+  before a have is read; each round of haves is answered at its flush,
+  have_obj, the last common have and a sent ready kept across rounds.
+  `protocol::HavesReader` reads the rounds, bounded over all of them;
+  `V0FetchCommand::round()` feeds it. UploadRequest and HavesReader 3 new,
+  V0FetchCommandStateful 5 (watched failing first), 33 of 33 filtered on
+  build-4; the upload request fuzz target reads both ways, 60 s and
+  30 s clean.
+- site B joins the cluster by connecting out (Tom): its backup line
+  removed from site A's and site C's HAProxy, both backends up, git
+  through both public addresses, Macha's names and <another hosted site> 200.
+
 ## 2026-12-07: SSH keys over the API and the keys command; 0.1.0 release step
 
 - The 0.1.0 gate on main d7026ff, build-1, cold: release 543

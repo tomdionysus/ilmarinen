@@ -12,25 +12,23 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **In progress.**
-1. The 0.1.0 gate, once, on main at d7026ff (develop and main both d7026ff,
-   pushed), on build-1, one step at a time from an empty build
-   directory (`build/gate.sh`, synced from the detached worktree
-   `build/wt-main`). check passed; release passed cold (543 passed, 1
-   skipped, `MembersAreListedInPages`; counts sent to Lir); clang is
-   running; then asan, tsan, coverage, fuzz (60 s a target), and admin
-   (Node 24 at `/opt/node-24` on every node). Each step's counts go to Lir.
-   On a pass Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core) and Lir is told. On a failure: fix on develop, merge
-   to main, gate again.
+1. The 0.1.0 gate, once, on main at d7026ff, on build-1, one step
+   at a time from an empty build directory (`build/gate.sh`, synced from
+   the detached worktree `build/wt-main`). Passed: check; release and clang
+   cold, each 543 passed, 1 skipped (`MembersAreListedInPages`). Running:
+   asan. Then tsan, coverage, fuzz (60 s a target), and admin (Node 24 at
+   `/opt/node-24` on every node). Each step's counts go to Lir. On a pass
+   Lir tags 0.1.0, then `tools/build-deb.sh --stage <incoming>` (nocheck,
+   one core) and Lir is told. On a failure: fix on develop, merge to main,
+   gate again.
 2. SSH for 0.2.0, on feature/ssh, test first (`TODO/2026-12-07-ssh.md`).
    Done: the forced command's parser and the `ilmarinen-ssh/1` frames
-   (3ba2785); the public-key parser, ssh-ed25519 and ecdsa-sha2-nistp256
-   only (d733a3a), each with a fuzz target; the key REST endpoints (bb87402);
-   `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port, no other
-   type ever printed or asked about (5d055cf). Now: the git session over a
-   stream port, with a fake; first stateful v0 negotiation (the needs as the
-   request, the haves in rounds; tests written in
-   `protocol_upload_pack_test.cpp`).
+   (3ba2785); the public-key parser (d733a3a); the key REST endpoints
+   (bb87402); `ilmarinen-ssh keys`'s answer behind the `KeyDirectory` port
+   (5d055cf); stateful v0 negotiation, the haves read in rounds (15fefdb).
+   Now: the git session over a stream port with a fake (v2, v0 and v1
+   stateful, receive-pack by `Push::whole()`), through the same access
+   decision and serving as smart HTTP.
 
 **Next, in order.**
 1. At Dannan 0.15.0's U1 (HTTP/1.1 upgrade to a raw stream): the internal
