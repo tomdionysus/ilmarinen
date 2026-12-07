@@ -70,6 +70,15 @@ again cold. feature/ssh is clean and pushed at 45ee637.
    The swap: `find_package` always, FetchContent removed, `tools/ci.sh` and
    the build nodes on the debs. The sanitizer and fuzz steps need Dannan
    and Dagda built with the same sanitizer, which no deb is: asked of Tom.
+6. Dagda runs the only collector (Tom, 2026-12-07: "No client of Dagda
+   should EVER run their own collector"); Ilmarinen runs none, and holds
+   what it keeps by the claims its commits make (`repo/shard.h`, AddPack to
+   AddLfsObject). A push's pieces and index are unclaimed from their write
+   to the AddPack commit, safe inside Dagda's `garbage_grace` (30 days by
+   default, counted from the write; Ilmarinen never sets it). At the Dagda
+   patch that fixes the register-space provider (after its wrap2 gate, with
+   a test that an in-flight claim survives a pass): claim the pieces and the
+   index at write time, test first, as Aonbharr does.
 
 **Open questions.** Whether the SSH host CA key's path may be recorded in
 `CLAUDE.local.md` (asked of Tom). One name meeting three host keys is
