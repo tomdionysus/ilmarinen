@@ -64,9 +64,8 @@ cores and yields; every step runs at -j 2 or waits in the queue.
   `ssh::Sessions` (45ee637, release 617 passed). Remaining, on Dannan
   0.15.0's U1 (`Client::upgrade` stays in it; D6's streaming client is not
   needed): the internal endpoints, the `KeyDirectory` adapter,
-  `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0. Before
-  tagging 0.2.0, ask Tom (AskUserQuestion) whether a gate-passed release
-  is tagged on its full gate (Decisions).
+  `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0, tagged on
+  its full gate (Decisions).
 - Link dependencies, never copy them (Decisions, 2026-12-07): normal
   builds move to the apt -dev debs with the 0.8.2 repin (Next, 1);
   sanitizer and fuzz steps build the siblings from source until
