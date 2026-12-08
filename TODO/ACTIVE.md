@@ -34,16 +34,19 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
 (gitignored), `{"name":"laptop","scopes":["repo:read","repo:write"],
 "expires_at":"4054-01-31T23:59:59Z"}`.
 
-**On resume, in order.**
-1. Fix the finding by its cause, test first on develop: a unit test that
-   the body with that `expires_at` is refused as malformed (an instant
-   past what the clock represents), watched failing; the corpus input
-   added; then the fix, refusing out of range before multiplying. Merge
-   develop to main (the gate's tree), and fuzz again, cold, the one step.
-2. admin (Node 24 at `/opt/node-24`), once, on build-3.
-3. Counts to Lir; Lir tags 0.1.0 at the new main; then on build-3 (it
-   keeps libdagda-dev 0.7.1 for this) `tools/build-deb.sh --stage
-   <incoming>` (nocheck, one core), and Lir is told 0.1.0 is staged.
+**On resume, in order** (Lir, 2026-12-08).
+1. Fix the finding by its cause, test first on develop: the REST reader
+   refuses an `expires_at` outside the range it can represent where it
+   parses the body, a 400 with evidence; never clamped or wrapped further
+   down. The unit test is written and watched failing first; the fuzz
+   input goes into `api_body`'s corpus as a regression case.
+2. Merge develop to main. The tag commit is no longer 428fb60, so the
+   whole gate runs again, each step cold, on the new main: check,
+   release, clang, asan, tsan, coverage, fuzz, then admin (Node 24 at
+   `/opt/node-24`). Counts to Lir after each.
+3. Lir tags 0.1.0; then on build-3 (it keeps libdagda-dev 0.7.1 for
+   this) `tools/build-deb.sh --stage <incoming>` (nocheck, one core), and
+   Lir is told 0.1.0 is staged.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Dagda 0.8.2 (Lir: 0.8.1's tag does not compile its own suite and was
