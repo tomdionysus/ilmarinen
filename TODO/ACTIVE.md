@@ -32,7 +32,10 @@ cores and yields; every step runs at -j 2 or waits in the queue.
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Dagda 0.8.2 (Lir: 0.8.1's tag does not compile its own suite and was
    never packaged; 0.8.2 is the same code with a test fix, package
-   libdagda0.8.2), Dannan staying at 0.14.1: fix only what the repin
+   libdagda0.8.2, staged in tomcully-apt incoming, arm64; contract 8
+   unchanged; Dagda's collector always runs over the open register spaces;
+   CONTROL is not swept without an owner yet, Dagda's open item; Status
+   gains `dagda.gc.register_spaces`), Dannan staying at 0.14.1: fix only what the repin
    breaks, gate, release 0.1.1. Check 7 (`2026-12-03-operational.md`,
    contract 8's `Control::copies`, test first) and the
    `MembersAreListedInPages` unskip (report to Dagda if it fails) ride on
