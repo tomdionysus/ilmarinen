@@ -66,7 +66,7 @@ cores and yields; every step runs at -j 2 or waits in the queue.
   needed): the internal endpoints, the `KeyDirectory` adapter,
   `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0. Before
   tagging 0.2.0, ask Tom (AskUserQuestion) whether a gate-passed release
-  is tagged without his word, unless asked already at 0.1.1 (Decisions).
+  is tagged on its full gate (Decisions).
 - Link dependencies, never copy them (Decisions, 2026-12-07): normal
   builds move to the apt -dev debs with the 0.8.2 repin (Next, 1);
   sanitizer and fuzz steps build the siblings from source until
@@ -80,17 +80,17 @@ cores and yields; every step runs at -j 2 or waits in the queue.
   `garbage_grace` (30 days from a node's first sighting). At Dagda's
   "staged hold" release: hold them at write time, test first.
 - The IoC items (Open items).
+- Reserved owner names: `api` and the frontend's paths (Decisions).
 
-**Open questions.** None open with Tom; the site B kex question is asked
-(AskUserQuestion, never in prose) not before 2026-12-08.
+**Open questions.** None open with Tom (2026-12-08, all asked and answered).
+In hand: the kex change on site B, then site C (Decisions).
 
 **Who waits on what.**
 
 | Who | Waits on |
 |---|---|
 | Lir | the 0.1.0 gate's counts (coverage, fuzz, admin to come) |
-| Ilmarinen | the 0.1.0 tag; Tom on tagging 0.1.1 (asked when its gate passes); Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Tom | the kex change on site B and site C (not before 2026-12-08) |
+| Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
@@ -178,17 +178,7 @@ Each with its owner and what it waits on.
 
 ## Waiting on Tom
 
-- The reach index's object order: design 4.5 says an object held twice
-  keeps its oldest place and a new pack only appends; the builder orders
-  afresh each build. Recommendation: the design says "each build orders
-  afresh", as git's MIDX bitmaps do.
-- No work-class scheduler yet (law 2): the index build runs one per node
-  on the blocking pool, sharing the piece cache and disks with clients.
-  Recommendation: accept for now, add the scheduler with repack.
-- Reserved owner names: an owner `api` with a repository `v1` would put git
-  paths under `/api/v1/...`; they do not collide today. Recommendation:
-  reserve `api` and the frontend's paths.
-- Release packages: where they are published (Lir asks).
+Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
@@ -208,11 +198,21 @@ Each with its owner and what it waits on.
 - Dannan 0.15.0 removes `contract::steady_time_source()`: the root's
   listener and server (`tools/ilmarinend.cpp:220-230`) take main's
   SteadyTimeSource then (IoC item 7, done with the adoption).
-- Relayed, not yet acted on: "a minor or patch release is tagged as soon
-  as its full gate passes, with no word from the maintainer" (Tom via
-  Lir, 2026-12-07). `CLAUDE.md` says tags wait for Tom's word, and only
-  Tom amends it; the first tag this session would cut (0.1.1, the Dagda
-  repin) is put to him by AskUserQuestion first. 0.1.0 is Lir's to tag.
+- A minor or patch release is tagged on main as soon as its full gate
+  passes, with no word from Tom, and Lir is told (Tom, 2026-12-08, here;
+  `CLAUDE.md` says so). 0.1.0 is Lir's to tag; 0.1.1 is the first here.
+- The reach index orders its objects afresh each build, as git's MIDX
+  bitmaps do; the design says so (Tom, 2026-12-08). Reason: it matches the
+  builder and git, and no bitmap outlives its build.
+- No work-class scheduler for now (law 2): the index build runs one per
+  node on the blocking pool; the scheduler comes with repack (Tom,
+  2026-12-08).
+- Reserve `api` and the admin frontend's top-level paths as owner names,
+  refused with a test, after the stack update (Tom, 2026-12-08). Reason: an
+  owner `api` with a repository `v1` would shadow the REST prefix.
+- SSH key exchange mlkem768x25519-sha256 only on site B and site C
+  too, one node at a time, each with an armed revert and a fresh login
+  proven (Tom, 2026-12-08). 0.1.0 is Lir's to tag.
 - The asan finding's fix (test fixtures borrow the base fixture's sim time)
   merges from develop to main once its asan check passes, and asan runs
   cold again on the new main before the gate goes on (Tom, 2026-12-07).
