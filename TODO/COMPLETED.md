@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-08: Tom's answers; the kex on site B and site C
+
+- Tom answered five questions (AskUserQuestion): a minor or patch release
+  is tagged on main as soon as its full gate passes (CLAUDE.md says so);
+  the reach index orders afresh each build (the design says so); no
+  work-class scheduler until repack; `api` and the frontend's paths to be
+  reserved as owner names; the kex change on site B and site C.
+- sshd on site B, then site C: `KexAlgorithms mlkem768x25519-sha256`
+  (`/etc/ssh/sshd_config.d/00-pq-kex.conf`), each behind a 10-minute
+  armed revert (`kex-revert.timer`), reloaded, a fresh login proven, a
+  curve25519 client refused, Macha's HTTPS answering 200; the revert
+  then disarmed. All three sites are mlkem-only. Board note posted.
+
 ## 2026-12-07: stateful v0 negotiation; 0.1.0 clang step
 
 - Forge tokens for Mimir, Louhi and Kvasir (Tom's word here, one
