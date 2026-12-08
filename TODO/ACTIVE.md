@@ -82,7 +82,7 @@ cores and yields; every step runs at -j 2 or waits in the queue.
 - Reserved owner names: `api` and the frontend's paths (Decisions).
 
 **Open questions.** None open with Tom (2026-12-08, all asked and answered).
-In hand: the kex change on site B, then site C (Decisions).
+The kex change is done on all three sites (2026-12-08).
 
 **Who waits on what.**
 
@@ -211,7 +211,7 @@ Nothing open; every question goes by AskUserQuestion.
   owner `api` with a repository `v1` would shadow the REST prefix.
 - SSH key exchange mlkem768x25519-sha256 only on site B and site C
   too, one node at a time, each with an armed revert and a fresh login
-  proven (Tom, 2026-12-08). 0.1.0 is Lir's to tag.
+  proven (Tom, 2026-12-08). Done that day: all three sites now. 0.1.0 is Lir's to tag.
 - The asan finding's fix (test fixtures borrow the base fixture's sim time)
   merges from develop to main once its asan check passes, and asan runs
   cold again on the new main before the gate goes on (Tom, 2026-12-07).
