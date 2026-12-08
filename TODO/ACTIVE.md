@@ -39,7 +39,12 @@ cores and yields; every step runs at -j 2 or waits in the queue.
    breaks, gate, release 0.1.1. Check 7 (`2026-12-03-operational.md`,
    contract 8's `Control::copies`, test first) and the
    `MembersAreListedInPages` unskip (report to Dagda if it fails) ride on
-   it only where the repin needs them.
+   it only where the repin needs them. The same release links the stack
+   instead of fetching it (Lir, 2026-12-08, under the linking ruling): the
+   release, clang, coverage and check builds `find_package` libdannan-dev
+   0.14.1 and libdagda-dev 0.8.2 from apt, FetchContent gone for them;
+   asan, tsan and fuzz keep building the siblings from source until the
+   sanitized debs land (Dannan 0.16.0).
 2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
@@ -63,8 +68,8 @@ cores and yields; every step runs at -j 2 or waits in the queue.
   tagging 0.2.0, ask Tom (AskUserQuestion) whether a gate-passed release
   is tagged without his word, unless asked already at 0.1.1 (Decisions).
 - Link dependencies, never copy them (Decisions, 2026-12-07): normal
-  builds `find_package` the apt -dev debs, FetchContent dropped once that
-  passes; sanitizer and fuzz steps build the siblings from source until
+  builds move to the apt -dev debs with the 0.8.2 repin (Next, 1);
+  sanitizer and fuzz steps build the siblings from source until
   the sanitized debs land (Dannan 0.16.0: libdannan-asan-dev,
   libdannan-tsan-dev, libsha1dc-dev; Dagda's first release on 0.16.0:
   libdagda-asan-dev, -tsan-dev under /opt/dagda/{asan,tsan}). Installing
