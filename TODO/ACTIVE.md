@@ -17,17 +17,33 @@ then; the forge and the tokens other sessions ask for are still run here.
 Cluster priority Dannan, Ilmarinen, Dagda, Manannan; Tir ML takes spare
 cores and yields; every step runs at -j 2 or waits in the queue.
 
-**In progress.**
-1. The 0.1.0 gate, once, on main 428fb60, one step at a time from an empty
-   build directory (`build/gate.sh`, `GATE_TREE=build/wt-main`). Passed:
-   check, release and clang (on d7026ff, the same code but for the asan
-   fixture fix), asan and tsan cold on 428fb60, each 543 passed, 1 skipped
-   (`MembersAreListedInPages`), no sanitizer report. Running: coverage
-   cold on build-3 (claim "coverage"). Then fuzz (60 s a target)
-   and admin (Node 24 at `/opt/node-24`), each once, never repeated. Each
-   step's counts go to Lir. On a pass Lir tags 0.1.0 at 428fb60; then
-   `tools/build-deb.sh --stage <incoming>` (nocheck, one core), Lir told.
-   On a failure: fix on develop, merge to main, gate only that step again.
+**Paused** (Tom via Lir, 2026-12-08: finish up and pause; nothing starts
+until Lir says resume). No claim or wait is held.
+
+**Where it stopped.** The 0.1.0 gate, once, on main 428fb60, one step at a
+time from an empty build directory (`build/gate.sh`,
+`GATE_TREE=build/wt-main`), on build-3 at -j 2. Passed: check,
+release and clang (on d7026ff, the same code but for the asan fixture
+fix); asan, tsan and coverage cold on 428fb60, each 543 passed, 1 skipped
+(`MembersAreListedInPages`), no sanitizer report; coverage lines 94.3%
+(9660 of 10247), functions 96.8% (1709 of 1765). **fuzz failed**: 16
+targets at 60 s each, one finding, `api_body`: UBSan, signed overflow at
+`ilmarinen/api/model.cpp:250`, a token request's `expires_at` of year
+4054 multiplied into int64 nanoseconds (they end in 2262). Reachable from
+a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
+(gitignored), `{"name":"laptop","scopes":["repo:read","repo:write"],
+"expires_at":"4054-01-31T23:59:59Z"}`.
+
+**On resume, in order.**
+1. Fix the finding by its cause, test first on develop: a unit test that
+   the body with that `expires_at` is refused as malformed (an instant
+   past what the clock represents), watched failing; the corpus input
+   added; then the fix, refusing out of range before multiplying. Merge
+   develop to main (the gate's tree), and fuzz again, cold, the one step.
+2. admin (Node 24 at `/opt/node-24`), once, on build-3.
+3. Counts to Lir; Lir tags 0.1.0 at the new main; then on build-3 (it
+   keeps libdagda-dev 0.7.1 for this) `tools/build-deb.sh --stage
+   <incoming>` (nocheck, one core), and Lir is told 0.1.0 is staged.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Dagda 0.8.2 (Lir: 0.8.1's tag does not compile its own suite and was
