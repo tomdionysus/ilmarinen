@@ -39,6 +39,7 @@ add_library(ilmarinen STATIC
   node/caught_up_gate.cpp
   node/counters.cpp
   node/init.cpp
+  node/peer_check.cpp
   node/settings.cpp
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
