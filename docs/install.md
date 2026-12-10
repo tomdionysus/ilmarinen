@@ -179,6 +179,23 @@ backend ilmarinen
 A client served by another site's node appears in that node's log with the
 forwarding site's address.
 
+## Limits
+
+A push past one of these is refused, and nothing of it is kept:
+
+| What | Most |
+|---|---|
+| A push's pack | 4 GiB, 1,048,576 objects |
+| One object in a pack, inflated | 256 MiB |
+| A chain of deltas in a pack | 50 |
+| Refs in one push | 4,096 |
+| A Git LFS object | `lfs.max_object_bytes`, 2 GiB unless set, 64 GiB at most |
+
+They are fixed, all but the last. A file past 256 MiB goes in Git LFS. A
+transfer that stops moving is closed after `https.idle_ms`; one that keeps
+moving has 6 hours for a fetch, and a push has an hour from the end of its
+upload to its answer. The REST API's own limits are in `docs/api.md`.
+
 ## Operating
 
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
