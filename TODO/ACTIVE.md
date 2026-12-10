@@ -24,8 +24,9 @@ necessary, interactive questions when one is needed.
 1. 0.1.0 is tagged and its package signed; the apt repository does not serve
    it yet (Lir says when). Not deployed. 0.1.1 is next, below: all that can
    be checked on Dagda 0.8.2 is, and Lir knows we are ready to repin once
-   0.8.4's debs are staged. Until then, with no cores: the rehearsal's
-   scripts (`2026-12-10-dagda-upgrade.md`, "The rehearsal"), not yet written.
+   0.8.4's debs are staged. The rehearsal's
+   script is written and has not been run (`build/rehearsal/rehearsal.sh`,
+   gitignored; steps in `2026-12-10-dagda-upgrade.md`, "The rehearsal").
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
