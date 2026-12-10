@@ -82,10 +82,9 @@ All Dagda has answered, the order and what is to settle are in
    tests fail as they should (the lone node's and the routes' 503 pass
    without the code); on the real code (f948cf2 and its compile fixes) the
    claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
-   and committed there (859cd2b). Running on build-4 (2 cores): the peer
-   check's and the gate's tests 20 times over, for steadiness; the whole
-   suite has not run on the branch yet.
-   Next: that suite, then the jobs of hosted CI's new workflows
+   and committed there (859cd2b); the peer check's and the gate's tests
+   passed 20 times of 20. Running on build-4 (2 cores): the whole suite on
+   the branch, its first. Next: the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
