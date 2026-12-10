@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-12-10: the overflow fix, Dagda 0.8.2, the gate's first three steps
+
+- The first 0.1.0 gate, on main 428fb60 (clang on d7026ff), build-3:
+  check, release and clang passed; asan, tsan and coverage cold, each 543
+  passed, 1 skipped (`DirectoryTest.MembersAreListedInPages`), no sanitizer
+  report; coverage lines 94.3% (9660 of 10247), functions 96.8% (1709 of
+  1765). fuzz failed on one finding, `api_body`: a token's `expires_at` of
+  year 4054 overflowed int64 nanoseconds. Superseded by the gate below.
+- 7b4e4bc, test first (the test and the seed watched failing): a time past
+  2262-04-11T23:47:16Z is refused where it is read, 422 naming the member
+  and the limit (Lir accepts 422 for the 400 of the note).
+- 51200cb: 0.1.0 on Dagda 0.8.2; release, clang and coverage link the
+  installed libdannan-dev and libdagda-dev. Cold release on build-1
+  before the commit: 544 passed, 1 skipped; the repin broke nothing.
+- main fast-forwarded to 0b9986b on both remotes. The gate on it, cold, on
+  build-1: check passed (266 files); release and clang each 544
+  passed, 1 skipped (the same test). asan started detached.
+- On the forge, on Tom's answers here: `tomdionysus/ath` (public) and
+  `<a private repository>` (private), each with a repo:write token in a
+  0600 file, proved by ls-remote; both sessions report their first push.
+
 ## 2026-12-08: Tom's answers; the kex on site B and site C
 
 - Tom answered five questions (AskUserQuestion): a minor or patch release
