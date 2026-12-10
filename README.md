@@ -33,6 +33,12 @@ the administration interface, which is a placeholder; then the forge's pull
 requests and issues. Progress is tracked in
 [`TODO/ACTIVE.md`](TODO/ACTIVE.md).
 
+## Project map
+
+[`LLMS.yaml`](LLMS.yaml) describes this project for people and for AI agents:
+what it is, how to integrate with it, the standards it follows and where the
+documentation is.
+
 ## Building from source
 
 On Linux (Debian trixie), with g++ or clang++, CMake, Ninja, OpenSSL, yaml-cpp,
