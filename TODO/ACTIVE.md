@@ -65,9 +65,9 @@ All Dagda has answered, the order and what is to settle are in
    passed 20 times of 20. The claim walk's test could start before every node stood at
    one head; mended (dbbf583), it passed 150 times of 150. The whole suite
    on the branch: 564 passed, the known 1 skipped
-   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. Next:
-   TSan, then ASan, on the suites the branch touches, in build-1's warm
-   trees (`build/claims-san.sh tsan|asan '<gtest filter>'`), then
+   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. TSan on
+   the suites the branch touches: 58 passed, 0 findings. Next: ASan on the
+   same, queued in build-1's warm trees (`build/claims-san.sh tsan|asan '<gtest filter>'`), then
    the jobs of hosted CI's new workflows (485bcbb there) in a
    debian:trixie container on a node, all on the present pin, 0.8.2. The
    repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
@@ -158,7 +158,7 @@ All Dagda has answered, the order and what is to settle are in
 |---|---|
 | Tom | 0.1.0's package to sign and publish |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test of the whole restore, a new author id taken before the first start (before any live restore) |
+| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test that a tree space beside a register space keeps what it names with no provider, run with 0.8.4's suite |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
