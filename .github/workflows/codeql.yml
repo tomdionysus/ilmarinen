@@ -5,7 +5,8 @@
 # Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 #
 # CodeQL security analysis of the sources, without a build: the packages they
-# link are published for arm64 only.
+# link are published for arm64 only. GitHub has this mode for C++ in public
+# preview; what it cannot find of the linked headers it guesses.
 name: CodeQL
 
 on:
