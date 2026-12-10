@@ -166,17 +166,46 @@ class ControlClaimsTest : public testing::SimRepositories {
     return got.value_or(ClaimReport{});
   }
 
-  // Every CONTROL claim node `i` holds, gone as if never made: released, and
-  // the release forgotten, which would refuse the same dot again.
-  void lose_claims(size_t i) {
+  // What node `i`'s current head of shard `space` names, and the head's clock.
+  std::pair<std::vector<ObjectId>, dagda::heads::HeadClock> named_on(size_t i, const dagda::heads::SpaceId& space) {
+    auto* held = stores.node(i).spaces()->find(space);
+    const auto view = held->current();
+    const auto& head = ShardOwner::head_of(view->state);
+    std::vector<ObjectId> out;
+    const ShardOwner owner;
+    for (const auto& [dot, ids] : shard_names(owner.tree(), head, *held->reader())) out.insert(out.end(), ids.begin(), ids.end());
+    return {std::move(out), head.clock};
+  }
+
+  // Waits until node `i` holds a claim on each of `ids`: a push's claims may
+  // reach the other nodes after its head.
+  bool holds(size_t i, const std::vector<ObjectId>& ids) {
+    const auto& held = stores.node(i).claims();
+    return dagda::test::run_paced(
+        world, [&] { return std::all_of(ids.begin(), ids.end(), [&](const ObjectId& id) { return held.retained(RetentionClass::control, id); }); });
+  }
+
+  // Every CONTROL claim node `i` holds, released under its own dots and all
+  // that `clock` covers. Until it is forgotten the release refuses those dots,
+  // so a claim delivered again late does not come back.
+  void release_claims(size_t i, const dagda::heads::HeadClock& clock = {}) {
     auto& held = stores.node(i).claims();
     for (const auto& id : held.retained_ids(RetentionClass::control)) {
       dagda::contract::RetentionClock all;
+      for (const auto& [origin, sequence] : clock) all[origin] = sequence;
       for (const auto& [origin, sequence] : held.claims(RetentionClass::control, id).adds) all[origin] = std::max(all[origin], sequence);
       (void)held.release_observed(RetentionClass::control, {id}, all);
+      ASSERT_FALSE(held.retained(RetentionClass::control, id));
     }
-    ASSERT_TRUE(held.retained_ids(RetentionClass::control).empty());
-    (void)held.prune_unclaimed(RetentionClass::control, [](const ObjectId&) { return false; }, 1 << 20);
+  }
+  // The releases forgotten, as if the claims were never made: they can be made
+  // again under the same dots.
+  void forget_releases(size_t i) {
+    (void)stores.node(i).claims().prune_unclaimed(RetentionClass::control, [](const ObjectId&) { return false; }, 1 << 20);
+  }
+  void lose_claims(size_t i) {
+    ASSERT_NO_FATAL_FAILURE(release_claims(i));
+    forget_releases(i);
   }
 
   testing::StoredRepository r;
@@ -186,16 +215,25 @@ TEST_F(ControlClaimsTest, ClaimsLostOnEveryNodeAreFoundOnEachAndMadeAgainOnEachB
   const auto repo = RepoId::random();
   const auto index = push(repo);
   const auto space = repositories.at(0)->space_of(repo);
-  for (size_t i = 0; i < nodes.size(); ++i) ASSERT_NO_FATAL_FAILURE(lose_claims(i));
+  const auto [ids, covered] = named_on(0, space);
+  for (size_t i = 0; i < nodes.size(); ++i) ASSERT_TRUE(holds(i, ids)) << "the push's claims never reached node " << i;
+  for (size_t i = 0; i < nodes.size(); ++i) ASSERT_NO_FATAL_FAILURE(release_claims(i, covered));
 
+  auto asked = std::make_shared<size_t>(0);
   for (size_t i = 0; i < nodes.size(); ++i) {
-    const auto lost = check(claims_on(i), space);
+    const auto counting = [asked, real = dagda_claimer(i)](std::vector<ObjectId> some, dagda::contract::RetentionDot dot, std::chrono::milliseconds wait,
+                                                           boost::asio::any_io_executor executor, std::function<void(dagda::ClaimEvidence)> done) {
+      ++*asked;
+      real(std::move(some), dot, wait, std::move(executor), std::move(done));
+    };
+    const auto lost = check(claims_on(i, counting, dagda_claimed(i)), space);
     ASSERT_TRUE(lost.finished) << lost.why;
     EXPECT_GE(lost.named, 2u) << "the index and at least one tree node";
     EXPECT_EQ(lost.unclaimed.size(), lost.named) << "node " << i;
     EXPECT_TRUE(std::binary_search(lost.unclaimed.begin(), lost.unclaimed.end(), index));
-    EXPECT_TRUE(stores.node(i).claims().retained_ids(RetentionClass::control).empty()) << "check() claimed";
   }
+  EXPECT_EQ(*asked, 0u) << "check() claimed";
+  for (size_t i = 0; i < nodes.size(); ++i) forget_releases(i);
 
   const auto made = claim(claims_on(0), space);
   ASSERT_TRUE(made.finished) << made.why;
