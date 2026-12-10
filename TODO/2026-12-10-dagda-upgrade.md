@@ -73,6 +73,12 @@ unclaimed CONTROL object being left alone.
   registers no `ReachabilityProvider`, and it registers none. So the walk
   need not come first after the roll. Its deadline is before Ilmarinen
   registers one, or moves to a Dagda that collects its spaces without one.
+- The collector does run here, since the directory is a register space. Read
+  in Dagda's code: it sweeps no CONTROL without a provider's epoch; it
+  releases a claim only where the directory's clock covers the claim's dot,
+  and each space's replica has its own random author id, so never a
+  repository space's; and it frees DATA only once a claim made on that node
+  has been released. Packs and LFS pieces are safe by the same rule.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
   The same walk can cover them: list the current head's nodes
   (`TreeShape::collect_nodes`) and claim them with `every_node` under the
