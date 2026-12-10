@@ -188,7 +188,7 @@ All Dagda has answered, the order and what is to settle are in
 |---|---|
 | Lir | the 0.1.0 gate's counts, all eight steps; the rewritten history pushed, before the tag |
 | Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: the 0.8.3 debs; whether its own writes on a restored node can reuse a commit number (before the rehearsal) |
+| Ilmarinen | Dagda: the 0.8.3 debs; the result of its test of the whole restore, a new author id taken before the first start (before any live restore) |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
