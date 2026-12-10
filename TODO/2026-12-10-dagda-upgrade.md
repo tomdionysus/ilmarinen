@@ -47,6 +47,30 @@ run on a mixed cluster, and no test mixes the versions.
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
    at each of the three.
 
+## The rehearsal
+
+Proposed, not yet written or run; nothing is built before 0.8.4's debs are
+staged. Three nodes, each its own debian:trixie container on one claimed
+build node, on a docker network of their own, so the packages go in by apt
+without touching the node's own. The custody root is given as a file in the
+directory `CREDENTIALS_DIRECTORY` names, as systemd would
+(`dannan/identity/key_custody.cpp:89`). What containers do not show, the
+systemd unit and Mimir beside us, stays a check of the deploy itself.
+
+1. Start all three on what is live: the staged `opt-new12` files
+   (Dagda 0.7.0, Dannan 0.14.1). `init` once; a user, a token, repositories
+   with enough pushes to make multi-pack and reachability indexes.
+2. Roll each to the 0.1.1 package in the deploy's order, by the steps under
+   "Order", with clones and fetches running through the other two. Record
+   each node's outage, the failures clients saw and how long it took to
+   settle (about a second expected).
+3. Claim the indexes again; `GET /api/v1/node/claims` complete at each.
+4. Restore: back one node up stopped, push more, replace its state with the
+   backup, follow `docs/install.md` as written, and show that it takes a new
+   author, catches up, and that a push through it afterwards is whole at all
+   three (`git fsck` of a clone from each).
+5. Show the revert: a node back on the old files with its own backup.
+
 ## Restoring a node
 
 The operator's steps are in 0.1.1's `docs/install.md`, "Restoring a node"

@@ -21,10 +21,11 @@ Tom, 2026-12-10, directly: continue autonomously, commit and push as
 necessary, interactive questions when one is needed.
 
 **In progress, in order.**
-1. 0.1.0 is tagged and its package staged (`COMPLETED.md`); publishing it is
-   Tom's, with the signing key. Not deployed. 0.1.1 is next, below: its
-   branch builds on libdagda-dev 0.8.2 until Lir says Dagda 0.8.4's debs are
-   staged, and the build nodes move to it only when we say we are ready.
+1. 0.1.0 is tagged and its package signed; the apt repository does not serve
+   it yet (Lir says when). Not deployed. 0.1.1 is next, below: all that can
+   be checked on Dagda 0.8.2 is, and Lir knows we are ready to repin once
+   0.8.4's debs are staged. Until then, with no cores: the rehearsal's
+   scripts (`2026-12-10-dagda-upgrade.md`, "The rehearsal"), not yet written.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -87,14 +88,11 @@ All Dagda has answered, the order and what is to settle are in
      compared, none behind and none unheard;
    - the two owed counts (`DistributedStore::owed_count` and
      `control_owed_count`), readable on a live node;
-   - hosted CI made to pass (Decisions): push to develop and main only, no
-     pull_request, a schedule only if it passes; the arm64 runner, a
-     debian:trixie container and the -dev packages from the apt repository
-     at the exact pins, as Lugh's `linux` job does; its commands run first
-     in such a container on a claimed node. Enabled after the history
-     rewrite's push, never during it; the first run on develop is watched,
-     then the one on main, and Lir told when both pass. The repin reaches
-     GitHub's develop only once its packages are on apt.
+   - hosted CI (Decisions): the workflows are written and `ci.yml`'s jobs
+     pass in clean containers. Their pins move with the repin, and they are
+     run so again. They are enabled once 0.1.1 lands; the first run on
+     develop is watched, then the one on main, and Lir told of both. The
+     repin reaches GitHub's develop only once its packages are on apt.
    The three are read through the admin REST API beside the copies route
    (`api/service.cpp:395`, and `api/openapi.json`), wired in
    `tools/ilmarinend.cpp`.
