@@ -23,14 +23,12 @@ necessary, interactive questions when one is needed.
 **In progress, in order.**
 1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
    each step cold at -j 2, counts to Lir after each. Passed: check,
-   release, clang, asan, tsan, coverage (counts in `COMPLETED.md`). Running
-   on build-1 since 19:20Z: fuzz, detached on the node, so it outlives the
-   session; claim "main", 2 cores, 90 minutes. Pick it up with
-   `sh build/gate-detached.sh <address> wait fuzz` in the background: it
-   ends with the step and writes `build/gate-fuzz.out`; `exit=none` means
-   the step was killed. Then release or move the claim. Left:
-   admin (Node 24 at `/opt/node-24`), started by
-   `gate-detached.sh <address> 2 <step>`. tsan and fuzz build Dannan and
+   release, clang, asan, tsan, coverage, fuzz (counts in `COMPLETED.md`).
+   Running on build-1: admin, the last, detached on the node, so it
+   outlives the session. Pick it up with
+   `sh build/gate-detached.sh <address> wait admin` in the background: it
+   ends with the step and writes `build/gate-admin.out`; `exit=none` means
+   the step was killed. Then release the claim. tsan and fuzz build Dannan and
    Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
    build-1 has it, the others not yet. A failure is fixed by its cause on
    develop and the gate is run again on the new main. The tag goes on the
