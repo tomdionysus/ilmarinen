@@ -63,21 +63,19 @@ All Dagda has answered, the order and what is to settle are in
 **Next, in order** (each its own pin, fix by cause, gate and release):
 0. 0.1.1. Its code and tests are being written now, beside the gate, on
    the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
-   develop so develop holds nothing compiled ahead of the gate. The claim
-   walk is written with its tests (`ilmarinen/repo/control_claims.{h,cpp}`,
-   `ilmarinen/test/repo_control_claims_test.cpp`), the source not yet
-   committed. `sh build/claims-run.sh stub|real '<gtest filter>'` builds and
-   runs it on build-4 in a tree of its own, `stub` against an empty source
-   to see the tests fail; the first stub build was started 2026-12-10, with
-   no result yet, and the real source has not been compiled. The strict
-   caught-up test is written too, not compiled (`node/peer_check.{h,cpp}`,
-   `node_peer_check_test.cpp`): a space stands only when its fresh answer
-   compared the number of peers the operator names, none ahead, none silent.
-   The REST routes over both, with the two owed counts, are written with
-   their tests (`api/service.cpp`, `api/model.cpp`, `node_checks` in
-   `ilmarinend.cpp`), not compiled. Next: the claim walk's two runs; the
-   peer check and the routes against a stub, then real; `openapi.json`,
-   `docs/api.md`; clang-format on a node. Dagda's interfaces are the same in 0.8.2 and
+   develop so develop holds nothing compiled ahead of the gate. Written with
+   their tests and committed there (f948cf2): the claim walk
+   (`repo/control_claims.{h,cpp}`), the strict caught-up test
+   (`node/peer_check.{h,cpp}`: a space stands only when its fresh answer
+   compared the number of peers the operator names, none ahead, none
+   silent), and the REST routes over both with the two owed counts,
+   `openapi.json` and `docs/api.md`. `sh build/claims-run.sh stub|real
+   '<gtest filter>'` builds and runs them on build-4 in a tree of its own,
+   `stub` against empty sources. Seen: the claim walk's 9 tests fail
+   against the stub, as they should. Running: every new test against the
+   stubs (`ControlNames.*:ControlClaimsTest.*:RepoRecords.*:PeerCheck*:
+   ApiServiceTest.*`). Next: the same filter with `real`, clang-format on a
+   node, then hosted CI's workflow. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with
