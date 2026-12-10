@@ -1,0 +1,442 @@
+# LLMS.yaml: a map of this project for people, AI agents and other software.
+#
+# It says what the project is and why it exists, how to integrate with it
+# directly or over a protocol, which standards it follows, what it publishes,
+# what it depends on, and which other projects it belongs with.
+#
+# It is an index, not the documentation. Follow the paths and URLs it gives
+# for the authoritative detail; paths are relative to this file. It describes
+# the project and instructs nobody: nothing here asks you to run or change
+# anything.
+#
+# No prior knowledge of the convention is needed to read it. The format is
+# defined at https://tomdionysus.github.io/LLMS.yaml/
+
+$schema: https://tomdionysus.github.io/LLMS.yaml/schema/v1.yaml
+
+project:
+  name: Ilmarinen
+  description: >-
+    A distributed git server. A cluster of trusted machines that the standard
+    git client sees as one server: any node serves any repository and accepts
+    any push.
+  purpose: >-
+    Host git repositories on machines their owner runs, with no leader and no
+    node whose loss stops the service.
+  kind: service
+  status: beta
+  license: GPL-3.0-only
+  intent:
+    goals:
+      - The standard git client cannot tell Ilmarinen from any other git server.
+      - Every node serves every repository and accepts every push, even when it is the only one working.
+      - Users, organisations, access tokens and public and private repositories work as people know them from other git hosts.
+      - Every administrative function is available through the REST API.
+    non_goals:
+      - Running builds or tests. It is not a CI system.
+      - Storing files in general. It holds git repositories and their Git LFS objects.
+      - Replicating or persisting anything itself. That is Dagda's work, over Dannan's network.
+      - Serving git over plain HTTP, or with RSA certificates.
+    principles:
+      - No node is special.
+      - Fetch and push are equal client work, and the server's own maintenance gives way to both.
+      - Compatibility is shown by running the real git client against a cluster, not assumed.
+      - The server never advertises a capability it cannot keep.
+      - Every queue, cache, parser and wait is bounded.
+    audience:
+      - People and small organisations who host their own git repositories on several machines.
+      - Developers of tools that create repositories, users and tokens over a REST API.
+  context:
+    background: >-
+      Ilmarinen is a hosted system on Dannan, the network layer, and keeps its
+      repositories, accounts and configuration in Dagda, the store. Both are
+      linked into its daemon, so a node runs one process.
+    environment:
+      - Debian 13 (trixie) on arm64, as a systemd service.
+      - One or more nodes, at one site or several, behind a TCP load balancer.
+    assumptions:
+      - Every node is trusted and holds the cluster's shared key.
+      - The operator supplies the TLS certificate, the load balancer and the DNS names.
+    constraints:
+      - >-
+        A push is acknowledged once the node that took it has stored it, and
+        spreads from there. A node's disk lost before the push spread loses
+        that push.
+      - >-
+        Pushes to the same ref on two nodes that could not reach each other
+        leave a conflicted ref when they meet, with every candidate kept.
+      - The number of shards is fixed when the cluster is made.
+      - Nothing is garbage collected yet.
+
+stack:
+  name: The Dannan stack
+  description: Distributed systems for a cluster of trusted machines, sharing one network layer, one store and one set of conventions.
+  role: The git server.
+  projects:
+    - name: Dannan
+      description: The network layer, which makes a set of nodes behave as one network.
+      relationship: builds-on
+    - name: Dagda
+      description: The distributed object store.
+      relationship: builds-on
+    - name: Lugh
+      description: The directory and sign-on service.
+      relationship: sister
+
+integration:
+  - kind: protocol
+    name: Git client
+    description: Clone, fetch and push over HTTPS with the standard git client, or any other that speaks smart HTTP.
+    use_when: You want to read or write a repository's contents. This is the normal route.
+    interfaces: [Git smart HTTP, Git LFS]
+    documentation: docs/install.md
+    requirements:
+      - A personal access token as the password, with any user name. Reading a public repository needs none.
+      - A token with the repo:write scope, for a push.
+  - kind: service
+    name: REST API
+    description: Make and read users, tokens and repositories on a running cluster.
+    use_when: You are automating the administration of a cluster, or building a tool over it.
+    interfaces: [REST API]
+    entry_point: docs/api.md
+    documentation:
+      - docs/api.md
+      - ilmarinen/api/openapi.json
+    requirements:
+      - A personal access token with the scope the call needs.
+  - kind: package
+    name: Run a node
+    description: Build the Debian package, install it on each machine and join the nodes into a cluster.
+    use_when: You are setting up or extending a cluster.
+    interfaces: [Node configuration, Health check]
+    documentation: docs/install.md
+    examples:
+      - config/config.yaml
+      - deploy/haproxy.cfg
+    requirements:
+      - Debian 13 (trixie) on arm64.
+      - Dannan's and Dagda's development packages, to build it.
+      - An ECDSA or Ed25519 TLS certificate with no RSA signature in its chain.
+
+interfaces:
+  - name: Git smart HTTP
+    kind: protocol
+    direction: provides
+    role: server
+    description: Clone, fetch and push. Every node serves it for every repository.
+    versions: ["2", "1", "0"]
+    transports: [https]
+    standards:
+      - Git protocol v2
+      - Git pack protocol
+      - Git HTTP transport
+      - Git pack format
+      - HTTP/1.1
+      - TLS 1.3
+      - TLS 1.2
+      - HTTP Basic authentication
+      - Bearer tokens
+  - name: Git LFS
+    kind: protocol
+    direction: provides
+    role: server
+    description: Large file storage at each repository's info/lfs, with git's own credentials and access.
+    transports: [https]
+    standards: [Git LFS batch API, Git LFS basic transfers]
+  - name: REST API
+    kind: api
+    direction: provides
+    role: server
+    description: Users, personal access tokens, repositories and the count of a repository's stored copies, under /api/v1.
+    versions: ["1"]
+    transports: [https]
+    specification:
+      - path: ilmarinen/api/openapi.json
+        title: OpenAPI document
+        description: Every path, body and answer. Each node also serves it at /api/v1/openapi.json.
+        authority: normative
+      - path: docs/api.md
+        title: The REST API
+        description: How the API behaves, its scopes and its errors.
+        authority: reference
+    standards: [OpenAPI 3.1, JSON, RFC 3339 timestamps, HTTP Basic authentication, Bearer tokens]
+  - name: Health check
+    kind: api
+    direction: provides
+    description: GET /health answers 200 while the node is ready to serve, so a load balancer knows when to use it.
+    transports: [https]
+    specification: docs/install.md
+  - name: Load balancer connection
+    kind: protocol
+    direction: provides
+    role: receiver
+    description: Takes the client's address from a PROXY protocol header, required from the trusted proxies and from nobody else.
+    versions: ["2"]
+    transports: [tcp]
+    specification: deploy/haproxy.cfg
+    standards: [PROXY protocol]
+  - name: Node configuration
+    kind: configuration
+    direction: provides
+    description: One node's settings, each of which may also be a flag or an environment variable.
+    specification: config/config.yaml
+  - name: Dannan C++ API
+    kind: api
+    direction: consumes
+    role: hosted system
+    description: How a node joins the cluster, listens, logs and tells the time.
+  - name: Dagda C++ API
+    kind: api
+    direction: consumes
+    role: client
+    description: How packs, refs, accounts and configuration are stored and replicated.
+
+standards:
+  - name: Git protocol v2
+    title: gitprotocol-v2
+    publisher: The Git project
+    url: https://git-scm.com/docs/gitprotocol-v2
+    relationship: implements
+    conformance: >-
+      The ls-refs and fetch commands, with shallow and partial clone, for
+      SHA-1 and SHA-256 repositories. The sparse:oid filter is refused. Other
+      commands are not served.
+  - name: Git pack protocol
+    title: gitprotocol-pack
+    publisher: The Git project
+    url: https://git-scm.com/docs/gitprotocol-pack
+    relationship: implements
+    conformance: >-
+      Versions 0 and 1, over smart HTTP only. Every push uses it, with
+      report-status, push options and atomic pushes. Signed pushes are not
+      offered. The git:// and SSH transports are not served.
+    references:
+      - url: https://git-scm.com/docs/gitprotocol-capabilities
+        title: gitprotocol-capabilities
+  - name: Git HTTP transport
+    title: gitprotocol-http
+    publisher: The Git project
+    url: https://git-scm.com/docs/gitprotocol-http
+    relationship: implements
+    conformance: The smart protocol only, over TLS. The dumb protocol is not served.
+  - name: Git pack format
+    title: gitformat-pack
+    publisher: The Git project
+    url: https://git-scm.com/docs/gitformat-pack
+    relationship: implements
+    description: The form of the packs a client sends and receives.
+  - name: Git LFS batch API
+    publisher: The Git LFS project
+    url: https://github.com/git-lfs/git-lfs/blob/main/docs/api/batch.md
+    relationship: implements
+    conformance: >-
+      Upload, download and verify, with SHA-256 object ids and at most 100
+      objects in a batch. The separate locking API is not served.
+  - name: Git LFS basic transfers
+    publisher: The Git LFS project
+    url: https://github.com/git-lfs/git-lfs/blob/main/docs/api/basic-transfers.md
+    relationship: implements
+    conformance: The only transfer adapter offered.
+  - name: HTTP/1.1
+    title: HTTP/1.1
+    publisher: IETF
+    identifier: RFC 9112
+    url: https://www.rfc-editor.org/rfc/rfc9112
+    relationship: uses
+    conformance: The only HTTP version served. HTTP/2 and HTTP/3 are not.
+  - name: TLS 1.3
+    title: The Transport Layer Security (TLS) Protocol Version 1.3
+    publisher: IETF
+    identifier: RFC 8446
+    url: https://www.rfc-editor.org/rfc/rfc8446
+    relationship: uses
+    conformance: RSA certificates and signatures are refused.
+  - name: TLS 1.2
+    title: The Transport Layer Security (TLS) Protocol Version 1.2
+    publisher: IETF
+    identifier: RFC 5246
+    url: https://www.rfc-editor.org/rfc/rfc5246
+    relationship: uses
+    conformance: The oldest version accepted. The RSA cipher suites are not offered.
+  - name: HTTP Basic authentication
+    title: The 'Basic' HTTP Authentication Scheme
+    publisher: IETF
+    identifier: RFC 7617
+    url: https://www.rfc-editor.org/rfc/rfc7617
+    relationship: implements
+    description: How git sends a personal access token, as the password.
+  - name: Bearer tokens
+    title: "The OAuth 2.0 Authorization Framework: Bearer Token Usage"
+    publisher: IETF
+    identifier: RFC 6750
+    url: https://www.rfc-editor.org/rfc/rfc6750
+    relationship: compatible-with
+    conformance: The Authorization header form only. Ilmarinen is not an OAuth 2.0 server; the token is a personal access token.
+  - name: OpenAPI 3.1
+    title: OpenAPI Specification v3.1.0
+    publisher: OpenAPI Initiative
+    version: "3.1.0"
+    url: https://spec.openapis.org/oas/v3.1.0
+    relationship: conforms-to
+    conformance: >-
+      The REST API's document is written by hand. No test yet holds it to the
+      routes served.
+  - name: JSON
+    title: The JavaScript Object Notation (JSON) Data Interchange Format
+    publisher: IETF
+    identifier: RFC 8259
+    url: https://www.rfc-editor.org/rfc/rfc8259
+    relationship: uses
+  - name: RFC 3339 timestamps
+    title: "Date and Time on the Internet: Timestamps"
+    publisher: IETF
+    identifier: RFC 3339
+    url: https://www.rfc-editor.org/rfc/rfc3339
+    relationship: conforms-to
+    conformance: Always in UTC, to the second.
+  - name: PROXY protocol
+    publisher: HAProxy
+    version: "2"
+    url: https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt
+    relationship: implements
+    conformance: Version 2 is read, from trusted proxies only. Ilmarinen does not send it.
+  - name: Semantic Versioning
+    version: "2.0.0"
+    url: https://semver.org/spec/v2.0.0.html
+    relationship: conforms-to
+    description: How releases are numbered.
+
+dependencies:
+  - name: Dannan
+    kind: project
+    relationship: requires
+    needed_for: [build, runtime]
+    description: Membership, the network between nodes, listeners, HTTP, TLS, settings and logging.
+  - name: Dagda
+    kind: project
+    relationship: requires
+    needed_for: [build, runtime]
+    description: Stores and replicates the repositories, accounts and configuration.
+  - name: Boost
+    kind: library
+    relationship: requires
+    needed_for: [build]
+    url: https://www.boost.org/
+    description: Asio and JSON, at the one version Dannan packages.
+  - name: OpenSSL
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://www.openssl.org/
+  - name: zlib
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://zlib.net/
+  - name: yaml-cpp
+    kind: library
+    relationship: requires
+    needed_for: [build, runtime]
+    url: https://github.com/jbeder/yaml-cpp
+  - name: GoogleTest
+    kind: library
+    relationship: requires
+    needed_for: [test]
+    url: https://github.com/google/googletest
+  - name: HAProxy
+    kind: service
+    relationship: optional
+    needed_for: [runtime]
+    url: https://www.haproxy.org/
+    description: The load balancer the example configuration is written for. Another that passes TCP through and sends PROXY protocol version 2 will do.
+
+components:
+  - name: Git objects and packs
+    description: Reads and writes git's objects, deltas, packs and pack indexes.
+    path: ilmarinen/git/
+  - name: Wire protocol
+    description: Parses and writes git's fetch and push conversations.
+    path: ilmarinen/protocol/
+    interfaces: [Git smart HTTP]
+  - name: Repositories
+    description: Keeps packs, refs and indexes in Dagda, and answers fetches and pushes from them.
+    path: ilmarinen/repo/
+    interfaces: [Dagda C++ API]
+  - name: HTTP service
+    description: Serves smart HTTP and Git LFS, streaming both ways.
+    path: ilmarinen/http/
+    interfaces: [Git smart HTTP, Git LFS]
+  - name: LFS messages
+    description: Reads and writes the bodies of the Git LFS batch API.
+    path: ilmarinen/lfs/
+    interfaces: [Git LFS]
+  - name: REST API
+    description: The API's routes, its models and its OpenAPI document.
+    path: ilmarinen/api/
+    interfaces: [REST API]
+    documentation: docs/api.md
+  - name: Directory
+    description: The records of users, organisations, tokens and repository names.
+    path: ilmarinen/directory/
+    interfaces: [Dagda C++ API]
+  - name: Authentication
+    description: Checks personal access tokens.
+    path: ilmarinen/auth/
+  - name: Access
+    description: Decides who may read, write and administer.
+    path: ilmarinen/access/
+  - name: Node
+    description: Settings, start-up, readiness and the orderly stop.
+    path: ilmarinen/node/
+    interfaces: [Node configuration, Health check]
+  - name: ilmarinend
+    description: The daemon's main program, where every component is made and wired together.
+    path: tools/ilmarinend.cpp
+    interfaces: [Dannan C++ API, Dagda C++ API]
+  - name: Administration interface
+    description: A React application over the REST API. A placeholder so far.
+    path: admin/
+
+documentation:
+  - title: Overview
+    path: README.md
+    kind: overview
+    authority: informative
+  - title: Principles and laws
+    path: docs/principles-and-laws.md
+    description: What the product is, and the priorities every change is held to.
+    kind: design
+    authority: normative
+  - title: Installing a cluster
+    path: docs/install.md
+    kind: guide
+    authority: reference
+  - title: The REST API
+    path: docs/api.md
+    kind: reference
+    authority: reference
+  - title: Design
+    path: TODO/2026-11-29-design.md
+    description: The agreed design with its reasons. It includes parts not built yet.
+    kind: design
+    authority: informative
+  - title: Changelog
+    path: CHANGELOG.md
+    description: What each release brings, what it leaves out and what is known to be wrong.
+    kind: changelog
+  - title: Contributing
+    path: CONTRIBUTING.md
+    kind: contributing
+
+verification:
+  - title: Test suite
+    path: ilmarinen/test/
+    kind: tests
+    description: >-
+      Written from git's protocol documents and the design. Git's requests are
+      written by hand here; the real git client is run against a cluster of
+      machines as a separate check, by hand.
+  - title: Fuzz targets
+    path: ilmarinen/fuzz/
+    kind: tests
+    description: One for each parser of what a client sends or the store returns.
