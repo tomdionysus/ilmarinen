@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-07. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-10. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -17,10 +17,9 @@ then; the forge and the tokens other sessions ask for are still run here.
 Cluster priority Dannan, Ilmarinen, Dagda, Manannan; Tir ML takes spare
 cores and yields; every step runs at -j 2 or waits in the queue.
 
-**Paused** (Tom via Lir, 2026-12-08: finish up and pause; nothing starts
-until Lir says resume). No claim or wait is held.
+**Resumed** 2026-12-10 on Tom's word; Lir is told.
 
-**Where it stopped.** The 0.1.0 gate, once, on main 428fb60, one step at a
+**The last gate.** The 0.1.0 gate, once, on main 428fb60, one step at a
 time from an empty build directory (`build/gate.sh`,
 `GATE_TREE=build/wt-main`), on build-3 at -j 2. Passed: check,
 release and clang (on d7026ff, the same code but for the asan fixture
@@ -34,41 +33,34 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
 (gitignored), `{"name":"laptop","scopes":["repo:read","repo:write"],
 "expires_at":"4054-01-31T23:59:59Z"}`.
 
-**On resume, in order** (Lir, 2026-12-08).
-1. Fix the finding by its cause, test first on develop: the REST reader
-   refuses an `expires_at` outside the range it can represent where it
-   parses the body, a 400 with evidence; never clamped or wrapped further
-   down. The unit test is written and watched failing first; the fuzz
-   input goes into `api_body`'s corpus as a regression case.
-2. Merge develop to main. The tag commit is no longer 428fb60, so the
-   whole gate runs again, each step cold, on the new main: check,
-   release, clang, asan, tsan, coverage, fuzz, then admin (Node 24 at
-   `/opt/node-24`). Counts to Lir after each.
-3. Lir tags 0.1.0; then on build-3 (it keeps libdagda-dev 0.7.1 for
-   this) `tools/build-deb.sh --stage <incoming>` (nocheck, one core), and
-   Lir is told 0.1.0 is staged.
+**In progress, in order** (Lir, 2026-12-08).
+1. Done 2026-12-10: the finding fixed by its cause (the parser refuses a
+   time past 2262-04-11T23:47:16Z, 422 naming the member and the limit),
+   its test and seed watched failing first.
+2. Done 2026-12-10: 0.1.0 on Dagda 0.8.2. Cold release build and suite on
+   build-1: 544 passed, 1 skipped (`MembersAreListedInPages`).
+   release, clang and coverage link the installed -dev packages; asan, tsan
+   and fuzz build Dannan and Dagda from source until the sanitized debs
+   (Dannan 0.16.0), so a node needs Dagda's tag 0.8.2 synced first:
+   build-1 has it, the others not yet. The build nodes stay on
+   libdagda-dev 0.8.2 until 0.1.0's and Lugh 0.8.0's debs are staged; no
+   Dagda 0.8.3 there before Lir's word.
+3. Merge develop to main and run the whole gate once on that commit, each
+   step cold: check, release, clang, asan, tsan, coverage, fuzz, then
+   admin (Node 24 at `/opt/node-24`). Counts to Lir after each.
+4. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
+   (nocheck, one core), and Lir is told 0.1.0 is staged.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-1. Dagda 0.8.2 (Lir: 0.8.1's tag does not compile its own suite and was
-   never packaged; 0.8.2 is the same code with a test fix, package
-   libdagda0.8.2, staged in tomcully-apt incoming, arm64; contract 8
-   unchanged; Dagda's collector always runs over the open register spaces;
-   CONTROL is not swept without an owner yet, Dagda's open item; Status
-   gains `dagda.gc.register_spaces`), Dannan staying at 0.14.1: fix only what the repin
-   breaks, gate, release 0.1.1. Check 7 (`2026-12-03-operational.md`,
-   contract 8's `Control::copies`, test first) and the
-   `MembersAreListedInPages` unskip (report to Dagda if it fails) ride on
-   it only where the repin needs them. The same release links the stack
-   instead of fetching it (Lir, 2026-12-08, under the linking ruling): the
-   release, clang, coverage and check builds `find_package` libdannan-dev
-   0.14.1 and libdagda-dev 0.8.2 from apt, FetchContent gone for them;
-   asan, tsan and fuzz keep building the siblings from source until the
-   sanitized debs land (Dannan 0.16.0).
+1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
+   test first) and the `MembersAreListedInPages` unskip (report to Dagda if
+   it fails).
 2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
    listener and server take main's SteadyTimeSource
-   (`steady_time_source()` is removed); `check_openapi(document, router,
+   (`steady_time_source()`, `system_wall_clock()` and their defaults are
+   removed, Dannan b4f9240: `ilmarinend.cpp:220-230` builds both); `check_openapi(document, router,
    prefix)`; the TLS relaxations; OpenSSL 3.5 as the floor in our
    `find_package` and `debian/control` (Dannan 5f3ee35);
    `Objects::register_migration_consumer("ilmarinen")` once per node. The
@@ -85,14 +77,11 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
   needed): the internal endpoints, the `KeyDirectory` adapter,
   `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0, tagged on
   its full gate (Decisions).
-- Link dependencies, never copy them (Decisions, 2026-12-07): normal
-  builds move to the apt -dev debs with the 0.8.2 repin (Next, 1);
-  sanitizer and fuzz steps build the siblings from source until
-  the sanitized debs land (Dannan 0.16.0: libdannan-asan-dev,
+- Link dependencies, never copy them (Decisions, 2026-12-07): the sanitizer
+  and fuzz steps move to the sanitized debs when they land (Dannan 0.16.0: libdannan-asan-dev,
   libdannan-tsan-dev, libsha1dc-dev; Dagda's first release on 0.16.0:
   libdagda-asan-dev, -tsan-dev under /opt/dagda/{asan,tsan}). Installing
   stack debs on a node: 1 core claimed, a board note, apt-get update first.
-- `pinned_boost` checks what `ldd` resolves, not every library file found.
 - The staged hold: Dagda runs the only collector (Decisions); a push's
   pieces and index are unclaimed from write to AddPack, safe inside
   `garbage_grace` (30 days from a node's first sighting). At Dagda's
@@ -107,9 +96,16 @@ The kex change is done on all three sites (2026-12-08).
 
 | Who | Waits on |
 |---|---|
-| Lir | the 0.1.0 gate's counts (coverage, fuzz, admin to come) |
+| Lir | the 0.1.0 gate's counts on the new main, all eight steps |
 | Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
+
+On site A, site B and site C Mimir holds tomcully.com's only live
+data, in memory: never restart two of those nodes, or two Mimir services,
+at once; pin every package not meant to move, and run `apt-get -s` first
+(Lir, 2026-12-10). Before deploying a Dagda 0.8.2 build there: check how
+nodes on contracts 7 and 8 treat each other while they are upgraded one at
+a time.
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. Stage with `build/first-cluster/stage.sh`,
@@ -129,6 +125,12 @@ Each with its owner and what it waits on.
   arrival address, and inbound 53 at each site (Tom). The cutover from `/opt`
   to the package: the stack's packages in the apt repository. A SIGSEGV at
   shutdown on site A after the drain timed out: not yet looked at.
+- **A new token is refused at the other nodes for some seconds**
+  (Ilmarinen; seen live 2026-12-10). A token made through one site got 401
+  at the next request, and was accepted at all three sites within about
+  ten seconds: most likely the Directory's records had not reached the node
+  that answered; the mechanism is not proven. A caller cannot tell it from a
+  wrong token. After 0.1.0: find the cause, then the remedy goes to Tom.
 - **Collection** (Ilmarinen, with repack). No `ReachabilityProvider` is
   registered, so Dagda's collector does nothing; the provider must list
   the pack, midx and reach indexes and the pieces, or claim the indexes
@@ -191,8 +193,7 @@ Each with its owner and what it waits on.
 - **Hosted CI** (Tom, when unrefused): the workflows install Debian's
   `libboost-dev`; they need the stack's apt repository.
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
-  `Registers::list` clock fix, which is in Dagda 0.5.1 (the 0.7.1 pin has
-  it). After 0.1.0: unskip it and run it (Ilmarinen).
+  `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
 ## Waiting on Tom
 
@@ -212,7 +213,10 @@ Nothing open; every question goes by AskUserQuestion.
   does not compile its own suite and was never packaged.
 - Normal builds `find_package` the stack's -dev debs from tomcully-apt
   (libdannan-dev 0.14.1, libdagda-dev at the pin) instead of FetchContent
-  or a prefix (Tom via Lir, 2026-12-07); it waits behind the single focus.
+  or a prefix (Tom via Lir, 2026-12-07); it lands with 0.1.0's repin.
+- 0.1.0 ships on Dagda 0.8.2, with one gate on that commit, not waiting for
+  0.8.3 (Lir, 2026-12-10). Reason: the nodes no longer hold 0.7.1's -dev
+  package.
 - Dannan 0.15.0 removes `contract::steady_time_source()`: the root's
   listener and server (`tools/ilmarinend.cpp:220-230`) take main's
   SteadyTimeSource then (IoC item 7, done with the adoption).
@@ -268,7 +272,9 @@ has the detail.
 - **Every session mirrors to git.tomcully.com** (the maintainer through
   Lir, 2026-12-06; Tom's word here 2026-12-07): all branches under
   tomdionysus, one repo:write token per session in a 0600 file under
-  `<token directory>/`, never printed.
+  `<token directory>/`, never printed. A repository or a token is
+  made here on Tom's word, asked each time. Made 2026-12-10: `ath`, public,
+  and `tomcully.com`, private, each with its session's token.
 - **Post-quantum cryptography behind ports** (the maintainer, 2026-12-06;
   outranks the mission): hybrid X25519+ML-KEM-768, ML-DSA-65 identity, an
   Ed25519 SSH host key, RSA never selected. Each classical case kept for
