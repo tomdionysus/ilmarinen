@@ -9,6 +9,11 @@ The record, newest first.
   From 0b9986b to the tag only documents, `LLMS.yaml` and `admin/.npmrc`
   differ, nothing the daemon or its package is compiled from.
 - `LLMS.yaml` read whole, corrected and validated before the tag.
+- The package built from a fresh clone of the tag on build-1 (nocheck, one
+  core) against libdannan-dev 0.14.1 and libdagda-dev 0.8.2, and staged for
+  Tom to sign; Lir has the sha256s. `ilmarinen_0.1.0_arm64.deb` is
+  417540a29bf63aa9139394042d2cedbe33de5aef2d1c42f4c6d9a07abbb69aa2. Not
+  installed anywhere.
 - The history rewritten (Tom's yes here, 2026-12-10): site, node and lab
   names left every file and message. 368 commits compared, 0 wrong, nothing
   found by the search; outside `TODO/` every tree is identical; authors and

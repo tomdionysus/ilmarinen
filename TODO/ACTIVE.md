@@ -21,12 +21,10 @@ Tom, 2026-12-10, directly: continue autonomously, commit and push as
 necessary, interactive questions when one is needed.
 
 **In progress, in order.**
-1. 0.1.0 is gated, its history rewritten and it is tagged (`COMPLETED.md`).
-   Left: the package from the tag, `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core), and Lir told of it with the sha256s and the old and
-   new ids. Not deployed. The build nodes stay on libdagda-dev 0.8.2 until
-   those debs and Lugh 0.8.0's are staged; no Dagda 0.8.3 there before Lir's
-   word.
+1. 0.1.0 is tagged and its package staged (`COMPLETED.md`); publishing it is
+   Tom's, with the signing key. Not deployed. 0.1.1 is next, below: its
+   branch builds on libdagda-dev 0.8.2 until Lir's word for the repin, so no
+   Dagda 0.8.3 on the build nodes before it.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -66,10 +64,10 @@ All Dagda has answered, the order and what is to settle are in
    and committed there (859cd2b); the peer check's and the gate's tests
    passed 20 times of 20. The branch's first whole suite: 563 passed, the
    known 1 skipped, 1 failed, `ControlClaimsTest.ClaimsLostOnEveryNode...`.
-   Alone it failed 56 times of 150, the push's claims reaching a node again
-   after the test had lost them; with that mended, 5 of 150, the nodes not
-   yet at one head. The test now waits for one head on all three, being
-   repeated 150 times on build-4. Next: the whole suite again, then
+   The test was at
+   fault: it could start before every node stood at one head. Mended
+   (dbbf583), it passed 150 times of 150. The whole suite again is queued
+   on build-4. Next: TSan and ASan on the new tests, then
    the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
