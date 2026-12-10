@@ -71,11 +71,18 @@ All Dagda has answered, the order and what is to settle are in
    its test first:
    - the repin to Dagda 0.8.3 (or the patch after it);
    - the walk that claims every index and tree node again after the roll,
-     and proves it on each node. It names what the copy census names
-     (`repo/copy_census.h`) but keeps each candidate's dot, which the
-     census drops: `Claims::retain(control, ids, dot, writer, deadline,
-     Scope::every_node)` takes ids grouped by the dot that named them, and
-     `Claims::retained` proves it, asked on each node;
+     and proves it on each node. By space, not by repository: for each
+     shard, the whole tree at its committed head gives every present pack's
+     index, the multi-pack and reachability indexes, each under its
+     candidate's dot, and the tree's own nodes (`TreeShape::collect_nodes`)
+     under the latest dot the head's clock covers; the directory has tree
+     nodes only. The head is found through `Node::spaces()`
+     (`Spaces::find`, `Space::fields(view).root`), as Dagda's
+     `heads/register_reachability.cpp:50` does. Then, per dot,
+     `Claims::retain(control, ids, dot, writer, deadline,
+     Scope::every_node)`; `Claims::retained`, which answers for its own
+     node only, is asked on each node. The copy census is not reused: it
+     goes by repository, drops the dots and sees no tree nodes;
    - the test that a restored node has caught up, where an operator can
      read it (our own "ready" passes a node alone): `Heads::caught_up` at
      `Freshness::fresh` for the directory and every shard, with two peers
