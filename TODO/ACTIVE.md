@@ -21,12 +21,15 @@ Tom, 2026-12-10, directly: continue autonomously, commit and push as
 necessary, interactive questions when one is needed.
 
 **In progress, in order.**
-1. 0.1.0 is tagged and its package signed; the apt repository does not serve
-   it yet (Lir says when). Not deployed. 0.1.1 is next, below: all that can
-   be checked on Dagda 0.8.2 is, and Lir knows we are ready to repin once
-   0.8.4's debs are staged. The rehearsal's
-   script is written and has not been run (`build/rehearsal/rehearsal.sh`,
-   gitignored; steps in `2026-12-10-dagda-upgrade.md`, "The rehearsal").
+1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
+   It waits for Lir's word that Dagda 0.8.4's debs are staged; Lir knows we
+   are ready. Then: repin, build, the suite, and the rehearsal's scripts
+   tried. The full gate, the package and the restore rehearsal wait for
+   Lir's second word, on 0.8.5 or 0.8.4 (Decisions).
+   Asked of Lir, no answer yet, and neither done unasked: a read-only look
+   at one live repository's copies, and a speed limit between the
+   rehearsal's nodes, which as written would not show a slow link's fault.
+   0.1.0 is tagged and its package signed, not deployed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -36,69 +39,32 @@ necessary, interactive questions when one is needed.
    deletion or a missing repository on the forge, of any project, is told
    to Lir.
 
-**The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
-fixture left Dagda's maintenance off. It no longer holds the 0.1.0 tag. A
-node cut off is told it has caught up (compared 0) and the gate passes it,
-by the decisions of 2026-12-02 and 2026-12-06; a restored node alone is
-covered by the upgrade document's "Restoring a node" and 0.1.1's strict
-check, not by the gate.
-
-**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.4, with 0.1.1
-(Decisions, 2026-12-10). 0.1.0 is tagged and staged, not deployed.
-All Dagda has answered, the order and what is to settle are in
-`2026-12-10-dagda-upgrade.md`.
+**The live upgrade** goes from Dagda 0.7.0 straight to the version 0.1.1
+ships on (Decisions, 2026-12-10). All Dagda has answered, the order, the
+rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1. Its code and tests are written, on the local branch
-   `feature/upgrade-claims` (`build/wt-claims`, bb5a6a0, develop merged in),
-   kept off develop so develop holds nothing compiled ahead of the gate: the
-   claim walk (`repo/control_claims.{h,cpp}`), the strict caught-up test
-   (`node/peer_check.{h,cpp}`), their REST routes and the two owed counts,
-   `openapi.json`, `docs/api.md`, the restore steps in `docs/install.md`,
-   and hosted CI's new workflows. All of it passes on Dagda 0.8.2: the
-   suite, TSan and ASan on the new tests, and `ci.yml`'s five jobs in clean
-   containers (`TODO/COMPLETED.md`, 2026-12-10). CodeQL runs only on GitHub
-   and is first seen there. The
-   repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
-   tagged and its debs staged, on Lir's word; no rehearsal cluster before
-   that. Its product code may still change, so its interfaces and the
-   upgrade document are read against its tag. As a patch,
-   check and release, with TSan and ASan on the new tests. In it, each with
-   its test first:
-   - the repin to Dagda 0.8.4;
-   - `LLMS.yaml` is at the format's 0.7.0 on the branch and passes its
-     checker. Before the tag: read it whole against the release, set
-     `project.checked_against`, confirm the link to Dagda's "Store contract"
-     against its tag, and link Dannan's manifest if it has one by then;
-   - the walk that claims every index and tree node again after the roll,
-     and proves it on each node. By space, not by repository: for each
-     shard, the whole tree at its committed head gives every present pack's
-     index, the multi-pack and reachability indexes, each under its
-     candidate's dot, and the tree's own nodes (`TreeShape::collect_nodes`)
-     under the latest dot the head's clock covers; the directory has tree
-     nodes only. The head is found through `Node::spaces()`
-     (`Spaces::find`, `Space::fields(view).root`), as Dagda's
-     `heads/register_reachability.cpp:50` does. Then, per dot,
-     `Claims::retain(control, ids, dot, writer, deadline,
-     Scope::every_node)`; `Claims::retained`, which answers for its own
-     node only, is asked on each node. The copy census is not reused: it
-     goes by repository, drops the dots and sees no tree nodes;
-   - the test that a restored node has caught up, where an operator can
-     read it (our own "ready" passes a node alone): `Heads::caught_up` at
-     `Freshness::fresh` for the directory and every shard, with two peers
-     compared, none behind and none unheard;
-   - the two owed counts (`DistributedStore::owed_count` and
-     `control_owed_count`), readable on a live node;
-   - hosted CI (Decisions): the workflows are written and `ci.yml`'s jobs
-     pass in clean containers. Their pins move with the repin, and they are
-     run so again. They are enabled once 0.1.1 lands; the first run on
-     develop is watched, then the one on main, and Lir told of both. The
-     repin reaches GitHub's develop only once its packages are on apt.
-   The three are read through the admin REST API beside the copies route
-   (`api/service.cpp:395`, and `api/openapi.json`), wired in
-   `tools/ilmarinend.cpp`.
-   Then the rehearsal on a throwaway cluster of three, a restore included;
-   then the deploy goes to Tom.
+0. 0.1.1, a patch: check and release, with TSan and ASan on the new tests.
+   Its code, tests and documents are on the local branch
+   `feature/upgrade-claims` (`build/wt-claims`, 8789684), kept off develop
+   so develop holds nothing compiled ahead of the gate; what it holds and
+   how it was checked is in `COMPLETED.md`, 2026-12-10. Left:
+   - the repin, hosted CI's pins with it; Dagda's interfaces and the
+     upgrade document read again against the tag;
+   - `ci.yml`'s jobs run again in clean containers
+     (`build/hosted-ci.sh`). CodeQL runs only on GitHub;
+   - `LLMS.yaml`: read whole against the release, `project.checked_against`
+     set, the link to Dagda's "Store contract" confirmed against its tag,
+     Dannan's manifest linked if it has one by then, the checker run
+     (`build/llms-check/venv`, LLMS.yaml's `checker/check.py`);
+   - the gate and the package;
+   - the rehearsal of that package (`build/rehearsal/rehearsal.sh`,
+     gitignored, not run yet), a restore included: no tag before the
+     restore steps work;
+   - merge, tag, the package staged and its sha256s to Lir; then the deploy
+     goes to Tom;
+   - the workflows enabled once 0.1.1 lands, its packages being on apt: the
+     first run on develop is watched, then the one on main, and Lir told.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
    test first) and the `MembersAreListedInPages` unskip (report to Dagda if
    it fails).
