@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-10: 0.1.0 released
+
+- The gate, in two parts (Lir agrees): check, release, clang, asan, tsan,
+  coverage and fuzz on 0b9986b, admin on 0f302ef; the counts are below.
+  From 0b9986b to the tag only documents, `LLMS.yaml` and `admin/.npmrc`
+  differ, nothing the daemon or its package is compiled from.
+- `LLMS.yaml` read whole, corrected and validated before the tag.
+- The history rewritten (Tom's yes here, 2026-12-10): site, node and lab
+  names left every file and message. 368 commits compared, 0 wrong, nothing
+  found by the search; outside `TODO/` every tree is identical; authors and
+  dates kept. Force-pushed to GitHub and the forge, each branch guarded by
+  its old tip: main, develop, feature/ssh, feature/repo-store, and on the
+  forge its two dependabot branches. The old ids and a whole bundle of the
+  old history stay on Tom's machine, never pushed. GitHub's two pull request
+  refs keep old commits until its support removes them.
+- Branches: none but main is wholly merged, so none is deleted.
+  feature/repo-store (283f046) and the forge's two dependabot branches
+  (ead2f80, e0ff6a2; merged as pull requests 2 and 1 under other ids) are
+  listed to Lir.
+
 ## 2026-12-10: the node that stayed behind after a split
 
 - In the simulated cluster (Dagda 0.8.2, Dannan 0.14.1) a node cut off did
