@@ -426,6 +426,10 @@ has the detail.
 - **Fetch negotiation** (Tom, 2026-12-01): "ready" only as git's
   ok_to_give_up says.
 - **The frontend** in `admin/` on Lugh's toolchain and `@lugh/admin-ui`.
+- **The stack's name.** The stack on Dannan and Dagda is the Tir stack (Tom,
+  2026-12-10, through Dannan). It changes no package, namespace or version.
+  The docs that name the stack say so from 0.1.1, since the 0.1.0 gate stands
+  only while docs/ beyond install.md is unchanged.
 - **Standards.** The stack dialect; "The Forge"; GPLv3; the repository is
   public; Dannan and Dagda at pinned tags.
 - **Compaction** (the maintainer, 2026-12-06): at the hook this file is cut
