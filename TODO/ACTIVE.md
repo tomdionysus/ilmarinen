@@ -17,47 +17,28 @@ then; the forge and the tokens other sessions ask for are still run here.
 Cluster priority Dannan, Ilmarinen, Dagda, Manannan; Tir ML takes spare
 cores and yields; every step runs at -j 2 or waits in the queue.
 
-**Resumed** 2026-12-10 on Tom's word; Lir is told.
+Tom, 2026-12-10, directly: continue autonomously, commit and push as
+necessary, interactive questions when one is needed.
 
-**The last gate.** The 0.1.0 gate, once, on main 428fb60, one step at a
-time from an empty build directory (`build/gate.sh`,
-`GATE_TREE=build/wt-main`), on build-3 at -j 2. Passed: check,
-release and clang (on d7026ff, the same code but for the asan fixture
-fix); asan, tsan and coverage cold on 428fb60, each 543 passed, 1 skipped
-(`MembersAreListedInPages`), no sanitizer report; coverage lines 94.3%
-(9660 of 10247), functions 96.8% (1709 of 1765). **fuzz failed**: 16
-targets at 60 s each, one finding, `api_body`: UBSan, signed overflow at
-`ilmarinen/api/model.cpp:250`, a token request's `expires_at` of year
-4054 multiplied into int64 nanoseconds (they end in 2262). Reachable from
-a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
-(gitignored), `{"name":"laptop","scopes":["repo:read","repo:write"],
-"expires_at":"4054-01-31T23:59:59Z"}`.
-
-**In progress, in order** (Lir, 2026-12-08).
-1. Done 2026-12-10: the finding fixed by its cause (the parser refuses a
-   time past 2262-04-11T23:47:16Z, 422 naming the member and the limit),
-   its test and seed watched failing first.
-2. Done 2026-12-10: 0.1.0 on Dagda 0.8.2. Cold release build and suite on
-   build-1: 544 passed, 1 skipped (`MembersAreListedInPages`).
-   release, clang and coverage link the installed -dev packages; asan, tsan
-   and fuzz build Dannan and Dagda from source until the sanitized debs
-   (Dannan 0.16.0), so a node needs Dagda's tag 0.8.2 synced first:
-   build-1 has it, the others not yet. The build nodes stay on
-   libdagda-dev 0.8.2 until 0.1.0's and Lugh 0.8.0's debs are staged; no
-   Dagda 0.8.3 there before Lir's word.
-3. The whole gate, once, on main 0b9986b (from `GATE_TREE=build/wt-main`),
-   each step cold at -j 2, counts to Lir after each. Passed 2026-12-10 on
-   build-1: check; release and clang, each 544 passed, 1 skipped.
-   Running there: asan, started 17:12Z, detached on the node, so it outlives
-   the session; claim "main", 2 cores. Pick it up with
-   `sh build/gate-detached.sh <build-1's address> wait asan` (in the background),
-   which ends with the step and writes `build/gate-asan.out`; `exit=none`
-   means it was killed. Then release the claim. Left: tsan, coverage, fuzz,
-   admin (Node 24 at `/opt/node-24`), each started with
-   `gate-detached.sh <address> 2 <step>`. The tag goes on 0b9986b; develop
-   may move past it meanwhile.
-4. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core), and Lir is told 0.1.0 is staged.
+**In progress, in order.**
+1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
+   each step cold at -j 2, counts to Lir after each. Passed on
+   build-1: check, release, clang (counts in `COMPLETED.md`).
+   Running there since 17:12Z: asan, detached on the node, so it outlives
+   the session; claim "main", 2 cores, until 19:10Z. Pick it up with
+   `sh build/gate-detached.sh <build-1's address> wait asan` in the background: it
+   ends with the step and writes `build/gate-asan.out`; `exit=none` means
+   the step was killed. Then release or move the claim. Left: tsan,
+   coverage, fuzz, then admin (Node 24 at `/opt/node-24`), each started by
+   `gate-detached.sh <address> 2 <step>`. asan, tsan and fuzz build Dannan
+   and Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
+   build-1 has it, the others not yet. A failure is fixed by its
+   cause on develop and the gate is run again on the new main. The tag goes
+   on the gated commit; develop may be past it.
+2. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
+   (nocheck, one core), and Lir is told it is staged, with the sha256s. The
+   build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
+   are staged; no Dagda 0.8.3 there before Lir's word.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
@@ -97,8 +78,7 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
 - The IoC items (Open items).
 - Reserved owner names: `api` and the frontend's paths (Decisions).
 
-**Open questions.** None open with Tom (2026-12-08, all asked and answered).
-The kex change is done on all three sites (2026-12-08).
+**Open questions.** None open with Tom.
 
 **Who waits on what.**
 
