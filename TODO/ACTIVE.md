@@ -83,8 +83,15 @@ All Dagda has answered, the order and what is to settle are in
    without the code); on the real code (f948cf2 and its compile fixes) the
    claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
    and committed there (859cd2b); the peer check's and the gate's tests
-   passed 20 times of 20. Running on build-4 (2 cores): the whole suite on
-   the branch, its first. Next: the jobs of hosted CI's new workflows
+   passed 20 times of 20. The branch's first whole suite: 563 passed, the
+   known 1 skipped, 1 failed, `ControlClaimsTest.ClaimsLostOnEveryNode...`.
+   Alone it failed 56 times of 150: the push's claims reach a node again
+   after the test has lost them. Dagda refuses them only while the release is
+   remembered, and the test forgot it at once; the walk itself is not at
+   fault. Being fixed in the test (claims awaited, releases forgotten only
+   before the claim is made again), uncommitted in `build/wt-claims`, 150
+   repeats running on build-4 (2 cores); then the whole suite again. Next:
+   the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
