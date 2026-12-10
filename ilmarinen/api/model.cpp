@@ -328,9 +328,7 @@ json::value copies_json(const directory::RepoId& repo, const repo::Census& censu
 
 namespace {
 
-json::object head_json(const dagda::heads::HeadIdentity& head) {
-  return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}};
-}
+json::object head_json(const dagda::heads::HeadIdentity& head) { return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}}; }
 
 }  // namespace
 
@@ -378,11 +376,8 @@ json::value claims_json(const dannan::identity::NodeId& node, const std::vector<
                                   {"head", head_json(report.at)},
                                   {"why", report.why}});
   }
-  return json::object{{"node", dannan::identity::to_string(node)},
-                      {"complete", complete},
-                      {"named", named},
-                      {"unclaimed", unclaimed},
-                      {"spaces", std::move(out)}};
+  return json::object{
+      {"node", dannan::identity::to_string(node)}, {"complete", complete}, {"named", named}, {"unclaimed", unclaimed}, {"spaces", std::move(out)}};
 }
 
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query) {

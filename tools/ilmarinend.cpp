@@ -132,9 +132,9 @@ std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, const dan
       },
       [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
       std::move(blocking));
-  return std::make_shared<const api::NodeChecks>(api::NodeChecks{
-      self, std::move(spaces), std::move(peers), [&store] { return api::OwedCopies{store.store().owed_count(), store.store().control_owed_count()}; },
-      std::move(claims), time});
+  return std::make_shared<const api::NodeChecks>(
+      api::NodeChecks{self, std::move(spaces), std::move(peers),
+                      [&store] { return api::OwedCopies{store.store().owed_count(), store.store().control_owed_count()}; }, std::move(claims), time});
 }
 
 }  // namespace
@@ -312,8 +312,8 @@ int main(int argc, char** argv) {
                                      auto spaces = repositories->spaces();
                                      spaces.push_back(directory->space());
                                      if (api_service)
-                                       api_service->serve_node(node_checks(*store, context.identity().id(), repositories->spaces(), directory->space(), steady_time,
-                                                                           blocking->get_executor()));
+                                       api_service->serve_node(node_checks(*store, context.identity().id(), repositories->spaces(), directory->space(),
+                                                                           steady_time, blocking->get_executor()));
                                      context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
                                      log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
                                      dannan::contract::Lock lock(serving.mutex);

@@ -27,8 +27,6 @@
 //   caller's executor, never inline;
 // - the walk needs its collaborators and a batch of at least 1.
 
-#include "ilmarinen/repo/control_claims.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -38,6 +36,7 @@
 #include <utility>
 
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -152,8 +151,7 @@ class ControlClaimsTest : public testing::SimRepositories {
   }
   std::shared_ptr<ControlClaims> claims_on(size_t i, ControlClaimer claimer, ControlClaimed claimed, ClaimLimits limits = {}) {
     return std::make_shared<ControlClaims>(*stores.node(i).spaces(), std::make_shared<const ShardOwner>(), repositories.at(i)->spaces(), std::move(claimer),
-                                           std::move(claimed), time,
-                                           blocking.get_executor(), limits);
+                                           std::move(claimed), time, blocking.get_executor(), limits);
   }
   std::shared_ptr<ControlClaims> claims_on(size_t i) { return claims_on(i, dagda_claimer(i), dagda_claimed(i)); }
 
@@ -178,8 +176,7 @@ class ControlClaimsTest : public testing::SimRepositories {
       (void)held.release_observed(RetentionClass::control, {id}, all);
     }
     ASSERT_TRUE(held.retained_ids(RetentionClass::control).empty());
-    (void)held.prune_unclaimed(
-        RetentionClass::control, [](const ObjectId&) { return false; }, 1 << 20);
+    (void)held.prune_unclaimed(RetentionClass::control, [](const ObjectId&) { return false; }, 1 << 20);
   }
 
   testing::StoredRepository r;
@@ -235,8 +232,8 @@ TEST_F(ControlClaimsTest, TheDirectorysTreeIsClaimedThoughItIsNoShard) {
                              [opened](std::shared_ptr<const directory::Directory> got, std::string) { *opened = std::move(got); });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return opened->has_value(); }));
   ASSERT_TRUE(**opened);
-  const auto written = call<directory::Written>(
-      world, [&](auto executor, auto done) { (**opened)->set_shards(directory::Shards{shards}, deadline, executor, done); });
+  const auto written =
+      call<directory::Written>(world, [&](auto executor, auto done) { (**opened)->set_shards(directory::Shards{shards}, deadline, executor, done); });
   ASSERT_TRUE(written && written->done());
   ASSERT_NO_FATAL_FAILURE(lose_claims(0));
   const auto made = claim(claims_on(0), (**opened)->space());
@@ -279,16 +276,17 @@ TEST_F(ControlClaimsTest, AClaimNamesNoMoreThanABatchAndAllAreClaimed) {
   limits.batch = 1;
   auto most = std::make_shared<size_t>(0);
   auto asked = std::make_shared<size_t>(0);
-  const auto got = claim(claims_on(
-                             0,
-                             [most, asked, real = dagda_claimer(0)](std::vector<ObjectId> ids, dagda::contract::RetentionDot dot, std::chrono::milliseconds wait,
-                                                                    boost::asio::any_io_executor executor, std::function<void(dagda::ClaimEvidence)> done) {
-                               *most = std::max(*most, ids.size());
-                               *asked += ids.size();
-                               real(std::move(ids), dot, wait, std::move(executor), std::move(done));
-                             },
-                             dagda_claimed(0), limits),
-                         space);
+  const auto got =
+      claim(claims_on(
+                0,
+                [most, asked, real = dagda_claimer(0)](std::vector<ObjectId> ids, dagda::contract::RetentionDot dot, std::chrono::milliseconds wait,
+                                                       boost::asio::any_io_executor executor, std::function<void(dagda::ClaimEvidence)> done) {
+                  *most = std::max(*most, ids.size());
+                  *asked += ids.size();
+                  real(std::move(ids), dot, wait, std::move(executor), std::move(done));
+                },
+                dagda_claimed(0), limits),
+            space);
   ASSERT_TRUE(got.finished) << got.why;
   EXPECT_EQ(*most, 1u);
   EXPECT_EQ(*asked, got.named);

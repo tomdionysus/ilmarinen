@@ -355,7 +355,8 @@ TEST(RepoRecords, KeysNameTheRepositoryById) {
   EXPECT_EQ(pack_prefix(repo), hex + "/pack/");
   EXPECT_EQ(pack_key(repo, pack), hex + "/pack/" + pack_hex);
   EXPECT_EQ(pack_of_key(pack_key(repo, pack)), pack);
-  for (const auto& other : {pack_prefix(repo), hex + "/pack/" + pack_hex + "01", hex + "/pack/" + pack_hex.substr(2) + "zz", hex + "/pick/" + pack_hex, midx_key(repo)})
+  for (const auto& other :
+       {pack_prefix(repo), hex + "/pack/" + pack_hex + "01", hex + "/pack/" + pack_hex.substr(2) + "zz", hex + "/pick/" + pack_hex, midx_key(repo)})
     EXPECT_EQ(pack_of_key(other), std::nullopt) << other;
   EXPECT_EQ(midx_key(repo), hex + "/midx");
   EXPECT_EQ(reach_key(repo), hex + "/reach");

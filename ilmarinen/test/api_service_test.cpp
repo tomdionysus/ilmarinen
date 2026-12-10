@@ -193,8 +193,8 @@ class ApiServiceTest : public repo::testing::SimRepositories {
         },
         [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
         blocking.get_executor());
-    api->serve_node(std::make_shared<const NodeChecks>(
-        NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, std::move(claims), time}));
+    api->serve_node(
+        std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, std::move(claims), time}));
   }
 
   // One exchange over a connection of its own.

@@ -353,8 +353,9 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     auto read = read_expected_peers(exchange->query());
     size_t expected = 0;
     if (!take(read, expected)) return;
-    given->peers->check(expected, options().peers, strand,
-                        [self = shared_from_this(), given](node::PeerReport report) { self->send(Status::ok, peers_json(given->self, report, given->owed())); });
+    given->peers->check(expected, options().peers, strand, [self = shared_from_this(), given](node::PeerReport report) {
+      self->send(Status::ok, peers_json(given->self, report, given->owed()));
+    });
   }
 
   void get_claims() { walk_claims(false); }

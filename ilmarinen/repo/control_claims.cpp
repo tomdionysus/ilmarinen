@@ -176,8 +176,8 @@ struct ControlClaims::Run : std::enable_shared_from_this<ControlClaims::Run> {
 };
 
 ControlClaims::ControlClaims(dagda::heads::Spaces& spaces, std::shared_ptr<const ShardOwner> owner, std::vector<dagda::heads::SpaceId> shards,
-                             ControlClaimer claimer, ControlClaimed claimed, const dannan::contract::TimeSource& time,
-                             boost::asio::any_io_executor blocking, ClaimLimits limits)
+                             ControlClaimer claimer, ControlClaimed claimed, const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking,
+                             ClaimLimits limits)
     : _spaces(spaces),
       _owner(std::move(owner)),
       _shards(std::move(shards)),
