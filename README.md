@@ -51,8 +51,9 @@ cmake --build build
 Dannan and Dagda are fetched at their pinned tags
 (`-DILMARINEN_DANNAN_REPOSITORY` and `-DILMARINEN_DAGDA_REPOSITORY` name
 where from); `-DILMARINEN_SYSTEM_DEPENDENCIES=ON` uses the installed packages
-instead and adds the install rules. `tools/ci.sh <step>` runs each CI step,
-sanitizers included.
+instead and adds the install rules. `tools/ci.sh <step>` runs each CI step:
+`release`, `clang` and `coverage` against the installed `libdannan-dev` and
+`libdagda-dev`, the sanitizers and fuzzing against sources instrumented alike.
 
 The admin frontend needs Node.js 20 or later, and Lugh's `@lugh/admin-ui`,
 fetched at its pinned tag (from `../lugh` when there is one):
