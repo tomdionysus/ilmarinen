@@ -32,8 +32,9 @@ necessary, interactive questions when one is needed.
    main on both servers is deleted from both, by name, its tip written in
    `COMPLETED.md` first. A squash-merged branch goes the same way
    once its content is shown to be in develop, its whole diff and not its
-   name; where that cannot be shown it is kept (Tom, through Lir). A refused deletion or a missing repository on the forge, of any
-   project, is told to Lir.
+   name; where that cannot be shown it is kept (Tom, through Lir). A refused
+   deletion or a missing repository on the forge, of any project, is told
+   to Lir.
 
 **The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
 fixture left Dagda's maintenance off. It no longer holds the 0.1.0 tag. A

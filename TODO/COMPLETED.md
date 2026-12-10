@@ -21,8 +21,8 @@ The record, newest first.
   develop), tomdionysus/LLMS.yaml (main) and tomdionysus/tir-admin-ui
   (develop), public and empty, each with its own token file; git answers for
   all three with and without the token.
-- Branches whose content is shown to be in develop, none deleted yet. On
-  both servers, feature/repo-store, tip
+- Branches deleted on Tom's yes here, their content first shown to be in
+  develop. On both servers, feature/repo-store, tip
   283f046b776cb8828056142b5f2ecf327294fb73: its tree is the tree of
   d7026ff, the squash commit of 0.1.0's work in develop. On the forge only,
   dependabot checkout-7, tip
