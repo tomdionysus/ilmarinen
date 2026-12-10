@@ -26,10 +26,9 @@ necessary, interactive questions when one is needed.
    are ready. Then: repin, build, the suite, and the rehearsal's scripts
    tried. The full gate, the package and the restore rehearsal wait for
    Lir's second word, on 0.8.5 or 0.8.4 (Decisions).
-   Asked of Lir, no answer yet, and neither done unasked: a read-only look
-   at one live repository's copies, and a speed limit between the
-   rehearsal's nodes, which as written would not show a slow link's fault.
-   0.1.0 is tagged and its package signed, not deployed.
+   The rehearsal runs on Lir's word only.
+   0.1.0 is tagged and its package signed, not deployed. When apt serves
+   it, `LLMS.yaml` gets its `distribution` entry back (taken out in 14b0c4f).
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -46,7 +45,7 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 **Next, in order** (each its own pin, fix by cause, gate and release):
 0. 0.1.1, a patch: check and release, with TSan and ASan on the new tests.
    Its code, tests and documents are on the local branch
-   `feature/upgrade-claims` (`build/wt-claims`, 8789684), kept off develop
+   `feature/upgrade-claims` (`build/wt-claims`, develop merged in), kept off develop
    so develop holds nothing compiled ahead of the gate; what it holds and
    how it was checked is in `COMPLETED.md`, 2026-12-10. Left:
    - the repin, hosted CI's pins with it; Dagda's interfaces and the

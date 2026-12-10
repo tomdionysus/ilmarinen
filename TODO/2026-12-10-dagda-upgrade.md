@@ -54,8 +54,7 @@ run on a mixed cluster, and no test mixes the versions.
 ## The rehearsal
 
 The script is written and not yet run. It is tried on 0.8.4 once its debs are
-staged; the rehearsal that counts runs on the version 0.1.1 ships on. Its
-nodes share one machine, so it does not show a slow link's faults. Three nodes, each its own debian:trixie container on one claimed
+staged; the rehearsal that counts runs on the version 0.1.1 ships on. Three nodes, each its own debian:trixie container on one claimed
 build node, on a docker network of their own, so the packages go in by apt
 without touching the node's own. The custody root is given as a file in the
 directory `CREDENTIALS_DIRECTORY` names, as systemd would
@@ -70,11 +69,17 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    each node's outage, the failures clients saw and how long it took to
    settle (about a second expected).
 3. Claim the indexes again; `GET /api/v1/node/claims` complete at each.
-4. Restore: back one node up stopped, push more, replace its state with the
+4. A slow link (Lir, 2026-12-10): what each node sends the other two held to
+   25 Mbit/s, about 3 MiB/s, its clients not limited. Push 120 MiB, in files
+   of 40 MiB, with all three up, then again with one node away. Each time every
+   node must count three copies of every piece, and the times are recorded.
+   Ilmarinen cuts a pack at the extent size (`repo/pack_store.h`), so no
+   Dagda object it writes is larger than one extent.
+5. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
    three (`git fsck` of a clone from each).
-5. Show the revert: a node back on the old files with its own backup, marked
+6. Show the revert: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
 

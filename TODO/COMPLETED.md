@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-10: LLMS.yaml corrected on develop; one live copy count
+
+- `LLMS.yaml` read against develop (Tom's order, through Lir) and corrected
+  in one commit (14b0c4f): `checked_against` 0.1.0, and no `distribution`
+  entry, as the apt repository does not serve the package yet. Its checker
+  passes.
+- One read-only copy census, at site A, of one repository (Lir's word): one
+  pack piece, 3 copies wanted, 3 held, none absent, unanswered or owed; its 3
+  CONTROL objects are not counted by Dagda. One small pack, so it says
+  nothing of large pushes.
+- The rehearsal's script has its speed limit and large-push check (`limit`,
+  `slow`). Syntax checked, not run.
+
 ## 2026-12-10: 0.1.1's code checked on Dagda 0.8.2
 
 On the local branch `feature/upgrade-claims`, not yet the gate, which runs on
