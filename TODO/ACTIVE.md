@@ -390,7 +390,8 @@ has the detail.
   made with its own token, and reported to Tom. Anything else is asked each
   time. Reason: every project is backing up to the forge. Made 2026-12-10,
   each with its session's token: `ath`, `tir-admin`, `LLMS.yaml` and
-  `tir-admin-ui`, public, and `tomcully.com`, private.
+  `tir-admin-ui`, public, and `tomcully.com`, private. `pmalloc` was there
+  already and got its session's token that day.
 - **Post-quantum cryptography behind ports** (the maintainer, 2026-12-06;
   outranks the mission): hybrid X25519+ML-KEM-768, ML-DSA-65 identity, an
   Ed25519 SSH host key, RSA never selected. Each classical case kept for
