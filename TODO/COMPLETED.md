@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-10: the node that stayed behind after a split
+
+- In the simulated cluster (Dagda 0.8.2, Dannan 0.14.1) a node cut off did
+  not fetch, after the heal, what its peers had committed. The cause was our
+  test fixture: `SimStoreOptions::maintenance` is false by default, and
+  Dagda's maintenance is what runs the convergence. With it on, as
+  `ilmarinend` has it, the node had caught up with both peers 171 ms after
+  the heal, and 155 ms when asked while cut off (one run of each, on
+  build-4). No test's bound was lengthened; nothing for Dagda to fix.
+- On `feature/upgrade-claims` (859cd2b, local): the peer check's test made
+  deterministic, and one case with maintenance on kept as a test.
+
 ## 2026-12-10: the 0.1.0 gate's fourth and fifth steps
 
 - asan on main 0b9986b, cold, on build-1: 545 ran, 544 passed, 1 skipped
