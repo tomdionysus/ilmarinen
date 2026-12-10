@@ -21,10 +21,15 @@ The record, newest first.
   develop), tomdionysus/LLMS.yaml (main) and tomdionysus/tir-admin-ui
   (develop), public and empty, each with its own token file; git answers for
   all three with and without the token.
-- Branches: none but main is wholly merged, so none is deleted.
-  feature/repo-store (283f046) and the forge's two dependabot branches
-  (ead2f80, e0ff6a2; merged as pull requests 2 and 1 under other ids) are
-  listed to Lir.
+- Branches whose content is shown to be in develop, none deleted yet. On
+  both servers, feature/repo-store, tip
+  283f046b776cb8828056142b5f2ecf327294fb73: its tree is the tree of
+  d7026ff, the squash commit of 0.1.0's work in develop. On the forge only,
+  dependabot checkout-7, tip
+  ead2f80f4fc82f84ce0ceaf5e1272d9402f79844, and
+  codecov-action-7, tip
+  e0ff6a276cc69a6e4d9c5aa0292bac5bdf91cf80: merging
+  either into develop changes nothing.
 
 ## 2026-12-10: the node that stayed behind after a split
 

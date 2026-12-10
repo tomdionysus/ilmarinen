@@ -30,8 +30,9 @@ necessary, interactive questions when one is needed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
-   `COMPLETED.md` first. A squash-merged branch is listed to Lir, not
-   deleted. A refused deletion or a missing repository on the forge, of any
+   `COMPLETED.md` first. A squash-merged branch goes the same way
+   once its content is shown to be in develop, its whole diff and not its
+   name; where that cannot be shown it is kept (Tom, through Lir). A refused deletion or a missing repository on the forge, of any
    project, is told to Lir.
 
 **The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
