@@ -55,24 +55,23 @@ necessary, interactive questions when one is needed.
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
-**Open finding: a node cut off may never fetch what it missed.** In the
-simulated cluster (Dagda 0.8.2, Dannan 0.14.1), node 2 is cut off, node 0
-commits, node 2 is asked for a fresh caught-up answer, the split heals:
-140 s later node 2 hears both peers, knows it is behind both in the shard
-committed to, and has not fetched the head. `CaughtUpGateTest.ANodeBackFrom
-AwayIsReadyOnlyWithWhatItsPeersCommittedMeanwhile` passes the same split,
-but asks nothing while cut off. Dagda's `CaughtUpTracker` only compares and
-starts no fetch (`dagda/heads/caught_up.cpp`), so the exchange's convergence
-is where to look. Also unexplained: a check with a 10 s deadline took 20 s.
-Running on build-4: two temporary tests, `PeerCheckDiag.*`, the split with
-and without the question, printing each node's convergence (`DIAG` lines in
-`test.log` there). They are uncommitted in `build/wt-claims`; the file as
-it was before them is `build/peer-check-test.before-diag`, which still
-holds the `DIAG` prints to take out and the first test's fix (an event set
-past its deadline) to keep. Then the result goes to Dagda, which is fixing
-its simulation fixture and hunting a split of its own, and to Lir. Whether
-0.8.2 outside the simulation does it decides whether 0.1.0 may be tagged:
-it is not tagged before that is known.
+**Open finding: a node cut off did not fetch what it missed.** In the
+simulated cluster (Dagda 0.8.2, Dannan 0.14.1) node 2 is cut off, node 0
+commits, the split heals, and node 2 stays behind both peers, asked while
+cut off or not. Most likely the fixture: `SimStoreOptions::maintenance` is
+false unless a test sets it, and Dagda's maintenance thread is what runs the
+convergence that takes the peers' heads. No node's convergence ran again
+after the start. `CaughtUpGateTest.ANodeBackFromAway...` passes because the
+gate makes a converged read. `ilmarinend` leaves maintenance on, Dagda's
+default. To prove it, waiting for 2 cores on build-4: the test made
+deterministic (behind after the heal, then past the check after a converged
+read), and two temporary runs, `PeerCheckDiag.*`, with maintenance on and 7
+minutes allowed after the heal; all uncommitted in `build/wt-claims`. Read
+them so: caught up soon, the fixture was the cause; just after 5 minutes,
+Dannan's simulated transport, which drops a call's no-progress watch (Dagda
+found it; its corrected fixture is for 0.8.4); any other late time, or
+never, a second cause, and Dagda gets the test and the counts. 0.1.0 is not
+tagged before that is read. No test's bound is lengthened to pass.
 
 **The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
 (Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
