@@ -25,7 +25,9 @@ run on a mixed cluster, and no test mixes the versions.
 1. Try the whole of it, a restore included, on a throwaway cluster of three.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
-3. Each node: stop, back up the state directory, upgrade, start.
+3. Each node: read the start time of Mimir's service there; then stop, back
+   up the state directory, upgrade, start; then read it again. It must be the
+   same: a Mimir that restarted stops the deploy before the next node.
    Keep the last one's outage under 30 s, or pause writes and leases: after
    30 s a lone node counts itself the majority.
 4. Before the next node, on every node: all three active; in each space

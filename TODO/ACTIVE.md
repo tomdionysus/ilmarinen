@@ -171,11 +171,12 @@ a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
 origin, then to the remote `forge` (`git push forge <branch>`, tags with
 `--tags`; never `--mirror`, `--all` from remote refs, or force).
 
-No live ilmarinend is restarted until Lir says so (2026-12-10): Dannan is
-checking a possible defect in `Agreement::recover()`. Read that day: neither
-Ilmarinen nor Dagda uses Dannan's agreement, so our restart should not reach
-it; Mimir on the same nodes may. If it is proven, 0.1.1 also moves to Dannan
-0.14.2, and the rehearsal covers the rolling restart either way.
+Nothing that restarts Mimir on the three live nodes is done until its fix,
+Mimir 0.2.1, is out and Lir says so: no reboot, and no package work that
+could restart its service (Lir, 2026-12-10). The hold on ilmarinend's own
+restart is lifted: neither Ilmarinen nor Dagda uses Dannan's agreement. 0.1.1
+stays on Dannan 0.14.1. The rehearsal covers the rolling restart, and it and
+the deploy check that Mimir's start time on each node did not change.
 
 ## Open items
 
