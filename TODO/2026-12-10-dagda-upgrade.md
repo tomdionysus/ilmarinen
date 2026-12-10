@@ -46,9 +46,21 @@ run on a mixed cluster, and no test mixes the versions.
 ## Restoring a node
 
 - A node restored to an older state can issue again commit numbers it used
-  after the backup, until it has read a newer head. Ilmarinen takes a push
-  on a node alone, so keep every client off a restored node until it has
-  caught up with a peer. The rehearsal tries this.
+  after the backup. Keeping clients off does not prevent it: Dagda's own
+  writes there (the lease space, a merge's reserved number) can do it too
+  (Dagda, 2026-12-10, from reading the code).
+- So, on the restored files and **before the node first starts**: an empty
+  file named `author-chain-broken` in each directory under `heads/` of
+  Dagda's state directory. At its first commit in each space the node takes
+  a new author id, starts from 1 and removes the file; its earlier commits
+  still count as its own. The code for it is in 0.8.2 already. Dagda's test
+  of the whole restore is written and not yet run; the rehearsal tries it
+  here, and checks the files are there before the start, with the owner and
+  mode the service can remove.
+- Then keep every client off it until it has caught up with its peers:
+  before that it serves the backup's state.
+- This covers one node restored into a cluster that carried on, not a whole
+  cluster put back from backup.
 - The test that it has (Dagda, 2026-12-10, and `docs/guide/caught-up.md`
   there): in every space, one `Heads::caught_up` answer at
   `Freshness::fresh` with `finished` and `caught_up` true, `peers_compared`
@@ -129,9 +141,9 @@ unclaimed CONTROL object being left alone.
 - Dagda 0.8.3's debs: one test failed in their build on 2026-12-10 and
   Dagda is finding why. Nothing is planned on them until Dagda says they
   are staged.
-- Whether Dagda's own writes on a restored node, a merge of two heads for
-  one, can reuse a commit number before it has caught up. Dagda is checking
-  and answers before the rehearsal; keeping clients off does not stop them.
+- The result of Dagda's test of the whole restore, the new-author step
+  included; Dagda tells us. A restore on a live node waits for it and for
+  the rehearsal.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
   revert and a proven fresh login. Other services there keep live data in
