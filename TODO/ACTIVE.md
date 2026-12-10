@@ -73,12 +73,11 @@ All Dagda has answered, the order and what is to settle are in
    caught-up test is written too, not compiled (`node/peer_check.{h,cpp}`,
    `node_peer_check_test.cpp`): a space stands only when its fresh answer
    compared the number of peers the operator names, none ahead, none silent.
-   Next: those two runs; the peer check against a stub, then real; then the
-   REST routes for all three, administrators only as the copies route is
-   (401 anonymous, 404 to others, 503 until the shard spaces are open): a
-   read of this node's peer check (`peers` in the query) with the two owed
-   counts, and one to claim and one to check the claims; `openapi.json`, the
-   model and the wiring in `ilmarinend.cpp`; clang-format on a node. Dagda's interfaces are the same in 0.8.2 and
+   The REST routes over both, with the two owed counts, are written with
+   their tests (`api/service.cpp`, `api/model.cpp`, `node_checks` in
+   `ilmarinend.cpp`), not compiled. Next: the claim walk's two runs; the
+   peer check and the routes against a stub, then real; `openapi.json`,
+   `docs/api.md`; clang-format on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with
@@ -104,8 +103,14 @@ All Dagda has answered, the order and what is to settle are in
    - the two owed counts (`DistributedStore::owed_count` and
      `control_owed_count`), readable on a live node;
    - `LLMS.yaml`'s `distribution`, once the package is on apt;
-   - the workflows' triggers: push to develop and main only, no pull_request;
-     a schedule only for a workflow that passes (Decisions, hosted CI).
+   - hosted CI made to pass (Decisions): push to develop and main only, no
+     pull_request, a schedule only if it passes; the arm64 runner, a
+     debian:trixie container and the -dev packages from the apt repository
+     at the exact pins, as Lugh's `linux` job does; its commands run first
+     in such a container on a claimed node. Enabled after the history
+     rewrite's push, never during it; the first run on develop is watched,
+     then the one on main, and Lir told when both pass. The repin reaches
+     GitHub's develop only once its packages are on apt.
    The three are read through the admin REST API beside the copies route
    (`api/service.cpp:395`, and `api/openapi.json`), wired in
    `tools/ilmarinend.cpp`.
@@ -254,10 +259,6 @@ Each with its owner and what it waits on.
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
-- **Hosted CI** (Ilmarinen). `ci.yml` and `codeql.yml` are disabled on
-  GitHub since 2026-12-10 (Decisions). Their compile jobs cannot find the
-  stack's packages, which need the apt repository. One is enabled again only
-  once its cause is fixed and its step has passed on a build node.
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -267,13 +268,20 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
-- Hosted CI exists only for develop and main, and what fails there is
-  switched off (Tom through Lir, 2026-12-10: "Have all agents disable
-  github.com CI that can't work - namely, it should only exist for develop
-  and main"). Reason: the failure emails, and the charges to come. Both
-  workflows were disabled that day; the trigger change waits for 0.1.1,
-  since the gated tree must not change. Hosted CI is never a gate.
-- Releases are arm64 only, with no hosted CI; amd64 is dropped from the
+- Every project has hosted CI, on develop and main only, and it passes
+  (Tom through Lir, 2026-12-10: "There absolutely should be Github CI. But
+  it should work properly."). This corrects the same day's first reading,
+  that what fails is switched off. Reason: the failure emails, and the
+  charges to come. `ci.yml` and `codeql.yml` are disabled on GitHub only
+  until 0.1.1 fixes them; their cause is Dannan built from source on a
+  runner without its packages. Hosted CI is never a release gate, and no
+  test is weakened for it; sanitizers and fuzzing stay on the build nodes.
+- Building the new checks on this node (0.1.1): `GET /api/v1/node/peers`
+  with `expect=N`, and `GET` and `POST /api/v1/node/claims`. A check that
+  does not pass answers 200 with its evidence, since the check itself
+  worked; 503 only until the shard spaces are open. Each answer names its
+  node, since a balancer may send the request to any.
+- Releases are arm64 only; amd64 is dropped from the
   release steps (Tom via Lir, 2026-12-07).
 - The single focus after 0.1.0 is the latest Dannan and Dagda: Dagda
   0.8.2, then Dannan 0.15.0, then Dagda 0.9.0 and 0.10.0 as each lands,
