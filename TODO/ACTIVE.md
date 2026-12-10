@@ -42,7 +42,7 @@ necessary, interactive questions when one is needed.
    a fresh bundle and a fresh clone of the final commits, both dependabot
    branches of the forge included; the rewrite and its check; then Tom is
    asked here, with the list of refs; only on that yes, the force push to
-   both remotes. A refusal by a remote stops it. Then the worktrees move to
+   both remotes, with both GitHub workflows still disabled. A refusal by a remote stops it. Then the worktrees move to
    the new commits, and Lir gets the old and new ids. Two pull request refs
    on GitHub keep old commits until GitHub's support removes them, which
    only Tom can ask for.
@@ -63,11 +63,14 @@ All Dagda has answered, the order and what is to settle are in
 **Next, in order** (each its own pin, fix by cause, gate and release):
 0. 0.1.1. Its code and tests are being written now, beside the gate, on
    the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
-   develop so develop holds nothing compiled ahead of the gate; the
-   claim walk's header and tests are written
-   (`ilmarinen/repo/control_claims.h`,
-   `ilmarinen/test/repo_control_claims_test.cpp`), its source is next, and
-   the tests have not been built or run (2026-12-10). Dagda's interfaces are the same in 0.8.2 and
+   develop so develop holds nothing compiled ahead of the gate. The claim
+   walk is written with its tests (`ilmarinen/repo/control_claims.{h,cpp}`,
+   `ilmarinen/test/repo_control_claims_test.cpp`), the source not yet
+   committed. `sh build/claims-run.sh stub|real '<gtest filter>'` builds and
+   runs it on build-4 in a tree of its own, `stub` against an empty source
+   to see the tests fail; the first stub build was started 2026-12-10, with
+   no result yet, and the real source has not been compiled. Next: those two
+   runs, then the caught-up test, the owed counts and the REST reads. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with
@@ -92,7 +95,9 @@ All Dagda has answered, the order and what is to settle are in
      compared, none behind and none unheard;
    - the two owed counts (`DistributedStore::owed_count` and
      `control_owed_count`), readable on a live node;
-   - `LLMS.yaml`'s `distribution`, once the package is on apt.
+   - `LLMS.yaml`'s `distribution`, once the package is on apt;
+   - the workflows' triggers: push to develop and main only, no pull_request;
+     a schedule only for a workflow that passes (Decisions, hosted CI).
    The three are read through the admin REST API beside the copies route
    (`api/service.cpp:395`, and `api/openapi.json`), wired in
    `tools/ilmarinend.cpp`.
@@ -234,8 +239,10 @@ Each with its owner and what it waits on.
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
-- **Hosted CI** (Tom, when unrefused): the workflows install Debian's
-  `libboost-dev`; they need the stack's apt repository.
+- **Hosted CI** (Ilmarinen). `ci.yml` and `codeql.yml` are disabled on
+  GitHub since 2026-12-10 (Decisions). Their compile jobs cannot find the
+  stack's packages, which need the apt repository. One is enabled again only
+  once its cause is fixed and its step has passed on a build node.
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -245,6 +252,12 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- Hosted CI exists only for develop and main, and what fails there is
+  switched off (Tom through Lir, 2026-12-10: "Have all agents disable
+  github.com CI that can't work - namely, it should only exist for develop
+  and main"). Reason: the failure emails, and the charges to come. Both
+  workflows were disabled that day; the trigger change waits for 0.1.1,
+  since the gated tree must not change. Hosted CI is never a gate.
 - Releases are arm64 only, with no hosted CI; amd64 is dropped from the
   release steps (Tom via Lir, 2026-12-07).
 - The single focus after 0.1.0 is the latest Dannan and Dagda: Dagda
@@ -266,7 +279,7 @@ Nothing open; every question goes by AskUserQuestion.
   SteadyTimeSource then (IoC item 7, done with the adoption).
 - A minor or patch release is tagged on main as soon as its full gate
   passes, with no word from Tom, and Lir is told (Tom, 2026-12-08, here;
-  `CLAUDE.md` says so). 0.1.0 is Lir's to tag; 0.1.1 is the first here.
+  `CLAUDE.md` says so). 0.1.0 is tagged here too (Lir, 2026-12-10).
 - The reach index orders its objects afresh each build, as git's MIDX
   bitmaps do; the design says so (Tom, 2026-12-08). Reason: it matches the
   builder and git, and no bitmap outlives its build.
@@ -278,7 +291,7 @@ Nothing open; every question goes by AskUserQuestion.
   owner `api` with a repository `v1` would shadow the REST prefix.
 - SSH key exchange mlkem768x25519-sha256 only on site B and site C
   too, one node at a time, each with an armed revert and a fresh login
-  proven (Tom, 2026-12-08). Done that day: all three sites now. 0.1.0 is Lir's to tag.
+  proven (Tom, 2026-12-08). Done that day: all three sites now.
 - The asan finding's fix (test fixtures borrow the base fixture's sim time)
   merges from develop to main once its asan check passes, and asan runs
   cold again on the new main before the gate goes on (Tom, 2026-12-07).
