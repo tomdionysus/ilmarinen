@@ -43,10 +43,10 @@ necessary, interactive questions when one is needed.
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
-**Asked of Dagda, unanswered** (2026-12-10): a one-node-at-a-time upgrade of
-the live cluster from Dagda 0.7.0 (contract 7) to 0.8.2 (contract 8): whether
-the two talk, whether all converges after, whether one node can go back, and
-the order. No live deploy of 0.1.0 before the answer.
+**The live upgrade** from Dagda 0.7.0 to 0.8.2 is answered
+(`2026-12-10-dagda-upgrade.md`): a mixed cluster works, read and not tested;
+a node goes back only from a backup of its state. No live deploy of 0.1.0
+before the rehearsal there and the points it leaves to settle.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
@@ -99,9 +99,7 @@ the order. No live deploy of 0.1.0 before the answer.
 On site A, site B and site C Mimir holds tomcully.com's only live
 data, in memory: never restart two of those nodes, or two Mimir services,
 at once; pin every package not meant to move, and run `apt-get -s` first
-(Lir, 2026-12-10). Before deploying a Dagda 0.8.2 build there: check how
-nodes on contracts 7 and 8 treat each other while they are upgraded one at
-a time.
+(Lir, 2026-12-10).
 
 The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. Stage with `build/first-cluster/stage.sh`,
@@ -257,6 +255,10 @@ has the detail.
   it. Ideas for the schema go to the LLMS.yaml session by message, with a
   real example and who would use it, nothing private in them; a field of our
   own begins with `x-`.
+  It refers to detail and does not hold it (Tom, the same day, to keep what
+  agents load small): one interface per contract, pointing to where its
+  members are listed; a maximum size is to come. What no document says yet
+  is written in a document, not in the manifest.
 
 - **0.1.0's scope** (the maintainer through Lir, 2026-12-07): smart HTTP,
   the REST API and the package, no SSH; the OpenAPI test and
