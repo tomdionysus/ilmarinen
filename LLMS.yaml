@@ -154,7 +154,7 @@ interfaces:
     kind: api
     direction: provides
     role: server
-    description: Users, personal access tokens, repositories and the count of a repository's stored copies, under /api/v1.
+    description: Users, personal access tokens, repositories, the count of a repository's stored copies, and a node's check against its peers and of its storage claims, under /api/v1.
     versions: ["1"]
     transports: [https]
     specification:

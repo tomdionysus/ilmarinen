@@ -21,7 +21,9 @@
 //
 // Pure: waits on nothing; thread-safe.
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,6 +32,8 @@
 
 #include "dannan/json/json.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
 
 namespace ilmarinen::api {
@@ -118,6 +122,33 @@ json::value repo_json(const directory::Repo& repo, std::string_view owner_name, 
 // counts objects held by fewer nodes than the store keeps; `uncounted` are
 // the CONTROL objects Dagda does not count.
 json::value copies_json(const directory::RepoId& repo, const repo::Census& census);
+
+// Objects this node still owes copies of: its DATA debts and its CONTROL debts.
+struct OwedCopies {
+  size_t data = 0;
+  size_t control = 0;
+};
+// This node's check against its peers: {"node", "caught_up", "expected",
+// "owed": {"data", "control"}, "spaces": [{"name", "caught_up", "compared",
+// "head": {"generation", "hash"}, "behind": [{"node", "generation", "hash"}],
+// "unheard", "why"}]}. A space's `caught_up` is the check's own answer
+// (node/peer_check.h), stricter than the store's.
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed);
+
+struct SpaceClaims {
+  std::string name;
+  repo::ClaimReport report;
+};
+// The most ids of unclaimed objects one space lists.
+inline constexpr size_t unclaimed_listed_max = 100;
+// The CONTROL claims this node holds: {"node", "complete", "named",
+// "unclaimed", "spaces": [{"name", "finished", "named", "unclaimed",
+// "unclaimed_ids", "head", "why"}]}; `complete`: every space finished with
+// nothing unclaimed.
+json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces);
+// The `expect` of a peer check's query: how many peers to compare with, 1 to
+// 1000 in decimal digits.
+Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query);
 // {"error": {"code", "message"}}.
 json::value error_json(const Problem& problem);
 

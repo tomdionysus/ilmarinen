@@ -133,6 +133,45 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/node/peers": {
+      "get": {
+        "summary": "Whether this node holds everything its peers hold",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. The node that answers asks its peers afresh for the head of the directory and of every shard, and names itself, since a load balancer may send the request to any node. A check that does not pass is still 200, with caught_up false and the evidence.",
+        "operationId": "getNodePeers",
+        "parameters": [{"name": "expect", "in": "query", "required": true, "description": "How many peers each space must be compared with: the cluster's other nodes", "schema": {"type": "integer", "minimum": 1, "maximum": 1000}}],
+        "responses": {
+          "200": {"description": "The check and its evidence", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PeerCheck"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/node/claims": {
+      "get": {
+        "summary": "The CONTROL objects this node holds no claim on",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. Every tree node of the directory and of every shard, and every index a shard's records name, read at the committed head and looked for among the claims of the node that answers.",
+        "operationId": "getNodeClaims",
+        "responses": {
+          "200": {"description": "The claims", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NodeClaims"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "post": {
+        "summary": "Make those claims again on every node",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. Claims what each space names on every node, then answers what the node that answers still holds no claim on. Repeating it is safe, and is how one that ran out of time is finished. The claims on the other nodes are read there.",
+        "operationId": "makeNodeClaims",
+        "responses": {
+          "200": {"description": "The claims after it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NodeClaims"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -265,6 +304,87 @@
         }
       },
       "NodeId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+      "Head": {
+        "type": "object",
+        "description": "A space's head: generation 0 and a hash of zeros when there is none.",
+        "required": ["generation", "hash"],
+        "properties": {
+          "generation": {"type": "integer", "minimum": 0},
+          "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      },
+      "PeerCheck": {
+        "type": "object",
+        "required": ["node", "caught_up", "expected", "owed", "spaces"],
+        "properties": {
+          "node": {"$ref": "#/components/schemas/NodeId", "description": "The node that answers."},
+          "caught_up": {"type": "boolean", "description": "Every space is."},
+          "expected": {"type": "integer", "minimum": 1, "description": "The peers each space was to be compared with."},
+          "owed": {
+            "type": "object",
+            "description": "Objects this node still owes copies of.",
+            "required": ["data", "control"],
+            "properties": {
+              "data": {"type": "integer", "minimum": 0},
+              "control": {"type": "integer", "minimum": 0}
+            }
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "caught_up", "compared", "head", "behind", "unheard", "why"],
+              "properties": {
+                "name": {"type": "string", "description": "directory, or shard and its number."},
+                "caught_up": {"type": "boolean", "description": "Compared with every peer expected, none ahead and none silent."},
+                "compared": {"type": "integer", "minimum": 0, "description": "Peers that answered for the space."},
+                "head": {"$ref": "#/components/schemas/Head"},
+                "behind": {
+                  "type": "array",
+                  "description": "Peers holding a head this node does not.",
+                  "items": {
+                    "type": "object",
+                    "required": ["node", "generation", "hash"],
+                    "properties": {
+                      "node": {"$ref": "#/components/schemas/NodeId"},
+                      "generation": {"type": "integer", "minimum": 0},
+                      "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                    }
+                  }
+                },
+                "unheard": {"type": "array", "description": "Peers that did not answer.", "items": {"$ref": "#/components/schemas/NodeId"}},
+                "why": {"type": "string", "description": "Why the space could not be checked; may be empty."}
+              }
+            }
+          }
+        }
+      },
+      "NodeClaims": {
+        "type": "object",
+        "required": ["node", "complete", "named", "unclaimed", "spaces"],
+        "properties": {
+          "node": {"$ref": "#/components/schemas/NodeId", "description": "The node that answers."},
+          "complete": {"type": "boolean", "description": "Every space was read whole and nothing is unclaimed."},
+          "named": {"type": "integer", "minimum": 0, "description": "Objects the spaces name."},
+          "unclaimed": {"type": "integer", "minimum": 0, "description": "Of those, the ones this node holds no claim on."},
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "finished", "named", "unclaimed", "unclaimed_ids", "head", "why"],
+              "properties": {
+                "name": {"type": "string", "description": "directory, or shard and its number."},
+                "finished": {"type": "boolean", "description": "The space was read whole, within the time allowed."},
+                "named": {"type": "integer", "minimum": 0},
+                "unclaimed": {"type": "integer", "minimum": 0},
+                "unclaimed_ids": {"type": "array", "maxItems": 100, "description": "The first of them.", "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+                "head": {"$ref": "#/components/schemas/Head"},
+                "why": {"type": "string", "description": "Why the space was not finished; may be empty."}
+              }
+            }
+          }
+        }
+      },
       "Copies": {
         "type": "object",
         "required": ["repository", "complete", "short", "objects", "uncounted"],

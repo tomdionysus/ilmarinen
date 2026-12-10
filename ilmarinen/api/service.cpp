@@ -336,6 +336,70 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                       });
                     });
   }
+
+  // This node's checks, for administrators only: anyone else is told there is no such path.
+  // Nothing when the answer is already sent.
+  std::shared_ptr<const NodeChecks> checks() {
+    if (!user) return unauthenticated(), nullptr;
+    if (!administer) return not_found("path"), nullptr;
+    auto given = service->node_checks();
+    if (!given) unavailable("the shard spaces are not open yet");
+    return given;
+  }
+
+  void get_peers() {
+    const auto given = checks();
+    if (!given) return;
+    auto read = read_expected_peers(exchange->query());
+    size_t expected = 0;
+    if (!take(read, expected)) return;
+    given->peers->check(expected, options().peers, strand,
+                        [self = shared_from_this(), given](node::PeerReport report) { self->send(Status::ok, peers_json(given->self, report, given->owed())); });
+  }
+
+  void get_claims() { walk_claims(false); }
+  void make_claims() { walk_claims(true); }
+
+  // Every space, one after another, within one deadline.
+  struct Walk {
+    std::shared_ptr<const NodeChecks> given;
+    bool claims = false;
+    dannan::contract::TimePoint end;
+    std::vector<SpaceClaims> out;
+  };
+  void walk_claims(bool claims) {
+    auto given = checks();
+    if (!given) return;
+    auto walk = std::make_shared<Walk>();
+    walk->claims = claims;
+    walk->end = given->time.now() + options().claims;
+    walk->given = std::move(given);
+    walk_next(walk);
+  }
+  void walk_next(const std::shared_ptr<Walk>& walk) {
+    const auto& spaces = walk->given->spaces;
+    while (walk->out.size() < spaces.size()) {
+      const auto& space = spaces[walk->out.size()];
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(walk->end - walk->given->time.now());
+      if (left.count() <= 0) {
+        repo::ClaimReport never;
+        never.why = "the deadline passed before this space was walked";
+        walk->out.push_back({space.name, std::move(never)});
+        continue;
+      }
+      auto done = [self = shared_from_this(), walk, name = space.name](repo::ClaimReport report) {
+        walk->out.push_back({name, std::move(report)});
+        self->walk_next(walk);
+      };
+      const auto& claims = *walk->given->claims;
+      return walk->claims ? claims.claim(space.id, left, strand, std::move(done)) : claims.check(space.id, left, strand, std::move(done));
+    }
+    const auto answer = claims_json(walk->given->self, walk->out);
+    if (walk->claims)
+      log().info("CONTROL claims made again by " + user->name + ": " + std::to_string(answer.at("named").as_uint64()) + " named, " +
+                 std::to_string(answer.at("unclaimed").as_uint64()) + " still unclaimed here" + (answer.at("complete").as_bool() ? "" : "; not complete"));
+    send(Status::ok, answer);
+  }
 };
 
 std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
@@ -351,6 +415,16 @@ void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> re
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
   _census = std::move(census);
+}
+
+void ApiService::serve_node(std::shared_ptr<const NodeChecks> checks) {
+  dannan::contract::Lock lock(_mutex);
+  _node_checks = std::move(checks);
+}
+
+std::shared_ptr<const NodeChecks> ApiService::node_checks() const {
+  dannan::contract::Lock lock(_mutex);
+  return _node_checks;
 }
 
 std::shared_ptr<const repo::CopyCensus> ApiService::census() const {
@@ -393,6 +467,9 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}", handle(true, &Call::get_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(false, &Call::get_copies), small);
+  router.add(dannan::http::Verb::get, "/api/v1/node/peers", handle(false, &Call::get_peers), small);
+  router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
+  router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
 }
 
 }  // namespace ilmarinen::api

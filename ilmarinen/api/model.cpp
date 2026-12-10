@@ -8,13 +8,16 @@
 #include "ilmarinen/api/model.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <functional>
 #include <limits>
 #include <map>
+#include <system_error>
 #include <utility>
 
+#include "dannan/encoding/base.h"
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/auth/token.h"
 
@@ -321,6 +324,75 @@ json::value copies_json(const directory::RepoId& repo, const repo::Census& censu
                       {"short", short_of},
                       {"objects", std::move(objects)},
                       {"uncounted", std::move(uncounted)}};
+}
+
+namespace {
+
+json::object head_json(const dagda::heads::HeadIdentity& head) {
+  return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash)}};
+}
+
+}  // namespace
+
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed) {
+  json::array spaces;
+  for (const auto& space : report.spaces) {
+    json::array behind;
+    for (const auto& ahead : space.answer.behind) {
+      auto one = head_json(ahead.head);
+      one["node"] = dannan::identity::to_string(ahead.peer);
+      behind.emplace_back(std::move(one));
+    }
+    json::array unheard;
+    for (const auto& peer : space.answer.unheard) unheard.emplace_back(dannan::identity::to_string(peer));
+    spaces.emplace_back(json::object{{"name", space.name},
+                                     {"caught_up", space.stands},
+                                     {"compared", static_cast<uint64_t>(space.answer.peers_compared)},
+                                     {"head", head_json(space.answer.at)},
+                                     {"behind", std::move(behind)},
+                                     {"unheard", std::move(unheard)},
+                                     {"why", space.answer.why}});
+  }
+  return json::object{{"node", dannan::identity::to_string(node)},
+                      {"caught_up", report.caught_up},
+                      {"expected", static_cast<uint64_t>(report.peers)},
+                      {"owed", json::object{{"data", static_cast<uint64_t>(owed.data)}, {"control", static_cast<uint64_t>(owed.control)}}},
+                      {"spaces", std::move(spaces)}};
+}
+
+json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces) {
+  bool complete = true;
+  uint64_t named = 0, unclaimed = 0;
+  json::array out;
+  for (const auto& [name, report] : spaces) {
+    complete = complete && report.finished && report.unclaimed.empty();
+    named += report.named;
+    unclaimed += report.unclaimed.size();
+    json::array ids;
+    for (size_t i = 0; i < std::min(report.unclaimed.size(), unclaimed_listed_max); ++i) ids.emplace_back(dagda::store::to_string(report.unclaimed[i]));
+    out.emplace_back(json::object{{"name", name},
+                                  {"finished", report.finished},
+                                  {"named", static_cast<uint64_t>(report.named)},
+                                  {"unclaimed", static_cast<uint64_t>(report.unclaimed.size())},
+                                  {"unclaimed_ids", std::move(ids)},
+                                  {"head", head_json(report.at)},
+                                  {"why", report.why}});
+  }
+  return json::object{{"node", dannan::identity::to_string(node)},
+                      {"complete", complete},
+                      {"named", named},
+                      {"unclaimed", unclaimed},
+                      {"spaces", std::move(out)}};
+}
+
+Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query) {
+  const Problem wrong{std::string(code_invalid), "expect must be given once: how many peers to compare with, 1 to 1000"};
+  if (query.count("expect") != 1) return wrong;
+  const auto& text = query.find("expect")->second;
+  size_t value = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (error != std::errc() || end != text.data() + text.size() || value < 1 || value > 1000) return wrong;
+  return value;
 }
 
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }
