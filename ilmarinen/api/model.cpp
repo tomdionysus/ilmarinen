@@ -329,7 +329,7 @@ json::value copies_json(const directory::RepoId& repo, const repo::Census& censu
 namespace {
 
 json::object head_json(const dagda::heads::HeadIdentity& head) {
-  return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash)}};
+  return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}};
 }
 
 }  // namespace

@@ -580,7 +580,8 @@ TEST_F(ApiServiceTest, ThisNodesClaimsAreReadAndMadeAgainForAnAdministratorOnly)
   EXPECT_FALSE(lost.value().at("complete").as_bool());
   EXPECT_EQ(lost.value().at("unclaimed").to_number<int64_t>(), named);
   size_t listed = 0;
-  for (const auto& space : lost.value().at("spaces").as_array()) {
+  const boost::json::array lost_spaces = lost.value().at("spaces").as_array();
+  for (const auto& space : lost_spaces) {
     EXPECT_TRUE(space.at("finished").as_bool());
     listed += space.at("unclaimed_ids").as_array().size();
   }

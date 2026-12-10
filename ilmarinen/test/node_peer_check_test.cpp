@@ -72,13 +72,13 @@ class PeerCheckRule : public ::testing::Test {
     std::vector<NamedSpace> spaces;
     for (size_t i = 0; i < answers.size(); ++i) {
       dagda::heads::SpaceId id{};
-      id[0] = static_cast<uint8_t>(i);
+      id.bytes[0] = static_cast<uint8_t>(i);
       spaces.push_back({"space " + std::to_string(i), id});
     }
     const auto made = std::make_shared<const PeerCheck>(
         spaces,
         [answers](const dagda::heads::SpaceId& space, std::chrono::milliseconds, boost::asio::any_io_executor executor,
-                  std::function<void(dagda::CaughtUp)> done) { boost::asio::post(executor, [done, answer = answers.at(space[0])] { done(answer); }); },
+                  std::function<void(dagda::CaughtUp)> done) { boost::asio::post(executor, [done, answer = answers.at(space.bytes[0])] { done(answer); }); },
         time);
     const auto got = call<PeerReport>(world, [&](auto executor, auto done) { made->check(peers, deadline, executor, done); });
     if (!got) ADD_FAILURE() << "never answered";
