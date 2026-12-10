@@ -203,13 +203,11 @@ void Repositories::packs(const RepoId& repo, std::optional<std::string> from, si
   _context.heads().list(
       _owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, std::move(executor),
       [self = shared_from_this(), prefix, done = std::move(done)](dagda::HeadListing<Entry> got) {
-        done(page_of<std::pair<PackId, PackSlot>>(std::move(got), prefix, [](std::string hex, Entry entry) -> std::optional<std::pair<PackId, PackSlot>> {
+        done(page_of<std::pair<PackId, PackSlot>>(std::move(got), prefix, [&prefix](const std::string& hex, Entry entry) -> std::optional<std::pair<PackId, PackSlot>> {
           auto* held = std::get_if<PackSlot>(&entry.slot);
-          const auto bytes = dannan::encoding::unhex(hex);
-          PackId pack{};
-          if (!held || !bytes || bytes->size() != pack.bytes.size()) return std::nullopt;
-          std::copy(bytes->begin(), bytes->end(), pack.bytes.begin());
-          return std::pair{pack, std::move(*held)};
+          const auto pack = pack_of_key(prefix + hex);
+          if (!held || !pack) return std::nullopt;
+          return std::pair{*pack, std::move(*held)};
         }));
       });
 }

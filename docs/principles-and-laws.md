@@ -7,7 +7,7 @@ preserve. They are constraints on design and implementation, not
 performance aspirations.
 
 The four scheduling laws and five self-healing disciplines keep the numbers
-and order every project in the stack cites them by, so "law 2" or
+and order every project in the Tir stack cites them by, so "law 2" or
 "discipline 5" means the same thing in Ilmarinen as in Dannan or Dagda. Each
 change that touches scheduling, admission, priority, retry or recovery says
 which law it serves and which discipline it follows.

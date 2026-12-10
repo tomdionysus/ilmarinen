@@ -19,6 +19,7 @@
 //   each by one claim() on one of them, every one under a dot the head's
 //   clock covers, a pack's index under its commit's;
 // - check() claims nothing;
+// - a shard founded and never committed to names nothing, and is finished;
 // - the directory's space, no shard, has its tree's nodes claimed;
 // - a claim that does not run, or leaves an id unclaimed, is reported;
 // - a claim names no more than `batch` ids;
@@ -31,6 +32,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/post.hpp>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -149,7 +151,8 @@ class ControlClaimsTest : public testing::SimRepositories {
     return [this, i](const ObjectId& id) { return stores.api(i).claims().retained(RetentionClass::control, id); };
   }
   std::shared_ptr<ControlClaims> claims_on(size_t i, ControlClaimer claimer, ControlClaimed claimed, ClaimLimits limits = {}) {
-    return std::make_shared<ControlClaims>(*stores.node(i).spaces(), std::make_shared<const ShardOwner>(), std::move(claimer), std::move(claimed), time,
+    return std::make_shared<ControlClaims>(*stores.node(i).spaces(), std::make_shared<const ShardOwner>(), repositories.at(i)->spaces(), std::move(claimer),
+                                           std::move(claimed), time,
                                            blocking.get_executor(), limits);
   }
   std::shared_ptr<ControlClaims> claims_on(size_t i) { return claims_on(i, dagda_claimer(i), dagda_claimed(i)); }
@@ -214,6 +217,15 @@ TEST_F(ControlClaimsTest, ClaimsLostOnEveryNodeAreFoundOnEachAndMadeAgainOnEachB
         ASSERT_TRUE(clock.contains(origin));
         EXPECT_LE(sequence, clock.at(origin)) << "a claim no clock covers is never released";
       }
+  }
+}
+
+TEST_F(ControlClaimsTest, AShardNeverCommittedToNamesNothing) {
+  for (const auto& space : repositories.at(0)->spaces()) {
+    const auto got = claim(claims_on(0), space);
+    ASSERT_TRUE(got.finished) << got.why;
+    EXPECT_EQ(got.named, 0u);
+    EXPECT_TRUE(got.unclaimed.empty());
   }
 }
 
@@ -304,10 +316,10 @@ TEST_F(ControlClaimsTest, ItNeedsItsCollaboratorsAndABatchOfAtLeastOne) {
   auto& spaces = *stores.node(0).spaces();
   const auto owner = std::make_shared<const ShardOwner>();
   const auto executor = blocking.get_executor();
-  EXPECT_THROW(ControlClaims(spaces, nullptr, dagda_claimer(0), dagda_claimed(0), time, executor), std::invalid_argument);
-  EXPECT_THROW(ControlClaims(spaces, owner, {}, dagda_claimed(0), time, executor), std::invalid_argument);
-  EXPECT_THROW(ControlClaims(spaces, owner, dagda_claimer(0), {}, time, executor), std::invalid_argument);
-  EXPECT_THROW(ControlClaims(spaces, owner, dagda_claimer(0), dagda_claimed(0), time, executor, ClaimLimits{0}), std::invalid_argument);
+  EXPECT_THROW(ControlClaims(spaces, nullptr, {}, dagda_claimer(0), dagda_claimed(0), time, executor), std::invalid_argument);
+  EXPECT_THROW(ControlClaims(spaces, owner, {}, {}, dagda_claimed(0), time, executor), std::invalid_argument);
+  EXPECT_THROW(ControlClaims(spaces, owner, {}, dagda_claimer(0), {}, time, executor), std::invalid_argument);
+  EXPECT_THROW(ControlClaims(spaces, owner, {}, dagda_claimer(0), dagda_claimed(0), time, executor, ClaimLimits{0}), std::invalid_argument);
 }
 
 }  // namespace

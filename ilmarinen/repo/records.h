@@ -177,6 +177,8 @@ std::string ref_key(const RepoId& repo, std::string_view name);
 // `<repo hex>/pack/`.
 std::string pack_prefix(const RepoId& repo);
 std::string pack_key(const RepoId& repo, const PackId& pack);
+// The pack a pack key names; none for any other key.
+std::optional<PackId> pack_of_key(std::string_view key);
 std::string midx_key(const RepoId& repo);
 std::string reach_key(const RepoId& repo);
 // `<repo hex>/lfs/`.

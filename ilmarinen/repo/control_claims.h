@@ -19,8 +19,10 @@
 // - the nodes of the space's own tree, under a dot the head's clock covers:
 //   a claim under a dot no clock covers would never be released.
 // A pack that is removed is not named. Pieces and LFS objects are DATA, which
-// this leaves alone. A space whose entries are not a repository shard's (the
-// directory) has its tree's nodes claimed and nothing else.
+// this leaves alone. A space that is not one of the shards given (the
+// directory) has its tree's nodes claimed and nothing else. A space founded
+// and never committed to names nothing: no dot covers its founding tree, which
+// every node makes for itself.
 //
 // The proof is `unclaimed`: the ids, of those named, on which this node holds
 // no claim once the work is done. Dagda drops an id it neither holds nor can
@@ -30,9 +32,11 @@
 // Contract. claim() and check() complete on the caller's executor, exactly
 // once, never inline, by the deadline: `finished` false when the tree could
 // not be read, a claim did not run, or the deadline passed, with `why`.
-// Claiming again is harmless. The walk runs on the blocking executor: it waits
-// on the state device and, for a tree node not here, the network. Thread-safe;
-// immutable; kept alive by each run it starts.
+// Claiming again is harmless. The deadline is checked at each entry, so a run
+// may end late by one read of a tree node, which Dagda bounds. The walk runs
+// on the blocking executor: it waits on the state device and, for a tree node
+// not here, the network. Thread-safe; immutable; kept alive by each run it
+// starts.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -58,7 +62,8 @@ using ControlNames = std::map<Dot, std::vector<dagda::store::ObjectId>>;
 
 // What the shard head `head` names, its tree read through `nodes`. Throws as
 // the tree's walk does when a node cannot be read: an incomplete answer is
-// never given for a whole one. `pause` is called at each entry.
+// never given for a whole one. `pause` is called at each entry. Nothing for a
+// head with no tree, or whose clock is empty.
 ControlNames shard_names(const dagda::heads::Tree<Entry>& tree, const ShardHead& head, const dagda::heads::TreeNodeStore& nodes,
                          const dagda::heads::TreePause& pause = {});
 
@@ -91,10 +96,11 @@ class ControlClaims : public std::enable_shared_from_this<ControlClaims> {
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
   using Done = std::function<void(ClaimReport)>;
 
+  // `shards`: which of the spaces are repository shards, their trees `owner`'s.
   // `spaces`, `time` and what the functions use must outlive every run. Throws
   // std::invalid_argument for no owner, claimer or claimed, or a batch of zero.
-  ControlClaims(dagda::heads::Spaces& spaces, std::shared_ptr<const ShardOwner> owner, ControlClaimer claimer, ControlClaimed claimed,
-                const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, ClaimLimits limits = {});
+  ControlClaims(dagda::heads::Spaces& spaces, std::shared_ptr<const ShardOwner> owner, std::vector<dagda::heads::SpaceId> shards, ControlClaimer claimer,
+                ControlClaimed claimed, const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, ClaimLimits limits = {});
 
   // Claims all the space names, one claim after another, then checks it.
   void claim(const dagda::heads::SpaceId& space, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Done done) const;
@@ -107,6 +113,7 @@ class ControlClaims : public std::enable_shared_from_this<ControlClaims> {
 
   dagda::heads::Spaces& _spaces;
   const std::shared_ptr<const ShardOwner> _owner;
+  const std::vector<dagda::heads::SpaceId> _shards;
   const ControlClaimer _claimer;
   const ControlClaimed _claimed;
   const dannan::contract::TimeSource& _time;
