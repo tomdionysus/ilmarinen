@@ -375,8 +375,13 @@ has the detail.
   Lir, 2026-12-06; Tom's word here 2026-12-07): all branches under
   tomdionysus, one repo:write token per session in a 0600 file under
   `<token directory>/`, never printed. A repository or a token is
-  made here on Tom's word, asked each time. Made 2026-12-10: `ath`, public,
-  and `tomcully.com`, private, each with its session's token.
+  made here on Tom's word. One case needs no question (Tom, 2026-12-10): a
+  project of Tom's asks for a backup of its GitHub repository, and that
+  repository exists and is public; a public, empty one of the same name is
+  made with its own token, and reported to Tom. Anything else is asked each
+  time. Reason: every project is backing up to the forge. Made 2026-12-10,
+  each with its session's token: `ath`, `tir-admin`, `LLMS.yaml` and
+  `tir-admin-ui`, public, and `tomcully.com`, private.
 - **Post-quantum cryptography behind ports** (the maintainer, 2026-12-06;
   outranks the mission): hybrid X25519+ML-KEM-768, ML-DSA-65 identity, an
   Ed25519 SSH host key, RSA never selected. Each classical case kept for
