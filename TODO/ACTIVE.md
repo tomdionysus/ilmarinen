@@ -43,12 +43,17 @@ necessary, interactive questions when one is needed.
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
-**The live upgrade** from Dagda 0.7.0 to 0.8.2 is answered
-(`2026-12-10-dagda-upgrade.md`): a mixed cluster works, read and not tested;
-a node goes back only from a backup of its state. No live deploy of 0.1.0
-before the rehearsal there and the points it leaves to settle.
+**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
+(Lir, 2026-12-10): one rehearsal, one backup and one restart of each node.
+0.1.0 is tagged and staged but not deployed. The order, the rehearsal and
+what is to settle first are in `2026-12-10-dagda-upgrade.md`. The deploy goes
+to Tom before it starts.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
+0. 0.1.1: the repin to Dagda 0.8.3, once its debs are staged and Lir says
+   so; check and release, as a patch. With it: offering CONTROL objects
+   again after the roll (asked of Dagda), reading the two owed counts on a
+   live node, and `LLMS.yaml`'s `distribution`, once the package is on apt.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
    test first) and the `MembersAreListedInPages` unskip (report to Dagda if
    it fails).
@@ -257,8 +262,14 @@ has the detail.
   own begins with `x-`.
   It refers to detail and does not hold it (Tom, the same day, to keep what
   agents load small): one interface per contract, pointing to where its
-  members are listed; a maximum size is to come. What no document says yet
+  members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
+
+- **The GitHub repository is public** (read 2026-12-10): no live host, lab
+  address or private name goes into a committed file from now on; they stay
+  in `CLAUDE.local.md`. What is already there, in the plan, the record and
+  two dated documents, waits on Tom's word through Lir; history is not
+  rewritten.
 
 - **0.1.0's scope** (the maintainer through Lir, 2026-12-07): smart HTTP,
   the REST API and the package, no SSH; the OpenAPI test and
