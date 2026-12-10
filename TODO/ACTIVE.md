@@ -47,7 +47,7 @@ All Dagda has answered, the order and what is to settle are in
 `2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1. Its code and tests are being written now, beside the gate, on
+0. 0.1.1. Its code and tests are written, on
    the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
    develop so develop holds nothing compiled ahead of the gate. Written with
    their tests and committed there (f948cf2): the claim walk
@@ -62,12 +62,12 @@ All Dagda has answered, the order and what is to settle are in
    without the code); on the real code (f948cf2 and its compile fixes) the
    claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
    and committed there (859cd2b); the peer check's and the gate's tests
-   passed 20 times of 20. The branch's first whole suite: 563 passed, the
-   known 1 skipped, 1 failed, `ControlClaimsTest.ClaimsLostOnEveryNode...`.
-   The test was at
-   fault: it could start before every node stood at one head. Mended
-   (dbbf583), it passed 150 times of 150. The whole suite again is queued
-   on build-4. Next: TSan and ASan on the new tests, then
+   passed 20 times of 20. The claim walk's test could start before every node stood at
+   one head; mended (dbbf583), it passed 150 times of 150. The whole suite
+   on the branch: 564 passed, the known 1 skipped
+   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. Next:
+   TSan, then ASan, on the suites the branch touches, in build-1's warm
+   trees (`build/claims-san.sh tsan|asan '<gtest filter>'`), then
    the jobs of hosted CI's new workflows (485bcbb there) in a
    debian:trixie container on a node, all on the present pin, 0.8.2. The
    repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
