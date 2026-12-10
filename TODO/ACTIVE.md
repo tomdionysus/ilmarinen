@@ -24,11 +24,12 @@ necessary, interactive questions when one is needed.
 1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
    each step cold at -j 2, counts to Lir after each. Passed: check,
    release, clang, asan, tsan, coverage, fuzz (counts in `COMPLETED.md`).
-   Running on build-1: admin, the last, detached on the node, so it
-   outlives the session. Pick it up with
-   `sh build/gate-detached.sh <address> wait admin` in the background: it
-   ends with the step and writes `build/gate-admin.out`; `exit=none` means
-   the step was killed. Then release the claim. tsan and fuzz build Dannan and
+   admin failed on 0b9986b at `npm ci` and passes cold on develop's
+   0f302ef: npm 11 (Node 24) links a `file:` dependency where npm 9, which
+   wrote the lock, installed it; `admin/.npmrc` now says which. Nothing the
+   daemon is built from changed. Waits on Lir: whether the other seven steps
+   stand on 0b9986b, as Tom's rule of 2026-12-01 has it (a finding is fixed
+   and checked by the one configuration that found it). tsan and fuzz build Dannan and
    Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
    build-1 has it, the others not yet. A failure is fixed by its cause on
    develop and the gate is run again on the new main. The tag goes on the
@@ -346,6 +347,12 @@ Nothing open; every question goes by AskUserQuestion.
 Not reopened without asking Tom. Tom's, 2026-11-29, unless said; the design
 has the detail.
 
+- **`LLMS.yaml` before every release** (Tom through Lir, 2026-12-10: "Before
+  any release, LLMS.yaml MUST be updated and rationalised"): no tag, patch
+  releases included, until the file has been read whole against the release,
+  corrected, cut of repeats, validated and committed, and the release report
+  says so. It names another project only if that project is public on GitHub.
+  Done for 0.1.0.
 - **`LLMS.yaml` is a standing order** (Tom through Lir, 2026-12-10): it
   stays in the root, follows the LLMS.yaml project's specification, is
   validated against its released schema before a commit, and changes in the

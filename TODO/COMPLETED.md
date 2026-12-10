@@ -14,7 +14,7 @@ The record, newest first.
 - On `feature/upgrade-claims` (859cd2b, local): the peer check's test made
   deterministic, and one case with maintenance on kept as a test.
 
-## 2026-12-10: the 0.1.0 gate's fourth to seventh steps
+## 2026-12-10: the 0.1.0 gate's fourth to eighth steps
 
 - asan on main 0b9986b, cold, on build-1: 545 ran, 544 passed, 1 skipped
   (`DirectoryTest.MembersAreListedInPages`), no sanitizer report.
@@ -24,6 +24,13 @@ The record, newest first.
   skipped; lines 94.3% (9663 of 10250), functions 96.8% (1709 of 1765).
 - fuzz, the same commit and node, cold: all 16 targets, 60 s each under ASan
   and UBSan, no findings.
+- admin, the same commit and node, Node 24.23.0: failed at `npm ci`, the lock
+  out of step with npm 11's reading of `file:` dependencies. Fixed by
+  `admin/.npmrc` (0f302ef, `install-links=true`, npm 9's default); cold on
+  0f302ef: 109 packages from the unchanged lock, typecheck and build clean.
+- `LLMS.yaml` read whole against the release, as Tom's order of this day asks:
+  25 paths and every link resolve, the API claims match `openapi.json`,
+  the four projects named are public; two repeats cut; validated.
 
 ## 2026-12-10: LLMS.yaml finished for 0.1.0, and the live upgrade worked out
 
