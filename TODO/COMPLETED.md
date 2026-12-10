@@ -2,10 +2,12 @@
 
 The record, newest first.
 
-## 2026-12-10: the 0.1.0 gate's fourth step
+## 2026-12-10: the 0.1.0 gate's fourth and fifth steps
 
 - asan on main 0b9986b, cold, on build-1: 545 ran, 544 passed, 1 skipped
   (`DirectoryTest.MembersAreListedInPages`), no sanitizer report.
+- tsan, the same commit and node, cold: 545 ran, 544 passed, the same 1
+  skipped, no sanitizer report.
 
 ## 2026-12-10: LLMS.yaml finished for 0.1.0, and the live upgrade worked out
 
