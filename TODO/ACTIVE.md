@@ -55,31 +55,12 @@ necessary, interactive questions when one is needed.
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
-**Open finding: a node cut off did not fetch what it missed.** In the
-simulated cluster (Dagda 0.8.2, Dannan 0.14.1) node 2 is cut off, node 0
-commits, the split heals, and node 2 stays behind both peers, asked while
-cut off or not. Most likely the fixture: `SimStoreOptions::maintenance` is
-false unless a test sets it, and Dagda's maintenance thread is what runs the
-convergence that takes the peers' heads. No node's convergence ran again
-after the start. `CaughtUpGateTest.ANodeBackFromAway...` passes because the
-gate makes a converged read. `ilmarinend` leaves maintenance on, Dagda's
-default. To prove it, running on build-4 (2 cores;
-`build/claims-run.sh real`, its `test.log` there): the test made
-deterministic (behind after the heal, then past the check after a converged
-read), and two temporary runs, `PeerCheckDiag.*`, with maintenance on and 7
-minutes allowed after the heal; all uncommitted in `build/wt-claims`. Read
-them so: caught up soon, the fixture was the cause; just after 5 minutes,
-Dannan's simulated transport, which drops a call's no-progress watch (Dagda
-found it; its corrected fixture is for 0.8.4); any other late time, or
-never, a second cause, and Dagda gets the test and the counts. 0.1.0 is not
-tagged before that is read. No test's bound is lengthened to pass. Then:
-`PeerCheckDiag` and `<iostream>` come out (one case with maintenance on may
-stay, if it is steady), clang-format, commit on `feature/upgrade-claims`.
-
-Lir asked whether a node cut off is told it has caught up: it is (compared
-0), and the gate passes it, by the decisions of 2026-12-02 and 2026-12-06.
-What that leaves open, a restored node alone, is the upgrade document's
-"Restoring a node": a procedure and 0.1.1's strict check, not the gate.
+**The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
+fixture left Dagda's maintenance off. It no longer holds the 0.1.0 tag. A
+node cut off is told it has caught up (compared 0) and the gate passes it,
+by the decisions of 2026-12-02 and 2026-12-06; a restored node alone is
+covered by the upgrade document's "Restoring a node" and 0.1.1's strict
+check, not by the gate.
 
 **The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
 (Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
@@ -100,10 +81,11 @@ All Dagda has answered, the order and what is to settle are in
    `stub` against empty sources. Seen: against the stubs 18 of the 20 new
    tests fail as they should (the lone node's and the routes' 503 pass
    without the code); on the real code (f948cf2 and its compile fixes) the
-   claim walk's 9, the routes' 3 and all the peer check's but one pass.
-   That one, `PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhat
-   ItsPeersCommitted`, is **open and may block 0.1.0** (next paragraph).
-   Next: clang-format on a node, then the jobs of hosted CI's new workflows
+   claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
+   and committed there (859cd2b). Running on build-4 (2 cores): the peer
+   check's and the gate's tests 20 times over, for steadiness; the whole
+   suite has not run on the branch yet.
+   Next: that suite, then the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
