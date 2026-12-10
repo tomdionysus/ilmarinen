@@ -65,9 +65,9 @@ All Dagda has answered, the order and what is to settle are in
    passed 20 times of 20. The claim walk's test could start before every node stood at
    one head; mended (dbbf583), it passed 150 times of 150. The whole suite
    on the branch: 564 passed, the known 1 skipped
-   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. TSan on
-   the suites the branch touches: 58 passed, 0 findings. Next: ASan on the
-   same, queued in build-1's warm trees (`build/claims-san.sh tsan|asan '<gtest filter>'`), then
+   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. TSan and
+   ASan on the suites the branch touches: 58 passed under each, 0 findings
+   (`build/claims-san.sh tsan|asan '<gtest filter>'`, build-1). Next:
    the jobs of hosted CI's new workflows (485bcbb there) in a
    debian:trixie container on a node, all on the present pin, 0.8.2. The
    repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
