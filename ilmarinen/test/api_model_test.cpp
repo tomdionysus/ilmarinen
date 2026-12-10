@@ -81,6 +81,18 @@ TEST(ApiModel, ANewTokenNamesKnownScopesOnceAndMayExpire) {
   EXPECT_EQ(problem_of(read_new_token(R"({"scopes":["repo:read"]})")).message, "name is required");
 }
 
+// A time is held as int64 nanoseconds, which end within 2262-04-11T23:47:16Z: a later one is refused
+// where the body is read, never wrapped or clamped (the api_body fuzz target found 4054 wrapping).
+TEST(ApiModel, ATimePastWhatNanosecondsHoldIsRefusedWhereItIsRead) {
+  EXPECT_EQ(parse_rfc3339("2262-04-11T23:47:16Z"), int64_t{9'223'372'036} * 1'000'000'000);
+  EXPECT_EQ(rfc3339(int64_t{9'223'372'036} * 1'000'000'000), "2262-04-11T23:47:16Z");
+  for (const char* text : {"2262-04-11T23:47:17Z", "2262-04-12T00:00:00Z", "4054-01-31T23:59:59Z", "9999-12-31T23:59:59Z"}) {
+    EXPECT_FALSE(parse_rfc3339(text)) << text;
+    const auto refused = problem_of(read_new_token(R"({"name":"laptop","scopes":["repo:read","repo:write"],"expires_at":")" + std::string(text) + "\"}"));
+    EXPECT_EQ(refused, (Problem{"invalid", "expires_at must be a time as YYYY-MM-DDTHH:MM:SSZ, at most 2262-04-11T23:47:16Z, or null"})) << text;
+  }
+}
+
 TEST(ApiModel, ANewRepoIsReadWithItsDefaultsAndItsChoices) {
   const auto read = read_new_repo(R"({"owner":"ada","name":"engine"})");
   ASSERT_TRUE(std::holds_alternative<NewRepo>(read));

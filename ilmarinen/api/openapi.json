@@ -210,7 +210,7 @@
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 255},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/Scope"}, "minItems": 1, "maxItems": 32, "uniqueItems": true},
-          "expires_at": {"oneOf": [{"$ref": "#/components/schemas/Time"}, {"type": "null"}], "description": "In the future; null or absent: never."}
+          "expires_at": {"oneOf": [{"$ref": "#/components/schemas/Time"}, {"type": "null"}], "description": "In the future, at most 2262-04-11T23:47:16Z; null or absent: never."}
         }
       },
       "Token": {

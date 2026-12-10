@@ -101,8 +101,9 @@ Read<NewRepo> read_new_repo(std::string_view body);
 
 // A time as RFC 3339 in UTC to the second; nanoseconds past it are dropped.
 std::string rfc3339(int64_t ns);
-// "YYYY-MM-DDTHH:MM:SSZ", a real date and time in years 1970 to 9999, as
-// nanoseconds since the Unix epoch; nothing for any other text.
+// "YYYY-MM-DDTHH:MM:SSZ", a real date and time from 1970 to
+// 2262-04-11T23:47:16Z (the last second int64 nanoseconds hold), as nanoseconds
+// since the Unix epoch; nothing for any other text.
 std::optional<int64_t> parse_rfc3339(std::string_view text);
 
 // A user as the API shows it; `holds_name` false shows it needs a rename.
