@@ -26,6 +26,7 @@ project:
   kind: service
   status: beta
   license: GPL-3.0-only
+  checked_against: "0.1.0"
   repository: https://github.com/tomdionysus/ilmarinen
   intent:
     goals:
@@ -113,7 +114,7 @@ integration:
       - A personal access token with the scope the call needs.
   - kind: package
     name: Run a node
-    description: Install the Debian package on each machine and join the nodes into a cluster.
+    description: Build the Debian package from source, install it on each machine and join the nodes into a cluster.
     use_when: You are setting up or extending a cluster.
     interfaces: [ilmarinend command line, Node configuration, Health check, Load balancer connection]
     documentation: docs/install.md
@@ -202,15 +203,6 @@ interfaces:
     direction: consumes
     role: client
     description: How packs, refs, accounts and configuration are stored and replicated.
-
-distribution:
-  packages:
-    - name: ilmarinen
-      manager: apt
-      registry: https://tomcully.com/apt/tomcully.sources
-      platforms: [debian-13]
-      architectures: [arm64]
-      description: The ilmarinend daemon, its systemd service and an example configuration. No library is published.
 
 standards:
   - name: Git protocol v2
