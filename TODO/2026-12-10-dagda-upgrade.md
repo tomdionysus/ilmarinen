@@ -17,7 +17,7 @@ run on a mixed cluster, and no test mixes the versions.
   since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
-  never recorded: offer and claim them again once all three run 0.8.2. DATA
+  never recorded: claim them again once all three run 0.8.3 (below). DATA
   copies are owed on disk in both; a claim on a peer that was away is not.
 
 ## Order
@@ -35,11 +35,42 @@ run on a mixed cluster, and no test mixes the versions.
    `DistributedStore::owed_count()` and `control_owed_count()` 0. "Ready"
    means opened, not caught up. Status does not publish the two counts.
 
+5. With all three on 0.8.3, claim the indexes again, as below, and prove it
+   on each node.
+
+## Claiming the indexes again
+
+Dagda's second answer, 2026-12-10, read from 0.8.3's code and not run on an
+upgraded cluster. The call and our records were then read here too.
+
+- **An offer is not enough.** It places the object on a peer and claims
+  nothing there. Repair restores only what a node claims, and a new commit
+  claims only what it introduces, not what it still names.
+- **The call**, on a node that holds the index:
+  `claims().retain(RetentionClass::control, ids, dot, writer, deadline,
+  Claims::Scope::every_node)`. It sends each object before claiming it and
+  owes an absent node the rest. The default scope, `everywhere`, stops at
+  `metadata_write_copies` nodes.
+- **The dot** is that of the commit that first named the index, never an
+  invented one, which might never be released. Ilmarinen has it: each
+  candidate of a pack, multi-pack or reachability slot carries its commit's
+  dot (`ilmarinen/repo/records.h:107`), and that commit claimed the index
+  (`ilmarinen/repo/shard.cpp:429`). A pack's id is its index's id.
+- **The walk** is ours to write: Dagda has no call that does it for all a
+  space names. Every repository's present packs, multi-pack and reachability
+  indexes, grouped by dot, one call a group. Repeating a call is safe.
+- **The proof.** Before a call, check that the node holds each id: one it
+  neither holds nor can fetch is dropped without an error. After it,
+  `claims().retained(RetentionClass::control, id)` on every node; only that
+  proves the claim. `Control::copies(id)` shows who holds it.
+
 ## To settle before it
 
-- How Ilmarinen offers and claims its CONTROL objects again after the roll.
+- Where the walk and its check run: they need code in 0.1.1, tests first.
+- Whether the heads' own tree nodes, CONTROL objects too, need the same
+  (asked of Dagda, 2026-12-10).
 - How the two owed counts are read on a live node.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
-  revert, a proven fresh login, and other
-  services there keep live data in memory, so only `ilmarinend` restarts.
+  revert and a proven fresh login. Other services there keep live data in
+  memory, so only `ilmarinend` restarts.
