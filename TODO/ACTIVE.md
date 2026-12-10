@@ -163,6 +163,12 @@ a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
 origin, then to the remote `forge` (`git push forge <branch>`, tags with
 `--tags`; never `--mirror`, `--all` from remote refs, or force).
 
+No live ilmarinend is restarted until Lir says so (2026-12-10): Dannan is
+checking a possible defect in `Agreement::recover()`. Read that day: neither
+Ilmarinen nor Dagda uses Dannan's agreement, so our restart should not reach
+it; Mimir on the same nodes may. If it is proven, 0.1.1 also moves to Dannan
+0.14.2, and the rehearsal covers the rolling restart either way.
+
 ## Open items
 
 Each with its owner and what it waits on.
