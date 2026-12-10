@@ -38,6 +38,15 @@ run on a mixed cluster, and no test mixes the versions.
 5. With all three on 0.8.3, claim the indexes again, as below, and prove it
    on each node.
 
+## Restoring a node
+
+- A node restored to an older state can issue again commit numbers it used
+  after the backup, until it has read a newer head. Ilmarinen takes a push
+  on a node alone, so keep every client off a restored node until it has
+  caught up with a peer. The rehearsal tries this.
+- Never start a copy of one node's state directory as a second node while
+  the first runs: both would write as one author.
+
 ## Claiming the indexes again
 
 Dagda's second answer, 2026-12-10, read from 0.8.3's code and not run on an
@@ -79,6 +88,10 @@ unclaimed CONTROL object being left alone.
   and each space's replica has its own random author id, so never a
   repository space's; and it frees DATA only once a claim made on that node
   has been released. Packs and LFS pieces are safe by the same rule.
+  Dagda confirmed this for 0.7.0 and 0.8.3, from the code, and adds the
+  missing test. State written before Dagda's random authors could share an
+  id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
+  which has them.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
   The same walk can cover them: list the current head's nodes
   (`TreeShape::collect_nodes`) and claim them with `every_node` under the
@@ -93,6 +106,7 @@ unclaimed CONTROL object being left alone.
   Dagda is finding why. Nothing is planned on them until Dagda says they
   are staged.
 - How the two owed counts are read on a live node.
+- How a restored node is kept from clients, and what shows it has caught up.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
   revert and a proven fresh login. Other services there keep live data in
