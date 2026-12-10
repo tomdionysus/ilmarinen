@@ -62,6 +62,8 @@ const dannan::fuzz::Registration registration("api_body", check, [] {
       bytes(R"({"name":"laptop","scopes":["repo:read","repo:write"],"expires_at":"2027-01-31T23:59:59Z"})"),
       bytes(R"({"owner":"ada","name":"engine","visibility":"public","description":"d","default_branch":"trunk","object_format":"sha256"})"),
       bytes(R"({"name":"x","scopes":["admin"],"expires_at":null})"),
+      // Found by this target: a time past int64 nanoseconds, which once overflowed.
+      bytes(R"({"name":"laptop","scopes":["repo:read","repo:write"],"expires_at":"4054-01-31T23:59:59Z"})"),
   };
 });
 

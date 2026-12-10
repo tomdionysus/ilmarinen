@@ -39,9 +39,9 @@ does not count, and are listed as uncounted; Git LFS objects are not counted
 yet.
 
 `admin` is given only to a token of an administrator, and a token's
-`expires_at` must be in the future. A repository is made in its shard space
-before its name is given, so a name always leads to a repository that is
-there.
+`expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A
+repository is made in its shard space before its name is given, so a name
+always leads to a repository that is there.
 
 ## Bodies and answers
 

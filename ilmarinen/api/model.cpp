@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <map>
 #include <utility>
 
@@ -120,10 +121,10 @@ class Members {
     if (_problem) return;
     const auto* value = _object.if_contains(name);
     if (!value || value->is_null()) return;
-    if (!value->is_string()) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, or null");
+    if (!value->is_string()) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, at most 2262-04-11T23:47:16Z, or null");
     const auto& held = value->as_string();
     out = parse_rfc3339(std::string_view(held.data(), held.size()));
-    if (!out) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, or null");
+    if (!out) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, at most 2262-04-11T23:47:16Z, or null");
   }
 
   // The checks no single member makes.
@@ -247,7 +248,10 @@ std::optional<int64_t> parse_rfc3339(std::string_view text) {
   const int hour = number(11, 2), minute = number(14, 2), second = number(17, 2);
   if (!date.ok() || date.year() < year{1970} || hour > 23 || minute > 59 || second > 59) return std::nullopt;
   const auto at = sys_days(date) + hours(hour) + minutes(minute) + seconds(second);
-  return static_cast<int64_t>(at.time_since_epoch().count()) * ns_per_second;
+  const auto since_epoch = static_cast<int64_t>(at.time_since_epoch().count());
+  // int64 nanoseconds end within 2262-04-11T23:47:16Z; a later time is refused, not wrapped.
+  if (since_epoch > std::numeric_limits<int64_t>::max() / ns_per_second) return std::nullopt;
+  return since_epoch * ns_per_second;
 }
 
 json::value user_json(const directory::User& user, bool holds_name) {
