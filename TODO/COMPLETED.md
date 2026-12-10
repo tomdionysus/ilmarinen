@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-10: LLMS.yaml finished for 0.1.0, and the live upgrade worked out
+
+- `LLMS.yaml` says what is post-quantum (e09f69e): the HTTPS listener takes
+  X25519MLKEM768 from a client that offers it, and X25519, P-256 and P-384
+  alone, tried with `openssl s_client` against a live node; traffic between
+  nodes is X25519 alone (Dannan's `net/channel.cpp:236`, `:380`). Validated
+  against the released schema. No code changed, so no gate step was rerun.
+- The Dagda 0.8.3 upgrade, from Dagda's five answers and their code, read
+  here: the indexes and tree nodes are claimed again by a walk of ours;
+  nothing frees them before it; a restored node stays away from clients
+  until a fresh caught-up answer covers both peers. Nothing was run
+  (`2026-12-10-dagda-upgrade.md`).
+
 ## 2026-12-10: the overflow fix, Dagda 0.8.2, the gate's first three steps
 
 - The first 0.1.0 gate, on main 428fb60 (clang on d7026ff), build-3:

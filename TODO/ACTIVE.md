@@ -44,18 +44,23 @@ necessary, interactive questions when one is needed.
    are staged; no Dagda 0.8.3 there before Lir's word.
 
 **The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
-(Lir, 2026-12-10): one rehearsal, one backup and one restart of each node.
-0.1.0 is tagged and staged but not deployed. The order, the rehearsal and
-what is to settle first are in `2026-12-10-dagda-upgrade.md`. The deploy goes
-to Tom before it starts.
+(Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
+All Dagda has answered, the order and what is to settle are in
+`2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1: the repin to Dagda 0.8.3, once its debs are staged and Lir says
-   so; check and release, as a patch. With it: claiming the indexes
-   again after the roll, and the test that a
-   restored node has caught up, both needing code
-   (`2026-12-10-dagda-upgrade.md`), reading the two owed counts on a
-   live node, and `LLMS.yaml`'s `distribution`, once the package is on apt.
+0. 0.1.1, once Dagda says the 0.8.3 debs are staged (one test failed in
+   their build on 2026-12-10) and Lir says to start. As a patch, check and
+   release. In it, each with its test first:
+   - the repin to Dagda 0.8.3;
+   - the walk that claims every index and tree node again after the roll,
+     and proves it on each node;
+   - the test that a restored node has caught up, where an operator can
+     read it (our own "ready" passes a node alone);
+   - the two owed counts, readable on a live node;
+   - `LLMS.yaml`'s `distribution`, once the package is on apt.
+   Then the rehearsal on a throwaway cluster of three, a restore included;
+   then the deploy goes to Tom.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
    test first) and the `MembersAreListedInPages` unskip (report to Dagda if
    it fails).
@@ -101,6 +106,8 @@ to Tom before it starts.
 |---|---|
 | Lir | the 0.1.0 gate's counts on the new main, all eight steps |
 | Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
+| Ilmarinen | Dagda: the 0.8.3 debs; whether its own writes on a restored node can reuse a commit number (before the rehearsal) |
+| Tom, through Lir | what happens to the hosts and addresses already in this public repository |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -267,6 +274,10 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
+- **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
+  0.1.1 on 0.8.3, so there is one rehearsal, one backup and one restart of
+  each node, ending on the version that converges in about a second. The
+  deploy goes to Tom before it starts.
 - **The GitHub repository is public** (read 2026-12-10): no live host, lab
   address or private name goes into a committed file from now on; they stay
   in `CLAUDE.local.md`. What is already there, in the plan, the record and
