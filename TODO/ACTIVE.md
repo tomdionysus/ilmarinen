@@ -50,8 +50,8 @@ necessary, interactive questions when one is needed.
    and its README link: no step is rerun for them while `git diff 0b9986b`
    touches nothing compiled or built from; if it does, Lir is asked first.
    0.1.0 is tagged here (Lir, 2026-12-10), on the rewritten commit and once
-   both remotes have it; the package is built from that tag: on build-3 `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core), and Lir is told it is staged, with the sha256s. The
+   both remotes have it; the package is built from that tag, on build-3:
+   `tools/build-deb.sh --stage <incoming>` (nocheck, one core), and Lir is told it is staged, with the sha256s. The
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
@@ -61,16 +61,31 @@ All Dagda has answered, the order and what is to settle are in
 `2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1, once Dagda says the 0.8.3 debs are staged (one test failed in
-   their build on 2026-12-10) and Lir says to start. As a patch, check and
-   release. In it, each with its test first:
-   - the repin to Dagda 0.8.3;
+0. 0.1.1. Its code and tests are being written now, beside the gate, on
+   the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
+   develop so develop holds nothing compiled ahead of the gate; nothing is
+   written yet (2026-12-10). Dagda's interfaces are the same in 0.8.2 and
+   0.8.3, so it builds on the present pin. Only the repin waits: for
+   Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
+   check and release, with TSan and ASan on the new tests. In it, each with
+   its test first:
+   - the repin to Dagda 0.8.3 (or the patch after it);
    - the walk that claims every index and tree node again after the roll,
-     and proves it on each node;
+     and proves it on each node. It names what the copy census names
+     (`repo/copy_census.h`) but keeps each candidate's dot, which the
+     census drops: `Claims::retain(control, ids, dot, writer, deadline,
+     Scope::every_node)` takes ids grouped by the dot that named them, and
+     `Claims::retained` proves it, asked on each node;
    - the test that a restored node has caught up, where an operator can
-     read it (our own "ready" passes a node alone);
-   - the two owed counts, readable on a live node;
+     read it (our own "ready" passes a node alone): `Heads::caught_up` at
+     `Freshness::fresh` for the directory and every shard, with two peers
+     compared, none behind and none unheard;
+   - the two owed counts (`DistributedStore::owed_count` and
+     `control_owed_count`), readable on a live node;
    - `LLMS.yaml`'s `distribution`, once the package is on apt.
+   The three are read through the admin REST API beside the copies route
+   (`api/service.cpp:395`, and `api/openapi.json`), wired in
+   `tools/ilmarinend.cpp`.
    Then the rehearsal on a throwaway cluster of three, a restore included;
    then the deploy goes to Tom.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
