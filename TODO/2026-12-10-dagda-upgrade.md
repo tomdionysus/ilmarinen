@@ -6,6 +6,10 @@ have no debs. 0.8.4 is not tagged yet and its code may change: where this
 says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
 before the rehearsal, the disk and wire formats included.
 
+0.8.5 follows 0.8.4 soon, with a fix for repair that sticks over a slow
+link. If it is proven, the cluster goes to 0.8.5 and every 0.8.4 below reads
+0.8.5 (Lir, 2026-12-10; `ACTIVE.md`, Decisions).
+
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
 
@@ -46,6 +50,33 @@ run on a mixed cluster, and no test mixes the versions.
    `POST /api/v1/node/claims` at one node, repeated while a space's
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
    at each of the three.
+
+## The rehearsal
+
+The script is written and not yet run. It is tried on 0.8.4 once its debs are
+staged; the rehearsal that counts runs on the version 0.1.1 ships on. Its
+nodes share one machine, so it does not show a slow link's faults. Three nodes, each its own debian:trixie container on one claimed
+build node, on a docker network of their own, so the packages go in by apt
+without touching the node's own. The custody root is given as a file in the
+directory `CREDENTIALS_DIRECTORY` names, as systemd would
+(`dannan/identity/key_custody.cpp:89`). What containers do not show, the
+systemd unit and Mimir beside us, stays a check of the deploy itself.
+
+1. Start all three on what is live: the staged `opt-new12` files
+   (Dagda 0.7.0, Dannan 0.14.1). `init` once; a user, a token, repositories
+   with enough pushes to make multi-pack and reachability indexes.
+2. Roll each to the 0.1.1 package in the deploy's order, by the steps under
+   "Order", with clones and fetches running through the other two. Record
+   each node's outage, the failures clients saw and how long it took to
+   settle (about a second expected).
+3. Claim the indexes again; `GET /api/v1/node/claims` complete at each.
+4. Restore: back one node up stopped, push more, replace its state with the
+   backup, follow `docs/install.md` as written, and show that it takes a new
+   author, catches up, and that a push through it afterwards is whole at all
+   three (`git fsck` of a clone from each).
+5. Show the revert: a node back on the old files with its own backup, marked
+   as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
+   lines that do are older than 0.7.0 and unchanged since (read, not tested).
 
 ## Restoring a node
 
@@ -134,9 +165,12 @@ unclaimed CONTROL object being left alone.
   and each space's replica has its own random author id, so never a
   repository space's; and it frees DATA only once a claim made on that node
   has been released. Packs and LFS pieces are safe by the same rule.
-  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. The missing
-  test is written and runs with 0.8.4's suite; until Dagda sends its
-  result this is read, not tested.
+  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. Dagda's
+  test of it passes at 5fc3567e, in 0.8.4's gate
+  (`NodeHeads.ATreeSpaceBesideARegisterSpaceKeepsWhatItNamesWithNoProvider`):
+  a tree space beside an open register space keeps the objects its head
+  names. It is one node on one version; a cluster upgraded from 0.7.0 is
+  the rehearsal's to show.
   State written before Dagda's random authors could share an
   id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
   which has them.
@@ -149,12 +183,12 @@ unclaimed CONTROL object being left alone.
 ## To settle before it
 
 - The three checks above are written for 0.1.1 and their tests pass on
-  Dagda 0.8.2, on `feature/upgrade-claims`; they run again on 0.8.4.
+  Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
+- Whether the fault in repair also reaches the first spread of a push, or
+  only what that spread leaves owed (asked of Dagda through Lir).
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
-- The result of Dagda's test that a tree space beside a register space
-  keeps its objects and claims with no provider; Dagda sends it.
 - A restore on a live node waits for the rehearsal; Dagda's own test of it
   passes.
 - Tom's word for the deploy itself.
