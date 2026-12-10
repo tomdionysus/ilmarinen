@@ -45,9 +45,14 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
    build-1 has it, the others not yet. The build nodes stay on
    libdagda-dev 0.8.2 until 0.1.0's and Lugh 0.8.0's debs are staged; no
    Dagda 0.8.3 there before Lir's word.
-3. Merge develop to main and run the whole gate once on that commit, each
-   step cold: check, release, clang, asan, tsan, coverage, fuzz, then
-   admin (Node 24 at `/opt/node-24`). Counts to Lir after each.
+3. The whole gate, once, on main 0b9986b (from `GATE_TREE=build/wt-main`),
+   each step cold at -j 2, counts to Lir after each. Passed 2026-12-10 on
+   build-1: check; release, 544 passed, 1 skipped. Running there:
+   clang (log `build/gate-clang.log` in the node's tree). Left: asan, tsan,
+   coverage, fuzz, then admin (Node 24 at `/opt/node-24`). From asan on use
+   `build/gate-detached.sh`: the step outlives the session, and
+   `gate-detached.sh <address> wait <step>` picks it up again. The tag goes
+   on 0b9986b; develop may move past it meanwhile.
 4. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
    (nocheck, one core), and Lir is told 0.1.0 is staged.
 
