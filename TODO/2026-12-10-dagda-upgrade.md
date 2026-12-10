@@ -44,6 +44,17 @@ run on a mixed cluster, and no test mixes the versions.
   after the backup, until it has read a newer head. Ilmarinen takes a push
   on a node alone, so keep every client off a restored node until it has
   caught up with a peer. The rehearsal tries this.
+- The test that it has (Dagda, 2026-12-10, and `docs/guide/caught-up.md`
+  there): in every space, one `Heads::caught_up` answer at
+  `Freshness::fresh` with `finished` and `caught_up` true, `peers_compared`
+  2, and `behind` and `unheard` empty. Matching convergence epochs do not
+  show it.
+- Ilmarinen's own "ready" does not show it either: the gate passes a node
+  that hears no peer, by design (`ilmarinen/node/caught_up_gate.cpp:78`).
+  So a restored node would report ready and take pushes while alone; its
+  balancer entry stays out of service until the test above passes.
+- What no check can show: a write the node took while alone and lost with
+  its disk is gone.
 - Never start a copy of one node's state directory as a second node while
   the first runs: both would write as one author.
 
@@ -106,7 +117,11 @@ unclaimed CONTROL object being left alone.
   Dagda is finding why. Nothing is planned on them until Dagda says they
   are staged.
 - How the two owed counts are read on a live node.
-- How a restored node is kept from clients, and what shows it has caught up.
+- Where an operator reads the restore test: nothing in Ilmarinen asks it
+  today, so it needs code in 0.1.1, tests first, as the claim walk does.
+- Whether Dagda's own writes on a restored node, a merge of two heads for
+  one, can reuse a commit number before it has caught up. Dagda is checking
+  and answers before the rehearsal; keeping clients off does not stop them.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
   revert and a proven fresh login. Other services there keep live data in

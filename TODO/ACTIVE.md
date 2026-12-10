@@ -52,7 +52,9 @@ to Tom before it starts.
 **Next, in order** (each its own pin, fix by cause, gate and release):
 0. 0.1.1: the repin to Dagda 0.8.3, once its debs are staged and Lir says
    so; check and release, as a patch. With it: claiming the indexes
-   again after the roll, which needs code (`2026-12-10-dagda-upgrade.md`), reading the two owed counts on a
+   again after the roll, and the test that a
+   restored node has caught up, both needing code
+   (`2026-12-10-dagda-upgrade.md`), reading the two owed counts on a
    live node, and `LLMS.yaml`'s `distribution`, once the package is on apt.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
    test first) and the `MembersAreListedInPages` unskip (report to Dagda if
