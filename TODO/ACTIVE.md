@@ -63,8 +63,11 @@ All Dagda has answered, the order and what is to settle are in
 **Next, in order** (each its own pin, fix by cause, gate and release):
 0. 0.1.1. Its code and tests are being written now, beside the gate, on
    the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
-   develop so develop holds nothing compiled ahead of the gate; nothing is
-   written yet (2026-12-10). Dagda's interfaces are the same in 0.8.2 and
+   develop so develop holds nothing compiled ahead of the gate; the
+   claim walk's header and tests are written
+   (`ilmarinen/repo/control_claims.h`,
+   `ilmarinen/test/repo_control_claims_test.cpp`), its source is next, and
+   the tests have not been built or run (2026-12-10). Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with

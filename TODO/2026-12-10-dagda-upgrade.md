@@ -84,6 +84,13 @@ upgraded cluster. The call and our records were then read here too.
   `claims().retained(RetentionClass::control, id)` on every node; only that
   proves the claim. `Control::copies(id)` shows who holds it.
 
+- **A released claim cannot be made again under its dot.** The claim store
+  keeps the release and refuses an add it has already seen removed
+  (`dagda/contract/claim_store.h`, `release_observed`), until the object is
+  gone and the release is pruned. Nothing has released ours (next section),
+  so the walk stands; an id the proof still shows unclaimed after a claim
+  may be this, and is not mended by claiming again.
+
 ## When the walk must run
 
 Dagda's third answer, 2026-12-10, from 0.8.3's code; no test covers an
