@@ -14,7 +14,7 @@ The record, newest first.
 - On `feature/upgrade-claims` (859cd2b, local): the peer check's test made
   deterministic, and one case with maintenance on kept as a test.
 
-## 2026-12-10: the 0.1.0 gate's fourth, fifth and sixth steps
+## 2026-12-10: the 0.1.0 gate's fourth to seventh steps
 
 - asan on main 0b9986b, cold, on build-1: 545 ran, 544 passed, 1 skipped
   (`DirectoryTest.MembersAreListedInPages`), no sanitizer report.
@@ -22,6 +22,8 @@ The record, newest first.
   skipped, no sanitizer report.
 - coverage, the same commit and node, cold: 545 ran, 544 passed, the same 1
   skipped; lines 94.3% (9663 of 10250), functions 96.8% (1709 of 1765).
+- fuzz, the same commit and node, cold: all 16 targets, 60 s each under ASan
+  and UBSan, no findings.
 
 ## 2026-12-10: LLMS.yaml finished for 0.1.0, and the live upgrade worked out
 
