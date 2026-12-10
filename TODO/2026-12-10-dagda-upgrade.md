@@ -64,11 +64,28 @@ upgraded cluster. The call and our records were then read here too.
   `claims().retained(RetentionClass::control, id)` on every node; only that
   proves the claim. `Control::copies(id)` shows who holds it.
 
+## When the walk must run
+
+Dagda's third answer, 2026-12-10, from 0.8.3's code; no test covers an
+unclaimed CONTROL object being left alone.
+
+- Nothing on 0.8.3 frees an unclaimed index or tree node while Ilmarinen
+  registers no `ReachabilityProvider`, and it registers none. So the walk
+  need not come first after the roll. Its deadline is before Ilmarinen
+  registers one, or moves to a Dagda that collects its spaces without one.
+- The heads' tree nodes have the same gap: adopting a head claims nothing.
+  The same walk can cover them: list the current head's nodes
+  (`TreeShape::collect_nodes`) and claim them with `every_node` under the
+  latest commit's dot we hold that the head's clock covers. A dot the clock
+  does not cover would never be released.
+
 ## To settle before it
 
 - Where the walk and its check run: they need code in 0.1.1, tests first.
-- Whether the heads' own tree nodes, CONTROL objects too, need the same
-  (asked of Dagda, 2026-12-10).
+- That the claim on the tree nodes works as read: the rehearsal shows it.
+- Dagda 0.8.3's debs: one test failed in their build on 2026-12-10 and
+  Dagda is finding why. Nothing is planned on them until Dagda says they
+  are staged.
 - How the two owed counts are read on a live node.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
