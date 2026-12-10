@@ -47,29 +47,16 @@ All Dagda has answered, the order and what is to settle are in
 `2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1. Its code and tests are written, on
-   the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
-   develop so develop holds nothing compiled ahead of the gate. Written with
-   their tests and committed there (f948cf2): the claim walk
-   (`repo/control_claims.{h,cpp}`), the strict caught-up test
-   (`node/peer_check.{h,cpp}`: a space stands only when its fresh answer
-   compared the number of peers the operator names, none ahead, none
-   silent), and the REST routes over both with the two owed counts,
-   `openapi.json` and `docs/api.md`. `sh build/claims-run.sh stub|real
-   '<gtest filter>'` builds and runs them on build-4 in a tree of its own,
-   `stub` against empty sources. Seen: against the stubs 18 of the 20 new
-   tests fail as they should (the lone node's and the routes' 503 pass
-   without the code); on the real code (f948cf2 and its compile fixes) the
-   claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
-   and committed there (859cd2b); the peer check's and the gate's tests
-   passed 20 times of 20. The claim walk's test could start before every node stood at
-   one head; mended (dbbf583), it passed 150 times of 150. The whole suite
-   on the branch: 564 passed, the known 1 skipped
-   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. TSan and
-   ASan on the suites the branch touches: 58 passed under each, 0 findings
-   (`build/claims-san.sh tsan|asan '<gtest filter>'`, build-1). Next:
-   the jobs of hosted CI's new workflows (485bcbb there) in a
-   debian:trixie container on a node, all on the present pin, 0.8.2. The
+0. 0.1.1. Its code and tests are written, on the local branch
+   `feature/upgrade-claims` (`build/wt-claims`, bb5a6a0, develop merged in),
+   kept off develop so develop holds nothing compiled ahead of the gate: the
+   claim walk (`repo/control_claims.{h,cpp}`), the strict caught-up test
+   (`node/peer_check.{h,cpp}`), their REST routes and the two owed counts,
+   `openapi.json`, `docs/api.md`, the restore steps in `docs/install.md`,
+   and hosted CI's new workflows. All of it passes on Dagda 0.8.2: the
+   suite, TSan and ASan on the new tests, and `ci.yml`'s five jobs in clean
+   containers (`TODO/COMPLETED.md`, 2026-12-10). CodeQL runs only on GitHub
+   and is first seen there. The
    repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
    tagged and its debs staged, on Lir's word; no rehearsal cluster before
    that. Its product code may still change, so its interfaces and the
@@ -156,7 +143,7 @@ All Dagda has answered, the order and what is to settle are in
 
 | Who | Waits on |
 |---|---|
-| Tom | 0.1.0's package to sign and publish |
+| Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
 | Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test that a tree space beside a register space keeps what it names with no provider, run with 0.8.4's suite |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
