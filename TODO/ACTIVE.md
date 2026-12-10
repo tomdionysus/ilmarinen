@@ -63,7 +63,8 @@ false unless a test sets it, and Dagda's maintenance thread is what runs the
 convergence that takes the peers' heads. No node's convergence ran again
 after the start. `CaughtUpGateTest.ANodeBackFromAway...` passes because the
 gate makes a converged read. `ilmarinend` leaves maintenance on, Dagda's
-default. To prove it, waiting for 2 cores on build-4: the test made
+default. To prove it, running on build-4 (2 cores;
+`build/claims-run.sh real`, its `test.log` there): the test made
 deterministic (behind after the heal, then past the check after a converged
 read), and two temporary runs, `PeerCheckDiag.*`, with maintenance on and 7
 minutes allowed after the heal; all uncommitted in `build/wt-claims`. Read
@@ -71,7 +72,14 @@ them so: caught up soon, the fixture was the cause; just after 5 minutes,
 Dannan's simulated transport, which drops a call's no-progress watch (Dagda
 found it; its corrected fixture is for 0.8.4); any other late time, or
 never, a second cause, and Dagda gets the test and the counts. 0.1.0 is not
-tagged before that is read. No test's bound is lengthened to pass.
+tagged before that is read. No test's bound is lengthened to pass. Then:
+`PeerCheckDiag` and `<iostream>` come out (one case with maintenance on may
+stay, if it is steady), clang-format, commit on `feature/upgrade-claims`.
+
+Lir asked whether a node cut off is told it has caught up: it is (compared
+0), and the gate passes it, by the decisions of 2026-12-02 and 2026-12-06.
+What that leaves open, a restored node alone, is the upgrade document's
+"Restoring a node": a procedure and 0.1.1's strict check, not the gate.
 
 **The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
 (Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
