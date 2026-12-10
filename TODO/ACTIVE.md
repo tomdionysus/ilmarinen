@@ -27,11 +27,7 @@ necessary, interactive questions when one is needed.
    new ids. Not deployed. The build nodes stay on libdagda-dev 0.8.2 until
    those debs and Lugh 0.8.0's are staged; no Dagda 0.8.3 there before Lir's
    word.
-2. Two public, empty forge repositories, each with its own token file (Tom's
-   yes, 2026-12-10): tomdionysus/tir-admin, default branch develop, and
-   tomdionysus/LLMS.yaml, default branch main. The asking session is sent
-   the URL and the file's path, never the token.
-3. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
+2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
    `COMPLETED.md` first. A squash-merged branch is listed to Lir, not

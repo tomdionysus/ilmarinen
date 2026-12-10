@@ -17,6 +17,9 @@ The record, newest first.
   forge its two dependabot branches. The old ids and a whole bundle of the
   old history stay on Tom's machine, never pushed. GitHub's two pull request
   refs keep old commits until its support removes them.
+- Made on the forge with Tom's yes: tomdionysus/tir-admin (default branch
+  develop) and tomdionysus/LLMS.yaml (main), public and empty, each with its
+  own token file; git answers for both with and without the token.
 - Branches: none but main is wholly merged, so none is deleted.
   feature/repo-store (283f046) and the forge's two dependabot branches
   (ead2f80, e0ff6a2; merged as pull requests 2 and 1 under other ids) are
