@@ -21,6 +21,35 @@ Dagda 0.8.4.
   (1755 of 1812); admin failed at `npm ci`, as the branch was cut before
   `admin/.npmrc` (0f302ef), and passed once develop was merged in (bb5a6a0).
 
+What the branch holds (8789684, develop merged in): `repo/control_claims`,
+`node/peer_check`, their REST routes (administrators only), `openapi.json`,
+`docs/api.md`, the restore steps in `docs/install.md`, hosted CI's new
+workflows, and `LLMS.yaml` at the format's 0.7.0 (its checker passes).
+
+- the walk that claims every index and tree node again after the roll,
+  and proves it on each node. By space, not by repository: for each
+  shard, the whole tree at its committed head gives every present pack's
+  index, the multi-pack and reachability indexes, each under its
+  candidate's dot, and the tree's own nodes (`TreeShape::collect_nodes`)
+  under the latest dot the head's clock covers; the directory has tree
+  nodes only. The head is found through `Node::spaces()`
+  (`Spaces::find`, `Space::fields(view).root`), as Dagda's
+  `heads/register_reachability.cpp:50` does. Then, per dot,
+  `Claims::retain(control, ids, dot, writer, deadline,
+  Scope::every_node)`; `Claims::retained`, which answers for its own
+  node only, is asked on each node. The copy census is not reused: it
+  goes by repository, drops the dots and sees no tree nodes;
+- the test that a restored node has caught up, where an operator can
+  read it (our own "ready" passes a node alone): `Heads::caught_up` at
+  `Freshness::fresh` for the directory and every shard, with two peers
+  compared, none behind and none unheard;
+- the two owed counts (`DistributedStore::owed_count` and
+  `control_owed_count`), readable on a live node.
+
+Written since, not run: the rehearsal's script (`build/rehearsal/`). Dagda's
+test that a tree space with no provider keeps what its head names passes in
+0.8.4's gate (5fc3567e).
+
 ## 2026-12-10: 0.1.0 released
 
 - The gate, in two parts (Lir agrees): check, release, clang, asan, tsan,

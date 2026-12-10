@@ -6,6 +6,10 @@ have no debs. 0.8.4 is not tagged yet and its code may change: where this
 says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
 before the rehearsal, the disk and wire formats included.
 
+0.8.5 follows 0.8.4 soon, with a fix for repair that sticks over a slow
+link. If it is proven, the cluster goes to 0.8.5 and every 0.8.4 below reads
+0.8.5 (Lir, 2026-12-10; `ACTIVE.md`, Decisions).
+
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
 
@@ -49,8 +53,9 @@ run on a mixed cluster, and no test mixes the versions.
 
 ## The rehearsal
 
-The script is written and not yet run; nothing is built before 0.8.4's debs
-are staged. Three nodes, each its own debian:trixie container on one claimed
+The script is written and not yet run. It is tried on 0.8.4 once its debs are
+staged; the rehearsal that counts runs on the version 0.1.1 ships on. Its
+nodes share one machine, so it does not show a slow link's faults. Three nodes, each its own debian:trixie container on one claimed
 build node, on a docker network of their own, so the packages go in by apt
 without touching the node's own. The custody root is given as a file in the
 directory `CREDENTIALS_DIRECTORY` names, as systemd would
@@ -178,7 +183,9 @@ unclaimed CONTROL object being left alone.
 ## To settle before it
 
 - The three checks above are written for 0.1.1 and their tests pass on
-  Dagda 0.8.2, on `feature/upgrade-claims`; they run again on 0.8.4.
+  Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
+- Whether the fault in repair also reaches the first spread of a push, or
+  only what that spread leaves owed (asked of Dagda through Lir).
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
