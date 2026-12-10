@@ -270,7 +270,11 @@ standards:
     identifier: RFC 8446
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
-    conformance: RSA certificates and signatures are refused.
+    conformance: >-
+      RSA certificates and signatures are refused. With OpenSSL 3.5 or later a
+      client that offers the post-quantum hybrid X25519MLKEM768 gets it, and
+      classical key exchange is still accepted; traffic between nodes uses
+      X25519 alone.
   - name: TLS 1.2
     title: The Transport Layer Security (TLS) Protocol Version 1.2
     publisher: IETF
@@ -320,11 +324,6 @@ standards:
     url: https://www.haproxy.org/download/3.0/doc/proxy-protocol.txt
     relationship: implements
     conformance: Version 2 is read, from trusted proxies only. Ilmarinen does not send it.
-  - name: Semantic Versioning
-    version: "2.0.0"
-    url: https://semver.org/spec/v2.0.0.html
-    relationship: conforms-to
-    description: How releases are numbered.
 
 dependencies:
   - name: Dannan
