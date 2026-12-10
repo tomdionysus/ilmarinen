@@ -23,8 +23,8 @@ necessary, interactive questions when one is needed.
 **In progress, in order.**
 1. 0.1.0 is tagged and its package staged (`COMPLETED.md`); publishing it is
    Tom's, with the signing key. Not deployed. 0.1.1 is next, below: its
-   branch builds on libdagda-dev 0.8.2 until Lir's word for the repin, so no
-   Dagda 0.8.3 on the build nodes before it.
+   branch builds on libdagda-dev 0.8.2 until Lir says Dagda 0.8.4's debs are
+   staged, and the build nodes move to it only when we say we are ready.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -41,8 +41,8 @@ by the decisions of 2026-12-02 and 2026-12-06; a restored node alone is
 covered by the upgrade document's "Restoring a node" and 0.1.1's strict
 check, not by the gate.
 
-**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
-(Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
+**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.4, with 0.1.1
+(Decisions, 2026-12-10). 0.1.0 is tagged and staged, not deployed.
 All Dagda has answered, the order and what is to settle are in
 `2026-12-10-dagda-upgrade.md`.
 
@@ -68,13 +68,15 @@ All Dagda has answered, the order and what is to settle are in
    fault: it could start before every node stood at one head. Mended
    (dbbf583), it passed 150 times of 150. The whole suite again is queued
    on build-4. Next: TSan and ASan on the new tests, then
-   the jobs of hosted CI's new workflows
-   (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
-   0.8.3, so it builds on the present pin. Only the repin waits: for
-   Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
+   the jobs of hosted CI's new workflows (485bcbb there) in a
+   debian:trixie container on a node, all on the present pin, 0.8.2. The
+   repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
+   tagged and its debs staged, on Lir's word; no rehearsal cluster before
+   that. Its product code may still change, so its interfaces and the
+   upgrade document are read against its tag. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with
    its test first:
-   - the repin to Dagda 0.8.3 (or the patch after it);
+   - the repin to Dagda 0.8.4;
    - the walk that claims every index and tree node again after the roll,
      and proves it on each node. By space, not by repository: for each
      shard, the whole tree at its committed head gives every present pack's
@@ -150,9 +152,9 @@ All Dagda has answered, the order and what is to settle are in
 
 | Who | Waits on |
 |---|---|
-| Lir | the 0.1.0 gate's counts, all eight steps; the rewritten history pushed, before the tag |
-| Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: the 0.8.3 debs; the result of its test of the whole restore, a new author id taken before the first start (before any live restore) |
+| Tom | 0.1.0's package to sign and publish |
+| Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
+| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test of the whole restore, a new author id taken before the first start (before any live restore) |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -344,9 +346,12 @@ has the detail.
   is written in a document, not in the manifest.
 
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
-  0.1.1 on 0.8.3, so there is one rehearsal, one backup and one restart of
-  each node, ending on the version that converges in about a second. The
-  deploy goes to Tom before it starts.
+  0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
+  each node, ending on the version that converges in about a second. It was
+  to be 0.8.3, whose package build failed and which will have no debs. The
+  rehearsal checks that second on 0.8.4; if a restarted node takes longer,
+  Lir is told before anything goes to Tom. The deploy goes to Tom before it
+  starts.
 - **The history is rewritten once, before the 0.1.0 tag** (Tom, through
   Lir, 2026-12-10), so the tag is cut on the rewritten commit and stays.
   Notes say site A, B, C and build-1 to build-4; the key is never
