@@ -47,12 +47,15 @@ a REST body; the input is kept in `build/findings/api_body-crash-80cd5b1`
    Dagda 0.8.3 there before Lir's word.
 3. The whole gate, once, on main 0b9986b (from `GATE_TREE=build/wt-main`),
    each step cold at -j 2, counts to Lir after each. Passed 2026-12-10 on
-   build-1: check; release, 544 passed, 1 skipped. Running there:
-   clang (log `build/gate-clang.log` in the node's tree). Left: asan, tsan,
-   coverage, fuzz, then admin (Node 24 at `/opt/node-24`). From asan on use
-   `build/gate-detached.sh`: the step outlives the session, and
-   `gate-detached.sh <address> wait <step>` picks it up again. The tag goes
-   on 0b9986b; develop may move past it meanwhile.
+   build-1: check; release and clang, each 544 passed, 1 skipped.
+   Running there: asan, started 17:12Z, detached on the node, so it outlives
+   the session; claim "main", 2 cores. Pick it up with
+   `sh build/gate-detached.sh <build-1's address> wait asan` (in the background),
+   which ends with the step and writes `build/gate-asan.out`; `exit=none`
+   means it was killed. Then release the claim. Left: tsan, coverage, fuzz,
+   admin (Node 24 at `/opt/node-24`), each started with
+   `gate-detached.sh <address> 2 <step>`. The tag goes on 0b9986b; develop
+   may move past it meanwhile.
 4. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
    (nocheck, one core), and Lir is told 0.1.0 is staged.
 
