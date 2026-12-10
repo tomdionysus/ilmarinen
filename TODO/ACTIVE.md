@@ -77,6 +77,10 @@ All Dagda has answered, the order and what is to settle are in
    check and release, with TSan and ASan on the new tests. In it, each with
    its test first:
    - the repin to Dagda 0.8.4;
+   - `LLMS.yaml` updated and rationalised before the tag, to the format's
+     0.7.0 (Lir, 2026-12-10): the links between projects, `identifier` on
+     standards and `project.checked_against`, then its checker. It names a
+     project only if that project is public on GitHub;
    - the walk that claims every index and tree node again after the roll,
      and proves it on each node. By space, not by repository: for each
      shard, the whole tree at its committed head gives every present pack's
