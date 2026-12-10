@@ -63,7 +63,9 @@ runs those steps as written, and 0.1.1 is not released before they work.
   `/var/lib/ilmarinen/dagda/heads/` (18 on a live node, one level). At its first commit in each space the node takes
   a new author id, starts from 1 and removes the file; its earlier commits
   still count as its own. The code for it is in 0.8.2 already. Dagda's test
-  of the whole restore is written and not yet run; the rehearsal tries it
+  of it passes in a whole suite on a build node (Dagda, 2026-12-10;
+  `HeadsReplica.ANodeRestoredFromABackupRepeatsNoNumberOnceItsChainIsMarkedBroken`);
+  its guide page ships after 0.8.4. The rehearsal tries it
   here, and checks the files are there before the start, with the owner and
   mode the service can remove.
 - Then keep every client off it until it has caught up with its peers:
@@ -132,8 +134,10 @@ unclaimed CONTROL object being left alone.
   and each space's replica has its own random author id, so never a
   repository space's; and it frees DATA only once a claim made on that node
   has been released. Packs and LFS pieces are safe by the same rule.
-  Dagda confirmed this for 0.7.0 and 0.8.3, from the code, and adds the
-  missing test. State written before Dagda's random authors could share an
+  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. The missing
+  test is written and runs with 0.8.4's suite; until Dagda sends its
+  result this is read, not tested.
+  State written before Dagda's random authors could share an
   id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
   which has them.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
@@ -144,14 +148,15 @@ unclaimed CONTROL object being left alone.
 
 ## To settle before it
 
-- The three checks above are written for 0.1.1 with their tests, on
-  `feature/upgrade-claims`; they have yet to pass.
+- The three checks above are written for 0.1.1 and their tests pass on
+  Dagda 0.8.2, on `feature/upgrade-claims`; they run again on 0.8.4.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
-- The result of Dagda's test of the whole restore, the new-author step
-  included; Dagda tells us. A restore on a live node waits for it and for
-  the rehearsal.
+- The result of Dagda's test that a tree space beside a register space
+  keeps its objects and claims with no provider; Dagda sends it.
+- A restore on a live node waits for the rehearsal; Dagda's own test of it
+  passes.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
   revert and a proven fresh login. Other services there keep live data in
