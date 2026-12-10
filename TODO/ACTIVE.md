@@ -21,19 +21,11 @@ Tom, 2026-12-10, directly: continue autonomously, commit and push as
 necessary, interactive questions when one is needed.
 
 **In progress, in order.**
-1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
-   each step cold at -j 2, counts to Lir after each. Passed: check,
-   release, clang, asan, tsan, coverage, fuzz (counts in `COMPLETED.md`).
-   admin failed on 0b9986b at `npm ci` and passes cold on develop's
-   0f302ef: npm 11 (Node 24) links a `file:` dependency where npm 9, which
-   wrote the lock, installed it; `admin/.npmrc` now says which. Nothing the
-   daemon is built from changed. Waits on Lir: whether the other seven steps
-   stand on 0b9986b, as Tom's rule of 2026-12-01 has it (a finding is fixed
-   and checked by the one configuration that found it). tsan and fuzz build Dannan and
-   Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
-   build-1 has it, the others not yet. A failure is fixed by its cause on
-   develop and the gate is run again on the new main. The tag goes on the
-   gated commit; develop may be past it.
+1. The 0.1.0 gate is passed (Lir agrees, 2026-12-10): check, release,
+   clang, asan, tsan, coverage and fuzz on 0b9986b, admin on 0f302ef (counts
+   in `COMPLETED.md`). Between the two only documents and `admin/.npmrc`
+   differ, and nothing the daemon is built from. The release report says it
+   in those two parts, and that `LLMS.yaml` was read and corrected.
 2. After the gate and before the tag: the host names and addresses leave
    the history (Decisions, 2026-12-10). Ready in the gitignored
    `build/rewrite/`: `key.tsv` (the names), `rewrite.py`, `verify.py`, the
@@ -45,14 +37,24 @@ necessary, interactive questions when one is needed.
    the new commits, and Lir gets the old and new ids. Two pull request refs
    on GitHub keep old commits until GitHub's support removes them, which
    only Tom can ask for.
-3. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
-   and its README link: no step is rerun for them while `git diff 0b9986b`
-   touches nothing compiled or built from; if it does, Lir is asked first.
+3. main is fast-forwarded to develop on the rewritten commits.
    0.1.0 is tagged here (Lir, 2026-12-10), on the rewritten commit and once
    both remotes have it; the package is built from that tag, on build-3:
    `tools/build-deb.sh --stage <incoming>` (nocheck, one core), and Lir is told it is staged, with the sha256s. The
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
+
+4. After the rewrite's push, Tom's order of 2026-12-10 through Lir: every
+   commit on GitHub is also on the forge (the old commits are not put back),
+   and branches wholly merged into develop or main on both servers are
+   deleted from both, by name, their tips written in `COMPLETED.md` first.
+   A squash-merged branch is listed to Lir, not deleted. From then on it is
+   part of every merge.
+
+Waiting on Tom, in one round of questions once the rewrite is verified: the
+force push; a forge repository and token for tomdionysus/tir-admin (asked by
+Tir Admin) and for tomdionysus/LLMS.yaml (asked by LLMS.yaml), both public on
+GitHub.
 
 **The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
 fixture left Dagda's maintenance off. It no longer holds the 0.1.0 tag. A
@@ -84,12 +86,11 @@ All Dagda has answered, the order and what is to settle are in
    and committed there (859cd2b); the peer check's and the gate's tests
    passed 20 times of 20. The branch's first whole suite: 563 passed, the
    known 1 skipped, 1 failed, `ControlClaimsTest.ClaimsLostOnEveryNode...`.
-   Alone it failed 56 times of 150: the push's claims reach a node again
-   after the test has lost them. Dagda refuses them only while the release is
-   remembered, and the test forgot it at once; the walk itself is not at
-   fault. Being fixed in the test (claims awaited, releases forgotten only
-   before the claim is made again), uncommitted in `build/wt-claims`, 150
-   repeats running on build-4 (2 cores); then the whole suite again. Next:
+   Alone it failed 56 times of 150: the push's claims reached a node again
+   after the test had lost them. That race is mended in the test (committed
+   on the branch); once in 75 it still fails, nodes 1 and 2 at a newer head
+   than node 0 when it claims. Cause not found yet. Next: find it, 150
+   repeats clean, the whole suite again, then
    the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
@@ -116,7 +117,6 @@ All Dagda has answered, the order and what is to settle are in
      compared, none behind and none unheard;
    - the two owed counts (`DistributedStore::owed_count` and
      `control_owed_count`), readable on a live node;
-   - `LLMS.yaml`'s `distribution`, once the package is on apt;
    - hosted CI made to pass (Decisions): push to develop and main only, no
      pull_request, a schedule only if it passes; the arm64 runner, a
      debian:trixie container and the -dev packages from the apt repository
