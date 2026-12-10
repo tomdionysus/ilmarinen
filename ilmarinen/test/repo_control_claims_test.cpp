@@ -177,6 +177,26 @@ class ControlClaimsTest : public testing::SimRepositories {
     return {std::move(out), head.clock};
   }
 
+  // Waits until every node is at one same head of `repo`'s shard and returns
+  // its generation; nothing when they never agree. A converged read brings a
+  // node its peers' heads, but a merge of two may still follow at any of them.
+  std::optional<uint64_t> settled(const RepoId& repo) {
+    const auto space = repositories.at(0)->space_of(repo);
+    for (int attempt = 0; attempt < 200; ++attempt) {
+      std::set<std::pair<uint64_t, ObjectId>> heads;
+      for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto view = stores.node(i).spaces()->find(space)->current();
+        if (view)
+          heads.emplace(view->generation, view->hash);
+        else
+          heads.emplace(0, ObjectId{});
+      }
+      if (heads.size() == 1 && heads.begin()->first > 0) return heads.begin()->first;
+      for (size_t i = 0; i < nodes.size(); ++i) converge(i, repo);
+    }
+    return std::nullopt;
+  }
+
   // Waits until node `i` holds a claim on each of `ids`: a push's claims may
   // reach the other nodes after its head.
   bool holds(size_t i, const std::vector<ObjectId>& ids) {
@@ -215,6 +235,9 @@ TEST_F(ControlClaimsTest, ClaimsLostOnEveryNodeAreFoundOnEachAndMadeAgainOnEachB
   const auto repo = RepoId::random();
   const auto index = push(repo);
   const auto space = repositories.at(0)->space_of(repo);
+  const auto generation = settled(repo);
+  ASSERT_TRUE(generation) << "the nodes never came to one head";
+  SCOPED_TRACE("all nodes were at generation " + std::to_string(*generation));
   const auto [ids, covered] = named_on(0, space);
   for (size_t i = 0; i < nodes.size(); ++i) ASSERT_TRUE(holds(i, ids)) << "the push's claims never reached node " << i;
   for (size_t i = 0; i < nodes.size(); ++i) ASSERT_NO_FATAL_FAILURE(release_claims(i, covered));
