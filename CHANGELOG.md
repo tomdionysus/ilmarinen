@@ -7,7 +7,7 @@ CMake project version, the package and `ilmarinend --version` are one number.
 
 The first release: a distributed git server serving smart HTTP and a minimal
 REST API from every node of a cluster, packaged for Debian trixie. Built on
-Dannan 0.14.1 and Dagda 0.7.1.
+Dannan 0.14.1 and Dagda 0.8.2.
 
 ### Git
 

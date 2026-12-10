@@ -66,10 +66,11 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # answers the next request on its connection.
 set(ILMARINEN_DANNAN_TAG "0.14.1")
 set(ILMARINEN_DANNAN_VERSION "0.14.1")
-# Dagda 0.7.1: the caught-up signal, owed copies with the copy count (contract 7), and the stalled
-# heal fixed; 0.7.1 is 0.7.0's library with a test fixed, and the release the apt repository holds.
-set(ILMARINEN_DAGDA_TAG "0.7.1")
-set(ILMARINEN_DAGDA_VERSION "0.7.1")
+# Dagda 0.8.2: CONTROL objects and claims owed to the nodes that were away, with their copy count
+# (contract 8), kept read buffers leased at their own size, and the collector over every open
+# register space.
+set(ILMARINEN_DAGDA_TAG "0.8.2")
+set(ILMARINEN_DAGDA_VERSION "0.8.2")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package

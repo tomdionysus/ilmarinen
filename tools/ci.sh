@@ -25,10 +25,12 @@
 #
 # Builds go under build-ci/ (ILMARINEN_CI_OUT to move it), one job per CPU
 # (ILMARINEN_CI_JOBS to set it: no more than the cores claimed on a shared build
-# node). Dannan and Dagda are fetched at their pinned tags from the sibling
-# checkouts when there are any, else from their public repositories
-# (ILMARINEN_DANNAN_REPOSITORY and ILMARINEN_DAGDA_REPOSITORY to name others).
-# Needs g++ cmake ninja-build dannan-boost1.92-dev libssl-dev zlib1g-dev
+# node). release, clang and coverage link the installed Dannan and Dagda
+# (libdannan-dev, libdagda-dev). asan, tsan and fuzz build both from source,
+# instrumented, fetched at their pinned tags from the sibling checkouts when
+# there are any, else from their public repositories (ILMARINEN_DANNAN_REPOSITORY
+# and ILMARINEN_DAGDA_REPOSITORY to name others).
+# Needs g++ cmake ninja-build libdannan-dev libdagda-dev dannan-boost1.92-dev libssl-dev zlib1g-dev
 # libyaml-cpp-dev libgtest-dev openssl, and for its step clang, clang-format, lcov or nodejs
 # and npm.
 
@@ -75,11 +77,14 @@ instrumented() {
   done
 }
 
-# Fails if ilmarinend, libdannan or libdagda was compiled against any Boost
+# Fails if ilmarinend, or the libdannan or libdagda it loads, was compiled against any Boost
 # but the stack's: Boost comes only through dannan::dannan, at Dannan's exact
 # pin, and Debian's own copy under /usr/include must never be compiled in.
 pinned_boost() {
-  for file in "$out/$1/ilmarinend" $(find "$out/$1" -name 'libdannan.so.*' -type f) $(find "$out/$1" -name 'libdagda.so.*' -type f); do
+  libraries=$(ldd "$out/$1/ilmarinend" | sed -n 's/^[[:space:]]*lib\(dannan\|dagda\)\.so[^ ]* => \(\/[^ ]*\).*/\2/p')
+  # Both must resolve, or the check proves nothing.
+  [ "$(echo "$libraries" | grep -c .)" -eq 2 ]
+  for file in "$out/$1/ilmarinend" $libraries; do
     count=$(strings -a "$file" | grep -c '/usr/include/boost/' || true)
     echo "$file: $count paths under /usr/include/boost"
     [ "$count" -eq 0 ]
@@ -103,12 +108,12 @@ case "$step" in
     git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
     ;;
   release)
-    configure release -DCMAKE_BUILD_TYPE=Release
+    configure release -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON
     pinned_boost release
     "$out/release/ilmarinen_tests"
     ;;
   clang)
-    CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release
+    CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON
     pinned_boost clang
     "$out/clang/ilmarinen_tests"
     ;;
@@ -126,7 +131,7 @@ case "$step" in
     TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 suppressions=$suppressions" "$out/tsan/ilmarinen_tests"
     ;;
   coverage)
-    configure coverage -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
+    configure coverage -DCMAKE_BUILD_TYPE=Debug -DILMARINEN_SYSTEM_DEPENDENCIES=ON -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
     find "$out/coverage" -name '*.gcda' -delete
     (cd "$out/coverage" && ./ilmarinen_tests)
     ignore=inconsistent,inconsistent,mismatch,negative,unused
