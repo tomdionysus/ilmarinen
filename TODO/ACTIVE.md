@@ -55,6 +55,25 @@ necessary, interactive questions when one is needed.
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
 
+**Open finding: a node cut off may never fetch what it missed.** In the
+simulated cluster (Dagda 0.8.2, Dannan 0.14.1), node 2 is cut off, node 0
+commits, node 2 is asked for a fresh caught-up answer, the split heals:
+140 s later node 2 hears both peers, knows it is behind both in the shard
+committed to, and has not fetched the head. `CaughtUpGateTest.ANodeBackFrom
+AwayIsReadyOnlyWithWhatItsPeersCommittedMeanwhile` passes the same split,
+but asks nothing while cut off. Dagda's `CaughtUpTracker` only compares and
+starts no fetch (`dagda/heads/caught_up.cpp`), so the exchange's convergence
+is where to look. Also unexplained: a check with a 10 s deadline took 20 s.
+Running on build-4: two temporary tests, `PeerCheckDiag.*`, the split with
+and without the question, printing each node's convergence (`DIAG` lines in
+`test.log` there). They are uncommitted in `build/wt-claims`; the file as
+it was before them is `build/peer-check-test.before-diag`, which still
+holds the `DIAG` prints to take out and the first test's fix (an event set
+past its deadline) to keep. Then the result goes to Dagda, which is fixing
+its simulation fixture and hunting a split of its own, and to Lir. Whether
+0.8.2 outside the simulation does it decides whether 0.1.0 may be tagged:
+it is not tagged before that is known.
+
 **The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
 (Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
 All Dagda has answered, the order and what is to settle are in
@@ -71,11 +90,13 @@ All Dagda has answered, the order and what is to settle are in
    silent), and the REST routes over both with the two owed counts,
    `openapi.json` and `docs/api.md`. `sh build/claims-run.sh stub|real
    '<gtest filter>'` builds and runs them on build-4 in a tree of its own,
-   `stub` against empty sources. Seen: the claim walk's 9 tests fail
-   against the stub, as they should. Running: every new test against the
-   stubs (`ControlNames.*:ControlClaimsTest.*:RepoRecords.*:PeerCheck*:
-   ApiServiceTest.*`). Next: the same filter with `real`, clang-format on a
-   node, then the jobs of hosted CI's new workflows
+   `stub` against empty sources. Seen: against the stubs 18 of the 20 new
+   tests fail as they should (the lone node's and the routes' 503 pass
+   without the code); on the real code (f948cf2 and its compile fixes) the
+   claim walk's 9, the routes' 3 and all the peer check's but one pass.
+   That one, `PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhat
+   ItsPeersCommitted`, is **open and may block 0.1.0** (next paragraph).
+   Next: clang-format on a node, then the jobs of hosted CI's new workflows
    (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
