@@ -38,7 +38,9 @@ class SimRepositories : public ::testing::Test {
   static constexpr uint32_t shards = 2;
   static constexpr uint64_t piece_bytes = 1000;
 
-  SimRepositories() : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
+  SimRepositories() : SimRepositories(store_options()) {}
+  explicit SimRepositories(const dagda::test::SimStoreOptions& options)
+      : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -50,9 +52,9 @@ class SimRepositories : public ::testing::Test {
       });
       if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
       repositories.push_back(opened->value_or(nullptr));
-      PackStoreOptions options;
-      options.piece_bytes = piece_bytes;
-      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options));
+      PackStoreOptions pack_options;
+      pack_options.piece_bytes = piece_bytes;
+      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options));
     }
     spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "sim_repositories" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
     std::filesystem::create_directories(spool);

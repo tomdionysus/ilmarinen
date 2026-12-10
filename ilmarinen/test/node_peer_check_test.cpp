@@ -58,6 +58,18 @@ std::vector<NamedSpace> named(const std::vector<dagda::heads::SpaceId>& ids) {
   return out;
 }
 
+// What each space that does not stand answered.
+std::string told(const PeerReport& report) {
+  std::string out;
+  for (const auto& space : report.spaces) {
+    if (space.stands) continue;
+    out += space.name + ": finished " + std::to_string(space.answer.finished) + ", caught up " + std::to_string(space.answer.caught_up) + ", compared " +
+           std::to_string(space.answer.peers_compared) + ", behind " + std::to_string(space.answer.behind.size()) + ", unheard " +
+           std::to_string(space.answer.unheard.size()) + ", " + space.answer.why + "\n";
+  }
+  return out;
+}
+
 dagda::CaughtUp whole(size_t peers) {
   dagda::CaughtUp out;
   out.finished = true;
@@ -131,6 +143,8 @@ TEST_F(PeerCheckRule, NoMoreThanTheBoundAreAskedTogetherAndOneNotAskedInTimeSays
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waiting.empty(); }));
   EXPECT_EQ(waiting.size(), 2u);
   // Past the deadline, the two asked answer: the other three are not asked.
+  // The world's time moves only to an event, so one is set past the deadline.
+  world.after(1500, [] {});
   (void)dagda::test::run_paced(world, [] { return false; }, std::chrono::seconds(2));
   EXPECT_EQ(waiting.size(), 2u);
   for (auto& answer : std::exchange(waiting, {})) answer();
@@ -155,9 +169,11 @@ TEST_F(PeerCheckRule, WhatWouldPassANodeAloneIsRefused) {
 
 class PeerCheckTest : public repo::testing::SimRepositories {
  protected:
-  PeerReport check(size_t node, size_t peers) {
+  using SimRepositories::SimRepositories;
+  PeerCheckTest() = default;
+  PeerReport check(size_t node, size_t peers, std::chrono::milliseconds wait = deadline) {
     const auto made = std::make_shared<const PeerCheck>(named(repositories.at(node)->spaces()), asker(stores.api(node)), time);
-    const auto got = call<PeerReport>(world, [&](auto executor, auto done) { made->check(peers, deadline, executor, done); });
+    const auto got = call<PeerReport>(world, [&](auto executor, auto done) { made->check(peers, wait, executor, done); });
     if (!got) ADD_FAILURE() << "never answered";
     return got.value_or(PeerReport{});
   }
@@ -183,15 +199,42 @@ TEST_F(PeerCheckTest, ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommit
   EXPECT_FALSE(check(2, 2).caught_up);
   nodes.network().heal();
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) << "the nodes never met again";
-  // A fresh answer waits for this node to catch up, so it passes by itself.
-  const auto got = check(2, 2);
-  EXPECT_TRUE(got.caught_up);
+  // Dagda's maintenance, which takes the peers' heads in a node that serves, is
+  // off in this fixture: the node hears its peers again and is behind them
+  // until the converged read below takes what they committed.
+  const auto behind = check(2, 2, std::chrono::seconds(2));
+  EXPECT_FALSE(behind.caught_up);
+  EXPECT_TRUE(std::any_of(behind.spaces.begin(), behind.spaces.end(), [](const auto& space) { return !space.answer.behind.empty(); })) << told(behind);
   repo::RepoId repo;
   repo.bytes.fill(9);
+  converge(2, repo);
+  const auto got = check(2, 2);
+  EXPECT_TRUE(got.caught_up) << told(got);
   const auto read =
       call<repo::Found<repo::MetaSlot>>(world, [&](auto executor, auto done) { repositories[2]->meta(repo, std::nullopt, deadline, executor, done); });
   ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
   EXPECT_TRUE(read->value) << "passed without the repository its peers made";
+}
+
+// The same with Dagda's maintenance on, as a node that serves has it.
+class PeerCheckMaintainedTest : public PeerCheckTest {
+ protected:
+  PeerCheckMaintainedTest() : PeerCheckTest(maintained()) {}
+  static dagda::test::SimStoreOptions maintained() {
+    auto out = store_options();
+    out.maintenance = true;
+    return out;
+  }
+};
+
+TEST_F(PeerCheckMaintainedTest, ANodeBackFromAwayPassesWithNoOneAskingItToCatchUp) {
+  nodes.network().partition({{2}, {0, 1}});
+  make_repository(0);
+  EXPECT_FALSE(check(2, 2).caught_up);
+  nodes.network().heal();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) << "the nodes never met again";
+  const auto got = check(2, 2);
+  EXPECT_TRUE(got.caught_up) << told(got);
 }
 
 // One node and nothing else: the gate lets it serve, this does not pass it.
