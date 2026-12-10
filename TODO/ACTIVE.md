@@ -49,7 +49,8 @@ necessary, interactive questions when one is needed.
 3. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
    and its README link: no step is rerun for them while `git diff 0b9986b`
    touches nothing compiled or built from; if it does, Lir is asked first.
-   Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
+   0.1.0 is tagged here (Lir, 2026-12-10), on the rewritten commit and once
+   both remotes have it; the package is built from that tag: on build-3 `tools/build-deb.sh --stage <incoming>`
    (nocheck, one core), and Lir is told it is staged, with the sha256s. The
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
@@ -295,10 +296,7 @@ has the detail.
   identical. The force push itself needs Tom's yes in this session.
 - **The GitHub repository is public** (read 2026-12-10): no live host, lab
   address or private name goes into a committed file from now on; they stay
-  in `CLAUDE.local.md`. What is already there, in the plan, the record and
-  two dated documents, waits on Tom's word through Lir; history is not
-  rewritten.
-
+  in `CLAUDE.local.md`. What is already there leaves by the rewrite above.
 - **0.1.0's scope** (the maintainer through Lir, 2026-12-07): smart HTTP,
   the REST API and the package, no SSH; the OpenAPI test and
   `MembersAreListedInPages` recorded as known. SSH is 0.2.0. The tag is
