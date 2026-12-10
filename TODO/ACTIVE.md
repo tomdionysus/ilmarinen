@@ -75,7 +75,8 @@ All Dagda has answered, the order and what is to settle are in
    against the stub, as they should. Running: every new test against the
    stubs (`ControlNames.*:ControlClaimsTest.*:RepoRecords.*:PeerCheck*:
    ApiServiceTest.*`). Next: the same filter with `real`, clang-format on a
-   node, then hosted CI's workflow. Dagda's interfaces are the same in 0.8.2 and
+   node, then the jobs of hosted CI's new workflows
+   (485bcbb there) in a debian:trixie container on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with

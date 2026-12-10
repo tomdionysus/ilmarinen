@@ -34,11 +34,14 @@ run on a mixed cluster, and no test mixes the versions.
    `head_holders_present` equals `head_holders`, `convergence.completed_epoch`
    equals `requested_epoch` and `claims_owed_commits` is 0;
    `repair.push_phase_complete` true and `repair.unsourceable` 0;
-   `DistributedStore::owed_count()` and `control_owed_count()` 0. "Ready"
-   means opened, not caught up. Status does not publish the two counts.
-
-5. With all three on 0.8.3, claim the indexes again, as below, and prove it
-   on each node.
+   `GET /api/v1/node/peers?expect=2` there with `caught_up` true and both
+   `owed` counts 0 (0.1.1; asked of the node itself, not the balancer, with
+   an administrator's token; the answer's `node` is checked). "Ready" means
+   opened, not caught up.
+5. With all three on 0.8.3, claim the indexes again, as below: one
+   `POST /api/v1/node/claims` at one node, repeated while a space's
+   `finished` is false, then `GET /api/v1/node/claims` with `complete` true
+   at each of the three.
 
 ## Restoring a node
 
@@ -50,7 +53,7 @@ run on a mixed cluster, and no test mixes the versions.
   there): in every space, one `Heads::caught_up` answer at
   `Freshness::fresh` with `finished` and `caught_up` true, `peers_compared`
   2, and `behind` and `unheard` empty. Matching convergence epochs do not
-  show it.
+  show it. `GET /api/v1/node/peers?expect=2` asks exactly that.
 - Ilmarinen's own "ready" does not show it either: the gate passes a node
   that hears no peer, by design (`ilmarinen/node/caught_up_gate.cpp:78`).
   So a restored node would report ready and take pushes while alone; its
@@ -120,14 +123,12 @@ unclaimed CONTROL object being left alone.
 
 ## To settle before it
 
-- Where the walk and its check run: they need code in 0.1.1, tests first.
+- The three checks above are written for 0.1.1 with their tests, on
+  `feature/upgrade-claims`; they have yet to pass.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.3's debs: one test failed in their build on 2026-12-10 and
   Dagda is finding why. Nothing is planned on them until Dagda says they
   are staged.
-- How the two owed counts are read on a live node.
-- Where an operator reads the restore test: nothing in Ilmarinen asks it
-  today, so it needs code in 0.1.1, tests first, as the claim walk does.
 - Whether Dagda's own writes on a restored node, a merge of two heads for
   one, can reuse a commit number before it has caught up. Dagda is checking
   and answers before the rehearsal; keeping clients off does not stop them.
