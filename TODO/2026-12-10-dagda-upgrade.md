@@ -160,9 +160,12 @@ unclaimed CONTROL object being left alone.
   and each space's replica has its own random author id, so never a
   repository space's; and it frees DATA only once a claim made on that node
   has been released. Packs and LFS pieces are safe by the same rule.
-  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. The missing
-  test is written and runs with 0.8.4's suite; until Dagda sends its
-  result this is read, not tested.
+  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. Dagda's
+  test of it passes at 5fc3567e, in 0.8.4's gate
+  (`NodeHeads.ATreeSpaceBesideARegisterSpaceKeepsWhatItNamesWithNoProvider`):
+  a tree space beside an open register space keeps the objects its head
+  names. It is one node on one version; a cluster upgraded from 0.7.0 is
+  the rehearsal's to show.
   State written before Dagda's random authors could share an
   id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
   which has them.
@@ -179,8 +182,6 @@ unclaimed CONTROL object being left alone.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
-- The result of Dagda's test that a tree space beside a register space
-  keeps its objects and claims with no provider; Dagda sends it.
 - A restore on a live node waits for the rehearsal; Dagda's own test of it
   passes.
 - Tom's word for the deploy itself.

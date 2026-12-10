@@ -144,7 +144,7 @@ All Dagda has answered, the order and what is to settle are in
 |---|---|
 | Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test that a tree space beside a register space keeps what it names with no provider, run with 0.8.4's suite |
+| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when) |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
