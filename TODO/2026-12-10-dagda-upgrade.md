@@ -45,13 +45,18 @@ run on a mixed cluster, and no test mixes the versions.
 
 ## Restoring a node
 
+The operator's steps are in 0.1.1's `docs/install.md`, "Restoring a node"
+(on `feature/upgrade-claims`): no client on a restored node until
+`GET /api/v1/node/peers?expect=2` passes (Lir, 2026-12-10). The rehearsal
+runs those steps as written, and 0.1.1 is not released before they work.
+
 - A node restored to an older state can issue again commit numbers it used
   after the backup. Keeping clients off does not prevent it: Dagda's own
   writes there (the lease space, a merge's reserved number) can do it too
   (Dagda, 2026-12-10, from reading the code).
 - So, on the restored files and **before the node first starts**: an empty
-  file named `author-chain-broken` in each directory under `heads/` of
-  Dagda's state directory. At its first commit in each space the node takes
+  file named `author-chain-broken` in each directory under
+  `/var/lib/ilmarinen/dagda/heads/` (18 on a live node, one level). At its first commit in each space the node takes
   a new author id, starts from 1 and removes the file; its earlier commits
   still count as its own. The code for it is in 0.8.2 already. Dagda's test
   of the whole restore is written and not yet run; the rehearsal tries it
