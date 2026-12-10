@@ -69,8 +69,16 @@ All Dagda has answered, the order and what is to settle are in
    committed. `sh build/claims-run.sh stub|real '<gtest filter>'` builds and
    runs it on build-4 in a tree of its own, `stub` against an empty source
    to see the tests fail; the first stub build was started 2026-12-10, with
-   no result yet, and the real source has not been compiled. Next: those two
-   runs, then the caught-up test, the owed counts and the REST reads. Dagda's interfaces are the same in 0.8.2 and
+   no result yet, and the real source has not been compiled. The strict
+   caught-up test is written too, not compiled (`node/peer_check.{h,cpp}`,
+   `node_peer_check_test.cpp`): a space stands only when its fresh answer
+   compared the number of peers the operator names, none ahead, none silent.
+   Next: those two runs; the peer check against a stub, then real; then the
+   REST routes for all three, administrators only as the copies route is
+   (401 anonymous, 404 to others, 503 until the shard spaces are open): a
+   read of this node's peer check (`peers` in the query) with the two owed
+   counts, and one to claim and one to check the claims; `openapi.json`, the
+   model and the wiring in `ilmarinend.cpp`; clang-format on a node. Dagda's interfaces are the same in 0.8.2 and
    0.8.3, so it builds on the present pin. Only the repin waits: for
    Dagda's word that the 0.8.3 debs are staged, and Lir's. As a patch,
    check and release, with TSan and ASan on the new tests. In it, each with
