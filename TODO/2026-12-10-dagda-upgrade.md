@@ -49,8 +49,8 @@ run on a mixed cluster, and no test mixes the versions.
 
 ## The rehearsal
 
-Proposed, not yet written or run; nothing is built before 0.8.4's debs are
-staged. Three nodes, each its own debian:trixie container on one claimed
+The script is written and not yet run; nothing is built before 0.8.4's debs
+are staged. Three nodes, each its own debian:trixie container on one claimed
 build node, on a docker network of their own, so the packages go in by apt
 without touching the node's own. The custody root is given as a file in the
 directory `CREDENTIALS_DIRECTORY` names, as systemd would
@@ -69,7 +69,9 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
    three (`git fsck` of a clone from each).
-5. Show the revert: a node back on the old files with its own backup.
+5. Show the revert: a node back on the old files with its own backup, marked
+   as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
+   lines that do are older than 0.7.0 and unchanged since (read, not tested).
 
 ## Restoring a node
 
