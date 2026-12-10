@@ -22,20 +22,31 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
-   each step cold at -j 2, counts to Lir after each. Passed on
-   build-1: check, release, clang (counts in `COMPLETED.md`).
-   Running there since 17:12Z: asan, detached on the node, so it outlives
-   the session; claim "main", 2 cores, until 19:10Z. Pick it up with
-   `sh build/gate-detached.sh <build-1's address> wait asan` in the background: it
-   ends with the step and writes `build/gate-asan.out`; `exit=none` means
-   the step was killed. Then release or move the claim. Left: tsan,
-   coverage, fuzz, then admin (Node 24 at `/opt/node-24`), each started by
-   `gate-detached.sh <address> 2 <step>`. asan, tsan and fuzz build Dannan
-   and Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
-   build-1 has it, the others not yet. A failure is fixed by its
-   cause on develop and the gate is run again on the new main. The tag goes
-   on the gated commit; develop may be past it.
-2. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
+   each step cold at -j 2, counts to Lir after each. Passed: check,
+   release, clang, asan (counts in `COMPLETED.md`). Running on build-1
+   since 18:22Z: tsan, detached on the node, so it outlives the session;
+   claim "main", 2 cores, until 20:06Z. Pick it up with
+   `sh build/gate-detached.sh <address> wait tsan` in the background: it
+   ends with the step and writes `build/gate-tsan.out`; `exit=none` means
+   the step was killed. Then release or move the claim. Left: coverage,
+   fuzz, then admin (Node 24 at `/opt/node-24`), each started by
+   `gate-detached.sh <address> 2 <step>`. tsan and fuzz build Dannan and
+   Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
+   build-1 has it, the others not yet. A failure is fixed by its cause on
+   develop and the gate is run again on the new main. The tag goes on the
+   gated commit; develop may be past it.
+2. After the gate and before the tag: the host names and addresses leave
+   the history (Decisions, 2026-12-10). Ready in the gitignored
+   `build/rewrite/`: `key.tsv` (the names), `rewrite.py`, `verify.py`, the
+   bundle of the old history and a trial clone that verified clean. Left:
+   a fresh bundle and a fresh clone of the final commits, both dependabot
+   branches of the forge included; the rewrite and its check; then Tom is
+   asked here, with the list of refs; only on that yes, the force push to
+   both remotes. A refusal by a remote stops it. Then the worktrees move to
+   the new commits, and Lir gets the old and new ids. Two pull request refs
+   on GitHub keep old commits until GitHub's support removes them, which
+   only Tom can ask for.
+3. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
    and its README link: no step is rerun for them while `git diff 0b9986b`
    touches nothing compiled or built from; if it does, Lir is asked first.
    Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
@@ -104,10 +115,9 @@ All Dagda has answered, the order and what is to settle are in
 
 | Who | Waits on |
 |---|---|
-| Lir | the 0.1.0 gate's counts on the new main, all eight steps |
+| Lir | the 0.1.0 gate's counts, all eight steps; the rewritten history pushed, before the tag |
 | Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
 | Ilmarinen | Dagda: the 0.8.3 debs; whether its own writes on a restored node can reuse a commit number (before the rehearsal) |
-| Tom, through Lir | what happens to the hosts and addresses already in this public repository |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -278,6 +288,11 @@ has the detail.
   0.1.1 on 0.8.3, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. The
   deploy goes to Tom before it starts.
+- **The history is rewritten once, before the 0.1.0 tag** (Tom, through
+  Lir, 2026-12-10), so the tag is cut on the rewritten commit and stays.
+  Notes say site A, B, C and build-1 to build-4; the key is never
+  committed. The gate stands, because every file outside `TODO/` is
+  identical. The force push itself needs Tom's yes in this session.
 - **The GitHub repository is public** (read 2026-12-10): no live host, lab
   address or private name goes into a committed file from now on; they stay
   in `CLAUDE.local.md`. What is already there, in the plan, the record and
