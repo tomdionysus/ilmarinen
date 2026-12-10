@@ -144,7 +144,7 @@ All Dagda has answered, the order and what is to settle are in
 |---|---|
 | Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when) |
+| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); then Lir's word on whether the full gate runs on 0.8.4 or 0.8.5 |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -335,6 +335,17 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
+- **0.1.1's full gate waits for Lir's word on Dagda 0.8.5** (Lir,
+  2026-12-10). On released code Dagda's repair stuck at 6 copies of 9 over a
+  slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.
+  When 0.8.4 is staged: repin, build, the suite, and the rehearsal's scripts
+  tried on it. The gate, the package and the restore rehearsal then run
+  once, on 0.8.5 if the fix is proven, on 0.8.4 if Lir says so. It bears on
+  the live cluster: repair sticks where two nodes lack an object and the
+  link is under about 6.4 MiB/s. We take Dagda's default of three copies, a
+  push is acknowledged on one node, so the other two lack it at first; and
+  clones over the internet from sites B and C ran at about 3 MiB/s
+  (2026-12-06; client to site, not node to node, which is not measured).
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
   0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was
