@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-10: 0.1.1's code checked on Dagda 0.8.2
+
+On the local branch `feature/upgrade-claims`, not yet the gate, which runs on
+Dagda 0.8.4.
+
+- Tests first: against empty sources 18 of the 20 new tests failed as they
+  should; the lone node's and the routes' 503 pass without the code. The claim
+  walk's test could start before every node stood at one head; mended
+  (dbbf583), it passed 150 times of 150.
+- The whole suite, release, build-4: 564 passed, 1 skipped
+  (`DirectoryTest.MembersAreListedInPages`), 0 failed.
+- TSan, then ASan, build-1, on the suites the branch touches: 58 passed under
+  each, no findings.
+- Hosted CI's jobs, their commands taken from `ci.yml` and run in clean
+  containers on build-4 (`build/hosted-ci.sh`): check passed; release and
+  clang 564 passed and the same 1 skipped; coverage the same, functions 96.9%
+  (1755 of 1812); admin failed at `npm ci`, as the branch was cut before
+  `admin/.npmrc` (0f302ef), and passed once develop was merged in (bb5a6a0).
+
 ## 2026-12-10: 0.1.0 released
 
 - The gate, in two parts (Lir agrees): check, release, clang, asan, tsan,
