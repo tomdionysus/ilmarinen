@@ -22,6 +22,8 @@ The record, newest first.
 - On the forge, on Tom's answers here: `tomdionysus/ath` (public) and
   `<a private repository>` (private), each with a repo:write token in a
   0600 file, proved by ls-remote; both sessions report their first push.
+- `LLMS.yaml` written and linked from `README.md`, for 0.1.0: valid against
+  the released v1 schema, every path and cross-reference checked.
 
 ## 2026-12-08: Tom's answers; the kex on site B and site C
 

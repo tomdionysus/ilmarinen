@@ -35,10 +35,18 @@ necessary, interactive questions when one is needed.
    build-1 has it, the others not yet. A failure is fixed by its
    cause on develop and the gate is run again on the new main. The tag goes
    on the gated commit; develop may be past it.
-2. Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
+2. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
+   and its README link: no step is rerun for them while `git diff 0b9986b`
+   touches nothing compiled or built from; if it does, Lir is asked first.
+   Lir tags 0.1.0; then on build-3 `tools/build-deb.sh --stage <incoming>`
    (nocheck, one core), and Lir is told it is staged, with the sha256s. The
    build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
    are staged; no Dagda 0.8.3 there before Lir's word.
+
+**Asked of Dagda, unanswered** (2026-12-10): a one-node-at-a-time upgrade of
+the live cluster from Dagda 0.7.0 (contract 7) to 0.8.2 (contract 8): whether
+the two talk, whether all converges after, whether one node can go back, and
+the order. No live deploy of 0.1.0 before the answer.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
@@ -240,6 +248,15 @@ Nothing open; every question goes by AskUserQuestion.
 
 Not reopened without asking Tom. Tom's, 2026-11-29, unless said; the design
 has the detail.
+
+- **`LLMS.yaml` is a standing order** (Tom through Lir, 2026-12-10): it
+  stays in the root, follows the LLMS.yaml project's specification, is
+  validated against its released schema before a commit, and changes in the
+  same commit as anything it describes. No commands, instructions, secrets
+  or private addresses; it is not installed, and no test or gate step reads
+  it. Ideas for the schema go to the LLMS.yaml session by message, with a
+  real example and who would use it, nothing private in them; a field of our
+  own begins with `x-`.
 
 - **0.1.0's scope** (the maintainer through Lir, 2026-12-07): smart HTTP,
   the REST API and the package, no SSH; the OpenAPI test and
