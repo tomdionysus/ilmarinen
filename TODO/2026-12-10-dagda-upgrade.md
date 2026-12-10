@@ -1,8 +1,10 @@
-# Upgrading the live cluster from Dagda 0.7.0 to 0.8.3
+# Upgrading the live cluster from Dagda 0.7.0 to 0.8.4
 
-The cluster skips 0.8.2 (Lir, 2026-12-10): 0.8.3 has its disk and wire
-formats, so what follows holds for it, and it converges after a heal in
-about a second, where 0.8.2 may take minutes.
+The cluster skips 0.8.2 and goes to 0.8.4 (Lir, 2026-12-10). 0.8.3, which
+converges after a heal in about a second where 0.8.2 may take minutes, will
+have no debs. 0.8.4 is not tagged yet and its code may change: where this
+says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
+before the rehearsal, the disk and wire formats included.
 
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
@@ -17,38 +19,64 @@ run on a mixed cluster, and no test mixes the versions.
   since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
-  never recorded: claim them again once all three run 0.8.3 (below). DATA
+  never recorded: claim them again once all three run 0.8.4 (below). DATA
   copies are owed on disk in both; a claim on a peer that was away is not.
 
 ## Order
 
-1. Try the whole of it, a restore included, on a throwaway cluster of three.
+1. Try the whole of it, a restore included, on a throwaway cluster of three,
+   on 0.8.4 only. Time how long a restarted node takes to settle: about a
+   second is expected, and Lir is told before anything goes to Tom if not.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
-3. Each node: stop, back up the state directory, upgrade, start.
+3. Each node: read the start time of Mimir's service there; then stop, back
+   up the state directory, upgrade, start; then read it again. It must be the
+   same: a Mimir that restarted stops the deploy before the next node.
    Keep the last one's outage under 30 s, or pause writes and leases: after
    30 s a lone node counts itself the majority.
 4. Before the next node, on every node: all three active; in each space
    `head_holders_present` equals `head_holders`, `convergence.completed_epoch`
    equals `requested_epoch` and `claims_owed_commits` is 0;
    `repair.push_phase_complete` true and `repair.unsourceable` 0;
-   `DistributedStore::owed_count()` and `control_owed_count()` 0. "Ready"
-   means opened, not caught up. Status does not publish the two counts.
-
-5. With all three on 0.8.3, claim the indexes again, as below, and prove it
-   on each node.
+   `GET /api/v1/node/peers?expect=2` there with `caught_up` true and both
+   `owed` counts 0 (0.1.1; asked of the node itself, not the balancer, with
+   an administrator's token; the answer's `node` is checked). "Ready" means
+   opened, not caught up.
+5. With all three on 0.8.4, claim the indexes again, as below: one
+   `POST /api/v1/node/claims` at one node, repeated while a space's
+   `finished` is false, then `GET /api/v1/node/claims` with `complete` true
+   at each of the three.
 
 ## Restoring a node
 
+The operator's steps are in 0.1.1's `docs/install.md`, "Restoring a node"
+(on `feature/upgrade-claims`): no client on a restored node until
+`GET /api/v1/node/peers?expect=2` passes (Lir, 2026-12-10). The rehearsal
+runs those steps as written, and 0.1.1 is not released before they work.
+
 - A node restored to an older state can issue again commit numbers it used
-  after the backup, until it has read a newer head. Ilmarinen takes a push
-  on a node alone, so keep every client off a restored node until it has
-  caught up with a peer. The rehearsal tries this.
+  after the backup. Keeping clients off does not prevent it: Dagda's own
+  writes there (the lease space, a merge's reserved number) can do it too
+  (Dagda, 2026-12-10, from reading the code).
+- So, on the restored files and **before the node first starts**: an empty
+  file named `author-chain-broken` in each directory under
+  `/var/lib/ilmarinen/dagda/heads/` (18 on a live node, one level). At its first commit in each space the node takes
+  a new author id, starts from 1 and removes the file; its earlier commits
+  still count as its own. The code for it is in 0.8.2 already. Dagda's test
+  of it passes in a whole suite on a build node (Dagda, 2026-12-10;
+  `HeadsReplica.ANodeRestoredFromABackupRepeatsNoNumberOnceItsChainIsMarkedBroken`);
+  its guide page ships after 0.8.4. The rehearsal tries it
+  here, and checks the files are there before the start, with the owner and
+  mode the service can remove.
+- Then keep every client off it until it has caught up with its peers:
+  before that it serves the backup's state.
+- This covers one node restored into a cluster that carried on, not a whole
+  cluster put back from backup.
 - The test that it has (Dagda, 2026-12-10, and `docs/guide/caught-up.md`
   there): in every space, one `Heads::caught_up` answer at
   `Freshness::fresh` with `finished` and `caught_up` true, `peers_compared`
   2, and `behind` and `unheard` empty. Matching convergence epochs do not
-  show it.
+  show it. `GET /api/v1/node/peers?expect=2` asks exactly that.
 - Ilmarinen's own "ready" does not show it either: the gate passes a node
   that hears no peer, by design (`ilmarinen/node/caught_up_gate.cpp:78`).
   So a restored node would report ready and take pushes while alone; its
@@ -84,6 +112,13 @@ upgraded cluster. The call and our records were then read here too.
   `claims().retained(RetentionClass::control, id)` on every node; only that
   proves the claim. `Control::copies(id)` shows who holds it.
 
+- **A released claim cannot be made again under its dot.** The claim store
+  keeps the release and refuses an add it has already seen removed
+  (`dagda/contract/claim_store.h`, `release_observed`), until the object is
+  gone and the release is pruned. Nothing has released ours (next section),
+  so the walk stands; an id the proof still shows unclaimed after a claim
+  may be this, and is not mended by claiming again.
+
 ## When the walk must run
 
 Dagda's third answer, 2026-12-10, from 0.8.3's code; no test covers an
@@ -99,8 +134,10 @@ unclaimed CONTROL object being left alone.
   and each space's replica has its own random author id, so never a
   repository space's; and it frees DATA only once a claim made on that node
   has been released. Packs and LFS pieces are safe by the same rule.
-  Dagda confirmed this for 0.7.0 and 0.8.3, from the code, and adds the
-  missing test. State written before Dagda's random authors could share an
+  Dagda confirmed this for 0.7.0 and 0.8.3, from the code. The missing
+  test is written and runs with 0.8.4's suite; until Dagda sends its
+  result this is read, not tested.
+  State written before Dagda's random authors could share an
   id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
   which has them.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
@@ -111,17 +148,15 @@ unclaimed CONTROL object being left alone.
 
 ## To settle before it
 
-- Where the walk and its check run: they need code in 0.1.1, tests first.
+- The three checks above are written for 0.1.1 and their tests pass on
+  Dagda 0.8.2, on `feature/upgrade-claims`; they run again on 0.8.4.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
-- Dagda 0.8.3's debs: one test failed in their build on 2026-12-10 and
-  Dagda is finding why. Nothing is planned on them until Dagda says they
-  are staged.
-- How the two owed counts are read on a live node.
-- Where an operator reads the restore test: nothing in Ilmarinen asks it
-  today, so it needs code in 0.1.1, tests first, as the claim walk does.
-- Whether Dagda's own writes on a restored node, a merge of two heads for
-  one, can reuse a commit number before it has caught up. Dagda is checking
-  and answers before the rehearsal; keeping clients off does not stop them.
+- Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
+  heal that took 24 s on a build node. Lir says when they are staged.
+- The result of Dagda's test that a tree space beside a register space
+  keeps its objects and claims with no provider; Dagda sends it.
+- A restore on a live node waits for the rehearsal; Dagda's own test of it
+  passes.
 - Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
   revert and a proven fresh login. Other services there keep live data in

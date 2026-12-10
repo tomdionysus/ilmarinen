@@ -21,56 +21,96 @@ Tom, 2026-12-10, directly: continue autonomously, commit and push as
 necessary, interactive questions when one is needed.
 
 **In progress, in order.**
-1. The whole 0.1.0 gate, once, on main 0b9986b (`GATE_TREE=build/wt-main`),
-   each step cold at -j 2, counts to Lir after each. Passed: check,
-   release, clang, asan (counts in `COMPLETED.md`). Running on build-1
-   since 18:22Z: tsan, detached on the node, so it outlives the session;
-   claim "main", 2 cores, until 20:06Z. Pick it up with
-   `sh build/gate-detached.sh <address> wait tsan` in the background: it
-   ends with the step and writes `build/gate-tsan.out`; `exit=none` means
-   the step was killed. Then release or move the claim. Left: coverage,
-   fuzz, then admin (Node 24 at `/opt/node-24`), each started by
-   `gate-detached.sh <address> 2 <step>`. tsan and fuzz build Dannan and
-   Dagda from source, so a node needs Dagda's tag 0.8.2 synced first:
-   build-1 has it, the others not yet. A failure is fixed by its cause on
-   develop and the gate is run again on the new main. The tag goes on the
-   gated commit; develop may be past it.
-2. After the gate and before the tag: the host names and addresses leave
-   the history (Decisions, 2026-12-10). Ready in the gitignored
-   `build/rewrite/`: `key.tsv` (the names), `rewrite.py`, `verify.py`, the
-   bundle of the old history and a trial clone that verified clean. Left:
-   a fresh bundle and a fresh clone of the final commits, both dependabot
-   branches of the forge included; the rewrite and its check; then Tom is
-   asked here, with the list of refs; only on that yes, the force push to
-   both remotes. A refusal by a remote stops it. Then the worktrees move to
-   the new commits, and Lir gets the old and new ids. Two pull request refs
-   on GitHub keep old commits until GitHub's support removes them, which
-   only Tom can ask for.
-3. main is fast-forwarded to develop once the gate passes, for `LLMS.yaml`
-   and its README link: no step is rerun for them while `git diff 0b9986b`
-   touches nothing compiled or built from; if it does, Lir is asked first.
-   0.1.0 is tagged here (Lir, 2026-12-10), on the rewritten commit and once
-   both remotes have it; the package is built from that tag: on build-3 `tools/build-deb.sh --stage <incoming>`
-   (nocheck, one core), and Lir is told it is staged, with the sha256s. The
-   build nodes stay on libdagda-dev 0.8.2 until those debs and Lugh 0.8.0's
-   are staged; no Dagda 0.8.3 there before Lir's word.
+1. 0.1.0 is tagged and its package staged (`COMPLETED.md`); publishing it is
+   Tom's, with the signing key. Not deployed. 0.1.1 is next, below: its
+   branch builds on libdagda-dev 0.8.2 until Lir says Dagda 0.8.4's debs are
+   staged, and the build nodes move to it only when we say we are ready.
+2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
+   on GitHub is on the forge too, and a branch wholly merged into develop or
+   main on both servers is deleted from both, by name, its tip written in
+   `COMPLETED.md` first. A squash-merged branch goes the same way
+   once its content is shown to be in develop, its whole diff and not its
+   name; where that cannot be shown it is kept (Tom, through Lir). A refused
+   deletion or a missing repository on the forge, of any project, is told
+   to Lir.
 
-**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.3, with 0.1.1
-(Decisions, 2026-12-10). 0.1.0 will be tagged and staged, not deployed.
+**The split finding is settled** (`COMPLETED.md`, 2026-12-10): the test
+fixture left Dagda's maintenance off. It no longer holds the 0.1.0 tag. A
+node cut off is told it has caught up (compared 0) and the gate passes it,
+by the decisions of 2026-12-02 and 2026-12-06; a restored node alone is
+covered by the upgrade document's "Restoring a node" and 0.1.1's strict
+check, not by the gate.
+
+**The live upgrade** goes from Dagda 0.7.0 straight to 0.8.4, with 0.1.1
+(Decisions, 2026-12-10). 0.1.0 is tagged and staged, not deployed.
 All Dagda has answered, the order and what is to settle are in
 `2026-12-10-dagda-upgrade.md`.
 
 **Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1, once Dagda says the 0.8.3 debs are staged (one test failed in
-   their build on 2026-12-10) and Lir says to start. As a patch, check and
-   release. In it, each with its test first:
-   - the repin to Dagda 0.8.3;
+0. 0.1.1. Its code and tests are written, on
+   the local branch `feature/upgrade-claims` (`build/wt-claims`), kept off
+   develop so develop holds nothing compiled ahead of the gate. Written with
+   their tests and committed there (f948cf2): the claim walk
+   (`repo/control_claims.{h,cpp}`), the strict caught-up test
+   (`node/peer_check.{h,cpp}`: a space stands only when its fresh answer
+   compared the number of peers the operator names, none ahead, none
+   silent), and the REST routes over both with the two owed counts,
+   `openapi.json` and `docs/api.md`. `sh build/claims-run.sh stub|real
+   '<gtest filter>'` builds and runs them on build-4 in a tree of its own,
+   `stub` against empty sources. Seen: against the stubs 18 of the 20 new
+   tests fail as they should (the lone node's and the routes' 503 pass
+   without the code); on the real code (f948cf2 and its compile fixes) the
+   claim walk's 9, the routes' 3 and all the peer check's pass. Formatted
+   and committed there (859cd2b); the peer check's and the gate's tests
+   passed 20 times of 20. The claim walk's test could start before every node stood at
+   one head; mended (dbbf583), it passed 150 times of 150. The whole suite
+   on the branch: 564 passed, the known 1 skipped
+   (`DirectoryTest.MembersAreListedInPages`), 0 failed, on 0.8.2. TSan and
+   ASan on the suites the branch touches: 58 passed under each, 0 findings
+   (`build/claims-san.sh tsan|asan '<gtest filter>'`, build-1). Next:
+   the jobs of hosted CI's new workflows (485bcbb there) in a
+   debian:trixie container on a node, all on the present pin, 0.8.2. The
+   repin, the gate, the package and the rehearsal wait for Dagda 0.8.4
+   tagged and its debs staged, on Lir's word; no rehearsal cluster before
+   that. Its product code may still change, so its interfaces and the
+   upgrade document are read against its tag. As a patch,
+   check and release, with TSan and ASan on the new tests. In it, each with
+   its test first:
+   - the repin to Dagda 0.8.4;
+   - `LLMS.yaml` updated and rationalised before the tag, to the format's
+     0.7.0 (Lir, 2026-12-10): the links between projects, `identifier` on
+     standards and `project.checked_against`, then its checker. It names a
+     project only if that project is public on GitHub;
    - the walk that claims every index and tree node again after the roll,
-     and proves it on each node;
+     and proves it on each node. By space, not by repository: for each
+     shard, the whole tree at its committed head gives every present pack's
+     index, the multi-pack and reachability indexes, each under its
+     candidate's dot, and the tree's own nodes (`TreeShape::collect_nodes`)
+     under the latest dot the head's clock covers; the directory has tree
+     nodes only. The head is found through `Node::spaces()`
+     (`Spaces::find`, `Space::fields(view).root`), as Dagda's
+     `heads/register_reachability.cpp:50` does. Then, per dot,
+     `Claims::retain(control, ids, dot, writer, deadline,
+     Scope::every_node)`; `Claims::retained`, which answers for its own
+     node only, is asked on each node. The copy census is not reused: it
+     goes by repository, drops the dots and sees no tree nodes;
    - the test that a restored node has caught up, where an operator can
-     read it (our own "ready" passes a node alone);
-   - the two owed counts, readable on a live node;
-   - `LLMS.yaml`'s `distribution`, once the package is on apt.
+     read it (our own "ready" passes a node alone): `Heads::caught_up` at
+     `Freshness::fresh` for the directory and every shard, with two peers
+     compared, none behind and none unheard;
+   - the two owed counts (`DistributedStore::owed_count` and
+     `control_owed_count`), readable on a live node;
+   - hosted CI made to pass (Decisions): push to develop and main only, no
+     pull_request, a schedule only if it passes; the arm64 runner, a
+     debian:trixie container and the -dev packages from the apt repository
+     at the exact pins, as Lugh's `linux` job does; its commands run first
+     in such a container on a claimed node. Enabled after the history
+     rewrite's push, never during it; the first run on develop is watched,
+     then the one on main, and Lir told when both pass. The repin reaches
+     GitHub's develop only once its packages are on apt.
+   The three are read through the admin REST API beside the copies route
+   (`api/service.cpp:395`, and `api/openapi.json`), wired in
+   `tools/ilmarinend.cpp`.
    Then the rehearsal on a throwaway cluster of three, a restore included;
    then the deploy goes to Tom.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
@@ -116,9 +156,9 @@ All Dagda has answered, the order and what is to settle are in
 
 | Who | Waits on |
 |---|---|
-| Lir | the 0.1.0 gate's counts, all eight steps; the rewritten history pushed, before the tag |
-| Ilmarinen | the 0.1.0 tag; Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: the 0.8.3 debs; whether its own writes on a restored node can reuse a commit number (before the rehearsal) |
+| Tom | 0.1.0's package to sign and publish |
+| Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
+| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); the result of its test that a tree space beside a register space keeps what it names with no provider, run with 0.8.4's suite |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -132,6 +172,13 @@ deploy with `build/first-cluster/deploy-one.sh` per node, real git against
 a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
 origin, then to the remote `forge` (`git push forge <branch>`, tags with
 `--tags`; never `--mirror`, `--all` from remote refs, or force).
+
+Nothing that restarts Mimir on the three live nodes is done until its fix,
+Mimir 0.2.1, is out and Lir says so: no reboot, and no package work that
+could restart its service (Lir, 2026-12-10). The hold on ilmarinend's own
+restart is lifted: neither Ilmarinen nor Dagda uses Dannan's agreement. 0.1.1
+stays on Dannan 0.14.1. The rehearsal covers the rolling restart, and it and
+the deploy check that Mimir's start time on each node did not change.
 
 ## Open items
 
@@ -209,8 +256,6 @@ Each with its owner and what it waits on.
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
-- **Hosted CI** (Tom, when unrefused): the workflows install Debian's
-  `libboost-dev`; they need the stack's apt repository.
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -220,7 +265,20 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
-- Releases are arm64 only, with no hosted CI; amd64 is dropped from the
+- Every project has hosted CI, on develop and main only, and it passes
+  (Tom through Lir, 2026-12-10: "There absolutely should be Github CI. But
+  it should work properly."). This corrects the same day's first reading,
+  that what fails is switched off. Reason: the failure emails, and the
+  charges to come. `ci.yml` and `codeql.yml` are disabled on GitHub only
+  until 0.1.1 fixes them; their cause is Dannan built from source on a
+  runner without its packages. Hosted CI is never a release gate, and no
+  test is weakened for it; sanitizers and fuzzing stay on the build nodes.
+- Building the new checks on this node (0.1.1): `GET /api/v1/node/peers`
+  with `expect=N`, and `GET` and `POST /api/v1/node/claims`. A check that
+  does not pass answers 200 with its evidence, since the check itself
+  worked; 503 only until the shard spaces are open. Each answer names its
+  node, since a balancer may send the request to any.
+- Releases are arm64 only; amd64 is dropped from the
   release steps (Tom via Lir, 2026-12-07).
 - The single focus after 0.1.0 is the latest Dannan and Dagda: Dagda
   0.8.2, then Dannan 0.15.0, then Dagda 0.9.0 and 0.10.0 as each lands,
@@ -241,7 +299,7 @@ Nothing open; every question goes by AskUserQuestion.
   SteadyTimeSource then (IoC item 7, done with the adoption).
 - A minor or patch release is tagged on main as soon as its full gate
   passes, with no word from Tom, and Lir is told (Tom, 2026-12-08, here;
-  `CLAUDE.md` says so). 0.1.0 is Lir's to tag; 0.1.1 is the first here.
+  `CLAUDE.md` says so). 0.1.0 is tagged here too (Lir, 2026-12-10).
 - The reach index orders its objects afresh each build, as git's MIDX
   bitmaps do; the design says so (Tom, 2026-12-08). Reason: it matches the
   builder and git, and no bitmap outlives its build.
@@ -253,7 +311,7 @@ Nothing open; every question goes by AskUserQuestion.
   owner `api` with a repository `v1` would shadow the REST prefix.
 - SSH key exchange mlkem768x25519-sha256 only on site B and site C
   too, one node at a time, each with an armed revert and a fresh login
-  proven (Tom, 2026-12-08). Done that day: all three sites now. 0.1.0 is Lir's to tag.
+  proven (Tom, 2026-12-08). Done that day: all three sites now.
 - The asan finding's fix (test fixtures borrow the base fixture's sim time)
   merges from develop to main once its asan check passes, and asan runs
   cold again on the new main before the gate goes on (Tom, 2026-12-07).
@@ -272,6 +330,12 @@ Nothing open; every question goes by AskUserQuestion.
 Not reopened without asking Tom. Tom's, 2026-11-29, unless said; the design
 has the detail.
 
+- **`LLMS.yaml` before every release** (Tom through Lir, 2026-12-10: "Before
+  any release, LLMS.yaml MUST be updated and rationalised"): no tag, patch
+  releases included, until the file has been read whole against the release,
+  corrected, cut of repeats, validated and committed, and the release report
+  says so. It names another project only if that project is public on GitHub.
+  Done for 0.1.0.
 - **`LLMS.yaml` is a standing order** (Tom through Lir, 2026-12-10): it
   stays in the root, follows the LLMS.yaml project's specification, is
   validated against its released schema before a commit, and changes in the
@@ -286,9 +350,12 @@ has the detail.
   is written in a document, not in the manifest.
 
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
-  0.1.1 on 0.8.3, so there is one rehearsal, one backup and one restart of
-  each node, ending on the version that converges in about a second. The
-  deploy goes to Tom before it starts.
+  0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
+  each node, ending on the version that converges in about a second. It was
+  to be 0.8.3, whose package build failed and which will have no debs. The
+  rehearsal checks that second on 0.8.4; if a restarted node takes longer,
+  Lir is told before anything goes to Tom. The deploy goes to Tom before it
+  starts.
 - **The history is rewritten once, before the 0.1.0 tag** (Tom, through
   Lir, 2026-12-10), so the tag is cut on the rewritten commit and stays.
   Notes say site A, B, C and build-1 to build-4; the key is never
@@ -317,8 +384,14 @@ has the detail.
   Lir, 2026-12-06; Tom's word here 2026-12-07): all branches under
   tomdionysus, one repo:write token per session in a 0600 file under
   `<token directory>/`, never printed. A repository or a token is
-  made here on Tom's word, asked each time. Made 2026-12-10: `ath`, public,
-  and `tomcully.com`, private, each with its session's token.
+  made here on Tom's word. One case needs no question (Tom, 2026-12-10): a
+  project of Tom's asks for a backup of its GitHub repository, and that
+  repository exists and is public; a public, empty one of the same name is
+  made with its own token, and reported to Tom. Anything else is asked each
+  time. Reason: every project is backing up to the forge. Made 2026-12-10,
+  each with its session's token: `ath`, `tir-admin`, `LLMS.yaml` and
+  `tir-admin-ui`, public, and `tomcully.com`, private. `pmalloc` was there
+  already and got its session's token that day.
 - **Post-quantum cryptography behind ports** (the maintainer, 2026-12-06;
   outranks the mission): hybrid X25519+ML-KEM-768, ML-DSA-65 identity, an
   Ed25519 SSH host key, RSA never selected. Each classical case kept for
@@ -401,6 +474,10 @@ has the detail.
 - **Fetch negotiation** (Tom, 2026-12-01): "ready" only as git's
   ok_to_give_up says.
 - **The frontend** in `admin/` on Lugh's toolchain and `@lugh/admin-ui`.
+- **The stack's name.** The stack on Dannan and Dagda is the Tir stack (Tom,
+  2026-12-10, through Dannan). It changes no package, namespace or version.
+  The docs that name the stack say so from 0.1.1, since the 0.1.0 gate stands
+  only while docs/ beyond install.md is unchanged.
 - **Standards.** The stack dialect; "The Forge"; GPLv3; the repository is
   public; Dannan and Dagda at pinned tags.
 - **Compaction** (the maintainer, 2026-12-06): at the hook this file is cut

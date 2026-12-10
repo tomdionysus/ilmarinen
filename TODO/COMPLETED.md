@@ -2,10 +2,69 @@
 
 The record, newest first.
 
-## 2026-12-10: the 0.1.0 gate's fourth step
+## 2026-12-10: 0.1.0 released
+
+- The gate, in two parts (Lir agrees): check, release, clang, asan, tsan,
+  coverage and fuzz on 0b9986b, admin on 0f302ef; the counts are below.
+  From 0b9986b to the tag only documents, `LLMS.yaml` and `admin/.npmrc`
+  differ, nothing the daemon or its package is compiled from.
+- `LLMS.yaml` read whole, corrected and validated before the tag.
+- The package built from a fresh clone of the tag on build-1 (nocheck, one
+  core) against libdannan-dev 0.14.1 and libdagda-dev 0.8.2, and staged for
+  Tom to sign; Lir has the sha256s. `ilmarinen_0.1.0_arm64.deb` is
+  417540a29bf63aa9139394042d2cedbe33de5aef2d1c42f4c6d9a07abbb69aa2. Not
+  installed anywhere.
+- The history rewritten (Tom's yes here, 2026-12-10): site, node and lab
+  names left every file and message. 368 commits compared, 0 wrong, nothing
+  found by the search; outside `TODO/` every tree is identical; authors and
+  dates kept. Force-pushed to GitHub and the forge, each branch guarded by
+  its old tip: main, develop, feature/ssh, feature/repo-store, and on the
+  forge its two dependabot branches. The old ids and a whole bundle of the
+  old history stay on Tom's machine, never pushed. GitHub's two pull request
+  refs keep old commits until its support removes them.
+- Made on the forge with Tom's yes: tomdionysus/tir-admin (default branch
+  develop), tomdionysus/LLMS.yaml (main) and tomdionysus/tir-admin-ui
+  (develop), public and empty, each with its own token file; git answers for
+  all three with and without the token.
+- Branches deleted on Tom's yes here, their content first shown to be in
+  develop. On both servers, feature/repo-store, tip
+  283f046b776cb8828056142b5f2ecf327294fb73: its tree is the tree of
+  d7026ff, the squash commit of 0.1.0's work in develop. On the forge only,
+  dependabot checkout-7, tip
+  ead2f80f4fc82f84ce0ceaf5e1272d9402f79844, and
+  codecov-action-7, tip
+  e0ff6a276cc69a6e4d9c5aa0292bac5bdf91cf80: merging
+  either into develop changes nothing.
+
+## 2026-12-10: the node that stayed behind after a split
+
+- In the simulated cluster (Dagda 0.8.2, Dannan 0.14.1) a node cut off did
+  not fetch, after the heal, what its peers had committed. The cause was our
+  test fixture: `SimStoreOptions::maintenance` is false by default, and
+  Dagda's maintenance is what runs the convergence. With it on, as
+  `ilmarinend` has it, the node had caught up with both peers 171 ms after
+  the heal, and 155 ms when asked while cut off (one run of each, on
+  build-4). No test's bound was lengthened; nothing for Dagda to fix.
+- On `feature/upgrade-claims` (859cd2b, local): the peer check's test made
+  deterministic, and one case with maintenance on kept as a test.
+
+## 2026-12-10: the 0.1.0 gate's fourth to eighth steps
 
 - asan on main 0b9986b, cold, on build-1: 545 ran, 544 passed, 1 skipped
   (`DirectoryTest.MembersAreListedInPages`), no sanitizer report.
+- tsan, the same commit and node, cold: 545 ran, 544 passed, the same 1
+  skipped, no sanitizer report.
+- coverage, the same commit and node, cold: 545 ran, 544 passed, the same 1
+  skipped; lines 94.3% (9663 of 10250), functions 96.8% (1709 of 1765).
+- fuzz, the same commit and node, cold: all 16 targets, 60 s each under ASan
+  and UBSan, no findings.
+- admin, the same commit and node, Node 24.23.0: failed at `npm ci`, the lock
+  out of step with npm 11's reading of `file:` dependencies. Fixed by
+  `admin/.npmrc` (0f302ef, `install-links=true`, npm 9's default); cold on
+  0f302ef: 109 packages from the unchanged lock, typecheck and build clean.
+- `LLMS.yaml` read whole against the release, as Tom's order of this day asks:
+  25 paths and every link resolve, the API claims match `openapi.json`,
+  the four projects named are public; two repeats cut; validated.
 
 ## 2026-12-10: LLMS.yaml finished for 0.1.0, and the live upgrade worked out
 

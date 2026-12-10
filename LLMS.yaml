@@ -26,6 +26,7 @@ project:
   kind: service
   status: beta
   license: GPL-3.0-only
+  repository: https://github.com/tomdionysus/ilmarinen
   intent:
     goals:
       - The standard git client cannot tell Ilmarinen from any other git server.
@@ -75,19 +76,22 @@ project:
         or make an organisation.
 
 stack:
-  name: The Dannan stack
+  name: The Tir stack
   description: Distributed systems for a cluster of trusted machines, sharing one network layer, one store and one set of conventions.
   role: The git server.
   projects:
     - name: Dannan
       description: The network layer, which makes a set of nodes behave as one network.
       relationship: builds-on
+      repository: https://github.com/tomdionysus/dannan
     - name: Dagda
       description: The distributed object store.
       relationship: builds-on
+      repository: https://github.com/tomdionysus/dagda
     - name: Lugh
       description: The directory and sign-on service.
       relationship: sister
+      repository: https://github.com/tomdionysus/lugh
 
 integration:
   - kind: protocol
@@ -104,15 +108,12 @@ integration:
     description: Make and read users, tokens and repositories on a running cluster.
     use_when: You are automating the administration of a cluster, or building a tool over it.
     interfaces: [REST API]
-    entry_point: docs/api.md
-    documentation:
-      - docs/api.md
-      - ilmarinen/api/openapi.json
+    documentation: docs/api.md
     requirements:
       - A personal access token with the scope the call needs.
   - kind: package
     name: Run a node
-    description: Build the Debian package, install it on each machine and join the nodes into a cluster.
+    description: Install the Debian package on each machine and join the nodes into a cluster.
     use_when: You are setting up or extending a cluster.
     interfaces: [ilmarinend command line, Node configuration, Health check, Load balancer connection]
     documentation: docs/install.md
@@ -121,7 +122,6 @@ integration:
       - deploy/haproxy.cfg
     requirements:
       - Debian 13 (trixie) on arm64.
-      - Dannan's and Dagda's development packages, to build it.
       - An ECDSA or Ed25519 TLS certificate with no RSA signature in its chain.
 
 interfaces:
@@ -166,7 +166,7 @@ interfaces:
         title: The REST API
         description: How the API behaves, its scopes and its errors.
         authority: reference
-    standards: [OpenAPI 3.1, JSON, RFC 3339 timestamps, HTTP Basic authentication, Bearer tokens]
+    standards: [OpenAPI 3.1, RFC 3339 timestamps, HTTP Basic authentication, Bearer tokens]
   - name: Health check
     kind: api
     direction: provides
@@ -202,6 +202,15 @@ interfaces:
     direction: consumes
     role: client
     description: How packs, refs, accounts and configuration are stored and replicated.
+
+distribution:
+  packages:
+    - name: ilmarinen
+      manager: apt
+      registry: https://tomcully.com/apt/tomcully.sources
+      platforms: [debian-13]
+      architectures: [arm64]
+      description: The ilmarinend daemon, its systemd service and an example configuration. No library is published.
 
 standards:
   - name: Git protocol v2
@@ -305,12 +314,6 @@ standards:
     conformance: >-
       The REST API's document is written by hand. No test yet holds it to the
       routes served.
-  - name: JSON
-    title: The JavaScript Object Notation (JSON) Data Interchange Format
-    publisher: IETF
-    identifier: RFC 8259
-    url: https://www.rfc-editor.org/rfc/rfc8259
-    relationship: uses
   - name: RFC 3339 timestamps
     title: "Date and Time on the Internet: Timestamps"
     publisher: IETF
