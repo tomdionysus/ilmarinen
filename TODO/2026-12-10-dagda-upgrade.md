@@ -1,4 +1,8 @@
-# Upgrading the live cluster from Dagda 0.7.0 to 0.8.2
+# Upgrading the live cluster from Dagda 0.7.0 to 0.8.3
+
+The cluster skips 0.8.2 (Lir, 2026-12-10): 0.8.3 has its disk and wire
+formats, so what follows holds for it, and it converges after a heal in
+about a second, where 0.8.2 may take minutes.
 
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
@@ -31,13 +35,11 @@ run on a mixed cluster, and no test mixes the versions.
    `DistributedStore::owed_count()` and `control_owed_count()` 0. "Ready"
    means opened, not caught up. Status does not publish the two counts.
 
-Dagda 0.8.3 has 0.8.2's disk and wire formats and converges after a heal in
-about a second, where 0.8.2 may take minutes.
-
 ## To settle before it
 
 - How Ilmarinen offers and claims its CONTROL objects again after the roll.
 - How the two owed counts are read on a live node.
-- Whether the live cluster waits for a build on Dagda 0.8.3.
+- Tom's word for the deploy itself.
 - The standing rules for those nodes hold: never two down at once, an armed
-  revert, a proven fresh login, and Mimir's data there is in memory.
+  revert, a proven fresh login, and other
+  services there keep live data in memory, so only `ilmarinend` restarts.
