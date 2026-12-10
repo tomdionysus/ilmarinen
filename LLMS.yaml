@@ -104,10 +104,7 @@ integration:
     description: Make and read users, tokens and repositories on a running cluster.
     use_when: You are automating the administration of a cluster, or building a tool over it.
     interfaces: [REST API]
-    entry_point: docs/api.md
-    documentation:
-      - docs/api.md
-      - ilmarinen/api/openapi.json
+    documentation: docs/api.md
     requirements:
       - A personal access token with the scope the call needs.
   - kind: package
@@ -166,7 +163,7 @@ interfaces:
         title: The REST API
         description: How the API behaves, its scopes and its errors.
         authority: reference
-    standards: [OpenAPI 3.1, JSON, RFC 3339 timestamps, HTTP Basic authentication, Bearer tokens]
+    standards: [OpenAPI 3.1, RFC 3339 timestamps, HTTP Basic authentication, Bearer tokens]
   - name: Health check
     kind: api
     direction: provides
@@ -305,12 +302,6 @@ standards:
     conformance: >-
       The REST API's document is written by hand. No test yet holds it to the
       routes served.
-  - name: JSON
-    title: The JavaScript Object Notation (JSON) Data Interchange Format
-    publisher: IETF
-    identifier: RFC 8259
-    url: https://www.rfc-editor.org/rfc/rfc8259
-    relationship: uses
   - name: RFC 3339 timestamps
     title: "Date and Time on the Internet: Timestamps"
     publisher: IETF
