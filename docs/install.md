@@ -205,3 +205,39 @@ upload to its answer. The REST API's own limits are in `docs/api.md`.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.
+
+## Restoring a node
+
+For one node put back from a backup of its state into a cluster that carried
+on without it. A node that hears no peer reports itself ready and takes
+pushes, so neither `GET /health` nor the load balancer keeps clients off a
+restored node: these steps do.
+
+1. Take the node out of service at every load balancer that names it, the
+   other sites' included (in HAProxy, `disabled` on its `server` line), and
+   refuse clients that call its HTTPS port directly.
+2. With `ilmarinend` stopped, restore the files. Never start a copy of a
+   node's state while the node it was copied from still runs: both would
+   write as one author.
+3. Before the first start, mark every space's author as broken. The node then
+   writes under a new author id and cannot issue again a commit number it
+   used after the backup. It removes each file at its first commit in that
+   space:
+
+   ```sh
+   for space in /var/lib/ilmarinen/dagda/heads/*/; do
+     install -o ilmarinen -g ilmarinen -m 0600 /dev/null "${space}author-chain-broken"
+   done
+   ```
+
+4. Start it, and ask the node itself, not the load balancer, with an
+   administrator's `admin` token:
+   `GET /api/v1/node/peers?expect=2` in a cluster of three; `expect` is the
+   number of the other nodes (`docs/api.md`).
+5. **No client reaches the node until that answers `"caught_up": true`.** An
+   answer of false names what is missing: ask again once its peers are
+   reachable.
+6. Put it back in service at every load balancer.
+
+A write the node took while alone, and lost with its disk, is gone; no check
+shows it.
