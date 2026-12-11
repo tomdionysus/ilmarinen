@@ -78,7 +78,8 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
 5. A replaced disk (Lir, 2026-12-11), under the same limit: with every piece
    at three copies, one node comes back with an empty disk, its configuration,
    certificate and custody root kept, and every piece must be at three copies
-   again.
+   again. By Dagda's correction of 2026-12-11 ("To settle before it") this
+   fails until Dagda's fix; whether it runs before then is Lir's.
 6. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
@@ -193,6 +194,18 @@ unclaimed CONTROL object being left alone.
 
 - The three checks above are written for 0.1.1 and their tests pass on
   Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
+- **A lost copy of a pack piece may not be made again at all** (Dagda's
+  correction, 2026-12-11, from reading, no test yet; it replaces the advice
+  in the next point). Repair counts only what a registered provider lists or
+  a register's `refs` names. Our repositories are tree spaces and we register
+  no provider on any branch. A push's own third copy is still paid, by the
+  thread for owed copies, and a node reads a piece it lacks from a holder.
+  So: do not count on a replaced disk refilling, and never replace two in
+  turn. The fix is Dagda's; we write no provider and no claims to get round
+  it. Asked of Dagda, for 0.8.4: whether a claim feeds repair, since each
+  commit of ours claims its pieces and indexes (`ilmarinen/repo/shard.cpp:429`),
+  which its reading had missed; whether "repair restores only what a node
+  claims" (above) is wrong; and how an emptied node gets a space's nodes.
 - The fault in repair on a slow link (Dagda, read from its code): one 16 MiB
   object that two nodes lack costs more credit than a link below about
   6.4 MiB/s banks, so its repair sticks; lacking on one node it does not. A
@@ -209,9 +222,9 @@ unclaimed CONTROL object being left alone.
   not kept and which the API cannot find by name; the first test
   repositories of 2026-12-02 and 03; and what the census does not cover, the
   CONTROL objects and Git LFS (stored on 0.7.0, with the journal).
-- Left on 0.8.4, agreed with Lir: copies lost on two nodes, or a second loss
-  before the first is repaired, stick over a slow link. 0.1.1's release notes
-  say so as a known limit; 0.8.5 closes it.
+- The known limit in 0.1.1's release notes waits for Dagda's answer: agreed
+  with Lir as copies lost on two nodes, it may be any copy lost after its
+  push was spread.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
