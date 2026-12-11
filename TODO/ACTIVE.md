@@ -302,10 +302,12 @@ has the detail.
   is written in a document, not in the manifest.
 
 - **0.1.1 may go on Dagda 0.8.4** (Lir, 2026-12-11) if the live nodes' copies
-  do not depend on the slow-link repair: not shown yet, as most of their data
-  was stored before Dagda's journal of owed copies
-  (`2026-12-10-dagda-upgrade.md`, "To settle before it"). Until Lir rules,
-  the next decision stands.
+  do not depend on the slow-link repair, and if Dagda's answer on its 8 of 9
+  case does not contradict that a piece lacking on one node is repaired. The
+  census of 2026-12-11 found all 1394 pieces counted at three copies; its
+  gaps are in `2026-12-10-dagda-upgrade.md`, "To settle before it". The
+  release notes name the case left as a known limit. Until Lir rules, the
+  next decision stands.
 - **0.1.1's full gate waits for Lir's word on Dagda 0.8.5** (Lir,
   2026-12-10). On released code Dagda's repair stuck at 6 copies of 9 over a
   slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.

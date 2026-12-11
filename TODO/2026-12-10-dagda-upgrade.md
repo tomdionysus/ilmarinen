@@ -202,9 +202,16 @@ unclaimed CONTROL object being left alone.
 - Our objects from before the journal: the live nodes ran Dagda snapshots
   without it from 2026-12-02 to 2026-12-03, 15:54Z (journal: Dagda 7ebf5dd0,
   before 0.6.0), and nearly every repository now there was copied in between
-  15:32Z and 15:42Z that day. One of them, small, counts 3 of 3. The others
-  are not counted: a read-only census of each would show any short of three.
-  Whether to run it, and so 0.8.4 or 0.8.5, is Lir's.
+  15:32Z and 15:42Z that day. Counted on 2026-12-11 at
+  00:04Z, read-only, at site A: 123 repositories, 1394 pack pieces, every one
+  at three copies on three nodes; nothing absent, unanswered or owed by that
+  node. Not counted: one small repository of that copy (96 KB), whose id was
+  not kept and which the API cannot find by name; the first test
+  repositories of 2026-12-02 and 03; and what the census does not cover, the
+  CONTROL objects and Git LFS (stored on 0.7.0, with the journal).
+- Left on 0.8.4, agreed with Lir: copies lost on two nodes, or a second loss
+  before the first is repaired, stick over a slow link. 0.1.1's release notes
+  say so as a known limit; 0.8.5 closes it.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
