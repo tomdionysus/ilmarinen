@@ -30,12 +30,13 @@ necessary, interactive questions when one is needed.
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
    - the refill command (Decisions) is on `feature/upgrade-claims`, local.
-     One test of 74 failed under each sanitizer; both causes are proved and
-     the fixture waits for them (`COMPLETED.md`, 2026-12-11, "why the refill
-     tests failed"), committed at 8930c26. Next, on
-     build-1: both tests 20 times under TSan with it, then TSan and ASan over
-     the touched suites, no fewer than 74 tests; then the format check, and
-     the branch pushed by name to the forge, its changes checked for names
+     One test of 74 failed under each sanitizer; the fixture fix is
+     8930c26, and with it both tests passed 20 of 20 under TSan on
+     2026-12-11. Running on build-1: the touched suites under TSan, then
+     ASan (results in build/claims-tsan-out.txt and claims-asan-out.txt), no
+     fewer than 74 tests. Then the format check on a node, and the branch
+     (701370f, which also has the 30 days of a backup in `docs/install.md`)
+     pushed by name to the forge, its changes checked for names
      that must not be public. If either test still fails, stop, push nothing
      and tell Lir. No merge before the full gate on Dagda 0.8.5 and Dannan
      0.14.2;
@@ -44,11 +45,12 @@ necessary, interactive questions when one is needed.
      history records and bytes, head holders and claims owed. A figure not
      published is null, never 0. No repair figure (Decisions). The owed counts
      are in that answer already. Written on `feature/figures` (build/
-     wt-figures, not committed), never compiled. Its two bodies are stubs, so
-     that the tests fail first: run `build/figures-run.sh
-     'NodeFigures*:ApiServiceTest.*:ApiModel.*'` (build-4, 2 cores) and see
-     that; then copy `build/figures-real.cpp` to `ilmarinen/node/figures.cpp`
-     and `build/model-real.cpp` to `ilmarinen/api/model.cpp`, run again, then
+     wt-figures, not committed). The daemon compiles; no test has run yet:
+     the figures come from Dannan's context, not Dagda's, which cost two
+     builds. Queued for build-4: the tests on stub bodies, to see them fail
+     (build/figures-red.log), then on the real ones (figures-green.log). The
+     job copies `build/figures-real.cpp` and `build/model-real.cpp` into
+     place itself, if the first build succeeds. Then
      the format check on a node (the Mac's clang-format is newer and rewrites
      lines not touched), and commit on its own;
    - after the figures, if small: the answers Dannan's HTTP server gives

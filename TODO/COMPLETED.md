@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-11: the refill tests pass 20 of 20 with the fixture fix
+
+Under TSan on build-1, Dagda 0.8.2 and Dannan 0.14.1, 8930c26:
+`RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` and
+`ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`, 20
+passes of 20 each, no report. The touched suites follow. Also done that day:
+how long a backup stays good, in the upgrade plan and the install guide.
+
 ## 2026-12-11: why the refill tests failed
 
 Under the sanitizers one test of 74 failed in each run, an object it had
