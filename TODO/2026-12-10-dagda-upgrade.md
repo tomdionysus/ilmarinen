@@ -39,6 +39,7 @@ run on a mixed cluster, and no test mixes the versions.
    up the whole state directory, `/var/lib/ilmarinen`, DATA and CONTROL
    stores included, upgrade, start; then read it again. It must be the
    same: a Mimir that restarted stops the deploy before the next node.
+   Write down the time of the stop: the backup's 30 days count from it.
    Keep the last one's outage under 30 s, or pause writes and leases: after
    30 s a lone node counts itself the majority.
 4. Before the next node, on every node: all three active; in each space
@@ -101,6 +102,28 @@ nodes is what makes it good. Until step 6 has passed on all three:
 3. `named` is compared across the three nodes, with no pushes between. A
    difference means one had another view of the trees: stop, and compare the
    heads space by space.
+
+**How long a backup stays good** (read on 2026-12-11, not run). It is used for
+two things, and each has its own limit:
+
+- *To start a node from it* (the way back, or the recovery below): **less than
+  30 days from the moment that node was stopped for it**, and the sooner the
+  better. A removal is kept as a record for 30 days, in the directory (Dagda's
+  tombstone window, the default, `ilmarinen/directory/directory.cpp:95`) and in
+  a repository (`deletion_window_ns`, `ilmarinen/repo/records.h:85`). Past that
+  the peers may have dropped the record, and a node started from a backup that
+  still holds the entry can bring it back: a removed account, SSH key, token
+  or ref. At 30 days such a backup is no longer a way back, whatever the
+  refill says.
+- *To keep the only copy of a piece*: no limit. It is kept until the refill
+  has passed on all three, past 30 days too.
+
+**What going back loses.** Every write that node acknowledged after the backup
+and that no other node holds. It grows with every push, so a node that fails
+its checks goes back at once, before any client is sent to it, not after a
+day's use. Where the node can still run, first wait for both `owed` counts at
+0 on it, with the limits on those counts given in step 4 above. Its own
+upgraded store is set aside and kept.
 
 **A piece missing everywhere.** Stop, and look in the three backups before
 anything else. There is no way to take one piece out of a backup. The way
