@@ -28,7 +28,8 @@ necessary, interactive questions when one is needed.
    build node once 0.1.1's packages exist, with the Docker check below added;
    later changes to it go to Lir as changes only. Until then no live node is
    read. Meanwhile, in order:
-   - the refill command (Decisions), tests first, not started; then its
+   - the refill command (Decisions), tests first: the shape is settled, the
+     tests are next, on `feature/upgrade-claims`, no code yet; then its
      rehearsal step: empty one node, run it, and read that node's own store
      with its peers stopped;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
@@ -351,6 +352,14 @@ has the detail.
   objects. It names every id that came back false and never reports success
   while one is false or unvisited. The docs say it fetches copies and makes
   no claim. Lir is told if it grows well past 350 lines and as many of tests.
+  Its shape: `POST /api/v1/node/refill`, administrators only, one walk of
+  each space at its committed head that gathers CONTROL and DATA names
+  together, then one fetch at a time within the request's deadline. It keeps
+  no cursor: what is already held is passed over by a local look, so asking
+  again is how a run out of time is finished, as with the claims. What the
+  deadline left is counted as unvisited. Dagda's `ensure_local` answers true
+  only when this node's own store holds the object, its cache not enough
+  (read in Dagda's `distributed_store.cpp`, 2026-12-11).
 - **The rehearsal never touches a live node** (Lir, 2026-12-11): its script
   refuses by name and by address, and Lir sees that proof before it runs.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
