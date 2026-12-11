@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-11: the node's figures and the 503 log, under the sanitizers
+
+`feature/figures` at ede2519, on build-1 with Dagda 0.8.2 and Dannan 0.14.1:
+the nine suites it touches pass, 81 of 81 under TSan and 81 of 81 under ASan,
+no report. Merged into `feature/upgrade-claims` as af0d005, which differs from
+what was tested in `docs/install.md` only, and pushed to the forge by name.
+Both are unproven on a serving node until the rehearsal's `full` step. The
+install guide there now says why a restored node is marked and how a backup's
+age counts.
+
 ## 2026-12-11: the refill tests pass 20 of 20 with the fixture fix
 
 Under TSan on build-1, Dagda 0.8.2 and Dannan 0.14.1, 8930c26:

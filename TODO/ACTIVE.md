@@ -29,10 +29,14 @@ necessary, interactive questions when one is needed.
    node once 0.1.1's packages exist, with the Docker check below added; later
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
-   - the refill command (Decisions) is on `feature/upgrade-claims`, 701370f,
-     on the forge and not on GitHub: its 74 tests pass under TSan and ASan
-     on Dagda 0.8.2 (`COMPLETED.md`, 2026-12-11). No merge before the full
-     gate on Dagda 0.8.5 and Dannan 0.14.2;
+   - the refill command (Decisions), Dagda's figures in
+     `GET /api/v1/node/peers` and the log line for the HTTP server's own 503
+     answers are on `feature/upgrade-claims`, af0d005, on the forge and not
+     on GitHub: their tests pass under TSan and ASan on Dagda 0.8.2
+     (`COMPLETED.md`, 2026-12-11). No merge before the full gate on Dagda
+     0.8.5 and Dannan 0.14.2. No test starts a serving daemon, so the
+     rehearsal's `full` checks on a running node that `figures` has every
+     value and that each 503 of a full server is in the log;
    - **a restored node can lose acknowledged writes** (Dagda and Lir,
      2026-12-11, by reading; the upgrade document, "How long a backup stays
      good"). The mark that prevents it was already in our steps. To do: the
@@ -42,14 +46,6 @@ necessary, interactive questions when one is needed.
      restored from a backup. The diff goes to Lir with two others: `full`
      (the figures and the 503 log on a running node) and `visit.sh` without
      its two repair counts (`build/control-count/visit-repair-counts.diff`);
-   - Dagda's figures in `GET /api/v1/node/peers` (3fa16d3) and the log line
-     for the HTTP server's own 503 answers (the commit after it) are on
-     `feature/figures`, local, on 8930c26: tests seen to fail on stubs, then
-     passing, release build, formatted. Next: their tests under TSan and
-     ASan, then merged into `feature/upgrade-claims` and pushed with it. No
-     test starts a serving daemon, so the rehearsal checks on a running node
-     that `figures` has every value and that a full server's 503 is logged;
-     that is a change to the approved script, so its diff goes to Lir first;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
@@ -245,7 +241,7 @@ Each with its owner and what it waits on.
   item above, which are then written once for both. Detail: `docs/plugins.md`
   and `spike/service/` in tir-admin; `docs/using.md`, `components.md` and
   `moving-from-lugh-admin-ui.md` in tir-admin-ui.
-  1. `tir-admin-ui` from GitHub at an exact tag (0.1.4 is the newest) in
+  1. `tir-admin-ui` from GitHub at an exact tag (0.1.5 is the newest) in
      place of the `@lugh/admin-ui` that `tools/fetch-admin-ui.sh` fetches
      into `admin/vendor/`; the script goes, and `CONTRIBUTING.md`,
      `README.md` and `tools/ci.sh admin` with it. Only what is Ilmarinen's
