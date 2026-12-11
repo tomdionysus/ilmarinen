@@ -36,7 +36,8 @@ run on a mixed cluster, and no test mixes the versions.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
 3. Each node: read the start time of Mimir's service there; then stop, back
-   up the state directory, upgrade, start; then read it again. It must be the
+   up the whole state directory, `/var/lib/ilmarinen`, DATA and CONTROL
+   stores included, upgrade, start; then read it again. It must be the
    same: a Mimir that restarted stops the deploy before the next node.
    Keep the last one's outage under 30 s, or pause writes and leases: after
    30 s a lone node counts itself the majority.
@@ -53,6 +54,50 @@ run on a mixed cluster, and no test mixes the versions.
    `POST /api/v1/node/claims` at one node, repeated while a space's
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
    at each of the three.
+6. The refill on each node in turn, as the next section says. The upgrade is
+   not finished, and no backup is let go, until it has passed on all three.
+
+## The copies, from now until the refill has passed
+
+Lir, 2026-12-11. No count on the live build covers Git LFS: its copy census
+walks packs only, and no other call reports copies. So an LFS piece may be
+short now, and one node may hold the only copy. Until step 6 has passed on
+all three nodes:
+
+- All three backups are kept, each of its node's whole store. None is deleted
+  or overwritten. Room for them is checked before the roll.
+- No node's store is emptied, replaced or moved to another disk, and no node
+  is retired.
+- A node that must go back to its backup has the store it had set aside and
+  kept, not deleted: it may hold the only copy of something.
+
+**Step 6.** At each node in turn, asked of the node itself:
+
+1. `GET /api/v1/node/peers?expect=2` with `caught_up` true. The refill takes
+   the names, the LFS entries among them, from the node's own view of each
+   shard's replicated tree, not from what that node took in. A node that is
+   behind can lack an entry, and its refill would then be complete and still
+   miss the file.
+2. `POST /api/v1/node/refill`. It passes only with `complete` true and nothing
+   in `missing`, `unvisited` or `unlisted`; it is repeated until it does.
+   The first answer's `fetched` and `named` are written down: they say what
+   was short. 0 fetched proves nothing without the rest.
+3. `named` is compared across the three nodes, with no pushes between. A
+   difference means one had another view of the trees: stop, and compare the
+   heads space by space.
+
+**A piece missing everywhere.** Stop, and look in the three backups before
+anything else. There is no way to take one piece out of a backup. The way
+there is, by reading and not tried: the node whose backup holds it has its
+store set aside and the backup started in its place, by "Restoring a node"
+below, and the refill at the other two then fetches the piece from it. Before
+that, the refill runs at the other two, so that what only the set-aside store
+held has spread. Afterwards it runs at the restored node.
+
+The rehearsal's `refill` case shows step 6 for an LFS file: 20 MiB, two
+pieces, stored through another node, then read from the emptied and refilled
+node with its peers stopped. Repair may bring some pieces back first, and the
+script does not say which the refill itself fetched.
 
 ## The rehearsal
 
@@ -118,7 +163,7 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
 
 The script runs only on a build node. It refuses a live node by name, by
 address and by what is installed, before it does anything. A dry run with
-stand-in commands tried every command against each live name and address, 365
+stand-in commands tried every command against each live name and address, 595
 tries, and all were refused; `replace` and `restore` changed only the node
 they named.
 
