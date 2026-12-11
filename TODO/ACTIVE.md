@@ -46,9 +46,11 @@ necessary, interactive questions when one is needed.
      commit's objects everywhere in the background, and that claim first
      fetches a CONTROL object its own store lacks (Dagda 0.8.5,
      `heads/exchange.cpp:1386`, `store/distributed_store.cpp:3392`).
-     `build/claims-diag.sh 40` is running on build-1 (its output:
-     `build/claims-diag-out.txt`; it releases the claim itself), but counting
-     does not settle it (Lir, 2026-12-11). What does, as a temporary test in
+     Counting does not settle it, so the count was stopped (Lir,
+     2026-12-11). What does is a temporary test, `ClaimProof` in
+     wt-claims' `repo_refill_test.cpp`, run by `build/claims-proof.sh 20` on
+     build-1 (output `build/claims-proof-out.txt`; the file without it is
+     `build/repo_refill_test.before-proof.txt`). It is this: in
      wt-claims: `store_pack`, then `landed`, so nothing is owed; `commit`;
      node 0 emptied before the simulated network moves again, while
      `stores.node(0).spaces()->exchanges()` still shows
@@ -63,11 +65,9 @@ necessary, interactive questions when one is needed.
      suites, and the branch pushed to the forge;
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
-   - to tell Lir (their questions of 2026-12-11): their stronger reason for
-     DATA does not cover our pieces, the release clock does (upgrade document,
-     "The claims a restored node lacks"); on a live node the background claim
-     only moves an object from `fetched` to `held`; ask Dagda through them
-     whether 0.7.0 released claims of spaces that are not register spaces;
+   - whether 0.7.0 released claims of a space that is not a register space is
+     asked of Dagda by Lir, who passes on the answer; until then the upgrade
+     document keeps the case open;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
@@ -423,6 +423,17 @@ has the detail.
 - **Repository rename** is built after the Dannan and Dagda update, not now
   (Tom, 2026-12-11): a project asked for one, and waits for it rather than
   take another name. Tokens still reach every repository of their user.
+- **Deleting gives no disk space back in 0.1.1** (Lir, 2026-12-11): a known
+  limit, in the release notes and `docs/install.md` in those words; nothing
+  is built for it now. Why: no claim of a shard's commit is ever released on
+  Dagda 0.8.5 (upgrade document, "The claims a restored node lacks").
+- **No repin to Dagda 0.8.6 before Lir says its condition is met** (Lir,
+  2026-12-11): no claim of a space that is not a register space is released
+  when nothing names its object. Why: 0.8.6 narrows the rule that now
+  protects our pieces.
+- **The rehearsal script is approved whole**, and the claims walk not
+  restoring DATA claims is accepted as a known limit, the remedy a refill
+  (Lir, 2026-12-11).
 - **A clone and fsck is no proof of copies** (Dagda through Lir, 2026-12-11):
   until 0.8.6 the recovery step after a lost disk is `ensure_local` at that
   node for every piece, each false reported; it makes no claim, so a second
