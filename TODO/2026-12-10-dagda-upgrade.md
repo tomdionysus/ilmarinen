@@ -44,7 +44,8 @@ run on a mixed cluster, and no test mixes the versions.
 4. Before the next node, on every node: all three active; in each space
    `head_holders_present` equals `head_holders`, `convergence.completed_epoch`
    equals `requested_epoch` and `claims_owed_commits` is 0;
-   `repair.push_phase_complete` true and `repair.unsourceable` 0;
+   `repair.push_phase_complete` true and `repair.unsourceable` 0 (these two
+   are about the directory's objects only);
    `GET /api/v1/node/peers?expect=2` there with `caught_up` true and both
    `owed` counts 0 (0.1.1; asked of the node itself, not the balancer, with
    an administrator's token; the answer's `node` is checked). "Ready" means
@@ -73,10 +74,11 @@ walks packs only, and no other call reports copies. A push or an LFS upload
 is acknowledged with one copy on disk (design 4.4), the others owed. So an
 LFS piece may be short now, and one node may hold the only copy. A CONTROL
 object may be short too: 0.7.0 never records the offers it made while a node
-was away. Repair is not counted on to have made good anything missing before
-the upgrade: on 0.7.0 a node's repair can stand still and show no sign of it
-(the rehearsal section says how). The refill on all three nodes is what makes
-it good. Until step 6 has passed on all three:
+was away. Nothing makes such a copy later: repair on 0.7.0 sends none of our
+pieces to a peer, since no provider names them (Dagda, by reading, not run),
+and fetches back only what a node has itself claimed and lost. A copy neither
+made by the write nor recorded as owed stays missing. The refill on all three
+nodes is what makes it good. Until step 6 has passed on all three:
 
 - All three backups are kept, each of its node's whole store. None is deleted
   or overwritten. Room for them is checked before the roll.
@@ -114,7 +116,8 @@ says `complete` at all three ("The claims a restored node lacks").
 
 The rehearsal's `refill` case shows step 6 for an LFS file: 20 MiB, two
 pieces, stored through another node, then read from the emptied and refilled
-node with its peers stopped. Repair may bring some pieces back first, and the
+node with its peers stopped. The node keeps its state, so its own claims may
+bring some pieces back first, and the
 script does not say which the refill itself fetched.
 
 ## The rehearsal
@@ -199,16 +202,30 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     during the first, counting through a real one stays unproven, and the
     script says so.
 
-If 4 or 5 stands still on 0.8.5, that is a finding with Dagda's repair
-figures, and no limit is raised (Lir, 2026-12-11). Before 0.8.5 it can (Dagda,
-read from 0.7.0's code, not run). A full 16 MiB piece that two owners lack
-needs repair credit for both at once, and a node saves only five seconds of
-the measured speed, so below 6.4 MiB/s it never has enough. No lost copy is
-needed: every new piece has one holder until it is copied, and a writing node
-whose repair surveys in that gap blocks on it, stays blocked after the others
-have the piece, and repairs nothing else. What clears it is not known for
-certain; a commit may free one object only. Prompt replication, the copies
-owed after a push and the refill use no such credit.
+If 4 or 5 stands still on 0.8.5, that is a finding for Dagda, and no limit is
+raised (Lir, 2026-12-11). It is not repair that fills them: the copies come
+from the write's second copy and the retry of the copies owed. Dagda's fault
+of a repair blocked for want of credit does not arise for our pieces, on
+0.7.0 or 0.8.5: credit is asked only for what the inventory names.
+
+**What repair does for us, and a known limit of 0.1.1** (Dagda's reading of
+0.7.0; 0.8.5 read here at f032a3cb; neither run):
+
+- On 0.7.0 the survey and the sending need a registered provider
+  (`dagda/node.cpp:735`, `ledger/collector.cpp:126`). We register none, so
+  they never start on a live node.
+- On 0.8.5 a register space is a source too (`Node::reachability_present_locked`),
+  so the inventory holds the directory's own objects. It holds no pack piece,
+  no LFS piece and no index: the shard spaces are not register spaces, and no
+  register names them. Repair sends none of them to a node that lacks them.
+- **So after the upgrade too, a replaced node gets its pieces only by the
+  refill**, until a release on Dagda 0.8.6. A node that keeps its state also
+  fetches what it has itself claimed.
+- Repair's figures and its warnings therefore say nothing of our pieces. Its
+  counters, its credit gate and both warnings of `visit.sh` ("cannot source an
+  object", "a local object it cannot read back") are written by the step that
+  works from the inventory. The figures in 0.1.1 leave them out. The owed
+  counts are what tells, with the refill's own report.
 
 The script runs only on a build node. It refuses a live node by name, by
 address and by what is installed, before it does anything. A dry run with
