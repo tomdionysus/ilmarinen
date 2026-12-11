@@ -40,22 +40,14 @@ necessary, interactive questions when one is needed.
      that must not be public. If either test still fails, stop, push nothing
      and tell Lir. No merge before the full gate on Dagda 0.8.5 and Dannan
      0.14.2;
-   - Dagda's figures in `GET /api/v1/node/peers`, as a member `figures`:
-     requests in flight and their limit, history truncations, and per space
-     history records and bytes, head holders and claims owed. A figure not
-     published is null, never 0. No repair figure (Decisions). The owed counts
-     are in that answer already. Written on `feature/figures` (build/
-     wt-figures, not committed). The daemon compiles; no test has run yet:
-     the figures come from Dannan's context, not Dagda's, which cost two
-     builds. Queued for build-4: the tests on stub bodies, to see them fail
-     (build/figures-red.log), then on the real ones (figures-green.log). The
-     job copies `build/figures-real.cpp` and `build/model-real.cpp` into
-     place itself, if the first build succeeds. Then
-     the format check on a node (the Mac's clang-format is newer and rewrites
-     lines not touched), and commit on its own;
-   - after the figures, if small: the answers Dannan's HTTP server gives
-     itself are logged, one line a minute at most with the count held back
-     (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
+   - Dagda's figures in `GET /api/v1/node/peers` (3fa16d3) and the log line
+     for the HTTP server's own 503 answers (the commit after it) are on
+     `feature/figures`, local, on 8930c26: tests seen to fail on stubs, then
+     passing, release build, formatted. Next: their tests under TSan and
+     ASan, then merged into `feature/upgrade-claims` and pushed with it. No
+     test starts a serving daemon, so the rehearsal checks on a running node
+     that `figures` has every value and that a full server's 503 is logged;
+     that is a change to the approved script, so its diff goes to Lir first;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
