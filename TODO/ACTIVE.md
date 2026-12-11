@@ -30,8 +30,16 @@ necessary, interactive questions when one is needed.
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
    - the refill command (Decisions) is committed on `feature/upgrade-claims`,
-     local (`COMPLETED.md`, 2026-12-11). Left: TSan and ASan once each on
-     the refill suites (under way, build-1), then the branch pushed to the forge (Lir, 2026-12-11);
+     local (`COMPLETED.md`, 2026-12-11). TSan and ASan ran once each on the
+     touched suites: no sanitizer report, 73 of 74 passed in each. One test
+     failed in each:
+     `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` (TSan)
+     and `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`
+     (ASan). In both an object the test had removed was back at the node
+     before the refill counted it. What brings it back is not proved
+     (Dagda's repair is suspected). Left: prove it, fix by cause without
+     weakening either test, both sanitizers again, then the branch pushed to
+     the forge (Lir, 2026-12-11);
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
@@ -56,12 +64,14 @@ necessary, interactive questions when one is needed.
      the rehearsal stops, both answers and the node's state are kept, and the
      heads are compared space by space;
    - **now:** two rehearsal cases in one diff to Lir with the stand-in
-     result (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and 11): a piece
-     missing everywhere, and the read-only count of CONTROL objects
-     (`build/control-count/count.py`, written, its 15 tests pass, approved by
-     Lir for the rehearsal only). With them, for Lir to read: one short
-     read-only command for the visit before a live count. They come before
-     the figures;
+     result (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and 11): `lost`, a
+     piece missing everywhere, and `count`, the read-only count of CONTROL
+     objects (`build/control-count/count.py`, approved by Lir for the
+     rehearsal only). Both are written in `rehearsal.sh`, with
+     `leave_out.py`, its tests and, for Lir to read, the one read-only visit
+     before a live count (`build/control-count/visit.sh`). Left: the
+     stand-ins taught both cases, the dry run, `test_leave_out.py` run on a
+     build node (none of it has run yet). They come before the figures;
    - Git LFS copies and owed counts cannot be read on the live build, so the
      upgrade ends with the refill at every node, and all backups and stores
      are kept until it has passed (Decisions).

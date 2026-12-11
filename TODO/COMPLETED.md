@@ -27,7 +27,8 @@ The record, newest first.
   order, that hold it. It now waits for the CONTROL claims, made after them,
   and requires each DATA object claimed on two nodes at least.
 - Release build on Dagda 0.8.2: the touched suites 74 of 74; `RefillTest.*`
-  25 rounds of 25. TSan and ASan not run yet.
+  25 rounds of 25. TSan and ASan, build-1, the 74 tests of the
+  touched suites: no report, 73 passed and one failed in each (`ACTIVE.md`).
 
 ## 2026-12-11: Dagda confirms the CONTROL store's format
 
