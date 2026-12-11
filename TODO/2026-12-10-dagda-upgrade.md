@@ -73,8 +73,10 @@ walks packs only, and no other call reports copies. A push or an LFS upload
 is acknowledged with one copy on disk (design 4.4), the others owed. So an
 LFS piece may be short now, and one node may hold the only copy. A CONTROL
 object may be short too: 0.7.0 never records the offers it made while a node
-was away. The refill on all three nodes brings both. Until step 6 has passed
-there:
+was away. Repair is not counted on to have made good anything missing before
+the upgrade: on 0.7.0 a node's repair can stand still and show no sign of it
+(the rehearsal section says how). The refill on all three nodes is what makes
+it good. Until step 6 has passed on all three:
 
 - All three backups are kept, each of its node's whole store. None is deleted
   or overwritten. Room for them is checked before the roll.
@@ -187,13 +189,15 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     happened during the first is reported, not assumed.
 
 If 4 or 5 stands still on 0.8.5, that is a finding with Dagda's repair
-figures, and no limit is raised (Lir, 2026-12-11). Before 0.8.5 it can: a
-node that must push a full 16 MiB piece to two owners at once needs repair
-credit for both and can save only five seconds of the measured speed, so
-below 6.4 MiB/s it never has enough and its repair queue waits (Dagda, read
-from 0.7.0, not run). Copies owed after a push, and the refill, use no such
-credit. A commit that reaches the node clears it, and so does a restart for a
-time.
+figures, and no limit is raised (Lir, 2026-12-11). Before 0.8.5 it can (Dagda,
+read from 0.7.0's code, not run). A full 16 MiB piece that two owners lack
+needs repair credit for both at once, and a node saves only five seconds of
+the measured speed, so below 6.4 MiB/s it never has enough. No lost copy is
+needed: every new piece has one holder until it is copied, and a writing node
+whose repair surveys in that gap blocks on it, stays blocked after the others
+have the piece, and repairs nothing else. What clears it is not known for
+certain; a commit may free one object only. Prompt replication, the copies
+owed after a push and the refill use no such credit.
 
 The script runs only on a build node. It refuses a live node by name, by
 address and by what is installed, before it does anything. A dry run with
