@@ -76,10 +76,15 @@ necessary, interactive questions when one is needed.
      `copies_pushed`, `copies_pulled`: shown nowhere now, the log included),
      with the HTTP server's requests in flight and their limit. No new stored
      state. Being
-     written, tests first: in `GET /api/v1/node/peers`, by a `figures` function
-     in `NodeChecks` beside `owed`, read from Dagda's status surface (every key
-     is in 0.8.2 already, published on a timer) and
-     `dannan::http::Server::in_flight()`; a key not published is null, never
+     written, tests first, in wt-claims: `ilmarinen/node/figures.h` and `.cpp`
+     hold a plain struct and a pure mapping from Dagda's status surface
+     (`Context::status().snapshot()`, every key in 0.8.2 already, published
+     each 10 s); `NodeChecks` gains a `figures` function beside `owed`, and
+     `GET /api/v1/node/peers` a `figures` member: `store`, `requests`
+     (in flight and limit) and `spaces`. Dagda's name of a space is its
+     exchange's (`spaces()->exchange(id)->name()`). The daemon's `server`
+     becomes a shared pointer, so that the function holds it weakly past the
+     stop. With it: `openapi.json`, `docs/api.md`; a key not published is null, never
      0. If it
      is more than a small change, Lir is told the size first. The owed counts
      are in `GET /api/v1/node/peers` already;
