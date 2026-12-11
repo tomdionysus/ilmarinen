@@ -103,6 +103,12 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
      `owed.control` in `GET /api/v1/node/peers?expect=2` are both 0 at the node
      that goes back, stop it, keep a copy of its state, start the live files on
      it and read everything.
+   By reading 0.7.0 (`owed_copies.cpp`, `sealed_journal.cpp`), not run: it
+   refuses a CONTROL debt whose frame is 256 bytes or less, naming the file
+   and changing nothing; at a longer frame it cuts the file there with no log
+   line, loses every debt after it, and opens. A frame of ours is about 107
+   bytes and a space's name, so the refusal is expected. The script calls it
+   a refusal only on 0.7.0's own reason in the log, and compares the debt.
    Record what 0.7.0 does each time. Never back to 0.8.1 to 0.8.4. It must be
    known before the deploy goes to Tom. Dagda's step by hand for stores
    0.8.0 to 0.8.4 left (both owed counts 0, the node stopped, `owed-copies.bin` moved aside) is
