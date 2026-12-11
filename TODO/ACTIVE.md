@@ -90,7 +90,10 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
      set, the link to Dagda's "Store contract" confirmed against its tag,
      Dannan's manifest linked if it has one by then, the checker run
      (`build/llms-check/venv`, LLMS.yaml's `checker/check.py`);
-   - the gate and the package;
+   - the gate and the package. The gate runs from a tree with its `.git`:
+     `check` read nothing without one, and passed; it now prints its file
+     counts and fails on none (feature/upgrade-claims, a723bef). The fuzz
+     step runs once within it, its target count recorded (Lir, 2026-12-11);
    - the rehearsal of that package (`build/rehearsal/rehearsal.sh`,
      gitignored, not run yet), a restore included: no tag before the
      restore steps work;
