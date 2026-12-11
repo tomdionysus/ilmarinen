@@ -61,21 +61,17 @@ necessary, interactive questions when one is needed.
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
    - how long the pre-roll backup stays good, in the deploy steps, and the
      check in the deploy plan that Mimir's start time does not change;
-   - the rehearsal script is approved by Lir as it stands (2026-12-11); a
-     later change goes to Lir as a diff. The dry run passes on stand-ins (24
-     cases, 595 refusals); nothing has run on a cluster. If the refill names
-     another number of objects after the stores were emptied than before,
-     the rehearsal stops, both answers and the node's state are kept, and the
-     heads are compared space by space;
-   - **now:** two rehearsal cases in one diff to Lir with the stand-in
-     result (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and 11): `lost`, a
-     piece missing everywhere, and `count`, the read-only count of CONTROL
-     objects (`build/control-count/count.py`, approved by Lir for the
-     rehearsal only). Both are written in `rehearsal.sh`, with
-     `leave_out.py`, its tests and, for Lir to read, the one read-only visit
-     before a live count (`build/control-count/visit.sh`). Left: the
-     stand-ins taught both cases, the dry run, `test_leave_out.py` run on a
-     build node (none of it has run yet). They come before the figures;
+   - the rehearsal script: the approved one stands until Lir has read the
+     diff sent on 2026-12-11 (`build/rehearsal/rehearsal-2026-12-11.diff`),
+     which adds two cases (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and
+     11): `lost`, a piece missing everywhere, and `count`, the read-only count
+     of CONTROL objects. On stand-ins 36 cases pass and 669 refusals hold;
+     `leave_out.py`'s 4 tests pass on a build node; nothing has run on a
+     cluster. With it went the one read-only visit before a live count
+     (`build/control-count/visit.sh`, never run), which waits for Lir's word.
+     If the refill names another number of objects after the stores were
+     emptied than before, the rehearsal stops, both answers and the node's
+     state are kept, and the heads are compared space by space;
    - Git LFS copies and owed counts cannot be read on the live build, so the
      upgrade ends with the refill at every node, and all backups and stores
      are kept until it has passed (Decisions).
