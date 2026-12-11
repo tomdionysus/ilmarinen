@@ -306,8 +306,11 @@ has the detail.
   case does not contradict that a piece lacking on one node is repaired. The
   census of 2026-12-11 found all 1394 pieces counted at three copies; its
   gaps are in `2026-12-10-dagda-upgrade.md`, "To settle before it". The
-  release notes name the case left as a known limit. Until Lir rules, the
-  next decision stands.
+  release notes name the case left as a known limit. Lir accepted
+  the census and asked Dagda whether a small object, as our CONTROL objects
+  are, can stick at all. The repin and the full gate wait for both answers
+  and the staged debs, and start on one word from Lir; no live node is read
+  until then. Until Lir rules, the next decision stands.
 - **0.1.1's full gate waits for Lir's word on Dagda 0.8.5** (Lir,
   2026-12-10). On released code Dagda's repair stuck at 6 copies of 9 over a
   slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.
