@@ -330,9 +330,30 @@ namespace {
 
 json::object head_json(const dagda::heads::HeadIdentity& head) { return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}}; }
 
+json::value figure_json(const node::Figure& figure) { return figure ? json::value(*figure) : json::value(nullptr); }
+
+json::object figures_json(const node::Figures& figures) {
+  json::array spaces;
+  for (const auto& space : figures.spaces) {
+    spaces.emplace_back(json::object{{"name", space.name},
+                                     {"history_records", figure_json(space.history_records)},
+                                     {"history_file_bytes", figure_json(space.history_file_bytes)},
+                                     {"history_resident_payload_bytes", figure_json(space.history_resident_payload_bytes)},
+                                     {"head_holders", figure_json(space.head_holders)},
+                                     {"head_holders_present", figure_json(space.head_holders_present)},
+                                     {"heads_set_aside", figure_json(space.heads_set_aside)},
+                                     {"claims_owed_commits", figure_json(space.claims_owed_commits)},
+                                     {"claims_owed_bytes", figure_json(space.claims_owed_bytes)},
+                                     {"claims_owed_dropped", figure_json(space.claims_owed_dropped)}});
+  }
+  return {{"requests", json::object{{"in_flight", figure_json(figures.requests_in_flight)}, {"limit", figure_json(figures.requests_limit)}}},
+          {"history_truncations", figure_json(figures.history_truncations)},
+          {"spaces", std::move(spaces)}};
+}
+
 }  // namespace
 
-json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed) {
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures) {
   json::array spaces;
   for (const auto& space : report.spaces) {
     json::array behind;
@@ -355,7 +376,8 @@ json::value peers_json(const dannan::identity::NodeId& node, const node::PeerRep
                       {"caught_up", report.caught_up},
                       {"expected", static_cast<uint64_t>(report.peers)},
                       {"owed", json::object{{"data", static_cast<uint64_t>(owed.data)}, {"control", static_cast<uint64_t>(owed.control)}}},
-                      {"spaces", std::move(spaces)}};
+                      {"spaces", std::move(spaces)},
+                      {"figures", figures_json(figures)}};
 }
 
 json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces) {

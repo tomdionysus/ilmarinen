@@ -10,7 +10,9 @@ path takes an administrator's `admin` token and speaks for the node that
 answers (`docs/api.md`).
 
 - `GET /api/v1/node/peers?expect=N`: whether this node holds everything its
-  peers hold, and the copies it still owes.
+  peers hold, and the copies it still owes. Its `figures` are the requests in
+  flight and their limit, and what each space keeps and owes; one that is not
+  known is null.
 - `GET` and `POST /api/v1/node/claims`: the store's CONTROL objects this node
   holds no claim on, and those claims made again on every node.
 - `POST /api/v1/node/refill`: every object the repositories name, the packs'
@@ -18,6 +20,8 @@ answers (`docs/api.md`).
   when they do not hold it. It names every object no node could supply and
   says it is complete only when nothing is missing. It fetches copies and
   makes no claim.
+- A request the HTTP server answers with 503 by itself is in the node's log:
+  the first at once, and those after it as one count a minute.
 
 ## 0.1.0
 

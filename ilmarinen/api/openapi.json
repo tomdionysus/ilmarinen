@@ -329,9 +329,10 @@
           "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
         }
       },
+      "Figure": {"type": ["integer", "null"], "minimum": 0, "description": "Null when it is not known, never zero."},
       "PeerCheck": {
         "type": "object",
-        "required": ["node", "caught_up", "expected", "owed", "spaces"],
+        "required": ["node", "caught_up", "expected", "owed", "spaces", "figures"],
         "properties": {
           "node": {"$ref": "#/components/schemas/NodeId", "description": "The node that answers."},
           "caught_up": {"type": "boolean", "description": "Every space is."},
@@ -370,6 +371,44 @@
                 },
                 "unheard": {"type": "array", "description": "Peers that did not answer.", "items": {"$ref": "#/components/schemas/NodeId"}},
                 "why": {"type": "string", "description": "Why the space could not be checked; may be empty."}
+              }
+            }
+          },
+          "figures": {
+            "type": "object",
+            "description": "This node's own figures. The store's are as of its last publish, some seconds ago at most.",
+            "required": ["requests", "history_truncations", "spaces"],
+            "properties": {
+              "requests": {
+                "type": "object",
+                "required": ["in_flight", "limit"],
+                "properties": {
+                  "in_flight": {"$ref": "#/components/schemas/Figure", "description": "Requests being answered now, this one included."},
+                  "limit": {"$ref": "#/components/schemas/Figure", "description": "The most at once; past it the server answers 503."}
+                }
+              },
+              "history_truncations": {"$ref": "#/components/schemas/Figure"},
+              "spaces": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name", "history_records", "history_file_bytes", "history_resident_payload_bytes", "head_holders", "head_holders_present",
+                    "heads_set_aside", "claims_owed_commits", "claims_owed_bytes", "claims_owed_dropped"
+                  ],
+                  "properties": {
+                    "name": {"type": "string", "description": "As in the check's spaces."},
+                    "history_records": {"$ref": "#/components/schemas/Figure"},
+                    "history_file_bytes": {"$ref": "#/components/schemas/Figure"},
+                    "history_resident_payload_bytes": {"$ref": "#/components/schemas/Figure"},
+                    "head_holders": {"$ref": "#/components/schemas/Figure"},
+                    "head_holders_present": {"$ref": "#/components/schemas/Figure"},
+                    "heads_set_aside": {"$ref": "#/components/schemas/Figure"},
+                    "claims_owed_commits": {"$ref": "#/components/schemas/Figure", "description": "Commits whose claims are still owed to a peer."},
+                    "claims_owed_bytes": {"$ref": "#/components/schemas/Figure"},
+                    "claims_owed_dropped": {"$ref": "#/components/schemas/Figure", "description": "Claims no longer owed because the list was full."}
+                  }
+                }
               }
             }
           }
