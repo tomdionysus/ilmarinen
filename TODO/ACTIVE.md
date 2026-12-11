@@ -50,8 +50,9 @@ necessary, interactive questions when one is needed.
      packages exist and Lir says so. Since then `full`, `repeat` and the
      writes after a restore are added: Lir has agreed their shape and reads
      the diff (`build/rehearsal/rehearsal-full-and-repeat.diff`). `visit.sh`
-     without its two repair counts is accepted. `full.py` has never met a
-     server: to try against a small stand-in on a build node.
+     without its two repair counts is accepted. `full.py` passes
+     against a stand-in HTTPS server on a build node and fails against three
+     bad ones; it has not met a real node.
      Nothing has run on
      a cluster; the visit and a live count wait for Lir's word, and the exact
      command of the count goes to Lir first;
