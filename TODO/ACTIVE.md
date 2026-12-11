@@ -29,17 +29,10 @@ necessary, interactive questions when one is needed.
    node once 0.1.1's packages exist, with the Docker check below added; later
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
-   - the refill command (Decisions) is on `feature/upgrade-claims`, local.
-     One test of 74 failed under each sanitizer; the fixture fix is
-     8930c26, and with it both tests passed 20 of 20 under TSan on
-     2026-12-11. Running on build-1: the touched suites under TSan, then
-     ASan (results in build/claims-tsan-out.txt and claims-asan-out.txt), no
-     fewer than 74 tests. Then the format check on a node, and the branch
-     (701370f, which also has the 30 days of a backup in `docs/install.md`)
-     pushed by name to the forge, its changes checked for names
-     that must not be public. If either test still fails, stop, push nothing
-     and tell Lir. No merge before the full gate on Dagda 0.8.5 and Dannan
-     0.14.2;
+   - the refill command (Decisions) is on `feature/upgrade-claims`, 701370f,
+     on the forge and not on GitHub: its 74 tests pass under TSan and ASan
+     on Dagda 0.8.2 (`COMPLETED.md`, 2026-12-11). No merge before the full
+     gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in `GET /api/v1/node/peers` (3fa16d3) and the log line
      for the HTTP server's own 503 answers (the commit after it) are on
      `feature/figures`, local, on 8930c26: tests seen to fail on stubs, then
