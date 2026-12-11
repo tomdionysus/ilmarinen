@@ -22,14 +22,20 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It ships on Dagda 0.8.4 (tagged, 54bdcb1f; Decisions). It waits for
-   Dagda's word that 0.8.4 is no worse than 0.7.0 for our data, its test that
-   the collector, which runs for us from 0.8.1, deletes nothing of ours, and
-   its staged debs; then one word from Lir starts the repin and the full
-   gate. The rehearsal runs on Lir's word only. Until then no live node is
-   read. Asked of Lir, not started: a command that refills a node with
-   `ensure_local` (about 350 lines and as many of tests), and a read-only
-   count of the CONTROL objects on each live node.
+   It ships on Dagda 0.8.4 (tagged, 54bdcb1f; Decisions), or on 0.8.5 if
+   what Lir found on 0.8.4 needs a fix in Dagda. It waits for Dagda's
+   collector test on 0.8.4, the cause of that finding (old history sometimes
+   not truncated; perhaps Lir's own test) and the staged debs; then one word
+   from Lir starts the repin and the full gate. The rehearsal runs on Lir's
+   word only. Until then no live node is read. Meanwhile, in order:
+   - the refill command (Decisions), tests first, not started; then its
+     rehearsal step: empty one node, run it, and read that node's own store
+     with its peers stopped;
+   - the rehearsal script's refusal to run against a live node, by name and
+     by address: written, its proof by dry run to be read, then sent to Lir;
+   - the read-only count of CONTROL objects, by Dagda's format answer
+     (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
+     node only on Lir's word, after Lir has read it.
    0.1.0 is tagged and served by apt for arm64, not deployed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
@@ -110,9 +116,9 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 | Who | Waits on |
 |---|---|
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4 no worse than 0.7.0 for our data; its arm64 debs staged; then Lir's one word for the repin and the full gate |
-| Ilmarinen | Dagda: what its two tests of a replaced disk show; its collector test; whether the ids in its CONTROL packs can be read as we read them |
-| Ilmarinen | Lir: yes or no to the refill command in 0.1.1; the release note's sentence on the limit |
+| Ilmarinen | Dagda: its collector test on 0.8.4; 0.8.4 no worse than 0.7.0 for our data; its two tests of a replaced disk; its arm64 debs staged |
+| Ilmarinen | Lir: the cause of the history finding; then one word for the repin and the full gate; the release note's sentence on the limit |
+| Tenkai | a token of its own here: to settle with Tom, since its repositories are private and one is not made yet |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -325,6 +331,13 @@ has the detail.
   until 0.8.6 the recovery step after a lost disk is `ensure_local` at that
   node for every piece, each false reported; it makes no claim, so a second
   loss is not repaired either.
+- **A refill command in 0.1.1** (Lir, 2026-12-11): `ensure_local` at one node
+  for everything our records name, DATA and CONTROL, pack pieces and LFS
+  objects. It names every id that came back false and never reports success
+  while one is false or unvisited. The docs say it fetches copies and makes
+  no claim. Lir is told if it grows well past 350 lines and as many of tests.
+- **The rehearsal never touches a live node** (Lir, 2026-12-11): its script
+  refuses by name and by address, and Lir sees that proof before it runs.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
   0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was

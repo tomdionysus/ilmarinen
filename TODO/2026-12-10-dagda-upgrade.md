@@ -226,16 +226,27 @@ unclaimed CONTROL object being left alone.
   0.8.6 the recovery step is Dagda's `ensure_local` at that node for every
   piece, DATA and CONTROL, each false reported (Dagda, 2026-12-11). It makes
   no claim, so a second loss is not repaired. A fetched copy goes to the
-  store: Ilmarinen sets no block cache and Dagda's default is none. A command
-  for it in 0.1.1 is Lir's to decide.
+  store: Ilmarinen sets no block cache and Dagda's default is none. 0.1.1 gets
+  a command for it (Lir, 2026-12-11), not written yet.
 - **Counting the CONTROL objects before the upgrade.** `has(id)` cannot be
   asked of a live node: 0.7.0's build has no call for it, and the store's
   lock keeps out a second process. The ids are in the clear in the pack
   records' headers and the loose files' names under the state's
   `metadata-objects`, so a read-only script can compare them with the 1586
   ids saved by the count, with no restart. It shows a record is there, not
-  that it opens. Dagda is asked whether that reading is right; nothing runs
-  on a live node without Lir's word.
+  that it opens. Nothing runs on a live node without Lir's word. Dagda
+  confirmed the reading from 0.8.4's code (not run; 0.7.0's files not
+  compared) and gave four rules:
+  - packs in ascending sequence, records in file order; the last put or
+    remove decides, a touch changes nothing; skip names holding `.tmp` or
+    starting `.compact-`;
+  - check each header's SHA-256; at a bad one search on for the next that
+    decodes, and only with none is it a torn tail; a last record whose
+    payload runs past the file's end does not count;
+  - an id is there if a pack says so or its loose file is there and not
+    empty; a remove in a pack does not hide a loose file;
+  - on a live node a compaction may remove a listed pack: list again and
+    start over.
 - Extent size, which must be the same at every node (Lir): it is. Ilmarinen
   has no setting for it (`node/settings.cpp:137`, `store_options`), the three
   nodes run one build and their storage settings are the same, so each has
