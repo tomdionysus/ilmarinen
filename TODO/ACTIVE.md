@@ -273,10 +273,11 @@ Each with its owner and what it waits on.
      standalone page signs on with its own accounts.
   6. Tests: the same screens standalone and mounted as a plugin.
 
-  Steps 1 to 3 need nothing from the server. To settle when it starts:
-  whether the plugin has the administrator's screens only, and the forge's
-  own pages (repositories, pull requests, issues) stay on the standalone
-  site, which is the recommendation.
+  Steps 1 to 3 need nothing from the server. The plugin has the
+  administrator's screens only; the forge's own pages (repositories, pull
+  requests, issues) stay on the standalone site, since the console
+  administers services and a forge is used by people who administer none
+  (agreed with Lir, 2026-12-11).
 - **LFS onto the shared pieces** (Dagda's G1 and G2, Dannan's D3 and D1):
   large objects written and read as streams, the writer refusing before
   commit on a SHA-256 mismatch. `../aonbharr/TODO/2026-12-06-requests.md`.
