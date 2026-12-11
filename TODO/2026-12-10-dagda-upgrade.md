@@ -50,6 +50,15 @@ run on a mixed cluster, and no test mixes the versions.
    an administrator's token; the answer's `node` is checked). "Ready" means
    opened, not caught up. Dagda's own figures here are shown by no route of
    ours yet; 0.1.1 is to add them, and no step rests on one nobody can read.
+   Both owed counts at 0 let the roll go on. They are not proof of three
+   copies (Lir, 2026-12-11), since they do not show:
+   - a debt cut from the journal: 0.7.0 cuts it without a log line at a
+     frame over 256 bytes;
+   - a debt never written: the write stands, and only a warning is logged;
+   - a CONTROL offer 0.7.0 made while a node was away, which it never
+     records;
+   - a copy lost after it was made: a lost disk makes no debt;
+   - what another node owes: each answers for itself.
 5. With all three on 0.8.5, claim the indexes again, as below: one
    `POST /api/v1/node/claims` at one node, repeated while a space's
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
@@ -60,9 +69,12 @@ run on a mixed cluster, and no test mixes the versions.
 ## The copies, from now until the refill has passed
 
 Lir, 2026-12-11. No count on the live build covers Git LFS: its copy census
-walks packs only, and no other call reports copies. So an LFS piece may be
-short now, and one node may hold the only copy. Until step 6 has passed on
-all three nodes:
+walks packs only, and no other call reports copies. A push or an LFS upload
+is acknowledged with one copy on disk (design 4.4), the others owed. So an
+LFS piece may be short now, and one node may hold the only copy. A CONTROL
+object may be short too: 0.7.0 never records the offers it made while a node
+was away. The refill on all three nodes brings both. Until step 6 has passed
+there:
 
 - All three backups are kept, each of its node's whole store. None is deleted
   or overwritten. Room for them is checked before the roll.
@@ -88,7 +100,8 @@ all three nodes:
 
 **A piece missing everywhere.** Stop, and look in the three backups before
 anything else. There is no way to take one piece out of a backup. The way
-there is, by reading and not tried: the node whose backup holds it has its
+there is comes from reading and is **untested until the rehearsal has passed**
+(10 there): the node whose backup holds it has its
 store set aside and the backup started in its place, by "Restoring a node"
 below, and the refill at the other two then fetches the piece from it. Before
 that, the refill runs at the other two, so that what only the set-aside store
@@ -160,6 +173,27 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    not for this deploy and is tried only if it costs little.
 9. The refill: one node's stores emptied, the 0.1.1 command run there, and
    every piece shown in that node's own store with its peers stopped.
+10. A piece missing everywhere (Lir, 2026-12-11), being written: an LFS file
+    stored, one node backed up, more pushed, then one piece of the file
+    removed at all three. First shown: no node serves the file, and the
+    refill at each reports that piece missing and is not complete. Then the
+    recovery above, word for word. It passes when the file's sha256 is right
+    read from each node with its peers stopped, what was pushed after the
+    backup is on all three, the refill is clean with `named` equal on all
+    three, and fsck is clean. A failure is a finding, not a case to adjust.
+11. The count of CONTROL objects (below), being written: against the ids the
+    repositories list, on a copied store with one record left out, and once
+    while the daemon writes and once with it stopped. Whether a compaction
+    happened during the first is reported, not assumed.
+
+If 4 or 5 stands still on 0.8.5, that is a finding with Dagda's repair
+figures, and no limit is raised (Lir, 2026-12-11). Before 0.8.5 it can: a
+node that must push a full 16 MiB piece to two owners at once needs repair
+credit for both and can save only five seconds of the measured speed, so
+below 6.4 MiB/s it never has enough and its repair queue waits (Dagda, read
+from 0.7.0, not run). Copies owed after a push, and the refill, use no such
+credit. A commit that reaches the node clears it, and so does a restart for a
+time.
 
 The script runs only on a build node. It refuses a live node by name, by
 address and by what is installed, before it does anything. A dry run with
@@ -310,8 +344,8 @@ unclaimed CONTROL object being left alone.
   0.8.6 the recovery step is Dagda's `ensure_local` at that node for every
   piece, DATA and CONTROL, each false reported (Dagda, 2026-12-11). It makes
   no claim, so a second loss is not repaired. A fetched copy goes to the
-  store: Ilmarinen sets no block cache and Dagda's default is none. 0.1.1 gets
-  a command for it (Lir, 2026-12-11), not written yet.
+  store: Ilmarinen sets no block cache and Dagda's default is none. 0.1.1's
+  `POST /api/v1/node/refill` does it.
 - **Counting the CONTROL objects before the upgrade.** `has(id)` cannot be
   asked of a live node: 0.7.0's build has no call for it, and the store's
   lock keeps out a second process. The ids are in the clear in the pack
@@ -331,6 +365,15 @@ unclaimed CONTROL object being left alone.
     empty; a remove in a pack does not hide a loose file;
   - on a live node a compaction may remove a listed pack: list again and
     start over.
+
+  The script is written and Lir has approved it for the rehearsal only. Its 15
+  tests pass, on stores made up from the format's description; it has not
+  yet read a store a daemon wrote. The 1586 ids are the `uncounted` ones of
+  the 123 copy answers; an index made since is not among them, and one
+  replaced since may rightly be gone, so an absent id is checked against a
+  fresh list first. One read-only visit comes just before a live count, on
+  Lir's word: whether python3 is there, the store's size, the room for the
+  backup, and how many of the store's warnings the log holds.
 - Extent size, which must be the same at every node (Lir): it is. Ilmarinen
   has no setting for it (`node/settings.cpp:137`, `store_options`), the three
   nodes run one build and their storage settings are the same, so each has

@@ -37,7 +37,11 @@ necessary, interactive questions when one is needed.
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
-     and CONTROL owed, with the server's own. No new stored state. If it
+     and CONTROL owed, and the signs of a stuck repair under `dagda.repair`
+     (`estimated_network_bps`, `last_credit_bytes`, `gate.credit`,
+     `copies_pushed`, `copies_pulled`: shown nowhere now, the log included),
+     with the HTTP server's requests in flight and their limit. No new stored
+     state. If it
      is more than a small change, Lir is told the size first. The owed counts
      are in `GET /api/v1/node/peers` already;
    - after the figures, if small: the answers Dannan's HTTP server gives
@@ -51,14 +55,16 @@ necessary, interactive questions when one is needed.
      another number of objects after the stores were emptied than before,
      the rehearsal stops, both answers and the node's state are kept, and the
      heads are compared space by space;
-   - the read-only count of CONTROL objects, by Dagda's format answer
-     (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
-     node only on Lir's word, after Lir has read it. Being written; the
-     store's format code is the same in 0.7.0 and today;
-   - Git LFS copies cannot be counted on the live build, so the upgrade ends
-     with the refill at every node, and all backups and stores are kept until
-     it has passed (Decisions). Open, with Lir: the way to bring a piece back
-     from a backup is not tried.
+   - **now:** two rehearsal cases in one diff to Lir with the stand-in
+     result (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and 11): a piece
+     missing everywhere, and the read-only count of CONTROL objects
+     (`build/control-count/count.py`, written, its 15 tests pass, approved by
+     Lir for the rehearsal only). With them, for Lir to read: one short
+     read-only command for the visit before a live count. They come before
+     the figures;
+   - Git LFS copies and owed counts cannot be read on the live build, so the
+     upgrade ends with the refill at every node, and all backups and stores
+     are kept until it has passed (Decisions).
    0.1.0 is tagged and served by apt for arm64, not deployed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
@@ -351,6 +357,12 @@ has the detail.
   complete with nothing missing, unvisited or unlisted; until then all three
   backups and every store are kept. Why: the live build cannot count Git LFS
   copies, so one node may hold the only copy of a piece.
+- **Bringing a piece back from a backup is rehearsed** (Lir, 2026-12-11):
+  otherwise its first try would be on the live cluster with a piece already
+  lost. The document calls it untested until then.
+- **Owed counts of 0 let the roll go on and prove no copies** (Lir,
+  2026-12-11): a write is answered with one copy, and a debt can be cut,
+  never written, or another node's.
 - **The way back to 0.7.0 is the backup** taken before the roll (Lir,
   2026-12-11). It does not open the upgraded store; it loses what that node
   alone held since, and the deploy steps say that and how long the backup is

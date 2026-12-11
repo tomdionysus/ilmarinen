@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-11: the CONTROL count's script
+
+- `build/control-count/count.py` (gitignored): which ids a node's CONTROL
+  store has a record of, by headers alone, writing nothing. 15 of 15 tests on
+  a build node; of 13 broken copies the tests catch 12, and the last changes
+  nothing, since a second check covers it. Not tried on a store a daemon
+  wrote: none was left on the build nodes.
+- Found by reading, the live code being the same there: an LFS upload is
+  answered after one copy of every piece is on disk, as a push is (design
+  4.4). The live build shows neither its owed counts nor Dagda's repair
+  figures.
+
 ## 2026-12-11: the refill command
 
 - `POST /api/v1/node/refill` (bc4d243, on `feature/upgrade-claims`, local):
