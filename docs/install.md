@@ -235,7 +235,9 @@ restored node: these steps do.
    node's state while the node it was copied from still runs: both would
    write as one author. Use no backup 30 days old or older: the other nodes
    keep the record of a removal for 30 days, and an older state can bring
-   back an account, SSH key, token or ref that was removed.
+   back an account, SSH key, token or ref that was removed. Nothing refuses
+   an older one: check its age, from when the node was stopped for it,
+   before the first start.
 3. Before the first start, mark every space's author as broken. The node then
    writes under a new author id and cannot issue again a commit number it
    used after the backup. It removes each file at its first commit in that
