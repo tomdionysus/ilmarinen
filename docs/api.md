@@ -35,6 +35,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
+| `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
 
 The census counts the packs' pieces only. The pack indexes, the multi-pack
 index and the reachability index are the store's CONTROL objects, which it
@@ -56,6 +57,19 @@ of every space, and a shard's pack, multi-pack and reachability indexes.
 `POST` may be repeated, and is when a space's `finished` is false because the
 time allowed ran out. `GET` is then asked at each node, since each holds its
 own claims.
+
+A refill is for a node whose stores were lost while its peers kept the
+copies. It goes through every CONTROL object and every piece of data the
+directory and the shards name, the packs' and the Git LFS objects', and
+fetches each one this node's own stores do not hold. It fetches copies and
+makes no claim. `complete` is true only when every one of them is in this
+node's own stores. Otherwise each space names what is not: `missing_objects`
+are those no peer supplied, all of them, each with its store (`control` or
+`data`); `unvisited` counts those the time allowed, four minutes, did not
+reach; `unlisted_packs` are packs whose index could not be read, so whose
+pieces are not known. Ask again until `complete` is true: what is held is
+passed over. The answer can take the whole four minutes, so the client and
+anything between must wait that long.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A

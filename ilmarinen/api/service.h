@@ -22,6 +22,7 @@
 //   GET    /api/v1/node/peers?expect=N           whether this node holds all N peers hold (administrators)
 //   GET    /api/v1/node/claims                   the CONTROL objects this node holds no claim on (administrators)
 //   POST   /api/v1/node/claims                   those claims made again on every node, then the same (administrators)
+//   POST   /api/v1/node/refill                   every object named here fetched to this node's own stores (administrators)
 //
 // Who asks is a personal access token, as a Bearer token (or HTTP Basic, as
 // git sends it; auth/authenticate.h). Administering takes a token scoped
@@ -38,7 +39,7 @@
 // directory write that then fails leaves a shard entry no name reaches. Until
 // the shard spaces are open, making a repository answers 503.
 //
-// The /node reads are for an operator who restores or upgrades a node. Each
+// The /node paths are for an operator who restores or upgrades a node. Each
 // speaks for the node that answers and names it: asked through a balancer, any
 // may answer. A check that finds something wrong is answered 200 with its
 // evidence; 503 only until the shard spaces are open.
@@ -65,6 +66,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 
 namespace ilmarinen::api {
@@ -80,6 +82,8 @@ struct ApiOptions {
   std::chrono::milliseconds peers{60000};
   // A walk of the CONTROL claims over every space, whole.
   std::chrono::milliseconds claims{240000};
+  // A refill of this node's stores over every space, whole.
+  std::chrono::milliseconds refill{240000};
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;
   // What a 503 tells the client to wait.
@@ -95,6 +99,7 @@ struct NodeChecks {
   // Reads this node's own state.
   std::function<OwedCopies()> owed;
   std::shared_ptr<const repo::ControlClaims> claims;
+  std::shared_ptr<const repo::Refill> refill;
   const dannan::contract::TimeSource& time;
 };
 

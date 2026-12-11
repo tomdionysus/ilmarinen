@@ -57,6 +57,7 @@ add_executable(ilmarinen_tests
   repo_ready_check_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
+  repo_refill_test.cpp
   repo_repack_test.cpp
   repo_repositories_test.cpp
   repo_serve_test.cpp

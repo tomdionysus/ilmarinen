@@ -30,7 +30,9 @@
 // - this node's check against its peers, with the copies it owes, and its CONTROL claims, read or
 //   made again, are an administrator's admin token's only, as the census is; each names the node
 //   that answers. A check that does not pass is 200 with its evidence: a peer missing from those
-//   expected, a claim that does not stand. How many peers to expect must be given (422).
+//   expected, a claim that does not stand. How many peers to expect must be given (422);
+// - this node's stores are filled again for the same token only: what they lost and a peer holds is
+//   here after it; what no node holds is named and the answer is 200, not complete.
 
 #include <gtest/gtest.h>
 
@@ -53,6 +55,7 @@
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
+#include "ilmarinen/repo/refill.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -193,8 +196,15 @@ class ApiServiceTest : public repo::testing::SimRepositories {
         },
         [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
         blocking.get_executor());
-    api->serve_node(
-        std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, std::move(claims), time}));
+    auto refill =
+        std::make_shared<const repo::Refill>(*stores.node(0).spaces(), std::make_shared<const repo::ShardOwner>(), repositories.at(0)->spaces(), packs.at(0),
+                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
+                                                              [&context](const dagda::store::ObjectId& id) { return context.control().ensure_local(id); }},
+                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
+                                                              [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }},
+                                             time, blocking.get_executor());
+    api->serve_node(std::make_shared<const NodeChecks>(
+        NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, std::move(claims), std::move(refill), time}));
   }
 
   // One exchange over a connection of its own.
@@ -603,6 +613,61 @@ TEST_F(ApiServiceTest, ThisNodesClaimsAreReadAndMadeAgainForAnAdministratorOnly)
   EXPECT_TRUE(get("/api/v1/node/claims", root_admin).value().at("complete").as_bool());
 }
 
+TEST_F(ApiServiceTest, ThisNodesStoresAreFilledAgainForAnAdministratorOnly) {
+  serve();
+  const std::string path = "/api/v1/node/refill";
+  const auto made = post("/api/v1/repos", root_admin, R"({"owner":"root","name":"emptied"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const std::string id(made.value().at("id").as_string());
+  const auto repo = directory::RepoId::parse(id);
+  ASSERT_TRUE(repo);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *repo, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  for (size_t i = 0; i < nodes.size(); ++i) converge(i, *repo);
+
+  // Node 0 without the pack; its peers hold it.
+  const auto empty = [&](size_t i) {
+    (void)stores.node(i).control().remove(pack->pack);
+    for (const auto& piece : pack->extents) (void)stores.node(i).data().remove(piece);
+  };
+  const auto held = [&] {
+    size_t out = stores.api(0).control().has(pack->pack) ? 1 : 0;
+    for (const auto& piece : pack->extents) out += stores.api(0).objects().has(piece) ? 1 : 0;
+    return out;
+  };
+  empty(0);
+  ASSERT_EQ(held(), 0u);
+
+  // Nobody else fills it.
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  EXPECT_EQ(exchange(bhttp::verb::post, path, ada_write).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, path, root_write).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, path).status, 401u);
+  EXPECT_EQ(held(), 0u);
+
+  const auto filled = exchange(bhttp::verb::post, path, root_admin);
+  ASSERT_EQ(filled.status, 200u) << filled.body;
+  EXPECT_EQ(filled.value().at("node").as_string(), dannan::identity::to_string(nodes.id(0)));
+  EXPECT_TRUE(filled.value().at("complete").as_bool()) << filled.body;
+  EXPECT_EQ(filled.value().at("spaces").as_array().size(), shards);
+  EXPECT_GE(filled.value().at("fetched").to_number<int64_t>(), static_cast<int64_t>(1 + pack->extents.size()));
+  EXPECT_EQ(held(), 1 + pack->extents.size());
+
+  for (size_t i = 0; i < nodes.size(); ++i) empty(i);
+  const auto lost = exchange(bhttp::verb::post, path, root_admin);
+  ASSERT_EQ(lost.status, 200u) << lost.body;
+  EXPECT_FALSE(lost.value().at("complete").as_bool());
+  EXPECT_GE(lost.value().at("missing").to_number<int64_t>(), 1) << lost.body;
+  bool named = false;
+  const boost::json::array lost_spaces = lost.value().at("spaces").as_array();
+  for (const auto& space : lost_spaces)
+    for (const auto& object : space.at("missing_objects").as_array()) named = named || object.at("id").as_string() == dagda::store::to_string(pack->pack);
+  EXPECT_TRUE(named) << lost.body;
+}
+
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenThisNodesChecksAre503) {
   serve(false);
   for (const std::string path : {"/api/v1/node/peers?expect=2", "/api/v1/node/claims"}) {
@@ -611,6 +676,7 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenThisNodesChecksAre503) {
     EXPECT_EQ(answer.header("Retry-After"), "1");
   }
   EXPECT_EQ(exchange(bhttp::verb::post, "/api/v1/node/claims", root_admin).status, 503u);
+  EXPECT_EQ(exchange(bhttp::verb::post, "/api/v1/node/refill", root_admin).status, 503u);
 }
 
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenMakingARepositoryIs503) {

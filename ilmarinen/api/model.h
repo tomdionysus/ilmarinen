@@ -35,6 +35,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/refill.h"
 
 namespace ilmarinen::api {
 
@@ -146,6 +147,17 @@ inline constexpr size_t unclaimed_listed_max = 100;
 // "unclaimed_ids", "head", "why"}]}; `complete`: every space finished with
 // nothing unclaimed.
 json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces);
+
+struct SpaceRefill {
+  std::string name;
+  repo::RefillReport report;
+};
+// This node's stores filled again: {"node", "complete", "named", "held",
+// "fetched", "missing", "unvisited", "unlisted", "spaces": [{"name",
+// "finished", the same six counts, "missing_objects": [{"id", "store"}],
+// "unlisted_packs", "head", "why"}]}. Every missing object and unlisted pack
+// is listed, however many; `complete`: every space whole (repo/refill.h).
+json::value refill_json(const dannan::identity::NodeId& node, const std::vector<SpaceRefill>& spaces);
 // The `expect` of a peer check's query: how many peers to compare with, 1 to
 // 1000 in decimal digits.
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query);

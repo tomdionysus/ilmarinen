@@ -70,6 +70,7 @@ add_library(ilmarinen STATIC
   repo/ready_check.cpp
   repo/received_pack.cpp
   repo/records.cpp
+  repo/refill.cpp
   repo/repack.cpp
   repo/repositories.cpp
   repo/serve.cpp

@@ -172,6 +172,22 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/node/refill": {
+      "post": {
+        "summary": "Fetch every object named here to this node's own stores",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. For a node whose stores were lost: each CONTROL object and each piece of data the directory and the shards name at the committed head, the packs' and the Git LFS objects', is fetched from a peer unless the store of the node that answers holds it. It fetches copies and makes no claim. Repeating it is safe, passes over what is held, and is how one that ran out of time is finished.",
+        "operationId": "refillNode",
+        "responses": {
+          "200": {
+            "description": "What was fetched and what is missing; done only when `complete` is true",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NodeRefill"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -354,6 +370,56 @@
                 },
                 "unheard": {"type": "array", "description": "Peers that did not answer.", "items": {"$ref": "#/components/schemas/NodeId"}},
                 "why": {"type": "string", "description": "Why the space could not be checked; may be empty."}
+              }
+            }
+          }
+        }
+      },
+      "NodeRefill": {
+        "type": "object",
+        "required": ["node", "complete", "named", "held", "fetched", "missing", "unvisited", "unlisted", "spaces"],
+        "properties": {
+          "node": {"$ref": "#/components/schemas/NodeId", "description": "The node that answers."},
+          "complete": {"type": "boolean", "description": "Every space was read whole, and everything it names is in this node's own stores."},
+          "named": {"type": "integer", "minimum": 0, "description": "Objects named: held, fetched, missing and unvisited add up to it."},
+          "held": {"type": "integer", "minimum": 0, "description": "In this node's own store before."},
+          "fetched": {"type": "integer", "minimum": 0, "description": "Brought by this call, and in this node's own store now."},
+          "missing": {"type": "integer", "minimum": 0, "description": "Looked for, and not in this node's own store after it."},
+          "unvisited": {"type": "integer", "minimum": 0, "description": "Not looked for: the time allowed ran out."},
+          "unlisted": {"type": "integer", "minimum": 0, "description": "Packs whose index could not be read, so whose pieces are not counted in `named`."},
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "finished", "named", "held", "fetched", "missing", "unvisited", "unlisted", "missing_objects", "unlisted_packs", "head", "why"],
+              "properties": {
+                "name": {"type": "string", "description": "directory, or shard and its number."},
+                "finished": {"type": "boolean", "description": "The space was read whole and every object looked for, within the time allowed."},
+                "named": {"type": "integer", "minimum": 0, "description": "Objects named: held, fetched, missing and unvisited add up to it."},
+                "held": {"type": "integer", "minimum": 0, "description": "In this node's own store before."},
+                "fetched": {"type": "integer", "minimum": 0, "description": "Brought by this call, and in this node's own store now."},
+                "missing": {"type": "integer", "minimum": 0, "description": "Looked for, and not in this node's own store after it."},
+                "unvisited": {"type": "integer", "minimum": 0, "description": "Not looked for: the time allowed ran out."},
+                "unlisted": {"type": "integer", "minimum": 0, "description": "Packs whose index could not be read, so whose pieces are not counted in `named`."},
+                "missing_objects": {
+                  "type": "array",
+                  "description": "Every one of them.",
+                  "items": {
+                    "type": "object",
+                    "required": ["id", "store"],
+                    "properties": {
+                      "id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                      "store": {"type": "string", "enum": ["control", "data"]}
+                    }
+                  }
+                },
+                "unlisted_packs": {
+                  "type": "array",
+                  "description": "The ids of those packs' indexes.",
+                  "items": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                },
+                "head": {"$ref": "#/components/schemas/Head"},
+                "why": {"type": "string", "description": "Why the space was not finished, or the first object's failure; may be empty."}
               }
             }
           }

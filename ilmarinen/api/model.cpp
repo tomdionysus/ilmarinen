@@ -380,6 +380,48 @@ json::value claims_json(const dannan::identity::NodeId& node, const std::vector<
       {"node", dannan::identity::to_string(node)}, {"complete", complete}, {"named", named}, {"unclaimed", unclaimed}, {"spaces", std::move(out)}};
 }
 
+json::value refill_json(const dannan::identity::NodeId& node, const std::vector<SpaceRefill>& spaces) {
+  struct Counts {
+    uint64_t named = 0, held = 0, fetched = 0, missing = 0, unvisited = 0, unlisted = 0;
+    void put_in(json::object& out) const {
+      out["named"] = named;
+      out["held"] = held;
+      out["fetched"] = fetched;
+      out["missing"] = missing;
+      out["unvisited"] = unvisited;
+      out["unlisted"] = unlisted;
+    }
+  };
+  bool complete = true;
+  Counts all;
+  json::array out;
+  for (const auto& [name, report] : spaces) {
+    complete = complete && report.whole();
+    const Counts counts{report.named, report.held, report.fetched, report.missing.size(), report.unvisited, report.unlisted.size()};
+    all.named += counts.named;
+    all.held += counts.held;
+    all.fetched += counts.fetched;
+    all.missing += counts.missing;
+    all.unvisited += counts.unvisited;
+    all.unlisted += counts.unlisted;
+    json::array missing, unlisted;
+    for (const auto& object : report.missing)
+      missing.emplace_back(json::object{{"id", dagda::store::to_string(object.id)}, {"store", object.store == repo::StoreClass::control ? "control" : "data"}});
+    for (const auto& pack : report.unlisted) unlisted.emplace_back(dagda::store::to_string(pack));
+    json::object space{{"name", name}, {"finished", report.finished}};
+    counts.put_in(space);
+    space["missing_objects"] = std::move(missing);
+    space["unlisted_packs"] = std::move(unlisted);
+    space["head"] = head_json(report.at);
+    space["why"] = report.why;
+    out.emplace_back(std::move(space));
+  }
+  json::object answer{{"node", dannan::identity::to_string(node)}, {"complete", complete}};
+  all.put_in(answer);
+  answer["spaces"] = std::move(out);
+  return answer;
+}
+
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query) {
   const Problem wrong{std::string(code_invalid), "expect must be given once: how many peers to compare with, 1 to 1000"};
   if (query.count("expect") != 1) return wrong;

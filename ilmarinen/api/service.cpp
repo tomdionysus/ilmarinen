@@ -361,45 +361,73 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void get_claims() { walk_claims(false); }
   void make_claims() { walk_claims(true); }
 
-  // Every space, one after another, within one deadline.
+  // Every space asked in turn by `ask`, within one deadline, then `then` with the reports, each a
+  // Named{name, report}.
+  template <class Named>
   struct Walk {
+    using Report = decltype(Named::report);
     std::shared_ptr<const NodeChecks> given;
-    bool claims = false;
     dannan::contract::TimePoint end;
-    std::vector<SpaceClaims> out;
+    std::function<void(const dagda::heads::SpaceId&, std::chrono::milliseconds, std::function<void(Report)>)> ask;
+    std::function<void(const std::vector<Named>&)> then;
+    std::vector<Named> out;
   };
-  void walk_claims(bool claims) {
-    auto given = checks();
-    if (!given) return;
-    auto walk = std::make_shared<Walk>();
-    walk->claims = claims;
-    walk->end = given->time.now() + options().claims;
-    walk->given = std::move(given);
-    walk_next(walk);
-  }
-  void walk_next(const std::shared_ptr<Walk>& walk) {
+  template <class Named>
+  void walk_next(const std::shared_ptr<Walk<Named>>& walk) {
     const auto& spaces = walk->given->spaces;
     while (walk->out.size() < spaces.size()) {
       const auto& space = spaces[walk->out.size()];
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(walk->end - walk->given->time.now());
-      if (left.count() <= 0) {
-        repo::ClaimReport never;
-        never.why = "the deadline passed before this space was walked";
-        walk->out.push_back({space.name, std::move(never)});
-        continue;
-      }
-      auto done = [self = shared_from_this(), walk, name = space.name](repo::ClaimReport report) {
-        walk->out.push_back({name, std::move(report)});
-        self->walk_next(walk);
-      };
-      const auto& claims = *walk->given->claims;
-      return walk->claims ? claims.claim(space.id, left, strand, std::move(done)) : claims.check(space.id, left, strand, std::move(done));
+      if (left.count() > 0)
+        return walk->ask(space.id, left, [self = shared_from_this(), walk, name = space.name](typename Walk<Named>::Report report) {
+          walk->out.push_back({name, std::move(report)});
+          self->walk_next(walk);
+        });
+      typename Walk<Named>::Report never;
+      never.why = "the deadline passed before this space was walked";
+      walk->out.push_back({space.name, std::move(never)});
     }
-    const auto answer = claims_json(walk->given->self, walk->out);
-    if (walk->claims)
-      log().info("CONTROL claims made again by " + user->name + ": " + std::to_string(answer.at("named").as_uint64()) + " named, " +
-                 std::to_string(answer.at("unclaimed").as_uint64()) + " still unclaimed here" + (answer.at("complete").as_bool() ? "" : "; not complete"));
-    send(Status::ok, answer);
+    walk->then(walk->out);
+  }
+
+  void walk_claims(bool make) {
+    auto given = checks();
+    if (!given) return;
+    auto walk = std::make_shared<Walk<SpaceClaims>>();
+    walk->end = given->time.now() + options().claims;
+    walk->ask = [claims = given->claims, strand = strand, make](const dagda::heads::SpaceId& space, std::chrono::milliseconds left, auto done) {
+      return make ? claims->claim(space, left, strand, std::move(done)) : claims->check(space, left, strand, std::move(done));
+    };
+    walk->then = [self = shared_from_this(), node = given->self, make](const std::vector<SpaceClaims>& spaces) {
+      const auto answer = claims_json(node, spaces);
+      if (make)
+        self->log().info("CONTROL claims made again by " + self->user->name + ": " + std::to_string(answer.at("named").as_uint64()) + " named, " +
+                         std::to_string(answer.at("unclaimed").as_uint64()) + " still unclaimed here" +
+                         (answer.at("complete").as_bool() ? "" : "; not complete"));
+      self->send(Status::ok, answer);
+    };
+    walk->given = std::move(given);
+    walk_next(walk);
+  }
+
+  void refill() {
+    auto given = checks();
+    if (!given) return;
+    auto walk = std::make_shared<Walk<SpaceRefill>>();
+    walk->end = given->time.now() + options().refill;
+    walk->ask = [refill = given->refill, strand = strand](const dagda::heads::SpaceId& space, std::chrono::milliseconds left, auto done) {
+      refill->fill(space, left, strand, std::move(done));
+    };
+    walk->then = [self = shared_from_this(), node = given->self](const std::vector<SpaceRefill>& spaces) {
+      const auto answer = refill_json(node, spaces);
+      const auto count = [&](const char* name) { return std::to_string(answer.at(name).as_uint64()) + " " + name; };
+      self->log().info("this node's stores filled again by " + self->user->name + ": " + count("named") + ", " + count("held") + ", " + count("fetched") +
+                       ", " + count("missing") + ", " + count("unvisited") + "; packs " + count("unlisted") +
+                       (answer.at("complete").as_bool() ? "" : "; not complete"));
+      self->send(Status::ok, answer);
+    };
+    walk->given = std::move(given);
+    walk_next(walk);
   }
 };
 
@@ -471,6 +499,7 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/node/peers", handle(false, &Call::get_peers), small);
   router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
+  router.add(dannan::http::Verb::post, "/api/v1/node/refill", handle(false, &Call::refill), small);
 }
 
 }  // namespace ilmarinen::api

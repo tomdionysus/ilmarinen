@@ -20,7 +20,8 @@
 // GET /health on the same listener says the node's readiness to the load balancer. A reload
 // signal reloads the listener's certificate. The drain (node/service_drain.h) says not ready, serves
 // on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
-// waiting for the exchanges in flight.
+// waiting for the exchanges in flight; a refill of the node's stores (repo/refill.h), which may run
+// for minutes, is ended first.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -66,6 +67,7 @@
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/version.h"
 
@@ -87,6 +89,13 @@ struct Serving {
   std::shared_ptr<const repo::Repositories> repositories DANNAN_GUARDED_BY(mutex);
   // The gate into service, from the spaces' opening until it is ready or the node stops.
   std::shared_ptr<node::CaughtUpGate> gate DANNAN_GUARDED_BY(mutex);
+  std::shared_ptr<repo::Refill> refill DANNAN_GUARDED_BY(mutex);
+
+  // Ends a refill under way between two objects.
+  void stop_refill() {
+    dannan::contract::Lock lock(mutex);
+    if (refill) refill->stop();
+  }
 };
 
 template <class T, class Start>
@@ -109,10 +118,22 @@ std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Con
   return std::move(opened.first);
 }
 
+// Every object the spaces name, fetched to this node's own stores when an operator asks.
+std::shared_ptr<repo::Refill> make_refill(dagda::Node& store, std::shared_ptr<repo::PackStore> packs, const std::vector<dagda::heads::SpaceId>& shards,
+                                          const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking) {
+  auto& context = store.context();
+  const repo::LocalStore control{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
+                                 [&context](const dagda::store::ObjectId& id) { return context.control().ensure_local(id); }};
+  const repo::LocalStore data{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
+                              [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }};
+  return std::make_shared<repo::Refill>(*store.spaces(), std::make_shared<const repo::ShardOwner>(), shards, std::move(packs), control, data, time,
+                                        std::move(blocking));
+}
+
 // What an operator asks of this node over the REST API, in every space it serves.
 std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, const dannan::identity::NodeId& self, const std::vector<dagda::heads::SpaceId>& shards,
-                                                   const dagda::heads::SpaceId& directory, const dannan::contract::TimeSource& time,
-                                                   boost::asio::any_io_executor blocking) {
+                                                   const dagda::heads::SpaceId& directory, std::shared_ptr<const repo::Refill> refill,
+                                                   const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking) {
   std::vector<node::NamedSpace> spaces{{"directory", directory}};
   for (size_t i = 0; i < shards.size(); ++i) spaces.push_back({"shard " + std::to_string(i), shards[i]});
   auto& context = store.context();
@@ -132,9 +153,9 @@ std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, const dan
       },
       [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
       std::move(blocking));
-  return std::make_shared<const api::NodeChecks>(
-      api::NodeChecks{self, std::move(spaces), std::move(peers),
-                      [&store] { return api::OwedCopies{store.store().owed_count(), store.store().control_owed_count()}; }, std::move(claims), time});
+  return std::make_shared<const api::NodeChecks>(api::NodeChecks{
+      self, std::move(spaces), std::move(peers), [&store] { return api::OwedCopies{store.store().owed_count(), store.store().control_owed_count()}; },
+      std::move(claims), std::move(refill), time});
 }
 
 }  // namespace
@@ -186,6 +207,7 @@ int main(int argc, char** argv) {
     // closes.
     program.on_stop([&] {
       counters.reset();
+      serving.stop_refill();
       if (listener) listener->stop();
       server.reset();
       listener.reset();
@@ -197,6 +219,7 @@ int main(int argc, char** argv) {
         dannan::contract::Lock lock(serving.mutex);
         if (serving.gate) serving.gate->stop();
         serving.gate.reset();
+        serving.refill.reset();
         serving.repositories.reset();
       }
       directory.reset();
@@ -277,7 +300,8 @@ int main(int argc, char** argv) {
           if (!server) return done();
           server->stop(std::move(done));
         });
-    program.on_drain([drain, log](dannan::contract::Deadline, std::function<void()> done) {
+    program.on_drain([&serving, drain, log](dannan::contract::Deadline, std::function<void()> done) {
+      serving.stop_refill();
       log.info("draining: not ready, serving on for the grace before the listener closes");
       drain->drain(std::move(done));
     });
@@ -311,13 +335,15 @@ int main(int argc, char** argv) {
                                      }
                                      auto spaces = repositories->spaces();
                                      spaces.push_back(directory->space());
+                                     auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
                                      if (api_service)
-                                       api_service->serve_node(node_checks(*store, context.identity().id(), repositories->spaces(), directory->space(),
+                                       api_service->serve_node(node_checks(*store, context.identity().id(), repositories->spaces(), directory->space(), refill,
                                                                            steady_time, blocking->get_executor()));
                                      context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
                                      log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
                                      dannan::contract::Lock lock(serving.mutex);
                                      serving.repositories = std::move(repositories);
+                                     serving.refill = std::move(refill);
                                      try {
                                        serving.gate = node::CaughtUpGate::start(
                                            store->context(), std::move(spaces), open_deadline, program_ptr->io().get_executor(),
