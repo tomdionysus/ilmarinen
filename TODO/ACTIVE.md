@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-10. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-11. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -22,7 +22,8 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It waits for Lir's word that Dagda 0.8.4's debs are staged; Lir knows we
+   It waits for Lir's word that Dagda 0.8.4's debs are staged (the tag is
+   cut, 54bdcb1f); Lir knows we
    are ready. Then: repin, build, the suite, and the rehearsal's scripts
    tried. The full gate, the package and the restore rehearsal wait for
    Lir's second word, on 0.8.5 or 0.8.4 (Decisions).
@@ -109,7 +110,7 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 |---|---|
 | Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4 tagged and its debs staged (Lir says when); then Lir's word on whether the full gate runs on 0.8.4 or 0.8.5 |
+| Ilmarinen | Dagda: 0.8.4's debs staged (Lir says when); then Lir's word on whether the full gate runs on 0.8.4 or 0.8.5 |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -300,6 +301,11 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
+- **0.1.1 may go on Dagda 0.8.4** (Lir, 2026-12-11) if the live nodes' copies
+  do not depend on the slow-link repair: not shown yet, as most of their data
+  was stored before Dagda's journal of owed copies
+  (`2026-12-10-dagda-upgrade.md`, "To settle before it"). Until Lir rules,
+  the next decision stands.
 - **0.1.1's full gate waits for Lir's word on Dagda 0.8.5** (Lir,
   2026-12-10). On released code Dagda's repair stuck at 6 copies of 9 over a
   slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.
