@@ -29,42 +29,16 @@ necessary, interactive questions when one is needed.
    node once 0.1.1's packages exist, with the Docker check below added; later
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
-   - the refill command (Decisions) is committed on `feature/upgrade-claims`,
-     local (`COMPLETED.md`, 2026-12-11). TSan and ASan ran once each on the
-     touched suites: no sanitizer report, 73 of 74 passed in each. One test
-     failed in each:
-     `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` (TSan)
-     and `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`
-     (ASan). In both an object the test had removed was back at the node
-     before the refill counted it. There are two causes, not one; 20 repeats
-     of each test under TSan, 2026-12-11:
-     the RefillTest failed 3 of 20 without a wait, each time with copies still
-     owed, and 0 of 20 with the fixture's `landed` (wt-claims, not committed):
-     a copy owed when the push answered.
-     The ApiServiceTest failed 2 of 20 without it and 2 of 20 with it, with
-     nothing owed. By reading, not yet shown: the node that commits claims the
-     commit's objects everywhere in the background, and that claim first
-     fetches a CONTROL object its own store lacks (Dagda 0.8.5,
-     `heads/exchange.cpp:1386`, `store/distributed_store.cpp:3392`).
-     Counting does not settle it, so the count was stopped (Lir,
-     2026-12-11). What does is a temporary test, `ClaimProof` in
-     wt-claims' `repo_refill_test.cpp`, run by `build/claims-proof.sh 20` on
-     build-1 (output `build/claims-proof-out.txt`; the file without it is
-     `build/repo_refill_test.before-proof.txt`). It is this: in
-     wt-claims: `store_pack`, then `landed`, so nothing is owed; `commit`;
-     node 0 emptied before the simulated network moves again, while
-     `stores.node(0).spaces()->exchanges()` still shows
-     `replication_pending()` above 0 (DATA is claimed at the peers before
-     CONTROL is fetched, so the claim is held); let the world run until it is
-     0: the index should be back every time. The same with the wait for 0
-     before emptying: never back. If so, `landed` also waits until
-     `replication_pending()` is 0 at every node's exchanges (Lir agrees; it
-     is public, so the product gains nothing). If not, Lir is told before the
-     test is touched. Then the diagnostic is taken out of
-     `sim_repositories.h`, clang-format, commit, TSan and ASan on the touched
-     suites, and the branch pushed to the forge;
-     its changes are checked for names that must not be public. No merge
-     before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
+   - the refill command (Decisions) is on `feature/upgrade-claims`, local.
+     One test of 74 failed under each sanitizer; both causes are proved and
+     the fixture waits for them (`COMPLETED.md`, 2026-12-11, "why the refill
+     tests failed"). That change is in wt-claims, not committed. Next, on
+     build-1: both tests 20 times under TSan with it, then TSan and ASan over
+     the touched suites, no fewer than 74 tests; then clang-format, commit
+     and push the branch by name to the forge, its changes checked for names
+     that must not be public. If either test still fails, stop, push nothing
+     and tell Lir. No merge before the full gate on Dagda 0.8.5 and Dannan
+     0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA

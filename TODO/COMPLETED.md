@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-12-11: why the refill tests failed
+
+Under the sanitizers one test of 74 failed in each run, an object it had
+removed being back at the node before the refill counted it. Two causes, each
+shown under TSan on Dagda 0.8.2:
+
+- **A copy still owed when the push answered.** Without a wait the
+  RefillTest failed 3 of 20, each time with copies owed; with a wait for
+  nothing owed, 0 of 20. The ApiServiceTest failed 2 of 20 either way.
+- **A claim still being made behind a commit's answer.** The committing node
+  claims the commit's objects everywhere, and a node asked to claim a CONTROL
+  object its store lacks fetches it first. A temporary test held that claim,
+  emptied node 0 and let it go: the object came back 20 times of 20. With the
+  claim finished before node 0 was emptied: never, 20 of 20.
+
+So the fixture's `landed` waits until every node has the objects, nothing is
+owed, and `replication_pending()` is 0 at every exchange of every node. No
+retry, no sleep, and nothing added to the product (Lir agreed). The temporary
+tests were never committed; they are kept in the ignored `build/`
+(`repo_refill_test.with-proof.txt`, run by `claims-proof.sh`).
+
 ## 2026-12-11: the CONTROL count's script
 
 - `build/control-count/count.py` (gitignored): which ids a node's CONTROL
