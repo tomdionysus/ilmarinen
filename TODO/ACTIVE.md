@@ -54,8 +54,6 @@ necessary, interactive questions when one is needed.
    - after the figures, if small: the answers Dannan's HTTP server gives
      itself are logged, one line a minute at most with the count held back
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
-   - how long the pre-roll backup stays good, in the deploy steps, and the
-     check in the deploy plan that Mimir's start time does not change;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
@@ -395,6 +393,10 @@ has the detail.
   limit, in the release notes and `docs/install.md` in those words; nothing
   is built for it now. Why: no claim of a shard's commit is ever released on
   Dagda 0.8.5 (upgrade document, "The claims a restored node lacks").
+- **A backup starts a node for less than 30 days** from the stop it was taken
+  at (read, not run): removals are recorded for 30 days, and an older state
+  can bring a removed account, key, token or ref back. As the keeper of a
+  piece it is kept until the refill has passed on all three.
 - **No repair figure or repair sign in 0.1.1** (Lir, 2026-12-11, after a
   reading by Dagda and one here): repair works from what a provider or a
   register names, and nothing names our pieces, so its figures say nothing of
