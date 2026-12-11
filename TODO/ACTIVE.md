@@ -65,9 +65,6 @@ necessary, interactive questions when one is needed.
      suites, and the branch pushed to the forge;
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
-   - whether 0.7.0 released claims of a space that is not a register space is
-     asked of Dagda by Lir, who passes on the answer; until then the upgrade
-     document keeps the case open;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA

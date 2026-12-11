@@ -280,15 +280,25 @@ Read on 2026-12-11 in Dagda's release/0.8.5 (f032a3cb); no test of it yet.
   DATA: the directory is a register space. Its inventory does not name our
   pack or LFS pieces, since the shard spaces are not register spaces
   (`dagda/heads/register_reachability.cpp:79`) and our entries give no
-  references (`ilmarinen/repo/shard.cpp:81`). What covers them is the release
-  clock: every author a usable shard head lists, and every node known, stands
-  at zero in it (`register_reachability.cpp:89`, `:255`), so no claim of a
-  shard's commit is released. It follows that Dagda 0.8.5 reclaims no DATA of
-  ours at all, deleted repositories' included.
-- **Not read:** whether 0.7.0, which the live nodes run, ever released such a
-  claim. If it did, a piece unnamed and released before the backup and named
-  again after it might be swept at the restored node. So the backup is copied
-  into place, never moved, and kept until the refill is complete at all three.
+  references (`ilmarinen/repo/shard.cpp:81`). What keeps them is that their
+  claims are never released. Dagda's reading, 2026-12-11: the release clock
+  lists the authors that register spaces' heads name, and a shard's author is
+  drawn at random (in a store made by 0.5.1 or later), so it is not in the
+  clock at all. Where an author is listed, as in a store made by 0.5.0 or
+  before, every author a usable shard head lists, and every node known,
+  stands at zero (`register_reachability.cpp:89`, `:255`). It follows that
+  Dagda 0.8.5 reclaims no DATA of ours at all, deleted repositories' included.
+- **Nor did 0.7.0 release any**, by Dagda's reading of it (06bae9cb), not
+  run: it has no collector over register spaces, and with no provider its pass
+  drops the collector and returns (`dagda/node.cpp:766`). Its other ways to
+  take DATA away do not reach ours: repair drops a local copy only if it is
+  unclaimed there, the node is no keeper of it and the full number of keepers
+  hold it; a delete from a peer refuses a claimed object, and nothing sends
+  one; and a host's own `Objects::remove` is not called. Searched here on
+  2026-12-11: neither the live build nor develop calls it or registers a
+  `ReachabilityProvider`. So a piece cannot have been released before the
+  backup and named again after it. The backup is still copied into place,
+  never moved, and kept until the refill is complete at all three.
 - **What the step does not do:** it claims no DATA, and the check reports
   none. A restored node holds the pieces pushed after its backup without a
   claim. They are safe from the collector, but if that node loses them
