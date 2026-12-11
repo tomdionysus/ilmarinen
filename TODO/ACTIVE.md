@@ -36,10 +36,14 @@ necessary, interactive questions when one is needed.
      `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` (TSan)
      and `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`
      (ASan). In both an object the test had removed was back at the node
-     before the refill counted it. What brings it back is not proved
-     (Dagda's repair is suspected). Left: prove it, fix by cause without
-     weakening either test, both sanitizers again, then the branch pushed to
-     the forge (Lir, 2026-12-11);
+     before the refill counted it. Dagda's repair is ruled out: the simulated
+     nodes run with maintenance off, and the owed pass comes only every 30 s.
+     Not proved which of these it is: a late call of the test's own write
+     (a write answers at one copy), prompt replication, or a queued local
+     copy. Next: print the store's counters and the object that came back,
+     repeat the test on the warm TSan tree, then make the test wait for that
+     work to end, neither assertion weakened; both sanitizers again, then the
+     branch pushed to the forge (Lir, 2026-12-11);
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
