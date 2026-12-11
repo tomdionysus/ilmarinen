@@ -32,33 +32,25 @@ necessary, interactive questions when one is needed.
    - the refill command (Decisions) is on `feature/upgrade-claims`, local.
      One test of 74 failed under each sanitizer; both causes are proved and
      the fixture waits for them (`COMPLETED.md`, 2026-12-11, "why the refill
-     tests failed"). That change is in wt-claims, not committed. Next, on
+     tests failed"), committed at 8930c26. Next, on
      build-1: both tests 20 times under TSan with it, then TSan and ASan over
-     the touched suites, no fewer than 74 tests; then clang-format, commit
-     and push the branch by name to the forge, its changes checked for names
+     the touched suites, no fewer than 74 tests; then the format check, and
+     the branch pushed by name to the forge, its changes checked for names
      that must not be public. If either test still fails, stop, push nothing
      and tell Lir. No merge before the full gate on Dagda 0.8.5 and Dannan
      0.14.2;
-   - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
-     route of ours shows them and the deploy checks use some: history records
-     and bytes per space, history truncations, head holders, claims owed, DATA
-     and CONTROL owed, and the signs of a stuck repair under `dagda.repair`
-     (`estimated_network_bps`, `last_credit_bytes`, `gate.credit`,
-     `copies_pushed`, `copies_pulled`: shown nowhere now, the log included),
-     with the HTTP server's requests in flight and their limit. No new stored
-     state. Being
-     written, tests first, in wt-claims: `ilmarinen/node/figures.h` and `.cpp`
-     hold a plain struct and a pure mapping from Dagda's status surface
-     (`Context::status().snapshot()`, every key in 0.8.2 already, published
-     each 10 s); `NodeChecks` gains a `figures` function beside `owed`, and
-     `GET /api/v1/node/peers` a `figures` member: `store`, `requests`
-     (in flight and limit) and `spaces`. Dagda's name of a space is its
-     exchange's (`spaces()->exchange(id)->name()`). The daemon's `server`
-     becomes a shared pointer, so that the function holds it weakly past the
-     stop. With it: `openapi.json`, `docs/api.md`; a key not published is null, never
-     0. If it
-     is more than a small change, Lir is told the size first. The owed counts
-     are in `GET /api/v1/node/peers` already;
+   - Dagda's figures in `GET /api/v1/node/peers`, as a member `figures`:
+     requests in flight and their limit, history truncations, and per space
+     history records and bytes, head holders and claims owed. A figure not
+     published is null, never 0. No repair figure (Decisions). The owed counts
+     are in that answer already. Written on `feature/figures` (build/
+     wt-figures, not committed), never compiled. Its two bodies are stubs, so
+     that the tests fail first: run `build/figures-run.sh
+     'NodeFigures*:ApiServiceTest.*:ApiModel.*'` (build-4, 2 cores) and see
+     that; then copy `build/figures-real.cpp` to `ilmarinen/node/figures.cpp`
+     and `build/model-real.cpp` to `ilmarinen/api/model.cpp`, run again, then
+     the format check on a node (the Mac's clang-format is newer and rewrites
+     lines not touched), and commit on its own;
    - after the figures, if small: the answers Dannan's HTTP server gives
      itself are logged, one line a minute at most with the count held back
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
@@ -403,6 +395,10 @@ has the detail.
   limit, in the release notes and `docs/install.md` in those words; nothing
   is built for it now. Why: no claim of a shard's commit is ever released on
   Dagda 0.8.5 (upgrade document, "The claims a restored node lacks").
+- **No repair figure or repair sign in 0.1.1** (Lir, 2026-12-11, after a
+  reading by Dagda and one here): repair works from what a provider or a
+  register names, and nothing names our pieces, so its figures say nothing of
+  them, on 0.7.0 or 0.8.5. The owed counts and the refill's report do.
 - **No repin to Dagda 0.8.6 before Lir says its condition is met** (Lir,
   2026-12-11): no claim of a space that is not a register space is released
   when nothing names its object. Why: 0.8.6 narrows the rule that now
