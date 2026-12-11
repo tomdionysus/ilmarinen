@@ -36,14 +36,16 @@ necessary, interactive questions when one is needed.
      `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` (TSan)
      and `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`
      (ASan). In both an object the test had removed was back at the node
-     before the refill counted it. Dagda's repair is ruled out: the simulated
-     nodes run with maintenance off, and the owed pass comes only every 30 s.
-     Not proved which of these it is: a late call of the test's own write
-     (a write answers at one copy), prompt replication, or a queued local
-     copy. Next: print the store's counters and the object that came back,
-     repeat the test on the warm TSan tree, then make the test wait for that
-     work to end, neither assertion weakened; both sanitizers again, then the
-     branch pushed to the forge (Lir, 2026-12-11);
+     before the refill counted it. Proved (2026-12-11): it is a copy still
+     owed when the push answers. With node 0 emptied straight after a push, as
+     many objects came back as it owed copies, in each of 15 runs (0, 1 or 2);
+     at node 2 one came back in the 7 of 15 where its copy had not landed;
+     with a wait until nothing is owed, none in 43 runs. The fix is the test
+     fixture's `landed` (wt-claims, not committed), neither assertion
+     weakened. Lir wants each of the two tests shown failing for that cause
+     first: running on build-1, 20 times without the wait and 20 with it. Then
+     commit, TSan and ASan on the touched suites again, then the branch
+     pushed to the forge (Lir, 2026-12-11);
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
@@ -61,14 +63,13 @@ necessary, interactive questions when one is needed.
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
    - how long the pre-roll backup stays good, in the deploy steps, and the
      check in the deploy plan that Mimir's start time does not change;
-   - the rehearsal script: the approved one stands until Lir has read the
-     diff sent on 2026-12-11 (`build/rehearsal/rehearsal-2026-12-11.diff`),
-     which adds two cases (`2026-12-10-dagda-upgrade.md`, rehearsal 10 and
-     11): `lost`, a piece missing everywhere, and `count`, the read-only count
-     of CONTROL objects. On stand-ins 36 cases pass and 669 refusals hold;
-     `leave_out.py`'s 4 tests pass on a build node; nothing has run on a
-     cluster. With it went the one read-only visit before a live count
-     (`build/control-count/visit.sh`, never run), which waits for Lir's word.
+   - the rehearsal script: Lir has approved the `count` case and asked for
+     one change to `lost` (Decisions), one to how `count` reads an exit code
+     and two to the visit command (`build/control-count/visit.sh`). All are
+     written; the stand-in dry run is running. Then the diff against what Lir
+     read (`rehearsal.read-2026-12-11.sh`, `visit.read-2026-12-11.sh`) goes
+     to Lir with the results. Nothing has run on a cluster; the visit waits
+     for Lir's word, and the exact command of a live count goes to Lir first.
      If the refill names another number of objects after the stores were
      emptied than before, the rehearsal stops, both answers and the node's
      state are kept, and the heads are compared space by space;
@@ -264,6 +265,10 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- The rehearsal brings a lost piece back from the backup a node's roll took,
+  by 0.7.0, not from one taken on the new files (Lir, 2026-12-11). Reason:
+  that is the backup the deploy has, and an old store marked as restored and
+  opened by the new files is shown by no other case.
 - Every project has hosted CI, on develop and main only, and it passes
   (Tom through Lir, 2026-12-10: "There absolutely should be Github CI. But
   it should work properly."). This corrects the same day's first reading,
