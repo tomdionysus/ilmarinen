@@ -22,18 +22,23 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It ships on Dagda 0.8.4 (tagged, 54bdcb1f; Decisions), or on 0.8.5 if
-   what Lir found on 0.8.4 needs a fix in Dagda. It waits for Dagda's
-   collector test on 0.8.4, the cause of that finding (old history sometimes
-   not truncated; perhaps Lir's own test) and the staged debs; then one word
-   from Lir starts the repin and the full gate. The rehearsal runs on Lir's
-   word only. Until then no live node is read. Meanwhile, in order:
+   It ships on Dagda 0.8.5 (Decisions); nothing is repinned until Lir says
+   0.8.5 is tagged and staged, and that word starts the repin and the full
+   gate. Lir has read and approved the rehearsal script, to run on a claimed
+   build node once 0.1.1's packages exist, with the Docker check below added;
+   later changes to it go to Lir as changes only. Until then no live node is
+   read. Meanwhile, in order:
    - the refill command (Decisions), tests first, not started; then its
      rehearsal step: empty one node, run it, and read that node's own store
      with its peers stopped;
-   - the rollback rehearsal (Decisions, "The way back to 0.7.0"), to write;
-   - how an operator reads Dagda's own figures on our node: Ilmarinen serves
-     none, and step 4 of the upgrade's order uses some. To settle;
+   - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
+     route of ours shows them and the deploy checks use some: history records
+     and bytes per space, history truncations, head holders, claims owed, DATA
+     and CONTROL owed. No new stored state. If it is more than a small change,
+     Lir is told the size first;
+   - the rehearsal script: refuse when `DOCKER_HOST` or `DOCKER_CONTEXT` is
+     set or the current context is not `default`, shown in the dry run; and
+     the second way back (Decisions, "The way back to 0.7.0");
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
      node only on Lir's word, after Lir has read it.
@@ -117,9 +122,9 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 | Who | Waits on |
 |---|---|
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: whether paid CONTROL debts left in the journal stop 0.7.0; its collector test on 0.8.4; 0.8.4 no worse than 0.7.0 for our data; its two tests of a replaced disk; its arm64 debs staged |
-| Ilmarinen | Lir: the cause of the history finding; then one word for the repin and the full gate; the release note's sentence on the limit |
-| Tenkai | a token of its own here: to settle with Tom, since its repositories are private and one is not made yet |
+| Ilmarinen | Dagda 0.8.5 tagged and staged for arm64; its collector test; no worse than 0.7.0 for our data; its two tests of a replaced disk |
+| Ilmarinen | Lir: one word for the repin and the full gate on 0.8.5; the release note's sentence on the limit |
+| Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions); its token is agreed |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -310,7 +315,8 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
-- **0.1.1 ships on Dagda 0.8.4, with a known limit** (Lir, 2026-12-11), once
+- **0.1.1 ships on Dagda 0.8.5, with a known limit** (Lir, 2026-12-11; 0.8.4 is
+  skipped so the live nodes are upgraded once, with the fixes in), once
   Dagda confirms it is no worse than 0.7.0 for our data. The release notes
   say it plainly: a copy lost after its push has spread is not made again by
   the cluster, on one node or two; the pieces stay readable from the nodes
@@ -324,15 +330,18 @@ has the detail.
 - **No disk on the three live nodes is replaced or wiped** until that release
   without Tom's word and a checked copy elsewhere, and never two in turn
   (Lir, 2026-12-11).
-- **The way back to 0.7.0 is unproven** (Lir, 2026-12-11), even with
-  `owed.control` at 0. 0.7.0 refuses a journal that holds a CONTROL debt, and
-  Macha reads that a paid debt stays in the journal until a later compaction.
-  The deploy steps and 0.1.1's release notes call it unproven until Dagda
-  answers. The rehearsal tries it: the live files, the upgrade, CONTROL debts
-  made and paid, then one node back on the live files and all of it read; it
-  records whether 0.7.0 opens the store, refuses it cleanly or harms it. This
-  must be done before the deploy goes to Tom. Until then the way back to
-  plan on is the node's own backup.
+- **The way back to 0.7.0 is the backup** taken before the roll (Lir,
+  2026-12-11). It does not open the upgraded store; it loses what that node
+  alone held since, and the deploy steps say that and how long the backup is
+  good for. Starting 0.7.0 on the upgraded store is not to be relied on:
+  Dagda confirms by reading that one CONTROL debt, even paid, leaves journal
+  records 0.7.0 refuses, so `owed.control` at 0 proves nothing on 0.8.0 to
+  0.8.4. 0.8.5 rewrites the journal when the last such debt is paid, and at
+  open. The rehearsal tries that second way on 0.8.5, apart from the first,
+  and it must be known before the deploy goes to Tom.
+- **Repository rename** is built after the Dannan and Dagda update, not now
+  (Tom, 2026-12-11): a project asked for one, and waits for it rather than
+  take another name. Tokens still reach every repository of their user.
 - **A clone and fsck is no proof of copies** (Dagda through Lir, 2026-12-11):
   until 0.8.6 the recovery step after a lost disk is `ensure_local` at that
   node for every piece, each false reported; it makes no claim, so a second
@@ -345,10 +354,10 @@ has the detail.
 - **The rehearsal never touches a live node** (Lir, 2026-12-11): its script
   refuses by name and by address, and Lir sees that proof before it runs.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
-  0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
+  0.1.1 on 0.8.5, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was
   to be 0.8.3, whose package build failed and which will have no debs. The
-  rehearsal checks that second on 0.8.4; if a restarted node takes longer,
+  rehearsal checks that second on 0.8.5; if a restarted node takes longer,
   Lir is told before anything goes to Tom. The deploy goes to Tom before it
   starts.
 - **The history is rewritten once, before the 0.1.0 tag** (Tom, through
