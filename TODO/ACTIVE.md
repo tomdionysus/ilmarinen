@@ -33,6 +33,15 @@ necessary, interactive questions when one is needed.
      on the forge and not on GitHub: its 74 tests pass under TSan and ASan
      on Dagda 0.8.2 (`COMPLETED.md`, 2026-12-11). No merge before the full
      gate on Dagda 0.8.5 and Dannan 0.14.2;
+   - **a restored node can lose acknowledged writes** (Dagda and Lir,
+     2026-12-11, by reading; the upgrade document, "How long a backup stays
+     good"). The mark that prevents it was already in our steps. To do: the
+     rehearsal's `restore` and `revert` write straight after the start and
+     find every write at all three, and once without the mark; ask Dagda for
+     its own result on 0.7.0 first. Until that has passed no live node is
+     restored from a backup. The diff goes to Lir with two others: `full`
+     (the figures and the 503 log on a running node) and `visit.sh` without
+     its two repair counts (`build/control-count/visit-repair-counts.diff`);
    - Dagda's figures in `GET /api/v1/node/peers` (3fa16d3) and the log line
      for the HTTP server's own 503 answers (the commit after it) are on
      `feature/figures`, local, on 8930c26: tests seen to fail on stubs, then
