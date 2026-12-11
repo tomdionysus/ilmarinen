@@ -114,7 +114,8 @@ two things, and each has its own limit:
   the peers may have dropped the record, and a node started from a backup that
   still holds the entry can bring it back: a removed account, SSH key, token
   or ref. At 30 days such a backup is no longer a way back, whatever the
-  refill says.
+  refill says. No check of a state's age at the start was found in Dagda
+  0.8.5 or here, so whoever restores it checks the age first.
 - *To keep the only copy of a piece*: no limit. It is kept until the refill
   has passed on all three, past 30 days too.
 
