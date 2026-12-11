@@ -265,7 +265,9 @@ Once the check in step 5 passes, `POST /api/v1/node/claims` at the restored
 node, again while any space's `finished` is false, then
 `GET /api/v1/node/claims` at each node until `complete` is true. That makes
 again the claims on the pack indexes and tree nodes which a node that lost its
-state no longer holds (`docs/api.md`). It does nothing for the packs.
+state no longer holds (`docs/api.md`). It claims no pack or Git LFS piece: if
+that node loses those pieces again, the refill below brings them back, and
+nothing else is sure to.
 
 Then `POST /api/v1/node/refill` at the restored node, again until `complete`
 is true. It fetches to the node's own stores each index, tree node, pack piece
@@ -273,3 +275,8 @@ and Git LFS piece they do not hold. It fetches copies and makes no claim, so
 it is no replacement for the step before it. An object it lists under
 `missing_objects` was supplied by no node: look for it on a node that is down
 or in a backup before anything else is replaced.
+An object the cluster was placing on the node at the same moment is counted
+under `held`, not `fetched`; nothing else in the answer changes.
+
+Copy the backup into place, never move it, and keep it until the refill is
+`complete` at every node.
