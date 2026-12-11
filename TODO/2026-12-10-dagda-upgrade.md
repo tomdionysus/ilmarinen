@@ -35,6 +35,13 @@ run on a mixed cluster, and no test mixes the versions.
    second is expected, and Lir is told before anything goes to Tom if not.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
+   Before the first node is stopped, on all three: the free space of the disk
+   that holds `/var/lib/ilmarinen`, written down, and no "no space left" error
+   in `ilmarinend`'s log (Lir, 2026-12-11). In Dagda to 0.8.4 a journal write
+   that fails midway on a full disk leaves its part in the file; claims
+   recorded behind it are acknowledged and cut off at the next open, so their
+   objects can be collected. A node whose log shows such an error is **not
+   restarted**, and Lir is asked. The mend is in 0.8.5.
 3. Each node: read the start time of Mimir's service there; then stop, back
    up the whole state directory, `/var/lib/ilmarinen`, DATA and CONTROL
    stores included, upgrade, start; then read it again. It must be the
