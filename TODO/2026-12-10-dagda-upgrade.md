@@ -75,11 +75,15 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    node must count three copies of every piece, and the times are recorded.
    Ilmarinen cuts a pack at the extent size (`repo/pack_store.h`), so no
    Dagda object it writes is larger than one extent.
-5. Restore: back one node up stopped, push more, replace its state with the
+5. A replaced disk (Lir, 2026-12-11), under the same limit: with every piece
+   at three copies, one node comes back with an empty disk, its configuration,
+   certificate and custody root kept, and every piece must be at three copies
+   again.
+6. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
    three (`git fsck` of a clone from each).
-6. Show the revert: a node back on the old files with its own backup, marked
+7. Show the revert: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
 
@@ -189,8 +193,18 @@ unclaimed CONTROL object being left alone.
 
 - The three checks above are written for 0.1.1 and their tests pass on
   Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
-- Whether the fault in repair also reaches the first spread of a push, or
-  only what that spread leaves owed (asked of Dagda through Lir).
+- The fault in repair on a slow link (Dagda, read from its code): one 16 MiB
+  object that two nodes lack costs more credit than a link below about
+  6.4 MiB/s banks, so its repair sticks; lacking on one node it does not. A
+  new push does not depend on it: its third copy is paid from the journal of
+  owed copies. Left to it are copies lost later, objects written before the
+  journal, and debts lost with the writer's disk.
+- Our objects from before the journal: the live nodes ran Dagda snapshots
+  without it from 2026-12-02 to 2026-12-03, 15:54Z (journal: Dagda 7ebf5dd0,
+  before 0.6.0), and nearly every repository now there was copied in between
+  15:32Z and 15:42Z that day. One of them, small, counts 3 of 3. The others
+  are not counted: a read-only census of each would show any short of three.
+  Whether to run it, and so 0.8.4 or 0.8.5, is Lir's.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
