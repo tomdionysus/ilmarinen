@@ -54,9 +54,11 @@ necessary, interactive questions when one is needed.
      packages exist and Lir says so. With `full`, `repeat` and the writes after
      a restore added, Lir approved it whole again on 2026-12-11 (sha256
      50461a146ff2; dry run 70 of 70, stand-ins only); any later change goes
-     to them as a diff. One is with Lir: `up` makes no DATA directory, so
-     `init` never comes up, and `seed` pushes to a node that may not know the
-     new repository yet (both met on a real throwaway cluster, 2026-12-11). It takes three throwaway clusters: the upgrade's, and
+     to them as a diff. One was accepted and applied that day (now
+     e1220189d16e): `up` makes the DATA directory, without which `init` never
+     comes up, and `seed` waits until every node knows the new repositories.
+     The dry run covers neither step, so **these two changes have had a
+     syntax check only**. It takes three throwaway clusters: the upgrade's, and
      one for each `bare` run. A `bare` that loses nothing on the live files
      is a finding for Lir and Dagda, not a case to change and repeat. `visit.sh`
      without its two repair counts is accepted. `full.py` passes
