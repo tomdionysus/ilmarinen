@@ -9,6 +9,9 @@ The record, newest first.
   that the live stores were first written with the random author per space.
 - `rehearsal.sh` mended: it called itself by a name the shell could not find
   when run with `sh`, so `restore` failed at its fsck. Never run on a cluster.
+- It refuses a live node by name, address and installed files, and runs only
+  on a build node. Dry run on the Mac with stand-in commands: 365 tries, all
+  refused; `replace` and `restore` at each node changed that node alone.
 
 ## 2026-12-11: 0.1.0 served by apt; how the live stores were made
 

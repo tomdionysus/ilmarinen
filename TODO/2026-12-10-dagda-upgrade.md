@@ -15,10 +15,13 @@ run on a mixed cluster, and no test mixes the versions.
 - **Going back is not safe.** 0.8.2 writes CONTROL debts into
   `state/ledger/owed-copies.bin`; 0.7.0 refuses the file, or cuts it short
   and loses DATA debts. So a node that has run 0.8.x takes the old files
-  back on its own state only while `GET /api/v1/node/peers` there gives
-  `owed.control` 0, read last before the stop (Dagda, 2026-12-11).
-  Otherwise it goes back only by restoring a backup of its state directory,
-  taken with the node stopped, and loses what it wrote since.
+  back on its own state, at best, only while `GET /api/v1/node/peers` there
+  gives `owed.control` 0, read last before the stop (Dagda, 2026-12-11).
+  **Even that is unproven** (Lir, the same day): a paid debt's records may
+  stay in the journal until a later compaction, and 0.7.0 may refuse them.
+  Dagda is asked, and the rehearsal tries it (step 8). Until it is shown, a
+  node goes back by restoring a backup of its state directory, taken with the
+  node stopped, and loses what it wrote since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
   never recorded: claim them again once all three run 0.8.4 (below). DATA
@@ -86,6 +89,20 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
 7. Show the revert: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
+8. The way back on a node's own state (Lir, 2026-12-11), to write: from the
+   live files, upgrade; push with one node away, so the others owe it CONTROL
+   copies; bring it back until `owed.control` is 0; put one node back on the
+   live files with its state as it stands, and read everything on it. Record
+   whether 0.7.0 opens the store, refuses it cleanly or harms it. It must be
+   known before the deploy goes to Tom.
+9. The refill: one node's stores emptied, the 0.1.1 command run there, and
+   every piece shown in that node's own store with its peers stopped.
+
+The script runs only on a build node. It refuses a live node by name, by
+address and by what is installed, before it does anything. A dry run with
+stand-in commands tried every command against each live name and address, 365
+tries, and all were refused; `replace` and `restore` changed only the node
+they named.
 
 ## Restoring a node
 
