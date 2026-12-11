@@ -50,8 +50,8 @@ necessary, interactive questions when one is needed.
      packages exist and Lir says so. Since then `full`, `repeat` and the
      writes after a restore are added: Lir has accepted all but `repeat`,
      which is changed on their two points (the lists may differ after a
-     loss; late is not lost); its own diff goes to them when the whole dry
-     run has passed again (`build/rehearsal/rehearsal-repeat.diff`). `visit.sh`
+     loss; late is not lost); the whole dry run is clean (70 of 70,
+     stand-ins only) and its own diff is with them (`build/rehearsal/rehearsal-repeat.diff`). `visit.sh`
      without its two repair counts is accepted. `full.py` passes
      against a stand-in HTTPS server on a build node and fails against three
      bad ones; it has not met a real node.
