@@ -23,11 +23,14 @@ necessary, interactive questions when one is needed.
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
    It ships on Dagda 0.8.4 (tagged, 54bdcb1f; Decisions). It waits for
-   Dagda's word that 0.8.4 is no worse than 0.7.0 for our data, and for its
-   staged debs; then one word from Lir starts the repin and the full gate.
-   The rehearsal runs on Lir's word only. Until then no live node is read.
-   0.1.0 is tagged and its package signed, not deployed. When apt serves
-   it, `LLMS.yaml` gets its `distribution` entry back (taken out in 14b0c4f).
+   Dagda's word that 0.8.4 is no worse than 0.7.0 for our data, its test that
+   the collector, which runs for us from 0.8.1, deletes nothing of ours, and
+   its staged debs; then one word from Lir starts the repin and the full
+   gate. The rehearsal runs on Lir's word only. Until then no live node is
+   read. Asked of Lir, not started: a command that refills a node with
+   `ensure_local` (about 350 lines and as many of tests), and a read-only
+   count of the CONTROL objects on each live node.
+   0.1.0 is tagged and served by apt for arm64, not deployed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
    main on both servers is deleted from both, by name, its tip written in
@@ -106,10 +109,10 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
 | Ilmarinen | Dagda: 0.8.4 no worse than 0.7.0 for our data; its arm64 debs staged; then Lir's one word for the repin and the full gate |
-| Ilmarinen | Dagda: what its two tests of a replaced disk show; whether a full fsck through a replaced node leaves it holding every piece (Lir asked), which would be the runbook's recovery step until 0.8.6 |
+| Ilmarinen | Dagda: what its two tests of a replaced disk show; its collector test; whether the ids in its CONTROL packs can be read as we read them |
+| Ilmarinen | Lir: yes or no to the refill command in 0.1.1; the release note's sentence on the limit |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -314,6 +317,14 @@ has the detail.
 - **No disk on the three live nodes is replaced or wiped** until that release
   without Tom's word and a checked copy elsewhere, and never two in turn
   (Lir, 2026-12-11).
+- **Back to 0.7.0 only with no CONTROL debt** (Dagda through Lir,
+  2026-12-11): once a node has run 0.8.x it returns to 0.7.0 only with its
+  `owed.control` at 0, since 0.7.0 refuses a journal that holds one. It goes
+  into the deploy steps and 0.1.1's release notes.
+- **A clone and fsck is no proof of copies** (Dagda through Lir, 2026-12-11):
+  until 0.8.6 the recovery step after a lost disk is `ensure_local` at that
+  node for every piece, each false reported; it makes no claim, so a second
+  loss is not repaired either.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
   0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was
