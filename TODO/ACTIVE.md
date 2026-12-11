@@ -32,9 +32,13 @@ necessary, interactive questions when one is needed.
    - the refill command (Decisions), on `feature/upgrade-claims`, not yet
      committed: the class, `POST /api/v1/node/refill`, its wiring in
      `ilmarinend.cpp` and its documents are written. The class's and the
-     route's tests were red on stubs. Left: everything green (a push's claims
-     do not all reach another node in the claims test, and why is being
-     read), then TSan and ASan on the new tests;
+     route's tests were red on stubs, and the route's pass on the real code.
+     The test that a refill makes no claim failed some runs: the test's
+     fault, not the refill's. It waited for a push's every DATA claim at one
+     node, but Dagda claims a DATA object on the first two nodes, in
+     placement order, that hold it (CONTROL on every node). It now waits for
+     the CONTROL claims, which are made after the DATA ones. Left: the
+     refill tests repeated clean, the commit, then TSan and ASan on them;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
@@ -46,8 +50,14 @@ necessary, interactive questions when one is needed.
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
    - the rehearsal script: the Docker check, `refill <n>` (stores emptied,
      filled, read with the peers stopped) and `reopen <n> owing|paid` (the
-     second way back) are written and never run on a cluster; their dry run
-     is being finished. Then the changes go to Lir;
+     second way back) are written; the dry run passes (21 cases, 595
+     refusals) and nothing has run on a cluster. Lir approves it once (1)
+     `refill` stops with "PROVES NOTHING" unless the first refill fetched
+     something, since repair may fill the stores first, and says the total
+     fetched beside what was emptied; (2) `alone` tells "could not be read
+     alone" from "not whole", if a read can need a quorum, read from the
+     code; (3) `owing` calls it a refusal only when the log gives 0.7.0's
+     own reason. Lir is sent only the hunk of (1), and the answer to (2);
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
      node only on Lir's word, after Lir has read it.
