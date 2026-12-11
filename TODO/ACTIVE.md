@@ -301,6 +301,14 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
+- **No way round Dagda's repair** (Dagda, 2026-12-11): repair may not cover
+  our packs on any released version, so a copy lost after its push was spread
+  is not made again. The fix is Dagda's; Ilmarinen writes no provider and no
+  claims for it. Until it is out, a replaced disk is not expected to refill
+  and two are never replaced in turn. This is not yet tested, and our
+  question on the claims each commit makes is open
+  (`2026-12-10-dagda-upgrade.md`, "To settle before it"). It takes away the
+  one-node reading the next decision rests on; what 0.1.1 ships on is Lir's.
 - **0.1.1 may go on Dagda 0.8.4** (Lir, 2026-12-11) if the live nodes' copies
   do not depend on the slow-link repair, and if Dagda's answer on its 8 of 9
   case does not contradict that a piece lacking on one node is repaired. The
@@ -316,12 +324,9 @@ has the detail.
   slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.
   When 0.8.4 is staged: repin, build, the suite, and the rehearsal's scripts
   tried on it. The gate, the package and the restore rehearsal then run
-  once, on 0.8.5 if the fix is proven, on 0.8.4 if Lir says so. It bears on
-  the live cluster: repair sticks where two nodes lack an object and the
-  link is under about 6.4 MiB/s. We take Dagda's default of three copies, a
-  push is acknowledged on one node, so the other two lack it at first; and
-  clones over the internet from sites B and C ran at about 3 MiB/s
-  (2026-12-06; client to site, not node to node, which is not measured).
+  once, on 0.8.5 if the fix is proven, on 0.8.4 if Lir says so. The
+  fault is in repair, so by Dagda's correction it is not what bears on our
+  packs (the decision on repair above).
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
   0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was
