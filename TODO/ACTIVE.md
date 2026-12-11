@@ -29,14 +29,13 @@ necessary, interactive questions when one is needed.
    node once 0.1.1's packages exist, with the Docker check below added; later
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
-   - the refill command (Decisions), on `feature/upgrade-claims`: the class
-     `repo/refill.{h,cpp}` and its tests are written and being run, red on a
-     stub and then green. Left: `POST /api/v1/node/refill` (service, model,
-     their tests, `openapi.json`), its wiring in `ilmarinend.cpp` with
-     `stop()` called before the blocking pool is joined, `docs/api.md`,
-     `docs/install.md` ("Restoring a node"), the changelog, TSan and ASan on
-     the new tests; then its rehearsal step: empty one node, run it, and read
-     that node's own store with its peers stopped;
+   - the refill command (Decisions), on `feature/upgrade-claims`, not yet
+     committed: the class, `POST /api/v1/node/refill`, its wiring in
+     `ilmarinend.cpp` and its documents are written. The class's tests were
+     red on a stub, then 8 of 12 passed; the other four are corrected and not
+     yet run again. Left: the route's tests red on stubs, everything
+     green, TSan and ASan on the new tests; then its rehearsal step: empty one
+     node, run it, and read that node's own store with its peers stopped;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
@@ -342,9 +341,11 @@ has the detail.
   good for. Starting 0.7.0 on the upgraded store is not to be relied on:
   Dagda confirms by reading that one CONTROL debt, even paid, leaves journal
   records 0.7.0 refuses, so `owed.control` at 0 proves nothing on 0.8.0 to
-  0.8.4. 0.8.5 rewrites the journal when the last such debt is paid, and at
-  open. The rehearsal tries that second way on 0.8.5, apart from the first,
-  and it must be known before the deploy goes to Tom.
+  0.8.4, and nothing goes back to 0.8.1 to 0.8.4. A store 0.8.5 upgraded
+  opens under 0.7.0 again once no DATA and no CONTROL is owed (Dagda through
+  Lir, 2026-12-11, by reading, its tests not run): unproven until the
+  rehearsal has done it, apart from the first way, and it must be known
+  before the deploy goes to Tom.
 - **Repository rename** is built after the Dannan and Dagda update, not now
   (Tom, 2026-12-11): a project asked for one, and waits for it rather than
   take another name. Tokens still reach every repository of their user.
@@ -367,7 +368,10 @@ has the detail.
   (read in Dagda's `distributed_store.cpp`, 2026-12-11). It takes no
   deadline and holds its thread, so the refill runs on the blocking pool one
   object at a time, and `stop()` ends a run between objects: without it a
-  node's stop would wait out the request's whole deadline.
+  node's stop would wait out the request's whole deadline. The drain calls it
+  first, so the HTTP server does not wait for a refill in flight. The answer
+  lists every missing object and unlisted pack, uncapped: a cut list would
+  hide an id.
 - **The rehearsal never touches a live node** (Lir, 2026-12-11): its script
   refuses by name and by address, and Lir sees that proof before it runs.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
