@@ -243,9 +243,13 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     `bare` loses writes on purpose. A copy of the node's state, 24 more writes
     through it, all three stopped, the copy put back, the node started alone,
     its peers shown down before and after three writes it acknowledges; then
-    the peers start, and nothing is counted until the three are level.
-    `marked` must have all three writes everywhere. `bare`, the same but for
-    the mark, must have lost at least one, or the fault was not shown. On the
+    the peers start, and nothing is counted until each node has the 24 and its
+    own list of branches is at rest; the lists may differ, since a node that
+    keeps what its peers dropped is the loss itself. A write counts as lost
+    only if it is still missing after 120 tries a second apart. `marked` must
+    have all three writes everywhere, equal lists and the strict check.
+    `bare`, the same but for the mark, must have lost at least one, or the
+    fault was not shown; its strict check is recorded, not judged. On the
     live files too, since the way back is to them.
 11. The count of CONTROL objects (below): `count`, against the ids the
     repositories list, once while the daemon writes and once with it stopped,
