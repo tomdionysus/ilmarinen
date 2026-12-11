@@ -39,18 +39,19 @@ necessary, interactive questions when one is needed.
      value and that each 503 of a full server is in the log;
    - **a restored node can lose acknowledged writes** (Dagda and Lir,
      2026-12-11, by reading; the upgrade document, "How long a backup stays
-     good"). The mark that prevents it was already in our steps. To do: the
-     rehearsal's `restore` and `revert` write straight after the start and
-     find every write at all three, and once without the mark; ask Dagda for
-     its own result on 0.7.0 first. Until that has passed no live node is
-     restored from a backup. The diff goes to Lir with two others: `full`
-     (the figures and the 503 log on a running node) and `visit.sh` without
-     its two repair counts (`build/control-count/visit-repair-counts.diff`);
+     good"). The mark that prevents it was already in our steps. The
+     rehearsal script now shows both, with the mark and without (`repeat`,
+     the rehearsal's 12). Until that has passed no live node is restored
+     from a backup. Waiting on Dagda: its own result for the mark on 0.7.0;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
-     before PASSED; with that the script is approved whole, and runs when the
-     packages exist and Lir says so. `docs/install.md` on the branch has the step already.
+     before PASSED; with that the script was approved whole, and runs when the
+     packages exist and Lir says so. Since then `full`, `repeat` and the
+     writes after a restore are added: Lir has agreed their shape and reads
+     the diff (`build/rehearsal/rehearsal-full-and-repeat.diff`). `visit.sh`
+     without its two repair counts is accepted. `full.py` has never met a
+     server: to try against a small stand-in on a build node.
      Nothing has run on
      a cluster; the visit and a live count wait for Lir's word, and the exact
      command of the count goes to Lir first;
