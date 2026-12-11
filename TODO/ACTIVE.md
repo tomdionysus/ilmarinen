@@ -46,14 +46,28 @@ necessary, interactive questions when one is needed.
      commit's objects everywhere in the background, and that claim first
      fetches a CONTROL object its own store lacks (Dagda 0.8.5,
      `heads/exchange.cpp:1386`, `store/distributed_store.cpp:3392`).
-     Next: `build/claims-diag.sh 40` on build-1 (2 cores, in the queue) prints
-     the claims outstanding when `landed` returns. If it fails only with
-     claims outstanding, `landed` also waits until every node holds the claims
-     (no retry, no sleep, no looser expectation); if not, Lir is told before
-     the test is touched. Then the diagnostic is taken out, commit, TSan and
-     ASan on the touched suites, and the branch pushed to the forge;
+     `build/claims-diag.sh 40` is running on build-1 (its output:
+     `build/claims-diag-out.txt`; it releases the claim itself), but counting
+     does not settle it (Lir, 2026-12-11). What does, as a temporary test in
+     wt-claims: `store_pack`, then `landed`, so nothing is owed; `commit`;
+     node 0 emptied before the simulated network moves again, while
+     `stores.node(0).spaces()->exchanges()` still shows
+     `replication_pending()` above 0 (DATA is claimed at the peers before
+     CONTROL is fetched, so the claim is held); let the world run until it is
+     0: the index should be back every time. The same with the wait for 0
+     before emptying: never back. If so, `landed` also waits until
+     `replication_pending()` is 0 at every node's exchanges (Lir agrees; it
+     is public, so the product gains nothing). If not, Lir is told before the
+     test is touched. Then the diagnostic is taken out of
+     `sim_repositories.h`, clang-format, commit, TSan and ASan on the touched
+     suites, and the branch pushed to the forge;
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
+   - to tell Lir (their questions of 2026-12-11): their stronger reason for
+     DATA does not cover our pieces, the release clock does (upgrade document,
+     "The claims a restored node lacks"); on a live node the background claim
+     only moves an object from `fetched` to `held`; ask Dagda through them
+     whether 0.7.0 released claims of spaces that are not register spaces;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
@@ -77,8 +91,8 @@ necessary, interactive questions when one is needed.
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
-     before PASSED: 49 stand-in cases and 697 refusals pass; that diff is
-     with Lir. `docs/install.md` on the branch has the step already.
+     before PASSED; with that the script is approved whole, and runs when the
+     packages exist and Lir says so. `docs/install.md` on the branch has the step already.
      Nothing has run on
      a cluster; the visit and a live count wait for Lir's word, and the exact
      command of the count goes to Lir first;
