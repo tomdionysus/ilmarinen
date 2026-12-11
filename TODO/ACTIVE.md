@@ -64,13 +64,11 @@ necessary, interactive questions when one is needed.
    - how long the pre-roll backup stays good, in the deploy steps, and the
      check in the deploy plan that Mimir's start time does not change;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
-     the visit command as they stand (2026-12-11). `lost` needs one more
-     change, next: after the refills print the restored node's claims, make
-     them there (`POST /api/v1/node/claims`), and require `complete` from
-     `GET` at all three before PASSED; its stand-in cases with it. Then the
-     diff and the claims answer (the upgrade document, "The claims a restored
-     node lacks") go to Lir together. The same step goes into
-     `docs/install.md`, "Restoring a node", on the branch. Nothing has run on
+     the visit command as they stand (2026-12-11). `lost` now also
+     makes the restored node's claims and requires `complete` from all three
+     before PASSED: 49 stand-in cases and 697 refusals pass; that diff is
+     with Lir. `docs/install.md` on the branch has the step already.
+     Nothing has run on
      a cluster; the visit and a live count wait for Lir's word, and the exact
      command of the count goes to Lir first;
    - then the figures in `GET /api/v1/node/peers`, tests first: a `figures`
