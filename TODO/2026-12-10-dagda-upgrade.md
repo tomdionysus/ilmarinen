@@ -14,9 +14,11 @@ run on a mixed cluster, and no test mixes the versions.
   Ilmarinen checks its own library only (`tools/ilmarinend.cpp:180`).
 - **Going back is not safe.** 0.8.2 writes CONTROL debts into
   `state/ledger/owed-copies.bin`; 0.7.0 refuses the file, or cuts it short
-  and loses DATA debts. A node goes back only by restoring a backup of its
-  state directory, taken with the node stopped, and loses what it wrote
-  since.
+  and loses DATA debts. So a node that has run 0.8.x takes the old files
+  back on its own state only while `GET /api/v1/node/peers` there gives
+  `owed.control` 0, read last before the stop (Dagda, 2026-12-11).
+  Otherwise it goes back only by restoring a backup of its state directory,
+  taken with the node stopped, and loses what it wrote since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
   never recorded: claim them again once all three run 0.8.4 (below). DATA
@@ -178,9 +180,17 @@ unclaimed CONTROL object being left alone.
   a tree space beside an open register space keeps the objects its head
   names. It is one node on one version; a cluster upgraded from 0.7.0 is
   the rehearsal's to show.
-  State written before Dagda's random authors could share an
-  id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
-  which has them.
+  A store first written by Dagda 0.5.0 is not safe: its spaces could share
+  an author, and the collector could then delete DATA (Dagda, 2026-12-11,
+  read; the fix is in 0.8.5). Ours is not one: all three were made once, on
+  2026-12-02, by Dagda fc97bdc (0.5.1-19), which has the fix (a1521408).
+  That is from the record, the library kept from that install and git, not
+  from reading the stores.
+- No register of ours names an object, and no pack piece counted on
+  2026-12-11 is named by two repositories. Nothing in production removes a
+  pack; maintenance only replaces the multi-pack and reachability indexes.
+- 0.7.0 ran no collector for us; 0.8.1 and later do. Dagda is testing a
+  register space beside a tree space with no provider; 0.1.1 waits for it.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
   The same walk can cover them: list the current head's nodes
   (`TreeShape::collect_nodes`) and claim them with `every_node` under the
@@ -212,6 +222,20 @@ unclaimed CONTROL object being left alone.
   absent, unanswered or owed by that node. Most were stored before Dagda's
   journal of owed copies. Not counted: one small repository (96 KB) whose id
   was not kept, the first test repositories, the CONTROL objects and Git LFS.
+- **After a lost disk, a clone and fsck proves nothing about copies.** Until
+  0.8.6 the recovery step is Dagda's `ensure_local` at that node for every
+  piece, DATA and CONTROL, each false reported (Dagda, 2026-12-11). It makes
+  no claim, so a second loss is not repaired. A fetched copy goes to the
+  store: Ilmarinen sets no block cache and Dagda's default is none. A command
+  for it in 0.1.1 is Lir's to decide.
+- **Counting the CONTROL objects before the upgrade.** `has(id)` cannot be
+  asked of a live node: 0.7.0's build has no call for it, and the store's
+  lock keeps out a second process. The ids are in the clear in the pack
+  records' headers and the loose files' names under the state's
+  `metadata-objects`, so a read-only script can compare them with the 1586
+  ids saved by the count, with no restart. It shows a record is there, not
+  that it opens. Dagda is asked whether that reading is right; nothing runs
+  on a live node without Lir's word.
 - Extent size, which must be the same at every node (Lir): it is. Ilmarinen
   has no setting for it (`node/settings.cpp:137`, `store_options`), the three
   nodes run one build and their storage settings are the same, so each has

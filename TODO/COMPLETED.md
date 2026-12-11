@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-11: 0.1.0 served by apt; how the live stores were made
+
+- The apt repository serves ilmarinen 0.1.0 for arm64 (its index read).
+  `LLMS.yaml` has its `distribution` entry again, and `docs/install.md` says
+  how to install from it.
+- For Dagda and Lir, from records, git and code, no live node read: the live
+  stores were made once, by Dagda 0.5.1-19; no register names an object; no
+  block cache is on. The reasons are in `2026-12-10-dagda-upgrade.md`.
+- Lir asked for forge repositories `macha-core-npm` and `macha-client`: both
+  were there already, public, with main behind GitHub's. Nothing was made.
+
 ## 2026-12-11: the live copies counted; the replaced-disk case written
 
 - A read-only copy census, on Lir's word, at site A, of the repositories
