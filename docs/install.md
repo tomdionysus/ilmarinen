@@ -249,3 +249,9 @@ that holds it. So never replace or restore a second node on the strength of
 the first having refilled. `GET /api/v1/repos/{id}/copies` counts the copies
 of each of a repository's pack pieces and says which nodes lack one; it does
 not count Git LFS objects.
+
+Once the check in step 5 passes, `POST /api/v1/node/claims` at the restored
+node, again while any space's `finished` is false, then
+`GET /api/v1/node/claims` at each node until `complete` is true. That makes
+again the claims on the pack indexes and tree nodes which a node that lost its
+state no longer holds (`docs/api.md`). It does nothing for the packs.
