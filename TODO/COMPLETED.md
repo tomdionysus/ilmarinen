@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-11: Dagda confirms the CONTROL store's format
+
+- Read from 0.8.4's code by Dagda: the record header is as read here, with
+  four rules added, now in `2026-12-10-dagda-upgrade.md`. Dagda also accepts
+  that the live stores were first written with the random author per space.
+- `rehearsal.sh` mended: it called itself by a name the shell could not find
+  when run with `sh`, so `restore` failed at its fsck. Never run on a cluster.
+
 ## 2026-12-11: 0.1.0 served by apt; how the live stores were made
 
 - The apt repository serves ilmarinen 0.1.0 for arm64 (its index read).
