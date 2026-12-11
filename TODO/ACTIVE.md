@@ -36,16 +36,22 @@ necessary, interactive questions when one is needed.
      `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` (TSan)
      and `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`
      (ASan). In both an object the test had removed was back at the node
-     before the refill counted it. Proved (2026-12-11): it is a copy still
-     owed when the push answers. With node 0 emptied straight after a push, as
-     many objects came back as it owed copies, in each of 15 runs (0, 1 or 2);
-     at node 2 one came back in the 7 of 15 where its copy had not landed;
-     with a wait until nothing is owed, none in 43 runs. The fix is the test
-     fixture's `landed` (wt-claims, not committed), neither assertion
-     weakened. Lir wants each of the two tests shown failing for that cause
-     first: running on build-1, 20 times without the wait and 20 with it. Then
-     commit, TSan and ASan on the touched suites again, then the branch
-     pushed to the forge (Lir, 2026-12-11);
+     before the refill counted it. There are two causes, not one; 20 repeats
+     of each test under TSan, 2026-12-11:
+     the RefillTest failed 3 of 20 without a wait, each time with copies still
+     owed, and 0 of 20 with the fixture's `landed` (wt-claims, not committed):
+     a copy owed when the push answered.
+     The ApiServiceTest failed 2 of 20 without it and 2 of 20 with it, with
+     nothing owed. By reading, not yet shown: the node that commits claims the
+     commit's objects everywhere in the background, and that claim first
+     fetches a CONTROL object its own store lacks (Dagda 0.8.5,
+     `heads/exchange.cpp:1386`, `store/distributed_store.cpp:3392`).
+     Next: `build/claims-diag.sh 40` on build-1 (2 cores, in the queue) prints
+     the claims outstanding when `landed` returns. If it fails only with
+     claims outstanding, `landed` also waits until every node holds the claims
+     (no retry, no sleep, no looser expectation); if not, Lir is told before
+     the test is touched. Then the diagnostic is taken out, commit, TSan and
+     ASan on the touched suites, and the branch pushed to the forge;
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
@@ -55,7 +61,12 @@ necessary, interactive questions when one is needed.
      (`estimated_network_bps`, `last_credit_bytes`, `gate.credit`,
      `copies_pushed`, `copies_pulled`: shown nowhere now, the log included),
      with the HTTP server's requests in flight and their limit. No new stored
-     state. If it
+     state. Being
+     written, tests first: in `GET /api/v1/node/peers`, by a `figures` function
+     in `NodeChecks` beside `owed`, read from Dagda's status surface (every key
+     is in 0.8.2 already, published on a timer) and
+     `dannan::http::Server::in_flight()`; a key not published is null, never
+     0. If it
      is more than a small change, Lir is told the size first. The owed counts
      are in `GET /api/v1/node/peers` already;
    - after the figures, if small: the answers Dannan's HTTP server gives
@@ -71,10 +82,6 @@ necessary, interactive questions when one is needed.
      Nothing has run on
      a cluster; the visit and a live count wait for Lir's word, and the exact
      command of the count goes to Lir first;
-   - then the figures in `GET /api/v1/node/peers`, tests first: a `figures`
-     function in `NodeChecks` beside `owed`, read from Dagda's status surface
-     (every key is in 0.8.2 already) and `dannan::http::Server::in_flight()`;
-     a key that is not published is answered null, never 0.
      If the refill names another number of objects after the stores were
      emptied than before, the rehearsal stops, both answers and the node's
      state are kept, and the heads are compared space by space;
