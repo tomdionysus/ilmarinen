@@ -57,8 +57,8 @@ necessary, interactive questions when one is needed.
      to them as a diff. One was accepted and applied that day (now
      e1220189d16e): `up` makes the DATA directory, without which `init` never
      comes up, and `seed` waits until every node knows the new repositories.
-     The dry run covers neither step, so **these two changes have had a
-     syntax check only**. It takes three throwaway clusters: the upgrade's, and
+     The dry run, repeated on the changed script, passes 70 of 70 and covers
+     neither step, so **these two changes have had a syntax check only**. It takes three throwaway clusters: the upgrade's, and
      one for each `bare` run. A `bare` that loses nothing on the live files
      is a finding for Lir and Dagda, not a case to change and repeat. `visit.sh`
      without its two repair counts is accepted. `full.py` passes
