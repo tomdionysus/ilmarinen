@@ -275,6 +275,20 @@ Read on 2026-12-11 in Dagda's release/0.8.5 (f032a3cb); no test of it yet.
   (`dagda/ledger/collector.cpp:306`); DATA goes only if it was claimed on
   that node and every claim has been released (`dagda/node.cpp:727`), never
   because a claim is missing. Ilmarinen registers no provider.
+- **An old claim the backup holds is not released either**, so it leaves no
+  gap where the node knows only a released claim. The collector does run for
+  DATA: the directory is a register space. Its inventory does not name our
+  pack or LFS pieces, since the shard spaces are not register spaces
+  (`dagda/heads/register_reachability.cpp:79`) and our entries give no
+  references (`ilmarinen/repo/shard.cpp:81`). What covers them is the release
+  clock: every author a usable shard head lists, and every node known, stands
+  at zero in it (`register_reachability.cpp:89`, `:255`), so no claim of a
+  shard's commit is released. It follows that Dagda 0.8.5 reclaims no DATA of
+  ours at all, deleted repositories' included.
+- **Not read:** whether 0.7.0, which the live nodes run, ever released such a
+  claim. If it did, a piece unnamed and released before the backup and named
+  again after it might be swept at the restored node. So the backup is copied
+  into place, never moved, and kept until the refill is complete at all three.
 - **What the step does not do:** it claims no DATA, and the check reports
   none. A restored node holds the pieces pushed after its backup without a
   claim. They are safe from the collector, but if that node loses them
