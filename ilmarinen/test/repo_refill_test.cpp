@@ -120,7 +120,7 @@ class RefillTest : public testing::SimRepositories {
 
   // A repository with a pack, a ref, an LFS object of three pieces, and a
   // multi-pack and a reachability index (opaque bytes: a refill reads neither),
-  // pushed through node 0, every node at its head.
+  // pushed through node 0, every node at its head and holding its copy of each.
   Pushed push() {
     Pushed out{RepoId::random(), {}, {}, {}};
     EXPECT_TRUE(commit(0, {CreateRepo{out.repo, {sha1, "refs/heads/main"}}}).done());
@@ -140,6 +140,8 @@ class RefillTest : public testing::SimRepositories {
     for (const auto& piece : lfs->bytes.pieces) out.lfs.insert(object_of(piece));
     EXPECT_EQ(out.lfs.size(), 3u);
     control = {out.index, multi, reach};
+    const auto data = data_named(out);
+    landed(control, {data.begin(), data.end()});
     return out;
   }
 

@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
@@ -85,6 +86,29 @@ class SimRepositories : public ::testing::Test {
     (void)call<dagda::HeadReadEvidence>(world, [&](auto executor, auto done) {
       stores.api(i).heads().read(repositories.at(i)->space_of(repo), dagda::HeadRead::converged, deadline, executor, done);
     });
+  }
+
+  // Waits until every node holds all of `control` and `data`, no node owes a copy
+  // and no claim of a commit is still being made. A write answers once one node
+  // holds it, and the node that took it pays the rest later: it puts the object
+  // wherever a replica lacks it, its own store included. A commit's claims are made
+  // behind its answer too, and a node asked to claim an object its store lacks
+  // fetches it first. So a test that removes objects waits here first, or what it
+  // removed may be put back behind it.
+  void landed(const std::vector<dagda::store::ObjectId>& control, const std::vector<dagda::store::ObjectId>& data) {
+    const auto here = [&](size_t i) {
+      const auto& store = stores.node(i).store();
+      const auto exchanges = stores.node(i).spaces()->exchanges();
+      return store.owed_count() == 0 && store.control_owed_count() == 0 && store.prompt_replication_stats().queued == 0 &&
+             std::all_of(control.begin(), control.end(), [&](const auto& id) { return stores.api(i).control().has(id); }) &&
+             std::all_of(data.begin(), data.end(), [&](const auto& id) { return stores.api(i).objects().has(id); }) &&
+             std::all_of(exchanges.begin(), exchanges.end(), [](const auto* exchange) { return exchange->replication_pending() == 0; });
+    };
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+      for (size_t i = 0; i < nodes.size(); ++i)
+        if (!here(i)) return false;
+      return true;
+    })) << "the copies of what was written never all landed";
   }
 
   // The pack `bytes` stored through node `i` as a push stores it: its pieces,

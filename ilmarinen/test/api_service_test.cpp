@@ -627,6 +627,7 @@ TEST_F(ApiServiceTest, ThisNodesStoresAreFilledAgainForAnAdministratorOnly) {
   const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
   ASSERT_TRUE(pushed.done()) << pushed.why;
   for (size_t i = 0; i < nodes.size(); ++i) converge(i, *repo);
+  ASSERT_NO_FATAL_FAILURE(landed({pack->pack}, pack->extents));
 
   // Node 0 without the pack; its peers hold it.
   const auto empty = [&](size_t i) {
