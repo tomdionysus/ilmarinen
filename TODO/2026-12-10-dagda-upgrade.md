@@ -126,7 +126,9 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
 
 1. Start all three on what is live: the staged `opt-new12` files
    (Dagda 0.7.0, Dannan 0.14.1). `init` once; a user, a token, repositories
-   with enough pushes to make multi-pack and reachability indexes.
+   with enough pushes to make multi-pack and reachability indexes. Then
+   `piece`: the Git LFS file of 10, stored before the first roll so that each
+   roll's backup holds it, its large piece seen in all three stores.
 2. Roll each to the 0.1.1 package in the deploy's order, by the steps under
    "Order", with clones and fetches running through the other two. Record
    each node's outage, the failures clients saw and how long it took to
@@ -175,18 +177,23 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    not for this deploy and is tried only if it costs little.
 9. The refill: one node's stores emptied, the 0.1.1 command run there, and
    every piece shown in that node's own store with its peers stopped.
-10. A piece missing everywhere (Lir, 2026-12-11), being written: an LFS file
-    stored, one node backed up, more pushed, then one piece of the file
-    removed at all three. First shown: no node serves the file, and the
-    refill at each reports that piece missing and is not complete. Then the
-    recovery above, word for word. It passes when the file's sha256 is right
-    read from each node with its peers stopped, what was pushed after the
-    backup is on all three, the refill is clean with `named` equal on all
-    three, and fsck is clean. A failure is a finding, not a case to adjust.
-11. The count of CONTROL objects (below), being written: against the ids the
-    repositories list, on a copied store with one record left out, and once
-    while the daemon writes and once with it stopped. Whether a compaction
-    happened during the first is reported, not assumed.
+10. A piece missing everywhere (Lir, 2026-12-11): `lost`, run after 3 and
+    before 8 at that node. The backup is the one the node's roll took, by
+    0.7.0, as in life: an old store, marked as restored, started on the new
+    files beside two upgraded nodes ahead of it, which no other case shows.
+    More is pushed, then one piece of `piece`'s file removed at all three.
+    First shown: no node serves the file, and the refill at each reports that
+    piece missing and no other. Then the recovery above, word for word. It
+    passes when the file's sha256 is right read from each node with its peers
+    stopped, what was pushed after the backup is on all three, the refill is
+    clean with `named` equal on all three, and fsck is clean. The restored
+    node's claims are recorded and gate nothing. A failure is a finding, not
+    a case to adjust.
+11. The count of CONTROL objects (below): `count`, against the ids the
+    repositories list, once while the daemon writes and once with it stopped,
+    then on a copied store with one object left out. If no compaction is seen
+    during the first, counting through a real one stays unproven, and the
+    script says so.
 
 If 4 or 5 stands still on 0.8.5, that is a finding with Dagda's repair
 figures, and no limit is raised (Lir, 2026-12-11). Before 0.8.5 it can (Dagda,
@@ -201,8 +208,8 @@ owed after a push and the refill use no such credit.
 
 The script runs only on a build node. It refuses a live node by name, by
 address and by what is installed, before it does anything. A dry run with
-stand-in commands tried every command against each live name and address, 595
-tries, and all were refused; `replace` and `restore` changed only the node
+stand-in commands tried every command against each live name and address, and
+all were refused; `replace` and `restore` changed only the node
 they named.
 
 ## Restoring a node
@@ -375,7 +382,8 @@ unclaimed CONTROL object being left alone.
   yet read a store a daemon wrote. The 1586 ids are the `uncounted` ones of
   the 123 copy answers; an index made since is not among them, and one
   replaced since may rightly be gone, so an absent id is checked against a
-  fresh list first. One read-only visit comes just before a live count, on
+  fresh list first. Python's own exit code for an unexpected error is the one
+  that says an id is absent, so a result counts only with its JSON answer. One read-only visit comes just before a live count, on
   Lir's word: whether python3 is there, the store's size, the room for the
   backup, and how many of the store's warnings the log holds.
 - Extent size, which must be the same at every node (Lir): it is. Ilmarinen
