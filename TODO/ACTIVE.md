@@ -116,7 +116,10 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
      first run on develop is watched, then the one on main, and Lir told.
 1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
    test first) and the `MembersAreListedInPages` unskip (report to Dagda if
-   it fails).
+   it fails). Before any API calls `set_member`, `remove_member`,
+   `set_access` or `remove_access` (nothing but tests does today), each
+   commits on the condition that its register still reads as it was read
+   (`at(version)`, as `update_user` does), test first (Lir, 2026-12-11).
 2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
