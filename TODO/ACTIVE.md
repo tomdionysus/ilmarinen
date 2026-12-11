@@ -31,7 +31,9 @@ necessary, interactive questions when one is needed.
    Meanwhile, in order:
    - the refill command (Decisions), Dagda's figures in
      `GET /api/v1/node/peers` and the log line for the HTTP server's own 503
-     answers are on `feature/upgrade-claims`, af0d005, on the forge and not
+     answers are on `feature/upgrade-claims` (now 8a2c33c: since the tests
+     below, changed only in the check step's count, hosted CI's pins and the
+     install guide), on the forge and not
      on GitHub: their tests pass under TSan and ASan on Dagda 0.8.2
      (`COMPLETED.md`, 2026-12-11). No merge before the full gate on Dagda
      0.8.5 and Dannan 0.14.2. No test starts a serving daemon, so the
