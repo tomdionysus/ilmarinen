@@ -123,6 +123,10 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
    The copy census reads Git LFS files too, which it leaves out today
    (`repo/copy_census.h`), so that before a node goes an operator can read
    whether it holds a file alone (Lir, 2026-12-11).
+   A maintenance run that takes no lease says why, with a test for each
+   (`repo/maintenance.cpp`, Lir, 2026-12-11): its warning says "taken N
+   times" though every claim was refused, and a lease held elsewhere writes
+   no line at all; that line names the holder and the epoch.
 2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
