@@ -63,6 +63,7 @@
 #include "dannan/status/log.h"
 #include "ilmarinen/api/model.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
@@ -98,6 +99,7 @@ struct NodeChecks {
   std::shared_ptr<const node::PeerCheck> peers;
   // Reads this node's own state.
   std::function<OwedCopies()> owed;
+  std::function<node::Figures()> figures;
   std::shared_ptr<const repo::ControlClaims> claims;
   std::shared_ptr<const repo::Refill> refill;
   const dannan::contract::TimeSource& time;

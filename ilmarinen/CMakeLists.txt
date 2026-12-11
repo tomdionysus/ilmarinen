@@ -38,6 +38,7 @@ add_library(ilmarinen STATIC
   node/await_shards.cpp
   node/caught_up_gate.cpp
   node/counters.cpp
+  node/figures.cpp
   node/init.cpp
   node/peer_check.cpp
   node/settings.cpp

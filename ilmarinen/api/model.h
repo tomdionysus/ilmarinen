@@ -32,6 +32,7 @@
 
 #include "dannan/json/json.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
@@ -132,9 +133,15 @@ struct OwedCopies {
 // This node's check against its peers: {"node", "caught_up", "expected",
 // "owed": {"data", "control"}, "spaces": [{"name", "caught_up", "compared",
 // "head": {"generation", "hash"}, "behind": [{"node", "generation", "hash"}],
-// "unheard", "why"}]}. A space's `caught_up` is the check's own answer
-// (node/peer_check.h), stricter than the store's.
-json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed);
+// "unheard", "why"}], "figures": {"requests": {"in_flight", "limit"},
+// "history_truncations",
+// "spaces": [{"name", "history_records", "history_file_bytes",
+// "history_resident_payload_bytes", "head_holders", "head_holders_present",
+// "heads_set_aside", "claims_owed_commits", "claims_owed_bytes",
+// "claims_owed_dropped"}]}}. A space's `caught_up` is the check's own answer
+// (node/peer_check.h), stricter than the store's. A figure that is absent
+// (node/figures.h) is null.
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures);
 
 struct SpaceClaims {
   std::string name;

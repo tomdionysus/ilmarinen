@@ -30,7 +30,8 @@
 // - this node's check against its peers, with the copies it owes, and its CONTROL claims, read or
 //   made again, are an administrator's admin token's only, as the census is; each names the node
 //   that answers. A check that does not pass is 200 with its evidence: a peer missing from those
-//   expected, a claim that does not stand. How many peers to expect must be given (422);
+//   expected, a claim that does not stand. How many peers to expect must be given (422). The same
+//   answer carries the node's figures, one that is not known as null and never as zero;
 // - this node's stores are filled again for the same token only: what they lost and a peer holds is
 //   here after it; what no node holds is named and the answer is 200, not complete.
 
@@ -203,8 +204,8 @@ class ApiServiceTest : public repo::testing::SimRepositories {
                                              repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
                                                               [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }},
                                              time, blocking.get_executor());
-    api->serve_node(std::make_shared<const NodeChecks>(
-        NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, std::move(claims), std::move(refill), time}));
+    api->serve_node(std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; },
+                                                                  [this] { return figures; }, std::move(claims), std::move(refill), time}));
   }
 
   // One exchange over a connection of its own.
@@ -268,6 +269,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   FixedWall wall;
   // What node 0 is told it owes.
   OwedCopies owed;
+  node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
   std::unique_ptr<dannan::listen::StreamListener> listener;
@@ -530,6 +532,10 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
 TEST_F(ApiServiceTest, ThisNodesPeersAreCheckedForAnAdministratorOnly) {
   serve();
   owed = {3, 5};
+  figures.requests_in_flight = 1;
+  figures.requests_limit = 256;
+  figures.history_truncations = 0;
+  figures.spaces = {{"shard 0", 7, 8, 9, 10, 11, 12, 13, 14, std::nullopt}};
   const auto answer = get("/api/v1/node/peers?expect=2", root_admin);
   ASSERT_EQ(answer.status, 200u) << answer.body;
   const auto passed = answer.value();
@@ -546,6 +552,12 @@ TEST_F(ApiServiceTest, ThisNodesPeersAreCheckedForAnAdministratorOnly) {
     EXPECT_TRUE(space.at("unheard").as_array().empty());
     EXPECT_EQ(space.at("head").at("hash").as_string().size(), 64u);
   }
+  const auto shown = passed.at("figures");
+  EXPECT_EQ(shown.at("requests"), json::parse(R"({"in_flight":1,"limit":256})").value());
+  EXPECT_EQ(shown.at("history_truncations").to_number<uint64_t>(), 0u);
+  EXPECT_EQ(shown.at("spaces"), json::parse(R"([{"name":"shard 0","history_records":7,"history_file_bytes":8,"history_resident_payload_bytes":9,
+    "head_holders":10,"head_holders_present":11,"heads_set_aside":12,"claims_owed_commits":13,"claims_owed_bytes":14,"claims_owed_dropped":null}])")
+                                    .value());
 
   // One more than there are: the same evidence, and it does not pass.
   const auto missing = get("/api/v1/node/peers?expect=3", root_admin);
@@ -627,6 +639,7 @@ TEST_F(ApiServiceTest, ThisNodesStoresAreFilledAgainForAnAdministratorOnly) {
   const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
   ASSERT_TRUE(pushed.done()) << pushed.why;
   for (size_t i = 0; i < nodes.size(); ++i) converge(i, *repo);
+
   ASSERT_NO_FATAL_FAILURE(landed({pack->pack}, pack->extents));
 
   // Node 0 without the pack; its peers hold it.
