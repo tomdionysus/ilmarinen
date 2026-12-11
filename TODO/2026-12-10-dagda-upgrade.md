@@ -1,14 +1,10 @@
-# Upgrading the live cluster from Dagda 0.7.0 to 0.8.4
+# Upgrading the live cluster from Dagda 0.7.0 to 0.8.5
 
-The cluster skips 0.8.2 and goes to 0.8.4 (Lir, 2026-12-10). 0.8.3, which
-converges after a heal in about a second where 0.8.2 may take minutes, will
-have no debs. 0.8.4 is not tagged yet and its code may change: where this
-says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
+The cluster goes straight to 0.8.5 (Lir, 2026-12-11), skipping 0.8.2 to
+0.8.4. From 0.8.3 a heal converges in about a second, where 0.8.2 may take
+minutes. 0.8.5 is not tagged yet: where this says an answer was read from
+0.8.3's or 0.8.4's code, it is read again on 0.8.5's tag
 before the rehearsal, the disk and wire formats included.
-
-0.8.5 follows 0.8.4 soon, with a fix for repair that sticks over a slow
-link. If it is proven, the cluster goes to 0.8.5 and every 0.8.4 below reads
-0.8.5 (Lir, 2026-12-10; `ACTIVE.md`, Decisions).
 
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
@@ -16,20 +12,24 @@ run on a mixed cluster, and no test mixes the versions.
 - **Contracts 7 and 8 talk.** The contract is checked between a program and
   the library it links, never between nodes; the messages did not change.
   Ilmarinen checks its own library only (`tools/ilmarinend.cpp:180`).
-- **Going back is not safe.** 0.8.2 writes CONTROL debts into
-  `state/ledger/owed-copies.bin`; 0.7.0 refuses the file, or cuts it short
-  and loses DATA debts. A node goes back only by restoring a backup of its
-  state directory, taken with the node stopped, and loses what it wrote
-  since.
+- **Going back on the upgraded store is not safe.** 0.8.x writes CONTROL
+  debts into `state/ledger/owed-copies.bin`, and 0.7.0 refuses the file, or
+  cuts it short and loses DATA debts. Paying a debt appends another such
+  record, and the file is rewritten only past 1,024 of them, so on 0.8.0 to
+  0.8.4 one debt ever made is enough, whatever `owed.control` says (Dagda,
+  2026-12-11, read and not run). 0.8.5 rewrites the file when the last one is
+  paid, and at open. The way back is therefore the backup of the node's state
+  directory, taken with the node stopped before the roll: it does not open
+  the upgraded store, and it loses what that node alone wrote since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
-  never recorded: claim them again once all three run 0.8.4 (below). DATA
+  never recorded: claim them again once all three run 0.8.5 (below). DATA
   copies are owed on disk in both; a claim on a peer that was away is not.
 
 ## Order
 
 1. Try the whole of it, a restore included, on a throwaway cluster of three,
-   on 0.8.4 only. Time how long a restarted node takes to settle: about a
+   on 0.8.5 only. Time how long a restarted node takes to settle: about a
    second is expected, and Lir is told before anything goes to Tom if not.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
@@ -45,17 +45,17 @@ run on a mixed cluster, and no test mixes the versions.
    `GET /api/v1/node/peers?expect=2` there with `caught_up` true and both
    `owed` counts 0 (0.1.1; asked of the node itself, not the balancer, with
    an administrator's token; the answer's `node` is checked). "Ready" means
-   opened, not caught up.
-5. With all three on 0.8.4, claim the indexes again, as below: one
+   opened, not caught up. Dagda's own figures here are shown by no route of
+   ours yet; 0.1.1 is to add them, and no step rests on one nobody can read.
+5. With all three on 0.8.5, claim the indexes again, as below: one
    `POST /api/v1/node/claims` at one node, repeated while a space's
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
    at each of the three.
 
 ## The rehearsal
 
-The script is written and not yet run. It is tried on 0.8.4 once its debs are
-staged; the rehearsal that counts runs on the version 0.1.1 ships on. Its
-nodes share one machine, so it does not show a slow link's faults. Three nodes, each its own debian:trixie container on one claimed
+The script is written and not yet run. It runs once, on
+0.8.5, when 0.1.1's packages exist. Three nodes, each its own debian:trixie container on one claimed
 build node, on a docker network of their own, so the packages go in by apt
 without touching the node's own. The custody root is given as a file in the
 directory `CREDENTIALS_DIRECTORY` names, as systemd would
@@ -70,13 +70,42 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    each node's outage, the failures clients saw and how long it took to
    settle (about a second expected).
 3. Claim the indexes again; `GET /api/v1/node/claims` complete at each.
-4. Restore: back one node up stopped, push more, replace its state with the
+4. A slow link (Lir, 2026-12-10): what each node sends the other two held to
+   25 Mbit/s, about 3 MiB/s, its clients not limited. Push 120 MiB, in files
+   of 40 MiB, with all three up, then again with one node away. Each time every
+   node must count three copies of every piece, and the times are recorded.
+   Ilmarinen cuts a pack at the extent size (`repo/pack_store.h`), so no
+   Dagda object it writes is larger than one extent.
+5. A replaced disk (Lir, 2026-12-11), under the same limit, both ways (Dagda):
+   `kept`, where a node loses its DATA directory and keeps its state, and
+   `lost`, where it loses both. Its configuration, certificate and custody
+   root stay. It records, and gates nothing in 0.1.1: whether the copies come
+   back by themselves in 15 minutes, what the claims call brings, whether
+   every node serves a whole clone, and the copies after those clones.
+6. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
    three (`git fsck` of a clone from each).
-5. Show the revert: a node back on the old files with its own backup, marked
+7. The first way back, the one the deploy uses: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
+8. The second way back, tried apart from the first (Lir, 2026-12-11), to
+   write: from the live files, upgrade to 0.8.5; push with one node away, so
+   the others owe it CONTROL copies; bring it back until `owed.control` is 0;
+   keep a copy of one node's state, put it back on the live files with its
+   state as it stands, and read everything on it. Record whether 0.7.0 opens
+   the store, refuses it cleanly or harms it. It must be known before the
+   deploy goes to Tom. Dagda's step by hand for stores 0.8.0 to 0.8.4 left
+   (both owed counts 0, the node stopped, `owed-copies.bin` moved aside) is
+   not for this deploy and is tried only if it costs little.
+9. The refill: one node's stores emptied, the 0.1.1 command run there, and
+   every piece shown in that node's own store with its peers stopped.
+
+The script runs only on a build node. It refuses a live node by name, by
+address and by what is installed, before it does anything. A dry run with
+stand-in commands tried every command against each live name and address, 365
+tries, and all were refused; `replace` and `restore` changed only the node
+they named.
 
 ## Restoring a node
 
@@ -171,9 +200,17 @@ unclaimed CONTROL object being left alone.
   a tree space beside an open register space keeps the objects its head
   names. It is one node on one version; a cluster upgraded from 0.7.0 is
   the rehearsal's to show.
-  State written before Dagda's random authors could share an
-  id between spaces; ours was first made on 2026-12-02 by Dagda fc97bdc,
-  which has them.
+  A store first written by Dagda 0.5.0 is not safe: its spaces could share
+  an author, and the collector could then delete DATA (Dagda, 2026-12-11,
+  read; the fix is in 0.8.5). Ours is not one: all three were made once, on
+  2026-12-02, by Dagda fc97bdc (0.5.1-19), which has the fix (a1521408).
+  That is from the record, the library kept from that install and git, not
+  from reading the stores.
+- No register of ours names an object, and no pack piece counted on
+  2026-12-11 is named by two repositories. Nothing in production removes a
+  pack; maintenance only replaces the multi-pack and reachability indexes.
+- 0.7.0 ran no collector for us; 0.8.1 and later do. Dagda is testing a
+  register space beside a tree space with no provider; 0.1.1 waits for it.
 - The heads' tree nodes have the same gap: adopting a head claims nothing.
   The same walk can cover them: list the current head's nodes
   (`TreeShape::collect_nodes`) and claim them with `every_node` under the
@@ -184,10 +221,59 @@ unclaimed CONTROL object being left alone.
 
 - The three checks above are written for 0.1.1 and their tests pass on
   Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
-- Whether the fault in repair also reaches the first spread of a push, or
-  only what that spread leaves owed (asked of Dagda through Lir).
+- **What brings a lost copy back** (Dagda, 2026-12-11, read on 0.8.4's tag,
+  no test yet; 0.7.0 not read). Two mechanisms:
+  - Repair's survey counts copies across the cluster, but only of what a
+    provider or a register's `refs` names: of ours, nothing.
+  - The claim walk, on each node, fetches what that node's own state claims
+    and it does not hold, DATA and CONTROL. Our commits claim their pieces
+    and indexes (`ilmarinen/repo/shard.cpp:429`), on the committing node and
+    up to `write_copies` holders; whether every holder of a third copy has
+    a claim is not established, and one without does not restore its copy.
+  - So a lost DATA directory with the state kept should refill, perhaps not
+    wholly. With the state lost too, the claims went with it: no DATA comes
+    back by itself. Tree nodes come with the heads that change them, others
+    when read. `POST /api/v1/node/claims` at that node should bring its
+    indexes and tree nodes and their claims, and no DATA.
+  - On the live nodes both are under `/var/lib/ilmarinen`: a lost disk is the
+    second case.
+- The copies now there: counted on 2026-12-11 at 00:04Z, read-only, at site
+  A: 123 repositories, 1394 pack pieces, every one at three copies; nothing
+  absent, unanswered or owed by that node. Most were stored before Dagda's
+  journal of owed copies. Not counted: one small repository (96 KB) whose id
+  was not kept, the first test repositories, the CONTROL objects and Git LFS.
+- **After a lost disk, a clone and fsck proves nothing about copies.** Until
+  0.8.6 the recovery step is Dagda's `ensure_local` at that node for every
+  piece, DATA and CONTROL, each false reported (Dagda, 2026-12-11). It makes
+  no claim, so a second loss is not repaired. A fetched copy goes to the
+  store: Ilmarinen sets no block cache and Dagda's default is none. 0.1.1 gets
+  a command for it (Lir, 2026-12-11), not written yet.
+- **Counting the CONTROL objects before the upgrade.** `has(id)` cannot be
+  asked of a live node: 0.7.0's build has no call for it, and the store's
+  lock keeps out a second process. The ids are in the clear in the pack
+  records' headers and the loose files' names under the state's
+  `metadata-objects`, so a read-only script can compare them with the 1586
+  ids saved by the count, with no restart. It shows a record is there, not
+  that it opens. Nothing runs on a live node without Lir's word. Dagda
+  confirmed the reading from 0.8.4's code (not run; 0.7.0's files not
+  compared) and gave four rules:
+  - packs in ascending sequence, records in file order; the last put or
+    remove decides, a touch changes nothing; skip names holding `.tmp` or
+    starting `.compact-`;
+  - check each header's SHA-256; at a bad one search on for the next that
+    decodes, and only with none is it a torn tail; a last record whose
+    payload runs past the file's end does not count;
+  - an id is there if a pack says so or its loose file is there and not
+    empty; a remove in a pack does not hide a loose file;
+  - on a live node a compaction may remove a listed pack: list again and
+    start over.
+- Extent size, which must be the same at every node (Lir): it is. Ilmarinen
+  has no setting for it (`node/settings.cpp:137`, `store_options`), the three
+  nodes run one build and their storage settings are the same, so each has
+  Dagda's default, 16 MiB, which no commit changes from 0.7.0 to 0.8.4. Read
+  from the code and the configurations kept here, not on the nodes.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
-- Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
+- Dagda 0.8.5: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
 - A restore on a live node waits for the rehearsal; Dagda's own test of it
   passes.

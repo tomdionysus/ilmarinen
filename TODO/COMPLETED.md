@@ -2,6 +2,51 @@
 
 The record, newest first.
 
+## 2026-12-11: Dagda confirms the CONTROL store's format
+
+- Read from 0.8.4's code by Dagda: the record header is as read here, with
+  four rules added, now in `2026-12-10-dagda-upgrade.md`. Dagda also accepts
+  that the live stores were first written with the random author per space.
+- `rehearsal.sh` mended: it called itself by a name the shell could not find
+  when run with `sh`, so `restore` failed at its fsck. Never run on a cluster.
+- It refuses a live node by name, address and installed files, and runs only
+  on a build node. Dry run on the Mac with stand-in commands: 365 tries, all
+  refused; `replace` and `restore` at each node changed that node alone.
+
+## 2026-12-11: 0.1.0 served by apt; how the live stores were made
+
+- The apt repository serves ilmarinen 0.1.0 for arm64 (its index read).
+  `LLMS.yaml` has its `distribution` entry again, and `docs/install.md` says
+  how to install from it.
+- For Dagda and Lir, from records, git and code, no live node read: the live
+  stores were made once, by Dagda 0.5.1-19; no register names an object; no
+  block cache is on. The reasons are in `2026-12-10-dagda-upgrade.md`.
+- Lir asked for forge repositories `macha-core-npm` and `macha-client`: both
+  were there already, public, with main behind GitHub's. Nothing was made.
+
+## 2026-12-11: the live copies counted; the replaced-disk case written
+
+- A read-only copy census, on Lir's word, at site A, of the repositories
+  copied in on 2026-12-03: 123 of 124, 1394 pieces, all at three copies.
+- `rehearsal.sh` has `replace <n> kept|lost`. Reading it found a fault, mended:
+  the limit's check overwrote the node's number, so it would always have
+  emptied node 3. Syntax checked, not run.
+- 0.1.1's restore runbook says a node that lost pieces is not counted on to
+  refill (2d9475d, on `feature/upgrade-claims`, local).
+
+## 2026-12-10: LLMS.yaml corrected on develop; one live copy count
+
+- `LLMS.yaml` read against develop (Tom's order, through Lir) and corrected
+  in one commit (14b0c4f): `checked_against` 0.1.0, and no `distribution`
+  entry, as the apt repository does not serve the package yet. Its checker
+  passes.
+- One read-only copy census, at site A, of one repository (Lir's word): one
+  pack piece, 3 copies wanted, 3 held, none absent, unanswered or owed; its 3
+  CONTROL objects are not counted by Dagda. One small pack, so it says
+  nothing of large pushes.
+- The rehearsal's script has its speed limit and large-push check (`limit`,
+  `slow`). Syntax checked, not run.
+
 ## 2026-12-10: 0.1.1's code checked on Dagda 0.8.2
 
 On the local branch `feature/upgrade-claims`, not yet the gate, which runs on

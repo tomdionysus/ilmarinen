@@ -8,6 +8,17 @@ working. A push is acknowledged once the node that took it has stored it,
 and spreads to the others from there; a push to the same ref on two nodes
 that could not reach each other becomes a conflicted ref when they meet.
 
+## Installing the package
+
+The package and the Dannan and Dagda libraries it needs are in one signed apt
+repository, for Debian trixie on arm64:
+
+```sh
+sudo curl -fsS -o /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+sudo apt update
+sudo apt install ilmarinen
+```
+
 ## Building the package
 
 On Debian trixie, with Dannan's `libdannan-dev` and Dagda's `libdagda-dev`
