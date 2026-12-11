@@ -233,14 +233,19 @@ restored node: these steps do.
    refuse clients that call its HTTPS port directly.
 2. With `ilmarinend` stopped, restore the files. Never start a copy of a
    node's state while the node it was copied from still runs: both would
-   write as one author. Use no backup 30 days old or older: the other nodes
-   keep the record of a removal for 30 days, and an older state can bring
-   back an account, SSH key, token or ref that was removed. Nothing refuses
-   an older one: check its age, from when the node was stopped for it,
-   before the first start.
-3. Before the first start, mark every space's author as broken. The node then
-   writes under a new author id and cannot issue again a commit number it
-   used after the backup. It removes each file at its first commit in that
+   write as one author. Use no backup that will be 30 days old before the
+   node has caught up (step 5), counted from when the node was stopped for
+   it. The other nodes keep the record of a removal for 30 days; after that,
+   a state with commits they never saw can bring back an account, SSH key,
+   token or ref that was removed. Nothing refuses an older one, so check its
+   age. The same holds for a node that was switched off that long.
+3. Before the first start, mark every space's author as broken. Never leave
+   this out, however new the backup: the node would count its commits on from
+   the backup's number, and the others drop, with no error and no line in a
+   log, commits under numbers they have already seen from it. Keeping clients
+   off is not enough, since the node commits by itself. With the mark it
+   writes under a new author id. A node that was only switched off does not
+   need it. It removes each file at its first commit in that
    space:
 
    ```sh
