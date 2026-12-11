@@ -52,7 +52,9 @@ necessary, interactive questions when one is needed.
      packages exist and Lir says so. With `full`, `repeat` and the writes after
      a restore added, Lir approved it whole again on 2026-12-11 (sha256
      50461a146ff2; dry run 70 of 70, stand-ins only); any later change goes
-     to them as a diff. It takes three throwaway clusters: the upgrade's, and
+     to them as a diff. One is with Lir: `up` makes no DATA directory, so
+     `init` never comes up, and `seed` pushes to a node that may not know the
+     new repository yet (both met on a real throwaway cluster, 2026-12-11). It takes three throwaway clusters: the upgrade's, and
      one for each `bare` run. A `bare` that loses nothing on the live files
      is a finding for Lir and Dagda, not a case to change and repeat. `visit.sh`
      without its two repair counts is accepted. `full.py` passes
@@ -87,7 +89,9 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
    `feature/upgrade-claims` (`build/wt-claims`, develop merged in), kept off develop
    so develop holds nothing compiled ahead of the gate; what it holds and
    how it was checked is in `COMPLETED.md`, 2026-12-10. Left:
-   - the repin, hosted CI's pins with it; Dagda's interfaces and the
+   - the repin, hosted CI's pins with it, the runtime packages named at the
+     same version as the -dev ones (apt takes the newest runtime otherwise,
+     and the -dev package refuses it); Dagda's interfaces and the
      upgrade document read again against the tag;
    - `ci.yml`'s jobs run again in clean containers
      (`build/hosted-ci.sh`). CodeQL runs only on GitHub;
