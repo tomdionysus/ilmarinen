@@ -120,6 +120,9 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
    `set_access` or `remove_access` (nothing but tests does today), each
    commits on the condition that its register still reads as it was read
    (`at(version)`, as `update_user` does), test first (Lir, 2026-12-11).
+   The copy census reads Git LFS files too, which it leaves out today
+   (`repo/copy_census.h`), so that before a node goes an operator can read
+   whether it holds a file alone (Lir, 2026-12-11).
 2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
