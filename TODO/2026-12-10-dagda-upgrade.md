@@ -108,6 +108,9 @@ store set aside and the backup started in its place, by "Restoring a node"
 below, and the refill at the other two then fetches the piece from it. Before
 that, the refill runs at the other two, so that what only the set-aside store
 held has spread. Afterwards it runs at the restored node.
+Then, at the restored node, `POST /api/v1/node/claims`, again while a space's
+`finished` is false. The recovery is over only when `GET /api/v1/node/claims`
+says `complete` at all three ("The claims a restored node lacks").
 
 The rehearsal's `refill` case shows step 6 for an LFS file: 20 MiB, two
 pieces, stored through another node, then read from the emptied and refilled
