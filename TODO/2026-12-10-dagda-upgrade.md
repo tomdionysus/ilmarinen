@@ -18,7 +18,9 @@ run on a mixed cluster, and no test mixes the versions.
   record, and the file is rewritten only past 1,024 of them, so on 0.8.0 to
   0.8.4 one debt ever made is enough, whatever `owed.control` says (Dagda,
   2026-12-11, read and not run). 0.8.5 rewrites the file when the last one is
-  paid, and at open. The way back is therefore the backup of the node's state
+  paid, at once if it then holds 1,024 DATA debts or fewer, otherwise at a
+  later payment or the next open; that may make a second way back, unproven
+  (rehearsal, 8). The way back is therefore the backup of the node's state
   directory, taken with the node stopped before the roll: it does not open
   the upgraded store, and it loses what that node alone wrote since.
 - **Convergence.** Registers and heads converge with maintenance running.
@@ -90,13 +92,20 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
 8. The second way back, tried apart from the first (Lir, 2026-12-11), to
-   write: from the live files, upgrade to 0.8.5; push with one node away, so
-   the others owe it CONTROL copies; bring it back until `owed.control` is 0;
-   keep a copy of one node's state, put it back on the live files with its
-   state as it stands, and read everything on it. Record whether 0.7.0 opens
-   the store, refuses it cleanly or harms it. It must be known before the
-   deploy goes to Tom. Dagda's step by hand for stores 0.8.0 to 0.8.4 left
-   (both owed counts 0, the node stopped, `owed-copies.bin` moved aside) is
+   write. Unproven: Dagda says by reading, its tests not yet run, that 0.7.0
+   opens a store 0.8.5 upgraded when nothing is owed. From the live files,
+   upgrade to 0.8.5 and push with one node away, so the others owe it copies.
+   - With the debt outstanding: stop a node that owes, keep a copy of its
+     state, start the live files on it. 0.7.0 should refuse the store and
+     lose nothing: 0.8.5 started on it again still owes the same and reads
+     everything.
+   - With nothing owed: bring the absent node back, wait until `owed.data` and
+     `owed.control` in `GET /api/v1/node/peers?expect=2` are both 0 at the node
+     that goes back, stop it, keep a copy of its state, start the live files on
+     it and read everything.
+   Record what 0.7.0 does each time. Never back to 0.8.1 to 0.8.4. It must be
+   known before the deploy goes to Tom. Dagda's step by hand for stores
+   0.8.0 to 0.8.4 left (both owed counts 0, the node stopped, `owed-copies.bin` moved aside) is
    not for this deploy and is tried only if it costs little.
 9. The refill: one node's stores emptied, the 0.1.1 command run there, and
    every piece shown in that node's own store with its peers stopped.
