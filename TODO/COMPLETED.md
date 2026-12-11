@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-11: the refill command
+
+- `POST /api/v1/node/refill` (bc4d243, on `feature/upgrade-claims`, local):
+  every CONTROL object and piece of data the directory and the shards name is
+  fetched to the node's own stores when they do not hold it; what no node
+  supplied is named. The API's new tests were red on stubs first. About 490
+  lines of code and 570 of tests, against 350 and 350 estimated.
+- `AnEmptiedNodeHoldsEveryObjectTheShardNamesAndASecondFillFetchesNothing`
+  failed some runs, the test's fault: it waited for every DATA claim at one
+  node, and Dagda claims a DATA object on the first two nodes, in placement
+  order, that hold it. It now waits for the CONTROL claims, made after them,
+  and requires each DATA object claimed on two nodes at least.
+- Release build on Dagda 0.8.2: the touched suites 74 of 74; `RefillTest.*`
+  25 rounds of 25. TSan and ASan not run yet.
+
 ## 2026-12-11: Dagda confirms the CONTROL store's format
 
 - Read from 0.8.4's code by Dagda: the record header is as read here, with
