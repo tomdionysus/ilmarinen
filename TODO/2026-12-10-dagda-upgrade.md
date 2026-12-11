@@ -215,9 +215,13 @@ unclaimed CONTROL object being left alone.
   a tree space beside an open register space keeps the objects its head
   names. It is one node on one version; a cluster upgraded from 0.7.0 is
   the rehearsal's to show.
-  A store first written by Dagda 0.5.0 is not safe: its spaces could share
-  an author, and the collector could then delete DATA (Dagda, 2026-12-11,
-  read; the fix is in 0.8.5). Ours is not one: all three were made once, on
+  A store first written by Dagda 0.5.0 or earlier is not safe: its spaces
+  could share an author, and the collector can then delete DATA. Dagda ran
+  it on 0.8.4's code (2026-12-11): with one author shared the DATA object
+  was deleted; with claims under the node's id beside a register space,
+  claims were released wrongly; with an author for each space nothing was
+  lost. No test has run on a store an old version wrote. The fix is for
+  0.8.5. Ours is not one: all three were made once, on
   2026-12-02, by Dagda fc97bdc (0.5.1-19), which has the fix (a1521408).
   That is from the record, the library kept from that install and git, not
   from reading the stores.

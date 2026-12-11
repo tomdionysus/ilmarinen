@@ -30,7 +30,10 @@ necessary, interactive questions when one is needed.
    changes to it go to Lir as changes only. Until then no live node is read.
    Meanwhile, in order:
    - the refill command (Decisions) is committed on `feature/upgrade-claims`,
-     local (`COMPLETED.md`, 2026-12-11). Left: TSan and ASan on its tests;
+     local (`COMPLETED.md`, 2026-12-11). Left: TSan and ASan once each on
+     the refill suites, then the branch pushed to the forge (Lir, 2026-12-11);
+     its changes are checked for names that must not be public. No merge
+     before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
@@ -40,9 +43,14 @@ necessary, interactive questions when one is needed.
    - after the figures, if small: the answers Dannan's HTTP server gives
      itself are logged, one line a minute at most with the count held back
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
-   - the rehearsal script: Lir's three points are answered and its changed
-     hunks are with Lir, whose approval they wait for. The dry run passes on
-     stand-ins (23 cases, 595 refusals); nothing has run on a cluster;
+   - how long the pre-roll backup stays good, in the deploy steps, and the
+     check in the deploy plan that Mimir's start time does not change;
+   - the rehearsal script is approved by Lir as it stands (2026-12-11); a
+     later change goes to Lir as a diff. The dry run passes on stand-ins (24
+     cases, 595 refusals); nothing has run on a cluster. If the refill names
+     another number of objects after the stores were emptied than before,
+     the rehearsal stops, both answers and the node's state are kept, and the
+     heads are compared space by space;
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
      node only on Lir's word, after Lir has read it.
