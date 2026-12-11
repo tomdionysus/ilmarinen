@@ -244,6 +244,39 @@ Each with its owner and what it waits on.
   `@lugh/admin-ui` at Lugh 0.7.0): public and private repositories, pull
   requests and issues, approximating GitHub's interface (its own name and
   look). New nouns get a design section sent to Tom first.
+- **The admin UI split into a Tir Admin plugin**, still working standalone
+  (Tom's order to every suitable project, through Lir, 2026-12-11;
+  Ilmarinen). Nothing starts before 0.1.1 is deployed. `admin/` has two
+  screens today (`Home`, `NotFound`), so this comes before the screens of the
+  item above, which are then written once for both. Detail: `docs/plugins.md`
+  and `spike/service/` in tir-admin; `docs/using.md`, `components.md` and
+  `moving-from-lugh-admin-ui.md` in tir-admin-ui.
+  1. `tir-admin-ui` from GitHub at an exact tag (0.1.4 is the newest) in
+     place of the `@lugh/admin-ui` that `tools/fetch-admin-ui.sh` fetches
+     into `admin/vendor/`; the script goes, and `CONTRIBUTING.md`,
+     `README.md` and `tools/ci.sh admin` with it. Only what is Ilmarinen's
+     own stays here; what another service would use is offered to the
+     library.
+  2. The screens in one table of route objects, without React Router's
+     framework mode (`react-router.config.ts`, `app/routes.ts` and
+     `@react-router/dev` go), the API client and the event source handed in
+     at the root.
+  3. Two entries on that table: the standalone page, and a plugin built as
+     one self-contained ES module.
+  4. `ilmarinend` serves `/.well-known/tir-admin.json` and the module.
+  5. The API: CORS for the console's origin, Lugh bearer tokens, its own
+     scope required on every route, step-up by RFC 9470. CORS is Tom's rule
+     for every API and comes from Dannan's HTTP core, never written here.
+     Waits on Dannan 0.16.0 (CORS and bearer tokens) and on Lugh's plugin
+     working in the real console. The tokens are part of the optional Lugh
+     plugin below: without Lugh, Ilmarinen still builds and serves, and the
+     standalone page signs on with its own accounts.
+  6. Tests: the same screens standalone and mounted as a plugin.
+
+  Steps 1 to 3 need nothing from the server. To settle when it starts:
+  whether the plugin has the administrator's screens only, and the forge's
+  own pages (repositories, pull requests, issues) stay on the standalone
+  site, which is the recommendation.
 - **LFS onto the shared pieces** (Dagda's G1 and G2, Dannan's D3 and D1):
   large objects written and read as streams, the writer refusing before
   commit on a SHA-256 mismatch. `../aonbharr/TODO/2026-12-06-requests.md`.
@@ -559,7 +592,9 @@ has the detail.
   administrator renames it.
 - **Fetch negotiation** (Tom, 2026-12-01): "ready" only as git's
   ok_to_give_up says.
-- **The frontend** in `admin/` on Lugh's toolchain and `@lugh/admin-ui`.
+- **The frontend** in `admin/` on Lugh's toolchain and `@lugh/admin-ui`,
+  until the split into a Tir Admin plugin (Open items) moves it to
+  `tir-admin-ui`.
 - **The stack's name.** The stack on Dannan and Dagda is the Tir stack (Tom,
   2026-12-10, through Dannan). It changes no package, namespace or version.
   The docs that name the stack say so from 0.1.1, since the 0.1.0 gate stands
