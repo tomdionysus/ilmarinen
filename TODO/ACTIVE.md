@@ -63,13 +63,20 @@ necessary, interactive questions when one is needed.
      (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
    - how long the pre-roll backup stays good, in the deploy steps, and the
      check in the deploy plan that Mimir's start time does not change;
-   - the rehearsal script: Lir has approved the `count` case and asked for
-     one change to `lost` (Decisions), one to how `count` reads an exit code
-     and two to the visit command (`build/control-count/visit.sh`). All are
-     written; the stand-in dry run is running. Then the diff against what Lir
-     read (`rehearsal.read-2026-12-11.sh`, `visit.read-2026-12-11.sh`) goes
-     to Lir with the results. Nothing has run on a cluster; the visit waits
-     for Lir's word, and the exact command of a live count goes to Lir first.
+   - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
+     the visit command as they stand (2026-12-11). `lost` needs one more
+     change, next: after the refills print the restored node's claims, make
+     them there (`POST /api/v1/node/claims`), and require `complete` from
+     `GET` at all three before PASSED; its stand-in cases with it. Then the
+     diff and the claims answer (the upgrade document, "The claims a restored
+     node lacks") go to Lir together. The same step goes into
+     `docs/install.md`, "Restoring a node", on the branch. Nothing has run on
+     a cluster; the visit and a live count wait for Lir's word, and the exact
+     command of the count goes to Lir first;
+   - then the figures in `GET /api/v1/node/peers`, tests first: a `figures`
+     function in `NodeChecks` beside `owed`, read from Dagda's status surface
+     (every key is in 0.8.2 already) and `dannan::http::Server::in_flight()`;
+     a key that is not published is answered null, never 0.
      If the refill names another number of objects after the stores were
      emptied than before, the rehearsal stops, both answers and the node's
      state are kept, and the heads are compared space by space;
@@ -265,6 +272,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- The recovery of a lost piece ends with the claims made again at the
+  restored node and `complete` from all three, and the rehearsal requires it
+  (Lir, 2026-12-11). Reason: a node put back from a backup lacks the claims
+  made since, nothing gives them back, and a later Dagda might collect what
+  is not claimed.
 - The rehearsal brings a lost piece back from the backup a node's roll took,
   by 0.7.0, not from one taken on the new files (Lir, 2026-12-11). Reason:
   that is the backup the deploy has, and an old store marked as restored and

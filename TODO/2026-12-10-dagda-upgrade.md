@@ -187,8 +187,9 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     passes when the file's sha256 is right read from each node with its peers
     stopped, what was pushed after the backup is on all three, the refill is
     clean with `named` equal on all three, and fsck is clean. The restored
-    node's claims are recorded and gate nothing. A failure is a finding, not
-    a case to adjust.
+    node's claims are printed, the claims are made again there, and
+    `GET /api/v1/node/claims` must then say `complete` at all three. A
+    failure is a finding, not a case to adjust.
 11. The count of CONTROL objects (below): `count`, against the ids the
     repositories list, once while the daemon writes and once with it stopped,
     then on a copied store with one object left out. If no compaction is seen
@@ -250,6 +251,31 @@ runs those steps as written, and 0.1.1 is not released before they work.
   its disk is gone.
 - Never start a copy of one node's state directory as a second node while
   the first runs: both would write as one author.
+
+### The claims a restored node lacks
+
+Read on 2026-12-11 in Dagda's release/0.8.5 (f032a3cb); no test of it yet.
+
+- **They do not come back by themselves.** A commit's claims are offered to
+  the other nodes by the node that made it (`dagda/heads/spaces.cpp:39`),
+  and only one a node was away for is owed and paid when it returns. One the
+  node took after the backup and then lost with its disk is owed by nobody,
+  and accepting a head claims nothing.
+- **So the recovery has a step, after the refills:**
+  `POST /api/v1/node/claims`, repeated while a space's `finished` is false,
+  then `GET` with `complete` true at each node. One node is enough, if it has
+  caught up and the others are present: it claims on every node, and an
+  absent one is owed the rest. We run it at the restored node.
+- **The collector takes nothing meanwhile**, so the step's place is not
+  urgent. With no `ReachabilityProvider` registered there is no CONTROL
+  epoch, and without one no CONTROL is removed
+  (`dagda/ledger/collector.cpp:306`); DATA goes only if it was claimed on
+  that node and every claim has been released (`dagda/node.cpp:727`), never
+  because a claim is missing. Ilmarinen registers no provider.
+- **What the step does not do:** it claims no DATA, and the check reports
+  none. A restored node holds the pieces pushed after its backup without a
+  claim. They are safe from the collector, but if that node loses them
+  again, Dagda's walk does not bring them back there; a refill does.
 
 ## Claiming the indexes again
 
