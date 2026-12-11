@@ -207,6 +207,10 @@ transfer that stops moving is closed after `https.idle_ms`; one that keeps
 moving has 6 hours for a fetch, and a push has an hour from the end of its
 upload to its answer. The REST API's own limits are in `docs/api.md`.
 
+Deleting a repository or a Git LFS file does not give its disk space back:
+this version frees none of it, on any node. Size the disks for all that is
+ever pushed.
+
 ## Operating
 
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
