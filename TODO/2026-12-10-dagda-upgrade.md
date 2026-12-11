@@ -122,14 +122,34 @@ two things, and each has its own limit:
 - *To keep the only copy of a piece*: no limit. It is kept until the refill
   has passed on all three, past 30 days too.
 
-**Until the rehearsal has shown it, no live node is restored from a backup**
-(Lir, 2026-12-11). A restored node counts its commits on from the backup's
-number, and its peers drop without an error those under numbers they have seen
-(Dagda 0.5.0 to 0.8.5, by reading). The remedy is the mark
-`author-chain-broken` in every space before the first start, in `docs/install.md`
-and in every restore of the rehearsal script; not yet run. The rehearsal
-shows it, and the loss without it (12 below). Dagda tries the mark on 0.7.0
-itself, and its result comes before ours is final.
+**No live node is restored from a backup or a disk snapshot without asking
+Lir, and not before the rehearsal has shown it** (Lir, 2026-12-11). A restored
+node counts its commits on from the backup's number, and its peers drop
+without an error those under numbers they have seen. The remedy is the mark:
+an empty file `author-chain-broken` in every space's directory under `heads/`,
+made while the node is stopped, before its first start from the copy. It is in
+`docs/install.md` and in every restore of the rehearsal script.
+
+Dagda ran it on 0.5.0, 0.7.0, 0.8.2 and 0.8.5's code (2026-12-11, told by
+Dagda and Lir): nothing was lost with the mark. Without it, acknowledged
+writes go at every node, the never restored ones too. In a space that merges
+by the clock, by the commits lost with the copy against those made since:
+
+| Lost with the copy | Made since | What goes |
+|---|---|---|
+| 3 | 1 | the write made since the restore |
+| 2 | 2 | both sides' |
+| 1 | 3 | the write from before the restore |
+
+Our repositories have their own merge, which keeps a key that only one side
+wrote; a key written on both sides is not safe, and the merge is asked only
+at equal counts. Dagda did not run it with that merge. The rehearsal shows the
+mark, and the loss without it, on ours (12 below). Dagda 0.8.6 brings a guard
+of its own, and no node is started from a copy without the mark before it.
+
+One more rule (Dagda, Lir): a node's id is never changed while its store is
+kept. The id is the file `node-id` in the state directory; it does not follow
+the host's name.
 
 **What going back loses.** Every write that node acknowledged after the backup
 and that no other node holds. It grows with every push, so a node that fails

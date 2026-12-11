@@ -37,12 +37,14 @@ necessary, interactive questions when one is needed.
      0.8.5 and Dannan 0.14.2. No test starts a serving daemon, so the
      rehearsal's `full` checks on a running node that `figures` has every
      value and that each 503 of a full server is in the log;
-   - **a restored node can lose acknowledged writes** (Dagda and Lir,
-     2026-12-11, by reading; the upgrade document, "How long a backup stays
-     good"). The mark that prevents it was already in our steps. The
-     rehearsal script now shows both, with the mark and without (`repeat`,
-     the rehearsal's 12). Until that has passed no live node is restored
-     from a backup. Waiting on Dagda: its own result for the mark on 0.7.0;
+   - **a restored node can lose acknowledged writes, its own and other
+     nodes'** (Dagda, 2026-12-11, run; the upgrade document, "How long a
+     backup stays good"). The mark `author-chain-broken` prevents it, shown by
+     Dagda on 0.5.0, 0.7.0, 0.8.2 and 0.8.5's code; it was already in our
+     steps. The fault is Dagda's, whose own guard comes in 0.8.6; nothing is
+     built round it here. The rehearsal shows both, with the mark and without
+     (`repeat`, the rehearsal's 12). No live node is restored from a backup or
+     a disk snapshot without asking Lir;
    - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
      the visit command as they stand (2026-12-11). `lost` now also
      makes the restored node's claims and requires `complete` from all three
