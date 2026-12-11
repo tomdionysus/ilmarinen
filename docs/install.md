@@ -248,8 +248,9 @@ restored node: these steps do.
 3. Before the first start, mark every space's author as broken. Never leave
    this out, however new the backup: the node would count its commits on from
    the backup's number, and the others drop, with no error and no line in a
-   log, commits under numbers they have already seen from it. Keeping clients
-   off is not enough, since the node commits by itself. With the mark it
+   log, commits under numbers they have already seen from it. Acknowledged
+   writes can then be lost at every node, not only at this one. Keeping
+   clients off is not enough, since the node commits by itself. With the mark it
    writes under a new author id. A node that was only switched off does not
    need it. It removes each file at its first commit in that
    space:
