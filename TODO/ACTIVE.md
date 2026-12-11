@@ -22,20 +22,23 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It ships on Dagda 0.8.5 (Decisions); nothing is repinned until Lir says
-   0.8.5 is tagged and staged, and that word starts the repin and the full
+   It ships on Dagda 0.8.5 (Decisions) and Dannan 0.14.2, a fix to the HTTP
+   server, in one repin (Lir, 2026-12-11); nothing is repinned until Lir says
+   they are tagged and staged, and that word starts the repin and the full
    gate. Lir has read and approved the rehearsal script, to run on a claimed
    build node once 0.1.1's packages exist, with the Docker check below added;
    later changes to it go to Lir as changes only. Until then no live node is
    read. Meanwhile, in order:
    - the refill command (Decisions), tests first: the shape is settled, the
-     tests are next, on `feature/upgrade-claims`, no code yet; then its
+     tests are next, on `feature/upgrade-claims`, no code yet: a class beside
+     `repo/control_claims`, its tests on `SimRepositories`; then its
      rehearsal step: empty one node, run it, and read that node's own store
      with its peers stopped;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
-     and CONTROL owed. No new stored state. If it is more than a small change,
+     and CONTROL owed; with them, if Lir agrees (asked), the HTTP server's
+     requests in flight and its limit. No new stored state. If it is more than a small change,
      Lir is told the size first;
    - the rehearsal script: refuse when `DOCKER_HOST` or `DOCKER_CONTEXT` is
      set or the current context is not `default`, shown in the dry run; and
