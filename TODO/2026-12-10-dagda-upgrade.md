@@ -128,9 +128,8 @@ number, and its peers drop without an error those under numbers they have seen
 (Dagda 0.5.0 to 0.8.5, by reading). The remedy is the mark
 `author-chain-broken` in every space before the first start, in `docs/install.md`
 and in every restore of the rehearsal script; not yet run. The rehearsal
-writes through the restored node straight after its start and finds each write
-at all three, and once does the same without the mark, to show the loss. Dagda
-tries the mark on 0.7.0 itself; its result is asked for first.
+shows it, and the loss without it (12 below). Dagda tries the mark on 0.7.0
+itself, and its result comes before ours is final.
 
 **What going back loses.** Every write that node acknowledged after the backup
 and that no other node holds. It grows with every push, so a node that fails
@@ -192,7 +191,9 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
 6. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
-   three (`git fsck` of a clone from each).
+   three (`git fsck` of a clone from each). Three writes are also made straight
+   after the start, before it has caught up, and looked for at all three; so
+   they are on the way back in 7.
 7. The first way back, the one the deploy uses: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
@@ -233,6 +234,19 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     node's claims are printed, the claims are made again there, and
     `GET /api/v1/node/claims` must then say `complete` at all three. A
     failure is a finding, not a case to adjust.
+11. A full server, on the new files: every figure of `GET /api/v1/node/peers`
+    has a value, the one of requests in flight rises to the limit, and the
+    node's log accounts for as many refusals as the client was answered with
+    503. No figure counts refusals.
+12. The mark, shown by what it prevents (Dagda's way, Lir's conditions,
+    2026-12-11), for one node, `marked` and then `bare`, last of all since
+    `bare` loses writes on purpose. A copy of the node's state, 24 more writes
+    through it, all three stopped, the copy put back, the node started alone,
+    its peers shown down before and after three writes it acknowledges; then
+    the peers start, and nothing is counted until the three are level.
+    `marked` must have all three writes everywhere. `bare`, the same but for
+    the mark, must have lost at least one, or the fault was not shown. On the
+    live files too, since the way back is to them.
 11. The count of CONTROL objects (below): `count`, against the ids the
     repositories list, once while the daemon writes and once with it stopped,
     then on a copied store with one object left out. If no compaction is seen
