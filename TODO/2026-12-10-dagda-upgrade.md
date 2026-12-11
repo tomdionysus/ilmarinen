@@ -249,9 +249,12 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
     only if it is still missing after 120 tries a second apart. `marked` must
     have all three writes everywhere, equal lists and the strict check.
     `bare`, the same but for the mark, must have lost at least one, or the
-    fault was not shown; its strict check is recorded, not judged. Both start
-    only from equal lists, so a cluster takes one `bare`. On the
-    live files too, since the way back is to them.
+    fault was not shown; its strict check is recorded, not judged. On the
+    live files too, since the way back is to them. On every cluster all
+    `marked` runs come first and `bare` last, with nothing after it, no
+    upgrade and no way back: so two clusters for `bare`, one on the live
+    files and one on the new, neither the one that proves the upgrade (Lir,
+    2026-12-11). The result of `bare` is reported as it comes.
 11. The count of CONTROL objects (below): `count`, against the ids the
     repositories list, once while the daemon writes and once with it stopped,
     then on a copied store with one object left out. If no compaction is seen
