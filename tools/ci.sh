@@ -91,21 +91,33 @@ pinned_boost() {
   done
 }
 
+# Prints how many names the list $2 holds, and fails when it holds none: a step
+# that read nothing, in a tree without its .git say, has proved nothing.
+counted() {
+  count=$(echo "$2" | grep -c . || true)
+  echo "$1: $count"
+  [ "$count" -gt 0 ]
+}
+
 case "$step" in
   pinned-boost)
     pinned_boost "${2:?the build directory under build-ci/}"
     ;;
   check)
     cd "$top"
+    sources=$(git ls-files '*.h' '*.cpp' '*.h.in')
+    counted "files read for the header block" "$sources"
     missing=0
-    for f in $(git ls-files '*.h' '*.cpp' '*.h.in'); do
+    for f in $sources; do
       if ! head -3 "$f" | grep -qx '// Ilmarinen - The Forge'; then
         echo "no header block: $f"
         missing=1
       fi
     done
     [ "$missing" = 0 ]
-    git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
+    sources=$(git ls-files '*.h' '*.cpp')
+    counted "files read by clang-format" "$sources"
+    echo "$sources" | xargs clang-format --dry-run -Werror
     ;;
   release)
     configure release -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON
@@ -146,6 +158,7 @@ case "$step" in
       -DILMARINEN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=address
     mkdir -p "$out/fuzz/findings"
     targets=$(sed -n 's/^set(ILMARINEN_FUZZ_TARGETS \(.*\))/\1/p' "$top/CMakeLists.txt")
+    counted "fuzz targets" "$targets"
     # The targets side by side, one process each and at most $jobs at once:
     # libFuzzer's -fork mode leaks in its own driver, which would hide a leak
     # in Ilmarinen's code.
