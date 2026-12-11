@@ -22,24 +22,26 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It ships on Dagda 0.8.5 (Decisions) and Dannan 0.14.2, a fix to the HTTP
-   server, in one repin (Lir, 2026-12-11); nothing is repinned until Lir says
-   they are tagged and staged, and that word starts the repin and the full
-   gate. Lir has read and approved the rehearsal script, to run on a claimed
-   build node once 0.1.1's packages exist, with the Docker check below added;
-   later changes to it go to Lir as changes only. Until then no live node is
-   read. Meanwhile, in order:
-   - the refill command (Decisions), tests first: the shape is settled, the
-     tests are next, on `feature/upgrade-claims`, no code yet: a class beside
-     `repo/control_claims`, its tests on `SimRepositories`; then its
-     rehearsal step: empty one node, run it, and read that node's own store
-     with its peers stopped;
+   It ships on Dagda 0.8.5 (Decisions) and Dannan 0.14.2 in one repin (Lir,
+   2026-12-11); nothing is repinned until Lir says they are tagged and
+   staged, and that word starts the repin and the full gate.
+   Lir has read and approved the rehearsal script, to run on a claimed build
+   node once 0.1.1's packages exist, with the Docker check below added; later
+   changes to it go to Lir as changes only. Until then no live node is read.
+   Meanwhile, in order:
+   - the refill command (Decisions), on `feature/upgrade-claims`: the class
+     `repo/refill.{h,cpp}` and its tests are written and being run, red on a
+     stub and then green. Left: `POST /api/v1/node/refill` (service, model,
+     their tests, `openapi.json`), its wiring in `ilmarinend.cpp` with
+     `stop()` called before the blocking pool is joined, `docs/api.md`,
+     `docs/install.md` ("Restoring a node"), the changelog, TSan and ASan on
+     the new tests; then its rehearsal step: empty one node, run it, and read
+     that node's own store with its peers stopped;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
-     and CONTROL owed; with them, if Lir agrees (asked), the HTTP server's
-     requests in flight and its limit. No new stored state. If it is more than a small change,
-     Lir is told the size first;
+     and CONTROL owed, with the server's own. No new stored state. If it
+     is more than a small change, Lir is told the size first;
    - the rehearsal script: refuse when `DOCKER_HOST` or `DOCKER_CONTEXT` is
      set or the current context is not `default`, shown in the dry run; and
      the second way back (Decisions, "The way back to 0.7.0");
@@ -143,11 +145,11 @@ a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
 origin, then to the remote `forge` (`git push forge <branch>`, tags with
 `--tags`; never `--mirror`, `--all` from remote refs, or force).
 
-Nothing that restarts Mimir on the three live nodes is done until its fix,
-Mimir 0.2.1, is out and Lir says so: no reboot, and no package work that
+Nothing that restarts Mimir on the three live nodes is done until a
+fixed Mimir release is out and Lir says so: no reboot, and no package work that
 could restart its service (Lir, 2026-12-10). The hold on ilmarinend's own
-restart is lifted: neither Ilmarinen nor Dagda uses Dannan's agreement. 0.1.1
-stays on Dannan 0.14.1. The rehearsal covers the rolling restart, and it and
+restart is lifted: neither Ilmarinen nor Dagda uses Dannan's agreement. The
+rehearsal covers the rolling restart, and it and
 the deploy check that Mimir's start time on each node did not change.
 
 ## Open items
@@ -362,7 +364,10 @@ has the detail.
   again is how a run out of time is finished, as with the claims. What the
   deadline left is counted as unvisited. Dagda's `ensure_local` answers true
   only when this node's own store holds the object, its cache not enough
-  (read in Dagda's `distributed_store.cpp`, 2026-12-11).
+  (read in Dagda's `distributed_store.cpp`, 2026-12-11). It takes no
+  deadline and holds its thread, so the refill runs on the blocking pool one
+  object at a time, and `stop()` ends a run between objects: without it a
+  node's stop would wait out the request's whole deadline.
 - **The rehearsal never touches a live node** (Lir, 2026-12-11): its script
   refuses by name and by address, and Lir sees that proof before it runs.
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
@@ -376,7 +381,7 @@ has the detail.
   Lir, 2026-12-10), so the tag is cut on the rewritten commit and stays.
   Notes say site A, B, C and build-1 to build-4; the key is never
   committed. The gate stands, because every file outside `TODO/` is
-  identical. The force push itself needs Tom's yes in this session.
+  identical. Done once; no other force push is allowed.
 - **The GitHub repository is public** (read 2026-12-10): no live host, lab
   address or private name goes into a committed file from now on; they stay
   in `CLAUDE.local.md`. What is already there leaves by the rewrite above.
