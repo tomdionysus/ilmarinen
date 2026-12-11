@@ -81,6 +81,12 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
 `ilmarinend --help` lists every setting; each may also be given as a flag or
 an `ILMARINEN_` variable.
 
+The service logs to the journal. When the HTTP server has more requests in
+flight than it takes, it answers 503 and the journal says so at WARN: the
+first at once, and those after it as one count a minute until a minute passes
+without one. `GET /api/v1/node/peers` gives the requests in flight and the
+limit.
+
 ## Making the cluster
 
 Once the first nodes are up, make the cluster once, on one node, with its

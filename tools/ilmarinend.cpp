@@ -63,6 +63,7 @@
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/node/refusals_log.h"
 #include "ilmarinen/node/service_drain.h"
 #include "ilmarinen/node/settings.h"
 #include "ilmarinen/repo/control_claims.h"
@@ -83,6 +84,8 @@ constexpr std::chrono::milliseconds init_deadline{120000};
 constexpr const char* readiness_check = "ilmarinen.repos";
 // The node's counters line (node/counters.h), once a minute.
 constexpr std::chrono::milliseconds counters_period{60000};
+// What the HTTP server refuses by itself is logged at most once in this (node/refusals_log.h).
+constexpr std::chrono::milliseconds refusals_period{60000};
 
 // What the node serves from, once the shard spaces are open: written once, from the io context.
 struct Serving {
@@ -219,6 +222,7 @@ int main(int argc, char** argv) {
   std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
   std::unique_ptr<dannan::listen::StreamListener> listener;
+  std::shared_ptr<node::RefusalsLog> refusals;
   // Shared only so that what is asked of it late can tell that it is gone.
   std::shared_ptr<dannan::http::Server> server;
 
@@ -234,6 +238,7 @@ int main(int argc, char** argv) {
       if (listener) listener->stop();
       server.reset();
       listener.reset();
+      refusals.reset();
       git.reset();
       api_service.reset();
       if (awaiting) awaiting->stop();
@@ -293,6 +298,10 @@ int main(int argc, char** argv) {
     dannan::http::ServerOptions server_options;
     server_options.trusted_proxies = settings.https.trusted_proxies;
     const auto requests_limit = server_options.in_flight;
+    refusals = std::make_shared<node::RefusalsLog>(
+        [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, refusals_period,
+        [server_log = program.logger("ilmarinen.server")](std::string line) { server_log.warn(line); });
+    server_options.error_body = node::RefusalsLog::answerer(refusals);
     // With a logger, Dannan WARNs on each exchange dropped unanswered or before its answer ended.
     server = std::make_shared<dannan::http::Server>(program.io().get_executor(), std::move(server_options), std::move(router), &context.readiness(),
                                                     program.logger("ilmarinen.server"));
