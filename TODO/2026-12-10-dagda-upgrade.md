@@ -39,8 +39,9 @@ run on a mixed cluster, and no test mixes the versions.
    other. Before it is stopped, settle whether they can reach each other
    without it, and how long they may stand alone (3 below); read the
    connections again before and after its restart.
-   One site's resolver gives no address for our apt repository: the packages
-   are copied there and their sha256s compared, never fetched by apt.
+   Read on every node that it resolves our apt repository before the roll.
+   A systemd reload on a node starts an armed timer's count again: read the
+   revert's due time after any other change there.
    Before the first node is stopped, on all three: the free space of the disk
    that holds `/var/lib/ilmarinen`, written down, and no "no space left" error
    in `ilmarinend`'s log (Lir, 2026-12-11). In Dagda to 0.8.4 a journal write
