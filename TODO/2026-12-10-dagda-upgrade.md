@@ -129,6 +129,13 @@ two things, and each has its own limit:
 - *To keep the only copy of a piece*: no limit. It is kept until the refill
   has passed on all three, past 30 days too.
 
+*Where the state is too old to start from* (Dagda's advice, 2026-12-11; **not
+rehearsed**, so not in `docs/install.md`): keep the old state aside, start the
+node with an empty one while its peers are up, up to date and between them
+hold everything, let it catch up, then run our refill there. Never for the
+only node, nor where every node has been off that long. On a live node, not
+before Lir and Tom have agreed to it.
+
 **No live node is restored from a backup or a disk snapshot without asking
 Lir, and not before the rehearsal has shown it** (Lir, 2026-12-11). A restored
 node counts its commits on from the backup's number, and its peers drop

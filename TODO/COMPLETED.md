@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-11: hosted CI's pins, and the restore guide
+
+`feature/upgrade-claims` at 8a2c33c, pushed to the forge by name. The hosted
+job names the runtime packages at the versions of the -dev ones; it has not
+run, the workflow being disabled. The install guide says a restore without
+the mark loses writes at every node. Documents and workflow only, so no gate.
+The deploy steps check each state disk before the first node is stopped.
+
 ## 2026-12-11: the node's figures and the 503 log, under the sanitizers
 
 `feature/figures` at ede2519, on build-1 with Dagda 0.8.2 and Dannan 0.14.1:
