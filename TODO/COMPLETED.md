@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-11: the live copies counted; the replaced-disk case written
+
+- A read-only copy census, on Lir's word, at site A, of the repositories
+  copied in on 2026-12-03: 123 of 124, 1394 pieces, all at three copies.
+- `rehearsal.sh` has `replace <n> kept|lost`. Reading it found a fault, mended:
+  the limit's check overwrote the node's number, so it would always have
+  emptied node 3. Syntax checked, not run.
+- 0.1.1's restore runbook says a node that lost pieces is not counted on to
+  refill (2d9475d, on `feature/upgrade-claims`, local).
+
 ## 2026-12-10: LLMS.yaml corrected on develop; one live copy count
 
 - `LLMS.yaml` read against develop (Tom's order, through Lir) and corrected

@@ -22,12 +22,10 @@ necessary, interactive questions when one is needed.
 
 **In progress, in order.**
 1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It waits for Lir's word that Dagda 0.8.4's debs are staged (the tag is
-   cut, 54bdcb1f); Lir knows we
-   are ready. Then: repin, build, the suite, and the rehearsal's scripts
-   tried. The full gate, the package and the restore rehearsal wait for
-   Lir's second word, on 0.8.5 or 0.8.4 (Decisions).
-   The rehearsal runs on Lir's word only.
+   It ships on Dagda 0.8.4 (tagged, 54bdcb1f; Decisions). It waits for
+   Dagda's word that 0.8.4 is no worse than 0.7.0 for our data, and for its
+   staged debs; then one word from Lir starts the repin and the full gate.
+   The rehearsal runs on Lir's word only. Until then no live node is read.
    0.1.0 is tagged and its package signed, not deployed. When apt serves
    it, `LLMS.yaml` gets its `distribution` entry back (taken out in 14b0c4f).
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
@@ -110,7 +108,8 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 |---|---|
 | Ilmarinen | 0.1.0's package is signed (Lir, 2026-12-10, 22:32Z) and not yet served by the apt repository; Lir says when it is |
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: 0.8.4's debs staged (Lir says when); then Lir's word on whether the full gate runs on 0.8.4 or 0.8.5 |
+| Ilmarinen | Dagda: 0.8.4 no worse than 0.7.0 for our data; its arm64 debs staged; then Lir's one word for the repin and the full gate |
+| Ilmarinen | Dagda: what its two tests of a replaced disk show; whether a full fsck through a replaced node leaves it holding every piece (Lir asked), which would be the runbook's recovery step until 0.8.6 |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
 On site A, site B and site C Mimir holds tomcully.com's only live
@@ -301,32 +300,20 @@ has the detail.
   members are listed; the maximum size is 1 MB. What no document says yet
   is written in a document, not in the manifest.
 
-- **No way round Dagda's repair** (Dagda, 2026-12-11): repair may not cover
-  our packs on any released version, so a copy lost after its push was spread
-  is not made again. The fix is Dagda's; Ilmarinen writes no provider and no
-  claims for it. Until it is out, a replaced disk is not expected to refill
-  and two are never replaced in turn. This is not yet tested, and our
-  question on the claims each commit makes is open
-  (`2026-12-10-dagda-upgrade.md`, "To settle before it"). It takes away the
-  one-node reading the next decision rests on; what 0.1.1 ships on is Lir's.
-- **0.1.1 may go on Dagda 0.8.4** (Lir, 2026-12-11) if the live nodes' copies
-  do not depend on the slow-link repair, and if Dagda's answer on its 8 of 9
-  case does not contradict that a piece lacking on one node is repaired. The
-  census of 2026-12-11 found all 1394 pieces counted at three copies; its
-  gaps are in `2026-12-10-dagda-upgrade.md`, "To settle before it". The
-  release notes name the case left as a known limit. Lir accepted
-  the census and asked Dagda whether a small object, as our CONTROL objects
-  are, can stick at all. The repin and the full gate wait for both answers
-  and the staged debs, and start on one word from Lir; no live node is read
-  until then. Until Lir rules, the next decision stands.
-- **0.1.1's full gate waits for Lir's word on Dagda 0.8.5** (Lir,
-  2026-12-10). On released code Dagda's repair stuck at 6 copies of 9 over a
-  slow link; its fix, with a collector fix, is for 0.8.5 and not proven yet.
-  When 0.8.4 is staged: repin, build, the suite, and the rehearsal's scripts
-  tried on it. The gate, the package and the restore rehearsal then run
-  once, on 0.8.5 if the fix is proven, on 0.8.4 if Lir says so. The
-  fault is in repair, so by Dagda's correction it is not what bears on our
-  packs (the decision on repair above).
+- **0.1.1 ships on Dagda 0.8.4, with a known limit** (Lir, 2026-12-11), once
+  Dagda confirms it is no worse than 0.7.0 for our data. The release notes
+  say it plainly: a copy lost after its push has spread is not made again by
+  the cluster, on one node or two; the pieces stay readable from the nodes
+  that hold them. Lir puts it to Tom with the deploy. Dagda has since
+  narrowed the limit (a node that keeps its state fetches what it claims),
+  read and not tested, so the notes keep the wider words unless Lir says.
+- **No way round Dagda's repair** (Lir and Dagda, 2026-12-11): no provider and
+  no claims for repair's sake; the fix is Dagda 0.8.6, set by Lir as its next
+  release after 0.8.5. The rehearsal's replaced-disk case records and gates
+  nothing in 0.1.1; it is a gate of our release on 0.8.6.
+- **No disk on the three live nodes is replaced or wiped** until that release
+  without Tom's word and a checked copy elsewhere, and never two in turn
+  (Lir, 2026-12-11).
 - **The live cluster skips Dagda 0.8.2** (Lir, 2026-12-10): it waits for
   0.1.1 on 0.8.4, so there is one rehearsal, one backup and one restart of
   each node, ending on the version that converges in about a second. It was

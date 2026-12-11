@@ -2,13 +2,9 @@
 
 The cluster skips 0.8.2 and goes to 0.8.4 (Lir, 2026-12-10). 0.8.3, which
 converges after a heal in about a second where 0.8.2 may take minutes, will
-have no debs. 0.8.4 is not tagged yet and its code may change: where this
+have no debs. 0.8.4 is tagged (54bdcb1f): where this
 says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
 before the rehearsal, the disk and wire formats included.
-
-0.8.5 follows 0.8.4 soon, with a fix for repair that sticks over a slow
-link. If it is proven, the cluster goes to 0.8.5 and every 0.8.4 below reads
-0.8.5 (Lir, 2026-12-10; `ACTIVE.md`, Decisions).
 
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
 run on a mixed cluster, and no test mixes the versions.
@@ -75,11 +71,12 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    node must count three copies of every piece, and the times are recorded.
    Ilmarinen cuts a pack at the extent size (`repo/pack_store.h`), so no
    Dagda object it writes is larger than one extent.
-5. A replaced disk (Lir, 2026-12-11), under the same limit: with every piece
-   at three copies, one node comes back with an empty disk, its configuration,
-   certificate and custody root kept, and every piece must be at three copies
-   again. By Dagda's correction of 2026-12-11 ("To settle before it") this
-   fails until Dagda's fix; whether it runs before then is Lir's.
+5. A replaced disk (Lir, 2026-12-11), under the same limit, both ways (Dagda):
+   `kept`, where a node loses its DATA directory and keeps its state, and
+   `lost`, where it loses both. Its configuration, certificate and custody
+   root stay. It records, and gates nothing in 0.1.1: whether the copies come
+   back by themselves in 15 minutes, what the claims call brings, whether
+   every node serves a whole clone, and the copies after those clones.
 6. Restore: back one node up stopped, push more, replace its state with the
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
@@ -194,37 +191,32 @@ unclaimed CONTROL object being left alone.
 
 - The three checks above are written for 0.1.1 and their tests pass on
   Dagda 0.8.2, on `feature/upgrade-claims`; they run again after the repin.
-- **A lost copy of a pack piece may not be made again at all** (Dagda's
-  correction, 2026-12-11, from reading, no test yet; it replaces the advice
-  in the next point). Repair counts only what a registered provider lists or
-  a register's `refs` names. Our repositories are tree spaces and we register
-  no provider on any branch. A push's own third copy is still paid, by the
-  thread for owed copies, and a node reads a piece it lacks from a holder.
-  So: do not count on a replaced disk refilling, and never replace two in
-  turn. The fix is Dagda's; we write no provider and no claims to get round
-  it. Asked of Dagda, for 0.8.4: whether a claim feeds repair, since each
-  commit of ours claims its pieces and indexes (`ilmarinen/repo/shard.cpp:429`),
-  which its reading had missed; whether "repair restores only what a node
-  claims" (above) is wrong; and how an emptied node gets a space's nodes.
-- The fault in repair on a slow link (Dagda, read from its code): one 16 MiB
-  object that two nodes lack costs more credit than a link below about
-  6.4 MiB/s banks, so its repair sticks; lacking on one node it does not. A
-  new push does not depend on it: its third copy is paid from the journal of
-  owed copies. Left to it are copies lost later, objects written before the
-  journal, and debts lost with the writer's disk.
-- Our objects from before the journal: the live nodes ran Dagda snapshots
-  without it from 2026-12-02 to 2026-12-03, 15:54Z (journal: Dagda 7ebf5dd0,
-  before 0.6.0), and nearly every repository now there was copied in between
-  15:32Z and 15:42Z that day. Counted on 2026-12-11 at
-  00:04Z, read-only, at site A: 123 repositories, 1394 pack pieces, every one
-  at three copies on three nodes; nothing absent, unanswered or owed by that
-  node. Not counted: one small repository of that copy (96 KB), whose id was
-  not kept and which the API cannot find by name; the first test
-  repositories of 2026-12-02 and 03; and what the census does not cover, the
-  CONTROL objects and Git LFS (stored on 0.7.0, with the journal).
-- The known limit in 0.1.1's release notes waits for Dagda's answer: agreed
-  with Lir as copies lost on two nodes, it may be any copy lost after its
-  push was spread.
+- **What brings a lost copy back** (Dagda, 2026-12-11, read on 0.8.4's tag,
+  no test yet; 0.7.0 not read). Two mechanisms:
+  - Repair's survey counts copies across the cluster, but only of what a
+    provider or a register's `refs` names: of ours, nothing.
+  - The claim walk, on each node, fetches what that node's own state claims
+    and it does not hold, DATA and CONTROL. Our commits claim their pieces
+    and indexes (`ilmarinen/repo/shard.cpp:429`), on the committing node and
+    up to `write_copies` holders; whether every holder of a third copy has
+    a claim is not established, and one without does not restore its copy.
+  - So a lost DATA directory with the state kept should refill, perhaps not
+    wholly. With the state lost too, the claims went with it: no DATA comes
+    back by itself. Tree nodes come with the heads that change them, others
+    when read. `POST /api/v1/node/claims` at that node should bring its
+    indexes and tree nodes and their claims, and no DATA.
+  - On the live nodes both are under `/var/lib/ilmarinen`: a lost disk is the
+    second case.
+- The copies now there: counted on 2026-12-11 at 00:04Z, read-only, at site
+  A: 123 repositories, 1394 pack pieces, every one at three copies; nothing
+  absent, unanswered or owed by that node. Most were stored before Dagda's
+  journal of owed copies. Not counted: one small repository (96 KB) whose id
+  was not kept, the first test repositories, the CONTROL objects and Git LFS.
+- Extent size, which must be the same at every node (Lir): it is. Ilmarinen
+  has no setting for it (`node/settings.cpp:137`, `store_options`), the three
+  nodes run one build and their storage settings are the same, so each has
+  Dagda's default, 16 MiB, which no commit changes from 0.7.0 to 0.8.4. Read
+  from the code and the configurations kept here, not on the nodes.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
 - Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
