@@ -44,10 +44,11 @@ jobs:
           apt-get install -y --no-install-recommends curl ca-certificates
           curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
           apt-get update
-          # The releases CMakeLists.txt pins, exactly: apt would otherwise take the newest.
+          # The releases CMakeLists.txt pins, exactly, the runtime packages too: apt would
+          # otherwise take the newest of those, and each -dev package needs its own version.
           apt-get install -y --no-install-recommends \
             g++ clang clang-format cmake ninja-build git openssl lcov binutils gnupg \
-            libdannan-dev=0.14.1 libdagda-dev=0.8.2 \
+            libdannan-dev=0.14.1 libdannan0.14=0.14.1 libdagda-dev=0.8.2 libdagda0.8=0.8.2 \
             libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
 
       - uses: actions/checkout@v7
