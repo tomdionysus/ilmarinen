@@ -241,3 +241,11 @@ restored node: these steps do.
 
 A write the node took while alone, and lost with its disk, is gone; no check
 shows it.
+
+`"caught_up": true` is about the repositories' heads, not the copies of their
+packs. Do not count on a node that lost pieces, by a replaced disk or an older
+backup, being filled again by itself: it reads a piece it lacks from a node
+that holds it. So never replace or restore a second node on the strength of
+the first having refilled. `GET /api/v1/repos/{id}/copies` counts the copies
+of each of a repository's pack pieces and says which nodes lack one; it does
+not count Git LFS objects.
