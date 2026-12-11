@@ -111,13 +111,26 @@ two things, and each has its own limit:
   better. A removal is kept as a record for 30 days, in the directory (Dagda's
   tombstone window, the default, `ilmarinen/directory/directory.cpp:95`) and in
   a repository (`deletion_window_ns`, `ilmarinen/repo/records.h:85`). Past that
-  the peers may have dropped the record, and a node started from a backup that
-  still holds the entry can bring it back: a removed account, SSH key, token
-  or ref. At 30 days such a backup is no longer a way back, whatever the
-  refill says. No check of a state's age at the start was found in Dagda
-  0.8.5 or here, so whoever restores it checks the age first.
+  the peers may have dropped the record, and a state that still holds the
+  entry can bring it back: a removed account, SSH key, token or ref. It can
+  only if the state has commits the peers never saw: made just before the
+  stop, while cut off, or after the start and before it caught up (Dagda, by
+  reading). Which case it is cannot easily be told, so the rule is the age,
+  counted to the moment the node has caught up. Nothing in Dagda or here
+  checks it: whoever restores does. At 30 days such a backup is no longer a
+  way back, whatever the refill says.
 - *To keep the only copy of a piece*: no limit. It is kept until the refill
   has passed on all three, past 30 days too.
+
+**Until the rehearsal has shown it, no live node is restored from a backup**
+(Lir, 2026-12-11). A restored node counts its commits on from the backup's
+number, and its peers drop without an error those under numbers they have seen
+(Dagda 0.5.0 to 0.8.5, by reading). The remedy is the mark
+`author-chain-broken` in every space before the first start, in `docs/install.md`
+and in every restore of the rehearsal script; not yet run. The rehearsal
+writes through the restored node straight after its start and finds each write
+at all three, and once does the same without the mark, to show the loss. Dagda
+tries the mark on 0.7.0 itself; its result is asked for first.
 
 **What going back loses.** Every write that node acknowledged after the backup
 and that no other node holds. It grows with every push, so a node that fails
