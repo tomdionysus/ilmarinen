@@ -31,8 +31,9 @@ necessary, interactive questions when one is needed.
    - the refill command (Decisions), tests first, not started; then its
      rehearsal step: empty one node, run it, and read that node's own store
      with its peers stopped;
-   - the rehearsal script's refusal to run against a live node, by name and
-     by address: written, its proof by dry run to be read, then sent to Lir;
+   - the rollback rehearsal (Decisions, "The way back to 0.7.0"), to write;
+   - how an operator reads Dagda's own figures on our node: Ilmarinen serves
+     none, and step 4 of the upgrade's order uses some. To settle;
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
      node only on Lir's word, after Lir has read it.
@@ -116,7 +117,7 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 | Who | Waits on |
 |---|---|
 | Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
-| Ilmarinen | Dagda: its collector test on 0.8.4; 0.8.4 no worse than 0.7.0 for our data; its two tests of a replaced disk; its arm64 debs staged |
+| Ilmarinen | Dagda: whether paid CONTROL debts left in the journal stop 0.7.0; its collector test on 0.8.4; 0.8.4 no worse than 0.7.0 for our data; its two tests of a replaced disk; its arm64 debs staged |
 | Ilmarinen | Lir: the cause of the history finding; then one word for the repin and the full gate; the release note's sentence on the limit |
 | Tenkai | a token of its own here: to settle with Tom, since its repositories are private and one is not made yet |
 | Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
@@ -323,10 +324,15 @@ has the detail.
 - **No disk on the three live nodes is replaced or wiped** until that release
   without Tom's word and a checked copy elsewhere, and never two in turn
   (Lir, 2026-12-11).
-- **Back to 0.7.0 only with no CONTROL debt** (Dagda through Lir,
-  2026-12-11): once a node has run 0.8.x it returns to 0.7.0 only with its
-  `owed.control` at 0, since 0.7.0 refuses a journal that holds one. It goes
-  into the deploy steps and 0.1.1's release notes.
+- **The way back to 0.7.0 is unproven** (Lir, 2026-12-11), even with
+  `owed.control` at 0. 0.7.0 refuses a journal that holds a CONTROL debt, and
+  Macha reads that a paid debt stays in the journal until a later compaction.
+  The deploy steps and 0.1.1's release notes call it unproven until Dagda
+  answers. The rehearsal tries it: the live files, the upgrade, CONTROL debts
+  made and paid, then one node back on the live files and all of it read; it
+  records whether 0.7.0 opens the store, refuses it cleanly or harms it. This
+  must be done before the deploy goes to Tom. Until then the way back to
+  plan on is the node's own backup.
 - **A clone and fsck is no proof of copies** (Dagda through Lir, 2026-12-11):
   until 0.8.6 the recovery step after a lost disk is `ensure_local` at that
   node for every piece, each false reported; it makes no claim, so a second
