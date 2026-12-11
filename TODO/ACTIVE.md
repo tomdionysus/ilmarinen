@@ -31,7 +31,7 @@ necessary, interactive questions when one is needed.
    Meanwhile, in order:
    - the refill command (Decisions) is committed on `feature/upgrade-claims`,
      local (`COMPLETED.md`, 2026-12-11). Left: TSan and ASan once each on
-     the refill suites, then the branch pushed to the forge (Lir, 2026-12-11);
+     the refill suites (under way, build-1), then the branch pushed to the forge (Lir, 2026-12-11);
      its changes are checked for names that must not be public. No merge
      before the full gate on Dagda 0.8.5 and Dannan 0.14.2;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
@@ -53,7 +53,12 @@ necessary, interactive questions when one is needed.
      heads are compared space by space;
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
-     node only on Lir's word, after Lir has read it.
+     node only on Lir's word, after Lir has read it. Being written; the
+     store's format code is the same in 0.7.0 and today;
+   - Git LFS copies cannot be counted on the live build, so the upgrade ends
+     with the refill at every node, and all backups and stores are kept until
+     it has passed (Decisions). Open, with Lir: the way to bring a piece back
+     from a backup is not tried.
    0.1.0 is tagged and served by apt for arm64, not deployed.
 2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
    on GitHub is on the forge too, and a branch wholly merged into develop or
@@ -144,7 +149,7 @@ data, in memory: never restart two of those nodes, or two Mimir services,
 at once; pin every package not meant to move, and run `apt-get -s` first
 (Lir, 2026-12-10).
 
-The nodes run opt-new12 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
+The nodes run opt-new12, from commit 62e8e03 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
 library), reverts disarmed. Stage with `build/first-cluster/stage.sh`,
 deploy with `build/first-cluster/deploy-one.sh` per node, real git against
 a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
@@ -342,6 +347,10 @@ has the detail.
 - **No disk on the three live nodes is replaced or wiped** until that release
   without Tom's word and a checked copy elsewhere, and never two in turn
   (Lir, 2026-12-11).
+- **The upgrade ends with the refill at every node** (Lir, 2026-12-11), each
+  complete with nothing missing, unvisited or unlisted; until then all three
+  backups and every store are kept. Why: the live build cannot count Git LFS
+  copies, so one node may hold the only copy of a piece.
 - **The way back to 0.7.0 is the backup** taken before the roll (Lir,
   2026-12-11). It does not open the upgraded store; it loses what that node
   alone held since, and the deploy steps say that and how long the backup is
