@@ -1,9 +1,9 @@
-# Upgrading the live cluster from Dagda 0.7.0 to 0.8.4
+# Upgrading the live cluster from Dagda 0.7.0 to 0.8.5
 
-The cluster skips 0.8.2 and goes to 0.8.4 (Lir, 2026-12-10). 0.8.3, which
-converges after a heal in about a second where 0.8.2 may take minutes, will
-have no debs. 0.8.4 is tagged (54bdcb1f): where this
-says an answer was read from 0.8.3's code, it is read again on 0.8.4's tag
+The cluster goes straight to 0.8.5 (Lir, 2026-12-11), skipping 0.8.2 to
+0.8.4. From 0.8.3 a heal converges in about a second, where 0.8.2 may take
+minutes. 0.8.5 is not tagged yet: where this says an answer was read from
+0.8.3's or 0.8.4's code, it is read again on 0.8.5's tag
 before the rehearsal, the disk and wire formats included.
 
 Dagda's answer of 2026-12-10, read from the code of both tags. Nothing was
@@ -12,25 +12,24 @@ run on a mixed cluster, and no test mixes the versions.
 - **Contracts 7 and 8 talk.** The contract is checked between a program and
   the library it links, never between nodes; the messages did not change.
   Ilmarinen checks its own library only (`tools/ilmarinend.cpp:180`).
-- **Going back is not safe.** 0.8.2 writes CONTROL debts into
-  `state/ledger/owed-copies.bin`; 0.7.0 refuses the file, or cuts it short
-  and loses DATA debts. So a node that has run 0.8.x takes the old files
-  back on its own state, at best, only while `GET /api/v1/node/peers` there
-  gives `owed.control` 0, read last before the stop (Dagda, 2026-12-11).
-  **Even that is unproven** (Lir, the same day): a paid debt's records may
-  stay in the journal until a later compaction, and 0.7.0 may refuse them.
-  Dagda is asked, and the rehearsal tries it (step 8). Until it is shown, a
-  node goes back by restoring a backup of its state directory, taken with the
-  node stopped, and loses what it wrote since.
+- **Going back on the upgraded store is not safe.** 0.8.x writes CONTROL
+  debts into `state/ledger/owed-copies.bin`, and 0.7.0 refuses the file, or
+  cuts it short and loses DATA debts. Paying a debt appends another such
+  record, and the file is rewritten only past 1,024 of them, so on 0.8.0 to
+  0.8.4 one debt ever made is enough, whatever `owed.control` says (Dagda,
+  2026-12-11, read and not run). 0.8.5 rewrites the file when the last one is
+  paid, and at open. The way back is therefore the backup of the node's state
+  directory, taken with the node stopped before the roll: it does not open
+  the upgraded store, and it loses what that node alone wrote since.
 - **Convergence.** Registers and heads converge with maintenance running.
   CONTROL offers and claims made by a 0.7.0 node while another was away were
-  never recorded: claim them again once all three run 0.8.4 (below). DATA
+  never recorded: claim them again once all three run 0.8.5 (below). DATA
   copies are owed on disk in both; a claim on a peer that was away is not.
 
 ## Order
 
 1. Try the whole of it, a restore included, on a throwaway cluster of three,
-   on 0.8.4 only. Time how long a restarted node takes to settle: about a
+   on 0.8.5 only. Time how long a restarted node takes to settle: about a
    second is expected, and Lir is told before anything goes to Tom if not.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
@@ -46,16 +45,17 @@ run on a mixed cluster, and no test mixes the versions.
    `GET /api/v1/node/peers?expect=2` there with `caught_up` true and both
    `owed` counts 0 (0.1.1; asked of the node itself, not the balancer, with
    an administrator's token; the answer's `node` is checked). "Ready" means
-   opened, not caught up.
-5. With all three on 0.8.4, claim the indexes again, as below: one
+   opened, not caught up. Dagda's own figures here are shown by no route of
+   ours yet; 0.1.1 is to add them, and no step rests on one nobody can read.
+5. With all three on 0.8.5, claim the indexes again, as below: one
    `POST /api/v1/node/claims` at one node, repeated while a space's
    `finished` is false, then `GET /api/v1/node/claims` with `complete` true
    at each of the three.
 
 ## The rehearsal
 
-The script is written and not yet run. It is tried on 0.8.4 once its debs are
-staged; the rehearsal that counts runs on the version 0.1.1 ships on. Three nodes, each its own debian:trixie container on one claimed
+The script is written and not yet run. It runs once, on
+0.8.5, when 0.1.1's packages exist. Three nodes, each its own debian:trixie container on one claimed
 build node, on a docker network of their own, so the packages go in by apt
 without touching the node's own. The custody root is given as a file in the
 directory `CREDENTIALS_DIRECTORY` names, as systemd would
@@ -86,15 +86,18 @@ systemd unit and Mimir beside us, stays a check of the deploy itself.
    backup, follow `docs/install.md` as written, and show that it takes a new
    author, catches up, and that a push through it afterwards is whole at all
    three (`git fsck` of a clone from each).
-7. Show the revert: a node back on the old files with its own backup, marked
+7. The first way back, the one the deploy uses: a node back on the old files with its own backup, marked
    as any restored node is. Dagda 0.7.0 reads the mark as 0.8.x does: the
    lines that do are older than 0.7.0 and unchanged since (read, not tested).
-8. The way back on a node's own state (Lir, 2026-12-11), to write: from the
-   live files, upgrade; push with one node away, so the others owe it CONTROL
-   copies; bring it back until `owed.control` is 0; put one node back on the
-   live files with its state as it stands, and read everything on it. Record
-   whether 0.7.0 opens the store, refuses it cleanly or harms it. It must be
-   known before the deploy goes to Tom.
+8. The second way back, tried apart from the first (Lir, 2026-12-11), to
+   write: from the live files, upgrade to 0.8.5; push with one node away, so
+   the others owe it CONTROL copies; bring it back until `owed.control` is 0;
+   keep a copy of one node's state, put it back on the live files with its
+   state as it stands, and read everything on it. Record whether 0.7.0 opens
+   the store, refuses it cleanly or harms it. It must be known before the
+   deploy goes to Tom. Dagda's step by hand for stores 0.8.0 to 0.8.4 left
+   (both owed counts 0, the node stopped, `owed-copies.bin` moved aside) is
+   not for this deploy and is tried only if it costs little.
 9. The refill: one node's stores emptied, the 0.1.1 command run there, and
    every piece shown in that node's own store with its peers stopped.
 
@@ -270,7 +273,7 @@ unclaimed CONTROL object being left alone.
   Dagda's default, 16 MiB, which no commit changes from 0.7.0 to 0.8.4. Read
   from the code and the configurations kept here, not on the nodes.
 - That the claim on the tree nodes works as read: the rehearsal shows it.
-- Dagda 0.8.4: tagged, and its debs staged. Dagda is still explaining a
+- Dagda 0.8.5: tagged, and its debs staged. Dagda is still explaining a
   heal that took 24 s on a build node. Lir says when they are staged.
 - A restore on a live node waits for the rehearsal; Dagda's own test of it
   passes.
