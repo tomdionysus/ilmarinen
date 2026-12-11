@@ -48,8 +48,8 @@ necessary, interactive questions when one is needed.
      makes the restored node's claims and requires `complete` from all three
      before PASSED; with that the script was approved whole, and runs when the
      packages exist and Lir says so. Since then `full`, `repeat` and the
-     writes after a restore are added: Lir has agreed their shape and reads
-     the diff (`build/rehearsal/rehearsal-full-and-repeat.diff`). `visit.sh`
+     writes after a restore are added: the dry run is clean (63 of 63,
+     stand-ins only), Lir has agreed their shape and has the diff to read (`build/rehearsal/rehearsal-full-and-repeat.diff`). `visit.sh`
      without its two repair counts is accepted. `full.py` passes
      against a stand-in HTTPS server on a build node and fails against three
      bad ones; it has not met a real node.
