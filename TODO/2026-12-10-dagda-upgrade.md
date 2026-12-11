@@ -35,6 +35,12 @@ run on a mixed cluster, and no test mixes the versions.
    second is expected, and Lir is told before anything goes to Tom if not.
 2. The two nodes the others do not dial first; the node the dial-out-only
    one dials last. Check whether the other two stay connected without it.
+   Read on 2026-12-11: those two hold connections to it only, none to each
+   other. Before it is stopped, settle whether they can reach each other
+   without it, and how long they may stand alone (3 below); read the
+   connections again before and after its restart.
+   One site's resolver gives no address for our apt repository: the packages
+   are copied there and their sha256s compared, never fetched by apt.
    Before the first node is stopped, on all three: the free space of the disk
    that holds `/var/lib/ilmarinen`, written down, and no "no space left" error
    in `ilmarinend`'s log (Lir, 2026-12-11). In Dagda to 0.8.4 a journal write
