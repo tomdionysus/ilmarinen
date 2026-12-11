@@ -31,19 +31,23 @@ necessary, interactive questions when one is needed.
    Meanwhile, in order:
    - the refill command (Decisions), on `feature/upgrade-claims`, not yet
      committed: the class, `POST /api/v1/node/refill`, its wiring in
-     `ilmarinend.cpp` and its documents are written. The class's tests were
-     red on a stub, then 8 of 12 passed; the other four are corrected and not
-     yet run again. Left: the route's tests red on stubs, everything
-     green, TSan and ASan on the new tests; then its rehearsal step: empty one
-     node, run it, and read that node's own store with its peers stopped;
+     `ilmarinend.cpp` and its documents are written. The class's and the
+     route's tests were red on stubs. Left: everything green (a push's claims
+     do not all reach another node in the claims test, and why is being
+     read), then TSan and ASan on the new tests;
    - Dagda's figures in an admin-only, read-only answer of 0.1.1, since no
      route of ours shows them and the deploy checks use some: history records
      and bytes per space, history truncations, head holders, claims owed, DATA
      and CONTROL owed, with the server's own. No new stored state. If it
-     is more than a small change, Lir is told the size first;
-   - the rehearsal script: refuse when `DOCKER_HOST` or `DOCKER_CONTEXT` is
-     set or the current context is not `default`, shown in the dry run; and
-     the second way back (Decisions, "The way back to 0.7.0");
+     is more than a small change, Lir is told the size first. The owed counts
+     are in `GET /api/v1/node/peers` already;
+   - after the figures, if small: the answers Dannan's HTTP server gives
+     itself are logged, one line a minute at most with the count held back
+     (`ServerOptions::error_body`, which 0.14.1 has), as Manannan does;
+   - the rehearsal script: the Docker check, `refill <n>` (stores emptied,
+     filled, read with the peers stopped) and `reopen <n> owing|paid` (the
+     second way back) are written and never run on a cluster; their dry run
+     is being finished. Then the changes go to Lir;
    - the read-only count of CONTROL objects, by Dagda's format answer
      (`2026-12-10-dagda-upgrade.md`), tried on a rehearsal store. On a live
      node only on Lir's word, after Lir has read it.
