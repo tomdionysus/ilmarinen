@@ -7,7 +7,9 @@ The record, newest first.
 Under TSan on build-1, Dagda 0.8.2 and Dannan 0.14.1, 8930c26:
 `RefillTest.TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes` and
 `ApiServiceTest.ThisNodesStoresAreFilledAgainForAnAdministratorOnly`, 20
-passes of 20 each, no report. The touched suites follow. Also done that day:
+passes of 20 each, no report. Then the touched suites at 701370f: 74 of 74
+under TSan and 74 of 74 under ASan, no report. `feature/upgrade-claims` was
+then pushed to the forge by name, unmerged. Also done that day:
 how long a backup stays good, in the upgrade plan and the install guide.
 
 ## 2026-12-11: why the refill tests failed
