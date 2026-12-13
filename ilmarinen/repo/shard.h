@@ -44,8 +44,9 @@ namespace ilmarinen::repo {
 inline constexpr uint32_t default_shards = 16;
 // The bound on one entry's encoding in its leaf.
 inline constexpr size_t entry_bytes_max = 512 * 1024;
-// The bound on the operations of one commit.
-inline constexpr size_t operations_max = 4096;
+// The bound on the operations of one commit: a push's commands at
+// receive-pack's bound (protocol::PushLimits::max_commands) and its pack.
+inline constexpr size_t operations_max = 4096 + 1;
 
 // The shard a repository lives in, of `count`: the first eight bytes of the
 // SHA-256 of its id, big-endian, modulo `count`. Throws std::invalid_argument

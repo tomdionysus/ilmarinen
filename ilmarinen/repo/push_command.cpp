@@ -16,11 +16,16 @@
 #include <utility>
 
 #include "ilmarinen/git/commit.h"
+#include "ilmarinen/protocol/receive_pack.h"
 #include "ilmarinen/protocol/response.h"
+#include "ilmarinen/repo/shard.h"
 
 namespace ilmarinen::repo {
 
 namespace {
+
+// One commit carries a push's every command and its pack.
+static_assert(protocol::PushLimits{}.max_commands + 1 <= operations_max, "a push at receive-pack's bound must fit one repository commit");
 
 constexpr uint8_t parent1 = 1;  // reachable from the old tip
 constexpr uint8_t parent2 = 2;  // reachable from the new tip
