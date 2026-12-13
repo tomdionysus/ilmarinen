@@ -17,27 +17,29 @@ annotated tag on it; develop, main, the tag and `feature/upgrade-claims`
 pushed to GitHub and to the forge (git.tomcully.com), which is a carbon
 copy of GitHub. The cluster gate is the record (Lir): check exit 0 and
 release 585 passed, 1 skipped on 3971a08 (the same tree outside TODO/);
-TSan, ASan and `-fsigned-char` on 7e5b40a. Now: the debs, both from the
-tag with the suite inside and `lintian --fail-on error,warning`: arm64 on a
-build node from a fresh clone; amd64 by `.github/workflows/packages.yml`
-(50237f6 on develop, dispatched by hand), run 49124138768. Staged unsigned
-in `tomcully-apt/incoming/ilmarinen/0.1.1/`; sha256s, the counts inside
-each build, the run id and the workflow's commit to Lir; a lintian warning
-goes to Lir before anything is changed. GitHub's CI and CodeQL are
-disabled_manually: left as they are while Lir asks Tom. Rehearsal and
-deploy on Lir's word, the deploy on Tom's.
+TSan, ASan and `-fsigned-char` on 7e5b40a. The debs, from the tag with the
+suite inside: arm64 built on a build node from a fresh clone, 585 passed, 1
+skipped, lintian's one warning `no-manual-page` (accepted for 0.1.1,
+Decisions), staged unsigned with NOTES in
+`tomcully-apt/incoming/ilmarinen/0.1.1/`. amd64: run 49126653688 of
+`.github/workflows/packages.yml` (84871d3 on develop: the pinned Dannan and
+Dagda installed before build-dep, and the warning let through for 0.1.1
+alone); runs 49124138768 (build-dep took Dannan 0.15.0) and 49126535466
+(cancelled for the lint step) came before it. Next: its artifact into
+staging, then both pairs of sums and its in-build count to Lir. GitHub's CI
+and CodeQL are disabled_manually: left as they are while Lir asks Tom.
+Rehearsal and deploy on Lir's word, the deploy on Tom's.
 
-**Next for Lir (asked 2026-12-13), one report:** (a) why and when CI and
-CodeQL were disabled (gh, this repository only), their last runs' results,
-and whether ci.yml's steps pass on c85095c, run once on a claimed node,
-naming the steps only GitHub can run; (b) whether 0.2.0 needs any
-0.16-only Dannan feature, the token kit included; (c) push
-`feature/repo-store` to both remotes (pre-0.1.0 history: its docs scanned
-clean of private hosts; code not scanned, the hook refusing it) and delete
-local `feature/figures` (its tip ede2519 is in `feature/upgrade-claims`,
-squashed into main; its worktree build/wt-figures is clean). Tom's relay
-of a stray refs/heads/HEAD on the forge's manannan repository: the forge
-advertises none (15:09Z), so there was nothing to delete.
+**Next for Lir, one report (asked 2026-12-13):** why and when CI and
+CodeQL were disabled (2026-12-10 18:32Z, Decisions: the failure emails and
+charges; every job failed configuring Dannan from source), their last runs
+(ci.yml 48609811221 and codeql 48593149349, both failures), and whether
+ci.yml's steps pass on c85095c: check, release, clang, coverage and admin
+are running once, cold, on a claimed build node (results in
+`build/ci-steps-c85095c.out` and `build/gate-<step>.out`). Name the steps
+only GitHub can run. Done that day and told to Lir: 0.2.0 needs no
+0.16-only feature; `feature/repo-store` pushed to both remotes;
+`feature/figures` deleted locally; no stray refs/heads/HEAD on the forge.
 
 **Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
 stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
@@ -254,9 +256,10 @@ Each with its owner and what it waits on.
 
 - **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
   - Node to node, and the Dagda store at rest: both ends ours, all Dannan's and Dagda's; it goes post-quantum with their 0.15.0 and 0.9.0, and Ilmarinen has no crypto of its own there.
-  - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Not yet checked: whether the Dannan listener helper (0.15.0, else 0.16.0) lets Ilmarinen set the TLS groups, or sets them itself. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
+  - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Dannan 0.15.0's `listen::TlsTuning` takes the groups (the Suite's by default) and `Stream::group()` gives the per-client count for the retirement. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
   - SSH (feature/ssh, not yet released): the clients are standard OpenSSH. Key exchange is mlkem768x25519-sha256 only; user keys are the users' Ed25519 or ECDSA; the host key is Ed25519 under the host CA, because OpenSSH has no ML-DSA host keys: an external case until it does.
   - Not encryption, so not in scope: token digests (SHA-256), git object ids (SHA-1 or SHA-256, git's format), push certificates (refused).
+- **ilmarinend.8** (Ilmarinen, 0.2.0): a hand-written manual page from `--help`, installed by the package, so lintian is clean again.
 - **admin/ as a Tir Admin plugin** (Ilmarinen; after 0.1.1 and the mission, Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
@@ -405,8 +408,18 @@ Nothing open; every question goes by AskUserQuestion.
   for Dannan 0.16.0 only if it needs a 0.16-only feature, which is told to
   Lir first (Tom via Lir, 2026-12-13: "They should release on 0.15 now
   because it exists. They wait for 0.16 if they need 0.16 features"). This
-  overrules Lir's own "repin once, onto 0.16.0" of the same day. Open: does
-  the admin kit's token scheme (Dannan 0.16.0) make 0.2.0 wait?
+  overrules Lir's own "repin once, onto 0.16.0" of the same day. 0.2.0
+  needs none (read 2026-12-13): Dannan 0.15.0's `TlsTuning` sets the TLS
+  groups, X25519MLKEM768 by default, classical ones under a named
+  `crypto::Relaxation`, and `Stream::group()` names the one negotiated. The
+  admin kit's token scheme is not in 0.2.0; it comes with the first minor
+  on 0.16 (Lir, 2026-12-13). Reason: it is not written, and Ilmarinen's
+  tokens are random 256-bit values kept only as digests.
+- 0.1.1's packages ship with lintian's one warning, `no-manual-page
+  [usr/bin/ilmarinend]`, recorded in the staging NOTES; the amd64 workflow
+  lets it through for tag 0.1.1 alone; 0.2.0 ships a hand-written
+  `ilmarinend.8` and is lintian-clean again (Lir, 2026-12-13). Reason: a
+  release for one warning is churn.
 - Every package and version gets amd64 debs too, built on GitHub's hosted
   runners from the tag, as Dannan's are; arm64 is built on a build node
   (Tom, 2026-12-10, via Lir 2026-12-13). This supersedes the arm64-only
