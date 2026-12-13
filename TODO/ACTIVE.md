@@ -269,6 +269,15 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-13, Tom and Lir:
+  - The capability principle goes into CLAUDE.md on Tom's yes. Git and a git host set the floor, and the only limits are git's own. The audit of our own limits follows the rehearsal; each limit goes to Lir before any fix.
+  - The web interface never signs anyone in by a pasted token. This is Tom's rule everywhere, and it is now in the design and LLMS.yaml.
+  - LLMS.yaml is brought current before any release.
+  - Rehearsal diff f is accepted. Replace is record-only, so a node that is not healthy is recorded and what was set aside is put back.
+  - The 4 clone failures inside each node's own restart window are expected with no load balancer.
+  - With the mission over, Ilmarinen is last in cluster priority: it takes free cores and yields when asked.
+- 2026-12-13, Dagda: adopting a blank DATA disk is manual until Dagda's proposed command lands. That manual step is now in docs/install.md.
+
 - 0.1.1 accepted (Lir, 2026-12-13, the four staged sums re-checked):
   the rehearsal runs on the staged packages now; signing and apt are the
   maintainer's; the deploy waits for Tom's go. GitHub's `ci.yml` and
