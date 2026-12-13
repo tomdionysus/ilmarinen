@@ -208,6 +208,7 @@ the deploy check that Mimir's start time on each node did not change.
 
 Each with its owner and what it waits on.
 
+- **admin/ as a Tir Admin plugin** (Ilmarinen; after 0.1.1 and the mission, Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
   on Manannan with each node's own ECDSA certificate by DNS-01:
