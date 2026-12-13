@@ -19,14 +19,14 @@ onto develop, fast-forward main, annotated tag 0.1.1, push all three to
 GitHub. The forge (git.tomcully.com) push is a slot: the forge's owner (we)
 says when it's safe, then pushes and compares heads at all three sites. Then
 debs from the tag (`tools/build-deb.sh --stage <incoming>`, nocheck),
-staged unsigned, sha256s and counts to Lir. Arm64 only by the decision of
-12-07; Lir asked for amd64 too, and I've asked Lir which stands. Rehearsal
-and deploy on Lir's word, the deploy on Tom's. Also for Lir: Mimir's
-unplanned push to the forge (develop 5e18bc2, main 51df872, tag 0.2.3,
-feature/catch-up-reads c82ffbb, feature/checkpoints, which is expected to
-be one commit behind GitHub, feature/applied-once deleted): compare its
-heads at all three sites, now and ten minutes later, and read site B's log
-for failed writes. The hold on forge pushes stands for every other session
+staged unsigned, for arm64 from a build node; amd64 from a hosted runner
+(`.github/workflows/packages.yml`, added to develop after the tag and
+dispatched with `version=0.1.1`, as Dannan's); sha256s, counts and the run
+id to Lir. Rehearsal and deploy on Lir's word, the deploy on Tom's.
+Mimir's unplanned push to the forge: compared at 14:37Z, all three sites
+equal and as Lir expected, no failed write on B (two A to B history gossip
+timeouts only); Lir accepted it; the second comparison, ten minutes later,
+goes to Lir. The hold on forge pushes stands for every other session
 until Lir and we lift it.
 
 **Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
@@ -391,8 +391,10 @@ Nothing open; every question goes by AskUserQuestion.
   does not pass answers 200 with its evidence, since the check itself
   worked; 503 only until the shard spaces are open. Each answer names its
   node, since a balancer may send the request to any.
-- Releases are arm64 only; amd64 is dropped from the
-  release steps (Tom via Lir, 2026-12-07).
+- Every package and version gets amd64 debs too, built on GitHub's hosted
+  runners from the tag, as Dannan's are; arm64 is built on a build node
+  (Tom, 2026-12-10, via Lir 2026-12-13). This supersedes the arm64-only
+  decision of 2026-12-07.
 - The single focus after 0.1.0 is the latest Dannan and Dagda: Dagda
   0.8.2, then Dannan 0.15.0, then Dagda 0.9.0 and 0.10.0 as each lands,
   each its own pin, fix by cause, gate and patch or minor release; no other
