@@ -13,8 +13,9 @@
 // second push whose pack names objects only the repository holds is taken;
 // a non-fast-forward is refused with nothing committed; a pack that is not
 // one is "unpacker error" for every command; a body the protocol refuses
-// fails its feed; and the push says when its body is whole without its end,
-// as a stream transport needs (design 6.3).
+// fails its feed; the push says when its body is whole without its end,
+// as a stream transport needs (design 6.3); and a push of a pack and as
+// many commands as receive-pack takes is committed whole.
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/protocol/receive_pack.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
@@ -158,6 +160,22 @@ TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
   const auto snapshot = served(1, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == c4; });
   ASSERT_TRUE(snapshot);
   EXPECT_EQ(snapshot->packs.size(), 2u);
+}
+
+// receive-pack's bound on a push's commands is one the commit can carry
+// beside the push's pack: a push of a pack and as many commands as the
+// protocol takes is committed whole.
+TEST_F(PushTest, APushOfAPackAndTheMostCommandsTheProtocolTakesIsCommitted) {
+  const size_t most = protocol::PushLimits{}.max_commands;
+  std::vector<protocol::RefCommand> commands;
+  for (size_t i = 0; i < most; ++i) commands.push_back({null, r.c3, "refs/heads/b" + std::to_string(i)});
+  const auto pushed = push(0, body(commands, r.pack), 1 << 16);
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), most + 2);
+  EXPECT_EQ(lines.front(), "unpack ok");
+  for (size_t i = 0; i < most; ++i) EXPECT_EQ(lines[i + 1], "ok refs/heads/b" + std::to_string(i));
+  ASSERT_TRUE(pushed->committed && pushed->committed->done());
 }
 
 TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
