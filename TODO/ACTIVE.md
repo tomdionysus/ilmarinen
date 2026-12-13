@@ -11,6 +11,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**In progress (2026-12-13, 0.1.1 release, Lir's fresh yes):** on
+`feature/upgrade-claims`, 0257e3e "Version 0.1.1" and 3971a08
+"LLMS.yaml: read against 0.1.1" on top of the gated 7e5b40a; check and
+release cold on 3971a08 running on one build node. Then, in order: squash
+onto develop, fast-forward main, annotated tag 0.1.1, push all three to
+GitHub. The forge (git.tomcully.com) push is a slot: the forge's owner (we)
+says when it's safe, then pushes and compares heads at all three sites. Then
+debs from the tag (`tools/build-deb.sh --stage <incoming>`, nocheck),
+staged unsigned, sha256s and counts to Lir. Arm64 only by the decision of
+12-07; Lir asked for amd64 too, and I've asked Lir which stands. Rehearsal
+and deploy on Lir's word, the deploy on Tom's. Also for Lir: Mimir's
+unplanned push to the forge (develop 5e18bc2, main 51df872, tag 0.2.3,
+feature/catch-up-reads c82ffbb, feature/checkpoints, which is expected to
+be one commit behind GitHub, feature/applied-once deleted): compare its
+heads at all three sites, now and ten minutes later, and read site B's log
+for failed writes. The hold on forge pushes stands for every other session
+until Lir and we lift it.
+
 **Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
 stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
 on apt, so 0.1.1's repin to Dagda 0.8.5 and Dannan 0.14.2 and its full
