@@ -22,6 +22,9 @@ answers (`docs/api.md`).
   makes no claim.
 - A request the HTTP server answers with 503 by itself is in the node's log:
   the first at once, and those after it as one count a minute.
+- Built on Dannan 0.14.2, whose HTTP server no longer keeps the place of an
+  exchange that ended badly, and Dagda 0.8.5, whose repair no longer stalls
+  and whose collector keeps what a newly accepted head names.
 
 ## 0.1.0
 
