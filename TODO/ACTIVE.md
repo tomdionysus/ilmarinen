@@ -33,13 +33,18 @@ in order:
    2, 1. Results to Lir as they come; a failure is a finding, not a case to
    adjust. Run on Lir's word.
    **Run 1 (12-13) stopped at replace 3 kept**: everything before passed
-   (rolls ~15.5 s out each, claims complete, slow and repair three
-   copies in ~112 s); n3 with an emptied DATA directory stays not_ready
-   (Dagda: "known backend marker is absent", "no disk online of 1"), and
-   the record-only step exits on `healthy`. With Lir: (a) script diff and
-   rerun from replace 2 lost, (b) drop replace, or (c); the new-disk
-   procedure to Dagda. Cluster 1's containers and files are left up on
-   corvus-neptune for reading
+   (rolls ~15.5 s out each; 4 of 6509 direct clones failed, each in its
+   node's own restart window, expected with no load balancer; claims
+   complete; slow and repair three copies in ~112 s). n3 with an emptied
+   DATA directory stays not_ready: Dagda refuses a blank disk it did not
+   mark, deliberately; the manual adoption is in docs/install.md
+   ("Replacing a node's DATA disk"), and Dagda proposes a command to Lir.
+   Diff f (accepted by Lir): replace records "not healthy" and puts back
+   what it set aside; script 7d1d7f602402. **Rerun**: fresh cluster 1
+   from image to roll 1, then limit 25, replace 3 kept onwards (load,
+   claims, slow not repeated), then clusters 2 and 3; queued for 2
+   cores on corvus-neptune (`claim-board wait`, last in priority). Run
+   1's logs: `build/rehearsal/run1-1213/`
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
    later changes, accepted (now e1220189d16e: `up` makes the DATA
