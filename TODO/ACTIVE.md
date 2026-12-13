@@ -31,7 +31,15 @@ in order:
    2; repeat 1 marked; down. Cluster 2 (live files): up, init, seed,
    repeat 1 marked, repeat 1 bare, down. Cluster 3: the same after roll 3,
    2, 1. Results to Lir as they come; a failure is a finding, not a case to
-   adjust. Run on Lir's word
+   adjust. Run on Lir's word.
+   **Run 1 (12-13) stopped at replace 3 kept**: everything before passed
+   (rolls ~15.5 s out each, claims complete, slow and repair three
+   copies in ~112 s); n3 with an emptied DATA directory stays not_ready
+   (Dagda: "known backend marker is absent", "no disk online of 1"), and
+   the record-only step exits on `healthy`. With Lir: (a) script diff and
+   rerun from replace 2 lost, (b) drop replace, or (c); the new-disk
+   procedure to Dagda. Cluster 1's containers and files are left up on
+   corvus-neptune for reading
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
    later changes, accepted (now e1220189d16e: `up` makes the DATA
