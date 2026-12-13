@@ -212,6 +212,11 @@ int main(int argc, char** argv) {
 
   // The one steady time source every deadline below is measured by.
   const dannan::contract::SteadyTimeSource steady_time;
+  // The requests that ended on a fault: counted by the git service, read by
+  // the counters line; declared before both, so it outlives them.
+  std::atomic<uint64_t> faults{0};
+  // The requests that found damaged stored state, likewise.
+  std::atomic<uint64_t> damage{0};
   std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
@@ -270,7 +275,8 @@ int main(int argc, char** argv) {
     maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
-        node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); }},
+        node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); },
+                                   [&faults] { return faults.load(std::memory_order_relaxed); }, [&damage] { return damage.load(std::memory_order_relaxed); }},
         [counters_log = program.logger("ilmarinen.counters")](std::string line) { counters_log.info(line); });
     counters->start();
 
@@ -288,11 +294,11 @@ int main(int argc, char** argv) {
     if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
-    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"),
-                                 &dannan::contract::system_wall_clock(), maintenance);
+    git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
+                                 damage, &dannan::contract::system_wall_clock(), maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
-    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"));
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults);
     dannan::http::Router router;
     api_service->route(router);
     git->route(router);

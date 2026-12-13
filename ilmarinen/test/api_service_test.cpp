@@ -33,11 +33,14 @@
 //   expected, a claim that does not stand. How many peers to expect must be given (422). The same
 //   answer carries the node's figures, one that is not known as null and never as zero;
 // - this node's stores are filled again for the same token only: what they lost and a peer holds is
-//   here after it; what no node holds is named and the answer is 200, not complete.
+//   here after it; what no node holds is named and the answer is 200, not complete;
+// - law 1: a request whose handler throws ends alone, answered 500, logged as an error with its
+//   method and path and counted; the next request is served.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <map>
@@ -51,6 +54,7 @@
 #include "dannan/json/json.h"
 #include "dannan/listen/listener.h"
 #include "dannan/status/log.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
@@ -148,13 +152,14 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return "Bearer " + std::string(reinterpret_cast<const char*>(text.data()), text.size());
   }
 
-  // The service on node 0, its shard spaces open unless told.
-  void serve(bool open = true) {
+  // The service on node 0, its shard spaces open unless told, beside any
+  // routes `more` adds.
+  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
     ApiOptions options;
     options.lookup = deadline;
     options.write = deadline;
     options.public_url = "https://git.example.org";
-    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(dannan::status::null_sink(), "api"), &wall);
+    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
       api->serve_repositories(repositories.at(0),
@@ -166,6 +171,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     }
     dannan::http::Router router;
     api->route(router);
+    if (more) more(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &time;
     server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
@@ -267,6 +273,9 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   }
 
   FixedWall wall;
+  // Declared before the service, which writes to both.
+  std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
+  std::atomic<uint64_t> faults{0};
   // What node 0 is told it owes.
   OwedCopies owed;
   node::Figures figures;
@@ -699,6 +708,19 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenMakingARepositoryIs503) {
   EXPECT_EQ(answer.status, 503u) << answer.body;
   EXPECT_EQ(answer.header("Retry-After"), "1");
   EXPECT_EQ(answer.code(), "unavailable");
+}
+
+TEST_F(ApiServiceTest, AHandlerThatThrowsEndsItsRequestAloneOnAFault) {
+  serve(true, [this](dannan::http::Router& router) {
+    router.add(dannan::http::Verb::get, "/api/v1/throws",
+               api->guard([](std::shared_ptr<dannan::http::Exchange>) -> void { throw std::logic_error("a handler's own defect"); }));
+  });
+  const auto answered = get("/api/v1/throws");
+  EXPECT_EQ(answered.status, 500u) << answered.body;
+  EXPECT_EQ(faults.load(), 1u);
+  EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "GET /api/v1/throws ended on a fault: a handler's own defect"), 1u) << log_sink->text();
+  EXPECT_EQ(get("/api/v1/openapi.json").status, 200u);
+  EXPECT_EQ(faults.load(), 1u);
 }
 
 }  // namespace

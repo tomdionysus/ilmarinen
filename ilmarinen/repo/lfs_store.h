@@ -58,6 +58,9 @@ struct LfsStored {
   Result result = Result::failed;
   std::optional<Committed> committed;
   std::string why;
+  // What the commit threw, when it did: a defect, not a refusal (the
+  // length is bounded before it). Set with `why`, the result `failed`.
+  std::string fault;
 };
 
 class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
@@ -89,6 +92,7 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   void end(LfsStored out);
   void commit(LfsValue bytes);
+  void commit_now(LfsValue bytes, std::chrono::milliseconds rest);
   std::optional<std::chrono::milliseconds> left() const;
 
   const std::shared_ptr<const Repositories> _repositories;

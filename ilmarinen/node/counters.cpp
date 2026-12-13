@@ -14,16 +14,18 @@
 
 namespace ilmarinen::node {
 
-std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, const std::optional<dannan::net::ClientStats>& client) {
+std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, const std::optional<dannan::net::ClientStats>& client, uint64_t faults,
+                          uint64_t damage) {
   auto n = [](uint64_t value) { return std::to_string(value); };
   std::string line = "memory used=" + n(memory.used_bytes) + " peak=" + n(memory.peak_used_bytes) + " capacity=" + n(memory.capacity_bytes) +
                      " reclaimable=" + n(memory.reclaimable_bytes) + " shed=" + n(memory.shed_requests) + " cancelled=" + n(memory.cancelled_waits) +
                      " waits=" + n(memory.waits[0]) + "/" + n(memory.waits[1]) + "/" + n(memory.waits[2]) + "/" + n(memory.waits[3]) +
                      " release_waiters=" + n(memory.release_waiters) + " release_waits=" + n(memory.release_waits);
-  if (!client) return line + " client none";
+  const std::string faulted = " faults=" + n(faults) + " damage=" + n(damage);
+  if (!client) return line + " client none" + faulted;
   return line + " client dials=" + n(client->dials) + " connections_created=" + n(client->connections_created) +
          " canonical=" + n(client->canonical_connections) + " retired=" + n(client->retired) + " dial_failures=" + n(client->dial_failures) +
-         " pings=" + n(client->pings) + " reused=" + n(client->reused);
+         " pings=" + n(client->pings) + " reused=" + n(client->reused) + faulted;
 }
 
 struct CountersLog::State {
@@ -47,7 +49,7 @@ struct CountersLog::State {
   static void arm(const std::shared_ptr<State>& state) {
     state->after(state->period, [state] {
       if (!state->live()) return;
-      state->write(counters_line(state->sources.memory(), state->sources.client()));
+      state->write(counters_line(state->sources.memory(), state->sources.client(), state->sources.faults(), state->sources.damage()));
       if (state->live()) arm(state);
     });
   }

@@ -22,6 +22,7 @@
 #include "ilmarinen/auth/authenticate.h"
 #include "ilmarinen/http/body.h"
 #include "ilmarinen/http/outbox.h"
+#include "ilmarinen/http/route_guard.h"
 #include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/receive_pack.h"
@@ -167,6 +168,31 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   const GitServiceOptions& options() const { return service->_options; }
   const dannan::status::ScopedLogger& log() const { return service->_log; }
 
+  // A request's work that threw (law 1: it ends this request alone):
+  // damaged stored state or a defect, reported as an error and counted, so
+  // an operator sees it rather than a quiet 500.
+  void faulted(const std::string& what) {
+    service->_faults.fetch_add(1, std::memory_order_relaxed);
+    log().error(std::string(kind) + " on /" + path() + " (repository " + dannan::encoding::hex(target.id.bytes) + ") ended on a fault: " + what);
+  }
+  // The repository's stored objects found damaged (law 1: this request ends
+  // alone): no code of ours threw, so it is counted apart from faults, and
+  // logged as an error naming the repository, and the pack and offset where
+  // the reader knew them.
+  void damaged(const std::string& what) {
+    service->_damage.fetch_add(1, std::memory_order_relaxed);
+    log().error(std::string(kind) + " on /" + path() + " (repository " + dannan::encoding::hex(target.id.bytes) + ") found damaged stored state: " + what);
+  }
+
+  // `work`, a completion this request continues on: what it throws ends this
+  // request on a fault (http/route_guard.h), never the event loop.
+  template <class Work>
+  auto guard(Work work) {
+    return [self = shared_from_this(), work = std::move(work)](auto&&... args) mutable {
+      run_guarded(self->exchange, [&self](const std::string& what) { self->faulted(what); }, [&] { work(std::forward<decltype(args)>(args)...); });
+    };
+  }
+
   void unavailable(const std::string& why) {
     log().warn(std::string(kind) + " on /" + path() + " answered 503: " + why);
     Headers headers;
@@ -187,7 +213,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     const auto authorization = field(exchange->head(), "Authorization");
     const auto now_ns = static_cast<int64_t>(service->_wall->unix_ms()) * 1'000'000;
     auth::authenticate(service->_directory, authorization, now_ns, options().lookup, strand,
-                       [self = shared_from_this(), needed, then = std::move(then)](auth::Authenticated who) mutable {
+                       guard([self = shared_from_this(), needed, then = std::move(then)](auth::Authenticated who) mutable {
                          using Result = auth::Authenticated::Result;
                          if (who.result == Result::failed) return self->unavailable(who.why);
                          if (who.result == Result::refused) {
@@ -198,7 +224,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                          self->user = std::move(who.user);
                          const auto& params = self->exchange->parameters();
                          access::resolve(self->service->_directory, params.at("owner"), repo_name_of(params.at("repo")), self->user, who.scope,
-                                         self->options().lookup, self->strand, [self, needed, then = std::move(then)](access::Resolved resolved) {
+                                         self->options().lookup, self->strand, self->guard([self, needed, then = std::move(then)](access::Resolved resolved) {
                                            if (!resolved.finished) return self->unavailable(resolved.why);
                                            if (!resolved.repo || !resolved.level) {
                                              if (!self->user) return self->challenge();
@@ -211,8 +237,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                                            self->target = resolved.repo->record;
                                            self->level = *resolved.level;
                                            then();
-                                         });
-                       });
+                                         }));
+                       }));
   }
 
   // A fetch that finds the indexes behind the packs asks for their build:
@@ -223,26 +249,29 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   // The repository's snapshot, loaded once this node is caught up.
   void load(std::function<void()> then) {
-    repo::load_snapshot(
-        repositories, service->_packs, target.id, true, options().lookup, strand,
-        [self = shared_from_this(), then = std::move(then)](repo::SnapshotLoaded loaded) {
-          if (!loaded.finished) return self->unavailable(loaded.why);
-          if (!loaded.snapshot) return respond_text(self->exchange, Status::not_found, "repository not found");
-          self->snapshot = std::move(loaded.snapshot);
-          then();
-        },
-        options().snapshot);
+    repo::load_snapshot(repositories, service->_packs, target.id, true, options().lookup, strand,
+                        guard([self = shared_from_this(), then = std::move(then)](repo::SnapshotLoaded loaded) {
+                          if (!loaded.finished) return self->unavailable(loaded.why);
+                          if (!loaded.snapshot) return respond_text(self->exchange, Status::not_found, "repository not found");
+                          self->snapshot = std::move(loaded.snapshot);
+                          then();
+                        }),
+                        options().snapshot);
   }
 
   // Runs `command` over the snapshot's packs, its response streamed through `outbox`. `failed`
   // ends the answer when it does not finish.
   void stream(repo::Commanded command, std::shared_ptr<Outbox> outbox, std::function<void(const std::string& why)> failed) {
     repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), options().fetch, strand,
-                [self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
+                guard([self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
                   if (served.finished) return outbox->end();
-                  self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
+                  if (served.damage) {
+                    self->damaged(served.why);
+                  } else {
+                    self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
+                  }
                   failed(served.why);
-                });
+                }));
   }
 
   // An answer of only an ERR packet.
@@ -295,7 +324,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   // Reads the whole request body, bounded, into `body`, then `then`.
   void read_request(std::shared_ptr<BodyReader> reader, std::shared_ptr<std::vector<uint8_t>> body, std::function<void()> then) {
-    reader->next([self = shared_from_this(), reader, body, then = std::move(then)](BodyPiece piece) mutable {
+    reader->next(guard([self = shared_from_this(), reader, body, then = std::move(then)](BodyPiece piece) mutable {
       if (!piece.bytes) {
         if (piece.too_large) return respond_text(self->exchange, Status::payload_too_large, "the request is past its limit");
         return respond_text(self->exchange, Status::bad_request, "the request body could not be read: " + piece.why);
@@ -303,7 +332,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       if (piece.bytes->empty()) return then();
       body->insert(body->end(), piece.bytes->begin(), piece.bytes->end());
       self->read_request(reader, body, std::move(then));
-    });
+    }));
   }
 
   void upload(const std::vector<uint8_t>& body) {
@@ -433,41 +462,50 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   void push(std::shared_ptr<BodyReader> reader) {
     repo::Push::start(repositories, service->_packs, service->_blocking, target.id, options().spool, level >= AccessLevel::write, options().push_options,
-                      options().lookup, strand, [self = shared_from_this(), reader](repo::PushStarted started) {
+                      options().lookup, strand, guard([self = shared_from_this(), reader](repo::PushStarted started) {
                         if (!started.finished) return self->unavailable(started.why);
                         if (!started.push) return respond_text(self->exchange, Status::not_found, "repository not found");
                         self->feed(reader, started.push);
-                      });
+                      }));
   }
 
   void feed(std::shared_ptr<BodyReader> reader, std::shared_ptr<repo::Push> push) {
-    reader->next([self = shared_from_this(), reader, push](BodyPiece piece) {
+    reader->next(guard([self = shared_from_this(), reader, push](BodyPiece piece) {
       if (!piece.bytes) {
         if (piece.too_large) return respond_text(self->exchange, Status::payload_too_large, "the push is past its limit");
         return respond_text(self->exchange, Status::bad_request, "the push could not be read: " + piece.why);
       }
       if (piece.bytes->empty()) return self->finish(push);
-      push->feed(std::move(*piece.bytes), self->strand, [self, reader, push](std::optional<std::string> refused) {
+      push->feed(std::move(*piece.bytes), self->strand, self->guard([self, reader, push](std::optional<std::string> refused) {
         if (refused) return respond_text(self->exchange, Status::bad_request, *refused);
         self->feed(reader, push);
-      });
-    });
+      }));
+    }));
   }
 
   void finish(std::shared_ptr<repo::Push> push) {
-    push->finish(options().push, strand, [self = shared_from_this(), push](repo::Pushed pushed) {
-      if (!pushed.finished) {
-        self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
-        return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
-      }
-      if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
-      if (pushed.committed && !pushed.committed->done()) self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
-      // Speculative work, never waited for (law 2): the indexes catch up
-      // after the client has its answer.
-      if (pushed.committed && pushed.committed->done() && self->service->_maintenance)
-        self->service->_maintenance->after_push(self->repositories, self->target.id);
-      respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
-    });
+    push->finish(options().push, strand, guard([self = shared_from_this(), push](repo::Pushed pushed) {
+                   if (!pushed.fault.empty()) {
+                     self->faulted(pushed.fault);
+                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                   }
+                   if (!pushed.damage.empty()) {
+                     self->damaged(pushed.damage);
+                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                   }
+                   if (!pushed.finished) {
+                     self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
+                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                   }
+                   if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
+                   if (pushed.committed && !pushed.committed->done())
+                     self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
+                   // Speculative work, never waited for (law 2): the indexes catch up
+                   // after the client has its answer.
+                   if (pushed.committed && pushed.committed->done() && self->service->_maintenance)
+                     self->service->_maintenance->after_push(self->repositories, self->target.id);
+                   respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
+                 }));
   }
 
   // --- Git LFS -----------------------------------------------------------------------------------
@@ -478,23 +516,25 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // 4.5): the caught-up answer's, the peers' heads taken when this node is
   // behind, or its own view when alone or unheard.
   void lfs_view(std::function<void(At)> then) {
-    repositories->caught_up(target.id, options().lookup, strand, [self = shared_from_this(), then = std::move(then)](dagda::CaughtUp answer) mutable {
-      if (answer.finished && answer.caught_up) return then(answer.at);
-      if (!answer.finished || answer.behind.empty()) return then(std::nullopt);
-      self->repositories->converge(self->target.id, self->options().lookup, self->strand, [then = std::move(then)](repo::Found<bool> converged) {
-        if (converged.finished && converged.value) return then(converged.at);
-        then(std::nullopt);
-      });
-    });
+    repositories->caught_up(target.id, options().lookup, strand, guard([self = shared_from_this(), then = std::move(then)](dagda::CaughtUp answer) mutable {
+                              if (answer.finished && answer.caught_up) return then(answer.at);
+                              if (!answer.finished || answer.behind.empty()) return then(std::nullopt);
+                              self->repositories->converge(self->target.id, self->options().lookup, self->strand,
+                                                           self->guard([then = std::move(then)](repo::Found<bool> converged) {
+                                                             if (converged.finished && converged.value) return then(converged.at);
+                                                             then(std::nullopt);
+                                                           }));
+                            }));
   }
 
   // Where the object's bytes are: none for an object not held whole.
   void lfs_find(const repo::LfsOid& oid, At at, std::function<void(std::optional<repo::LfsValue>)> then) {
-    repositories->lfs(target.id, oid, at, options().lookup, strand, [self = shared_from_this(), then = std::move(then)](repo::Found<repo::LfsSlot> found) {
-      if (!found.finished) return self->unavailable(found.why);
-      if (!found.value) return then(std::nullopt);
-      then(repo::served_bytes(*found.value));
-    });
+    repositories->lfs(target.id, oid, at, options().lookup, strand,
+                      guard([self = shared_from_this(), then = std::move(then)](repo::Found<repo::LfsSlot> found) {
+                        if (!found.finished) return self->unavailable(found.why);
+                        if (!found.value) return then(std::nullopt);
+                        then(repo::served_bytes(*found.value));
+                      }));
   }
 
   std::optional<std::string> objects_url() const {
@@ -566,30 +606,34 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void feed_object(std::shared_ptr<BodyReader> reader, std::shared_ptr<repo::LfsUpload> upload) {
-    reader->next([self = shared_from_this(), reader, upload](BodyPiece piece) {
+    reader->next(guard([self = shared_from_this(), reader, upload](BodyPiece piece) {
       if (!piece.bytes) {
         if (piece.too_large)
           return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error("the object is longer than its Content-Length"));
         return respond_text(self->exchange, Status::bad_request, "the object could not be read: " + piece.why);
       }
       if (piece.bytes->empty()) return self->finish_object(upload);
-      upload->feed(std::move(*piece.bytes), self->strand, [self, reader, upload](std::optional<std::string> refused) {
+      upload->feed(std::move(*piece.bytes), self->strand, self->guard([self, reader, upload](std::optional<std::string> refused) {
         if (refused) return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error(*refused));
         self->feed_object(reader, upload);
-      });
-    });
+      }));
+    }));
   }
 
   void finish_object(std::shared_ptr<repo::LfsUpload> upload) {
-    upload->finish(options().lfs_store, strand, [self = shared_from_this(), upload](repo::LfsStored stored) {
-      using Result = repo::LfsStored::Result;
-      if (stored.result == Result::stored) return respond_lfs(self->exchange, Status::ok, "{}");
-      if (stored.result == Result::refused) {
-        self->log().info("an LFS upload to /" + self->path() + " was refused: " + stored.why);
-        return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error(stored.why));
-      }
-      self->unavailable(stored.why);
-    });
+    upload->finish(options().lfs_store, strand, guard([self = shared_from_this(), upload](repo::LfsStored stored) {
+                     using Result = repo::LfsStored::Result;
+                     if (stored.result == Result::stored) return respond_lfs(self->exchange, Status::ok, "{}");
+                     if (!stored.fault.empty()) {
+                       self->faulted(stored.fault);
+                       return respond_lfs(self->exchange, Status::internal_server_error, lfs::encode_batch_error("the object could not be stored"));
+                     }
+                     if (stored.result == Result::refused) {
+                       self->log().info("an LFS upload to /" + self->path() + " was refused: " + stored.why);
+                       return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error(stored.why));
+                     }
+                     self->unavailable(stored.why);
+                   }));
   }
 
   void download_object(const repo::LfsOid& oid) {
@@ -606,10 +650,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
         self->read_object(where, 0, [self, where](std::vector<uint8_t> bytes) {
           Headers headers;
           headers.set(bhttp::field::content_type, "application/octet-stream");
-          self->exchange->begin(Status::ok, std::move(headers), where->length, [self, where, bytes = std::move(bytes)](bool ok) mutable {
+          self->exchange->begin(Status::ok, std::move(headers), where->length, self->guard([self, where, bytes = std::move(bytes)](bool ok) mutable {
             if (!ok) return;
-            boost::asio::post(self->strand, [self, where, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, std::move(bytes)); });
-          });
+            boost::asio::post(self->strand, self->guard([self, where, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, std::move(bytes)); }));
+          }));
         });
       });
     });
@@ -624,10 +668,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       self->log().warn("an LFS download from /" + self->path() + " stopped: " + why);
     };
     try {
-      service->_packs->read(*where, offset, length, options().fetch, strand, [failed, then = std::move(then)](repo::RangeRead got) {
+      service->_packs->read(*where, offset, length, options().fetch, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
         if (!got.finished) return failed(got.why);
         then(std::move(got.bytes));
-      });
+      }));
     } catch (const std::exception& error) {
       failed(error.what());
     }
@@ -635,33 +679,35 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::vector<uint8_t> bytes) {
     const uint64_t next = offset + bytes.size();
-    exchange->write(std::string(bytes.begin(), bytes.end()), [self = shared_from_this(), where, next](bool ok) {
-      if (!ok) return;
-      boost::asio::post(self->strand, [self, where, next] {
-        if (next >= where->length) return self->exchange->end();
-        self->read_object(where, next, [self, where, next](std::vector<uint8_t> piece) { self->send_object(where, next, std::move(piece)); });
-      });
-    });
+    exchange->write(std::string(bytes.begin(), bytes.end()), guard([self = shared_from_this(), where, next](bool ok) {
+                      if (!ok) return;
+                      boost::asio::post(self->strand, self->guard([self, where, next] {
+                        if (next >= where->length) return self->exchange->end();
+                        self->read_object(where, next, [self, where, next](std::vector<uint8_t> piece) { self->send_object(where, next, std::move(piece)); });
+                      }));
+                    }));
   }
 };
 
 std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                              boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
-                                             dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall,
-                                             std::shared_ptr<repo::Maintenance> maintenance) {
+                                             dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
+                                             const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance) {
   return std::make_shared<GitService>(std::move(directory), std::move(packs), std::move(executor), std::move(blocking), std::move(options), std::move(log),
-                                      wall, std::move(maintenance));
+                                      faults, damage, wall, std::move(maintenance));
 }
 
 GitService::GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
-                       boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log,
-                       const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance)
+                       boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
+                       std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance)
     : _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
       _blocking(std::move(blocking)),
       _options(std::move(options)),
       _log(std::move(log)),
+      _faults(faults),
+      _damage(damage),
       _wall(wall),
       _maintenance(std::move(maintenance)) {}
 
@@ -673,6 +719,15 @@ void GitService::serve_repositories(std::shared_ptr<const repo::Repositories> re
 std::shared_ptr<const repo::Repositories> GitService::repositories() const {
   dannan::contract::Lock lock(_mutex);
   return _repositories;
+}
+
+dannan::http::Handler GitService::guard(dannan::http::Handler handler) {
+  return guarded(std::move(handler), [self = shared_from_this()](const Exchange& exchange, const std::string& what) { self->faulted(exchange, what); });
+}
+
+void GitService::faulted(const Exchange& exchange, const std::string& what) {
+  _faults.fetch_add(1, std::memory_order_relaxed);
+  _log.error(std::string(bhttp::to_string(exchange.head().method())) + " " + exchange.path() + " ended on a fault: " + what);
 }
 
 void GitService::route(dannan::http::Router& router) {
@@ -696,57 +751,53 @@ void GitService::route(dannan::http::Router& router) {
 
   dannan::http::RouteOptions advertisement;
   advertisement.idle = _options.idle;
-  router.add(
-      dannan::http::Verb::get, "/{owner}/{repo}/info/refs",
-      [call_for](std::shared_ptr<Exchange> exchange) {
-        const auto& query = exchange->query();
-        const auto services = query.equal_range("service");
-        std::string_view kind;
-        if (query.count("service") == 1) {
-          if (services.first->second == upload_pack) kind = upload_pack;
-          if (services.first->second == receive_pack) kind = receive_pack;
-        }
-        if (kind.empty()) return respond_text(exchange, Status::forbidden, "this server speaks smart HTTP only: ask for ?service=git-upload-pack");
-        auto call = call_for(std::move(exchange), kind);
-        call->admit(kind == receive_pack ? AccessLevel::write : AccessLevel::read, [call] { call->advertise(); });
-      },
-      advertisement);
+  router.add(dannan::http::Verb::get, "/{owner}/{repo}/info/refs", guard([call_for](std::shared_ptr<Exchange> exchange) {
+               const auto& query = exchange->query();
+               const auto services = query.equal_range("service");
+               std::string_view kind;
+               if (query.count("service") == 1) {
+                 if (services.first->second == upload_pack) kind = upload_pack;
+                 if (services.first->second == receive_pack) kind = receive_pack;
+               }
+               if (kind.empty()) return respond_text(exchange, Status::forbidden, "this server speaks smart HTTP only: ask for ?service=git-upload-pack");
+               auto call = call_for(std::move(exchange), kind);
+               call->admit(kind == receive_pack ? AccessLevel::write : AccessLevel::read, [call] { call->advertise(); });
+             }),
+             advertisement);
 
   dannan::http::RouteOptions upload;
   upload.idle = _options.idle;
   upload.body_limit = _options.upload_request_bytes;
-  router.add(
-      dannan::http::Verb::post, "/{owner}/{repo}/git-upload-pack",
-      [call_for, encoding, limit = _options.upload_request_bytes](std::shared_ptr<Exchange> exchange) {
-        if (field(exchange->head(), "Content-Type") != request_type(upload_pack))
-          return respond_text(exchange, Status::unsupported_media_type, "the request is not " + request_type(upload_pack));
-        const auto gzip = encoding(exchange);
-        if (!gzip) return respond_text(exchange, Status::unsupported_media_type, "the request's content coding is not gzip");
-        auto call = call_for(std::move(exchange), upload_pack);
-        call->admit(AccessLevel::read, [call, gzip = *gzip, limit] {
-          auto reader = std::make_shared<BodyReader>(call->exchange, gzip, limit, call->options().body_piece, call->strand);
-          auto body = std::make_shared<std::vector<uint8_t>>();
-          call->read_request(reader, body, [call, body] { call->upload(*body); });
-        });
-      },
-      upload);
+  router.add(dannan::http::Verb::post, "/{owner}/{repo}/git-upload-pack",
+             guard([call_for, encoding, limit = _options.upload_request_bytes](std::shared_ptr<Exchange> exchange) {
+               if (field(exchange->head(), "Content-Type") != request_type(upload_pack))
+                 return respond_text(exchange, Status::unsupported_media_type, "the request is not " + request_type(upload_pack));
+               const auto gzip = encoding(exchange);
+               if (!gzip) return respond_text(exchange, Status::unsupported_media_type, "the request's content coding is not gzip");
+               auto call = call_for(std::move(exchange), upload_pack);
+               call->admit(AccessLevel::read, [call, gzip = *gzip, limit] {
+                 auto reader = std::make_shared<BodyReader>(call->exchange, gzip, limit, call->options().body_piece, call->strand);
+                 auto body = std::make_shared<std::vector<uint8_t>>();
+                 call->read_request(reader, body, [call, body] { call->upload(*body); });
+               });
+             }),
+             upload);
 
   dannan::http::RouteOptions push;
   push.idle = _options.idle;
   push.body_limit = _options.push_options.receive.pack.max_pack_bytes + _options.push_request_overhead;
-  router.add(
-      dannan::http::Verb::post, "/{owner}/{repo}/git-receive-pack",
-      [call_for, encoding, limit = push.body_limit](std::shared_ptr<Exchange> exchange) {
-        if (field(exchange->head(), "Content-Type") != request_type(receive_pack))
-          return respond_text(exchange, Status::unsupported_media_type, "the request is not " + request_type(receive_pack));
-        const auto gzip = encoding(exchange);
-        if (!gzip) return respond_text(exchange, Status::unsupported_media_type, "the request's content coding is not gzip");
-        auto call = call_for(std::move(exchange), receive_pack);
-        call->admit(AccessLevel::write, [call, gzip = *gzip, limit] {
-          call->push(std::make_shared<BodyReader>(call->exchange, gzip, limit, call->options().body_piece, call->strand));
-        });
-      },
-      push);
+  router.add(dannan::http::Verb::post, "/{owner}/{repo}/git-receive-pack",
+             guard([call_for, encoding, limit = push.body_limit](std::shared_ptr<Exchange> exchange) {
+               if (field(exchange->head(), "Content-Type") != request_type(receive_pack))
+                 return respond_text(exchange, Status::unsupported_media_type, "the request is not " + request_type(receive_pack));
+               const auto gzip = encoding(exchange);
+               if (!gzip) return respond_text(exchange, Status::unsupported_media_type, "the request's content coding is not gzip");
+               auto call = call_for(std::move(exchange), receive_pack);
+               call->admit(AccessLevel::write, [call, gzip = *gzip, limit] {
+                 call->push(std::make_shared<BodyReader>(call->exchange, gzip, limit, call->options().body_piece, call->strand));
+               });
+             }),
+             push);
 
   // Git LFS (design 6.5). batch and verify before {oid}: the first route that matches serves.
   dannan::http::RouteOptions lfs_json;
@@ -759,51 +810,44 @@ void GitService::route(dannan::http::Router& router) {
     auto body = std::make_shared<std::vector<uint8_t>>();
     call->read_request(reader, body, [call, body, then = std::move(then)] { then(*call, *body); });
   };
-  router.add(
-      dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/batch",
-      [lfs_request](std::shared_ptr<Exchange> exchange) {
-        lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) { call.batch(body); });
-      },
-      lfs_json);
-  router.add(
-      dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/verify",
-      [lfs_request](std::shared_ptr<Exchange> exchange) {
-        lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) {
-          call.admit(AccessLevel::write, [self = call.shared_from_this(), body] { self->verify_object(body); });
-        });
-      },
-      lfs_json);
+  router.add(dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/batch", guard([lfs_request](std::shared_ptr<Exchange> exchange) {
+               lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) { call.batch(body); });
+             }),
+             lfs_json);
+  router.add(dannan::http::Verb::post, "/{owner}/{repo}/info/lfs/objects/verify", guard([lfs_request](std::shared_ptr<Exchange> exchange) {
+               lfs_request(std::move(exchange), [](Call& call, const std::vector<uint8_t>& body) {
+                 call.admit(AccessLevel::write, [self = call.shared_from_this(), body] { self->verify_object(body); });
+               });
+             }),
+             lfs_json);
 
   dannan::http::RouteOptions lfs_upload;
   lfs_upload.idle = _options.idle;
   lfs_upload.body_limit = _options.lfs_max_object_bytes;
-  router.add(
-      dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}",
-      [call_for, most = _options.lfs_max_object_bytes](std::shared_ptr<Exchange> exchange) {
-        const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
-        if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
-        const auto stated = field(exchange->head(), "Content-Length");
-        if (!stated) return respond_text(exchange, Status::length_required, "an LFS upload states its Content-Length");
-        const auto length = length_of(*stated);
-        if (!length) return respond_text(exchange, Status::bad_request, "the Content-Length is not a length");
-        if (*length > most)
-          return respond_lfs(exchange, Status::payload_too_large, lfs::encode_batch_error("the object is past " + std::to_string(most) + " bytes"));
-        auto call = call_for(std::move(exchange), lfs_kind);
-        call->admit(AccessLevel::write, [call, oid = *oid, length = *length] { call->upload_object(oid, length); });
-      },
-      lfs_upload);
+  router.add(dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}",
+             guard([call_for, most = _options.lfs_max_object_bytes](std::shared_ptr<Exchange> exchange) {
+               const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
+               if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
+               const auto stated = field(exchange->head(), "Content-Length");
+               if (!stated) return respond_text(exchange, Status::length_required, "an LFS upload states its Content-Length");
+               const auto length = length_of(*stated);
+               if (!length) return respond_text(exchange, Status::bad_request, "the Content-Length is not a length");
+               if (*length > most)
+                 return respond_lfs(exchange, Status::payload_too_large, lfs::encode_batch_error("the object is past " + std::to_string(most) + " bytes"));
+               auto call = call_for(std::move(exchange), lfs_kind);
+               call->admit(AccessLevel::write, [call, oid = *oid, length = *length] { call->upload_object(oid, length); });
+             }),
+             lfs_upload);
 
   dannan::http::RouteOptions lfs_download;
   lfs_download.idle = _options.idle;
-  router.add(
-      dannan::http::Verb::get, "/{owner}/{repo}/info/lfs/objects/{oid}",
-      [call_for](std::shared_ptr<Exchange> exchange) {
-        const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
-        if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
-        auto call = call_for(std::move(exchange), lfs_kind);
-        call->admit(AccessLevel::read, [call, oid = *oid] { call->download_object(oid); });
-      },
-      lfs_download);
+  router.add(dannan::http::Verb::get, "/{owner}/{repo}/info/lfs/objects/{oid}", guard([call_for](std::shared_ptr<Exchange> exchange) {
+               const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
+               if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
+               auto call = call_for(std::move(exchange), lfs_kind);
+               call->admit(AccessLevel::read, [call, oid = *oid] { call->download_object(oid); });
+             }),
+             lfs_download);
 }
 
 }  // namespace ilmarinen::http

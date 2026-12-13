@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 
+#include "dannan/encoding/base.h"
 #include "dannan/encoding/zlib.h"
 #include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
@@ -39,6 +40,9 @@ std::vector<uint8_t> inflate_exactly(std::span<const uint8_t> stream, uint64_t s
 
 }  // namespace
 
+StoredPackError::StoredPackError(const std::string& what, const git::PackName& pack, uint64_t offset)
+    : std::runtime_error(what + " (pack " + dannan::encoding::hex(pack) + ", offset " + std::to_string(offset) + ")") {}
+
 PackLayouts::PackLayouts(git::ObjectFormat format, std::vector<git::IndexedPack> packs) : _format(format) {
   for (const auto& pack : packs) {
     if (pack.index == nullptr || pack.index->multi()) throw std::invalid_argument("pack layouts: a pack's own index is needed");
@@ -60,7 +64,7 @@ PackLayouts::Entry PackLayouts::at(const git::PackName& pack, uint64_t offset) {
   }
   const auto& entries = layout.by_offset;
   const auto entry = std::lower_bound(entries.begin(), entries.end(), offset, [](const auto& e, uint64_t at) { return e.first < at; });
-  if (entry == entries.end() || entry->first != offset) throw StoredPackError("stored pack: an offset that is no entry of its pack");
+  if (entry == entries.end() || entry->first != offset) throw StoredPackError("stored pack: an offset that is no entry of its pack", pack, offset);
   const uint64_t end = std::next(entry) == entries.end() ? layout.index->pack_bytes().length - git::raw_size(_format) : std::next(entry)->first;
   return {end - offset, entry->second};
 }
@@ -119,7 +123,8 @@ struct ObjectReader::State {
 
   Range range_of(const git::PackName& pack, uint64_t offset) {
     const auto entry = layouts->at(pack, offset);
-    if (entry.length > limits.max_object_size + limits.max_object_size / 8 + 4096) throw StoredPackError("stored pack: an entry past max_object_size");
+    if (entry.length > limits.max_object_size + limits.max_object_size / 8 + 4096)
+      throw StoredPackError("stored pack: an entry past max_object_size", pack, offset);
     return {pack, offset, entry.length};
   }
 
@@ -160,19 +165,20 @@ struct ObjectReader::State {
         try {
           last.header = git::parse_entry_header(format, last.range.offset, *last.bytes);
         } catch (const git::MalformedPack& error) {
-          throw StoredPackError(std::string("stored pack: an entry's header: ") + error.what());
+          throw StoredPackError(std::string("stored pack: an entry's header: ") + error.what(), last.range.pack, last.range.offset);
         }
-        if (!last.header || last.header->length >= last.bytes->size()) throw StoredPackError("stored pack: an entry shorter than its header and stream");
-        if (last.header->size > limits.max_object_size) throw StoredPackError("stored pack: an entry past max_object_size");
+        if (!last.header || last.header->length >= last.bytes->size())
+          throw StoredPackError("stored pack: an entry shorter than its header and stream", last.range.pack, last.range.offset);
+        if (last.header->size > limits.max_object_size) throw StoredPackError("stored pack: an entry past max_object_size", last.range.pack, last.range.offset);
       }
       if (is_whole(last.header->kind)) break;
-      if (job.chain.size() > limits.max_delta_depth) throw StoredPackError("stored pack: a chain past max_delta_depth");
+      if (job.chain.size() > limits.max_delta_depth) throw StoredPackError("stored pack: a chain past max_delta_depth", last.range.pack, last.range.offset);
       Range base{};
       if (last.header->base_offset) {
         base = range_of(last.range.pack, *last.header->base_offset);
       } else {
         const auto found = locator->find(*last.header->base_id);
-        if (!found) throw StoredPackError("stored pack: a delta's base no pack holds");
+        if (!found) throw StoredPackError("stored pack: a delta's base no pack holds", last.range.pack, last.range.offset);
         base = range_of(found->pack, found->offset);
       }
       job.chain.push_back(Link{base});
@@ -185,10 +191,11 @@ struct ObjectReader::State {
       try {
         content = git::apply_delta(content, delta, limits.max_object_size);
       } catch (const git::MalformedDelta& error) {
-        throw StoredPackError(std::string("stored pack: a delta that does not apply: ") + error.what());
+        throw StoredPackError(std::string("stored pack: a delta that does not apply: ") + error.what(), job.chain[at].range.pack, job.chain[at].range.offset);
       }
     }
-    if (content.size() != job.size) throw StoredPackError("stored pack: an object of another size than its index says");
+    if (content.size() != job.size)
+      throw StoredPackError("stored pack: an object of another size than its index says", job.chain.front().range.pack, job.chain.front().range.offset);
     const auto type = static_cast<ObjectType>(whole.header->kind);
     results.emplace_back(job.id, Looked{type, content.size(), std::move(content)});
     active.erase(job_id);

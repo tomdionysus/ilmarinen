@@ -120,6 +120,11 @@ struct PushCommand::State {
         errors[i] = push_reason::reserved;
         continue;
       }
+      // Refused here, as git refuses a command, before the commit would.
+      if (!valid_ref(c.ref)) {
+        errors[i] = push_reason::ref_too_long;
+        continue;
+      }
       if (!c.is_delete() && !present(c.new_id)) {
         errors[i] = push_reason::missing_objects;
         continue;

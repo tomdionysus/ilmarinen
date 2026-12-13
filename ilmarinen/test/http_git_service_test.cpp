@@ -35,10 +35,16 @@
 //   is admitted as git is (download read, upload and verify write); an
 //   object past the bound is 413, in the batch and at the PUT; the wrong
 //   content type is 415, a body that is no batch 422; the locks API is not
-//   served.
+//   served;
+// - law 1: a request whose work throws (damaged stored state: a multi-pack
+//   index whose entry for a thin push's base is not an entry, or names
+//   another object; an LFS commit refused) ends alone, answered 500, logged
+//   as an error and counted, and the node serves on; a push a client retries,
+//   resending a pack the repository holds, is taken as git takes it.
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <boost/asio/post.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
@@ -56,12 +62,16 @@
 #include "dannan/json/json.h"
 #include "dannan/listen/listener.h"
 #include "dannan/status/log.h"
+#include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
+#include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/push_command.h"
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -194,8 +204,9 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   }
 
   // alice's repository `name`, in the directory and in its shard: the stored
-  // repository's pack, main at c3 and the tag v3.
-  repo::RepoId make_repo(const std::string& name, directory::Visibility visibility) {
+  // repository's pack, main at c3 and the tag v3. With `damage`, also a
+  // multi-pack index over the pack, its entries as `damage` leaves them.
+  repo::RepoId make_repo(const std::string& name, directory::Visibility visibility, std::function<void(std::vector<git::IndexEntry>&)> damage = {}) {
     directory::Repo record;
     record.id = directory::RepoId::random();
     record.owner = directory::Owner::of(alice.id);
@@ -206,8 +217,24 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     const auto pack = store_pack(0, record.id, r.pack);
     EXPECT_TRUE(pack);
     if (!pack) return record.id;
-    const auto pushed =
-        commit(0, {*pack, repo::UpdateRef{record.id, "refs/heads/main", null, r.c3}, repo::UpdateRef{record.id, "refs/tags/v3", null, r.tag}}, true);
+    std::vector<repo::Operation> operations{*pack, repo::UpdateRef{record.id, "refs/heads/main", null, r.c3},
+                                            repo::UpdateRef{record.id, "refs/tags/v3", null, r.tag}};
+    if (damage) {
+      git::PackScanner scanner(sha1, {});
+      std::vector<git::PackEntry> scanned;
+      scanner.feed(r.pack, scanned);
+      scanner.finish();
+      std::vector<git::IndexEntry> entries;
+      for (const auto& object : git::resolve_deltas(sha1, scanned, git::memory_reader(r.pack, sha1, 1 << 20), {}, {}).objects)
+        entries.push_back({object.id, object.type, object.size, 0, object.offset});
+      damage(entries);
+      const std::vector<git::PackName> named{repo::name_of(pack->pack)};
+      const auto bytes = git::encode_multi_pack_index(sha1, named, std::move(entries));
+      const auto written = call<repo::IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(bytes, deadline, executor, done); });
+      EXPECT_TRUE(written && written->finished);
+      if (written) operations.push_back(repo::SetMultiPackIndex{record.id, written->id});
+    }
+    const auto pushed = commit(0, std::move(operations), true);
     EXPECT_TRUE(pushed.done()) << pushed.why;
     return record.id;
   }
@@ -222,8 +249,8 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.fetch = std::chrono::milliseconds(60000);
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
-    git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options,
-                           dannan::status::ScopedLogger(dannan::status::null_sink(), "http"), &wall);
+    git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
+                           faults, damaged, &wall);
     if (open) git->serve_repositories(repositories.at(0));
     dannan::http::Router router;
     git->route(router);
@@ -236,6 +263,53 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     config.host = "127.0.0.1";
     listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, &time);
     server->serve(*listener);
+  }
+
+  // A thin push of c4 onto `repo`'s main: c4's tree t4 is t3 and one entry
+  // more, sent as a ref-delta on t3, which the repository's stored packs give.
+  Answer thin_push(const std::string& repo) {
+    const auto t3_content =
+        StoredRepository::entry("100644", "a", r.blob1) + StoredRepository::entry("100644", "b", r.blob2) + StoredRepository::entry("100644", "c", r.blob3);
+    const auto t4_content = t3_content + StoredRepository::entry("100644", "d", r.blob1);
+    const auto as_bytes = [](const std::string& text) { return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()); };
+    const auto t4 = git::object_id(sha1, git::ObjectType::tree, as_bytes(t4_content));
+    const auto c4_content = StoredRepository::commit(t4, r.c3, 1700000600);
+    const auto c4 = git::object_id(sha1, git::ObjectType::commit, as_bytes(c4_content));
+    const auto delta = git::create_delta(as_bytes(t3_content), as_bytes(t4_content), 1 << 20);
+    if (!delta) {
+      ADD_FAILURE() << "no delta from t3 to t4";
+      return {};
+    }
+    std::string pack;
+    git::PackWriter writer(sha1, 2, [&](std::span<const uint8_t> bytes) { pack.append(reinterpret_cast<const char*>(bytes.data()), bytes.size()); });
+    writer.add_object(git::ObjectType::commit, as_bytes(c4_content));
+    writer.add_ref_delta(r.t3, *delta);
+    writer.finish();
+    return post(repo + ".git", "git-receive-pack",
+                pkt(r.c3.hex() + " " + c4.hex() + " refs/heads/main" + std::string(1, '\0') + "report-status") + protocol::encode_flush() + pack,
+                {{"Authorization", alice_token}});
+  }
+
+  // What damage leaves: the one request answered 500, one error logged and
+  // counted as damage, not as a fault, naming the repository (and the pack
+  // and offset, when `located`), the repository's refs as they were, and the
+  // node serving on.
+  void expect_one_damage(const Answer& answered, const std::string& repo, const repo::RepoId& id, bool located) {
+    EXPECT_EQ(answered.status, 500u) << answered.body;
+    EXPECT_EQ(damaged.load(), 1u);
+    EXPECT_EQ(faults.load(), 0u);
+    EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "found damaged stored state"), 1u) << log_sink->text();
+    EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "ended on a fault"), 0u) << log_sink->text();
+    const auto text = log_sink->text();
+    EXPECT_NE(text.find("(repository " + dannan::encoding::hex(id.bytes) + ")"), std::string::npos) << text;
+    if (located) {
+      EXPECT_NE(text.find("(pack "), std::string::npos) << text;
+      EXPECT_NE(text.find(", offset "), std::string::npos) << text;
+    }
+    const auto after = ls_refs(repo);
+    ASSERT_GE(after.size(), 2u);
+    EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
+    EXPECT_EQ(ls_refs("public").size(), 4u);
   }
 
   // A client's connection, kept alive between its requests as git's is.
@@ -314,6 +388,10 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
   uint64_t lfs_max = uint64_t{2} << 30;
+  // Declared before the service, which writes to both.
+  std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
+  std::atomic<uint64_t> faults{0};
+  std::atomic<uint64_t> damaged{0};
   std::shared_ptr<GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
@@ -509,6 +587,126 @@ TEST_F(HttpGitServiceTest, APushNeedsWriteAccess) {
   EXPECT_EQ(post("public", "git-receive-pack", protocol::encode_flush(), {{"Authorization", bob_token}}).status, 403u);
 }
 
+// Law 1: a refusal from a request's work is that request's answer, never an
+// exception on the event loop, where it would end the node. The ref name is
+// one git's files backend takes (each component under 255 bytes, the whole
+// past 1024) and longer than the repository record held it to.
+TEST_F(HttpGitServiceTest, APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn) {
+  serve();
+  std::string ref = "refs/heads";
+  for (int i = 0; i < 6; ++i) ref += "/" + std::string(200, 'x');
+  // c4 on c3, its pack only the commit, so the pack is new to the repository.
+  const auto c4_content = StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto c4 =
+      git::object_id(sha1, git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  std::string pack;
+  git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> bytes) { pack.append(reinterpret_cast<const char*>(bytes.data()), bytes.size()); });
+  writer.add_object(git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  writer.finish();
+  const auto pushed = post("public.git", "git-receive-pack",
+                           pkt(null.hex() + " " + c4.hex() + " " + ref + std::string(1, '\0') + "report-status") + protocol::encode_flush() + pack,
+                           {{"Authorization", alice_token}});
+  ASSERT_EQ(pushed.status, 200u) << pushed.body;
+  const auto lines = lines_of(pushed.body);
+  ASSERT_EQ(lines.size(), 3u) << pushed.body;
+  EXPECT_EQ(lines[0], "unpack ok");
+  // Refused as git refuses a command, until the bound is lifted (0.2.0).
+  EXPECT_EQ(lines[1], "ng " + ref + " " + repo::push_reason::ref_too_long);
+  EXPECT_EQ(lines[2], "<flush>");
+
+  const auto after = ls_refs("public");
+  ASSERT_GE(after.size(), 2u);
+  EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
+}
+
+// Law 1, damage: the stored multi-pack index gives the thin push's base an
+// offset that is no entry of its pack. Reading the base throws; the push
+// ends on that damage, reported as damage with the pack and the offset, and
+// nothing else does.
+TEST_F(HttpGitServiceTest, APushOnAStoredIndexWithAnOffsetThatIsNoEntryEndsAloneAsDamage) {
+  const auto id = make_repo("damaged", directory::Visibility::public_, [&](std::vector<git::IndexEntry>& entries) {
+    for (auto& entry : entries)
+      if (entry.id == r.t3) entry.offset += 1;
+  });
+  serve();
+  expect_one_damage(thin_push("damaged"), "damaged", id, true);
+}
+
+// Law 1, damage: the stored multi-pack index's entry for the base names
+// another object (its offset, size and type), so what is read passes the
+// reader's own checks and does not hash to the base's id: damage, though
+// no reader can say where.
+TEST_F(HttpGitServiceTest, APushOnAStoredIndexNamingAnotherObjectEndsAloneAsDamage) {
+  const auto id = make_repo("damaged", directory::Visibility::public_, [&](std::vector<git::IndexEntry>& entries) {
+    std::optional<git::IndexEntry> blob1;
+    for (const auto& entry : entries)
+      if (entry.id == r.blob1) blob1 = entry;
+    ASSERT_TRUE(blob1);
+    for (auto& entry : entries)
+      if (entry.id == r.t3) {
+        entry.offset = blob1->offset;
+        entry.size = blob1->size;
+        entry.type = blob1->type;
+      }
+  });
+  serve();
+  expect_one_damage(thin_push("damaged"), "damaged", id, false);
+}
+
+// Law 1, damage: the stored multi-pack index's entry for the base names
+// another object's offset only, so the reader finds an object of another
+// size than the index says. The reader's own refusal is damage too, reported
+// and counted as one, not a read that merely failed.
+TEST_F(HttpGitServiceTest, APushOnAStoredIndexGivingAnotherSizeEndsAloneAsDamage) {
+  const auto id = make_repo("damaged", directory::Visibility::public_, [&](std::vector<git::IndexEntry>& entries) {
+    uint64_t blob1_at = 0;
+    for (const auto& entry : entries)
+      if (entry.id == r.blob1) blob1_at = entry.offset;
+    for (auto& entry : entries)
+      if (entry.id == r.t3) entry.offset = blob1_at;
+  });
+  serve();
+  expect_one_damage(thin_push("damaged"), "damaged", id, true);
+}
+
+// A client retrying a push resends the pack it sent: one the repository
+// already holds (its name is its content's hash, so the same name is the
+// same bytes). git takes the retry; so does the node.
+TEST_F(HttpGitServiceTest, ARetriedPushResendingAHeldPackIsTaken) {
+  serve();
+  const auto c4_content = StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto c4 =
+      git::object_id(sha1, git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  std::string pack;
+  git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> bytes) { pack.append(reinterpret_cast<const char*>(bytes.data()), bytes.size()); });
+  writer.add_object(git::ObjectType::commit, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(c4_content.data()), c4_content.size()));
+  writer.finish();
+  const auto send = [&](const std::string& ref) {
+    return post("public.git", "git-receive-pack",
+                pkt(null.hex() + " " + c4.hex() + " " + ref + std::string(1, '\0') + "report-status") + protocol::encode_flush() + pack,
+                {{"Authorization", alice_token}});
+  };
+  const auto first = send("refs/heads/first");
+  ASSERT_EQ(first.status, 200u) << first.body;
+  EXPECT_EQ(lines_of(first.body), (std::vector<std::string>{"unpack ok", "ok refs/heads/first", "<flush>"}));
+  // The same pack again, as a retry after a lost answer sends it.
+  const auto again = send("refs/heads/again");
+  ASSERT_EQ(again.status, 200u) << again.body;
+  EXPECT_EQ(lines_of(again.body), (std::vector<std::string>{"unpack ok", "ok refs/heads/again", "<flush>"}));
+  EXPECT_EQ(faults.load(), 0u);
+  const auto after = ls_refs("public");
+  EXPECT_NE(std::find(after.begin(), after.end(), c4.hex() + " refs/heads/again"), after.end());
+  EXPECT_NE(std::find(after.begin(), after.end(), c4.hex() + " refs/heads/first"), after.end());
+  // And a fetch of what both name still serves the commit.
+  const auto fetched =
+      post("public", "git-upload-pack",
+           pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + c4.hex() + "\n") + pkt("done\n") + protocol::encode_flush(), {v2});
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  std::vector<uint8_t> got;
+  (void)lines_of(fetched.body, &got);
+  EXPECT_TRUE(ids_in(got).contains(c4));
+}
+
 TEST_F(HttpGitServiceTest, OnlySmartHttpAndItsContentTypesAreServed) {
   serve();
   EXPECT_EQ(exchange(bhttp::verb::get, "/alice/public/info/refs").status, 403u);
@@ -581,6 +779,23 @@ class HttpLfsTest : public HttpGitServiceTest {
                     R"({"oid":")" + oid + R"(","size":)" + std::to_string(size) + "}");
   }
 };
+
+// Law 1: an upload whose commit throws ends alone. The repository record
+// holds at most lfs_pieces_max pieces of an object; the root refuses a bound
+// past what they hold, so this fixture's bound (past it) is the defect the
+// guard contains: the upload is answered 500, logged and counted.
+TEST_F(HttpLfsTest, AnUploadWhoseCommitThrowsEndsAloneOnAFault) {
+  serve();
+  const auto content = lfs_content((repo::lfs_pieces_max + 1) * piece_bytes);
+  const auto oid = lfs_oid(content);
+  const auto uploaded = put("public", oid, content, {{"Authorization", alice_token}});
+  EXPECT_EQ(uploaded.status, 500u) << uploaded.body;
+  EXPECT_EQ(faults.load(), 1u);
+  EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "ended on a fault"), 1u) << log_sink->text();
+  EXPECT_EQ(ls_refs("public").size(), 4u);
+  const auto small = lfs_content(5000);
+  EXPECT_EQ(put("public", lfs_oid(small), small, {{"Authorization", alice_token}}).status, 200u);
+}
 
 TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
   serve();
@@ -682,6 +897,20 @@ TEST_F(HttpLfsTest, BoundsContentTypesAndTheLocksApi) {
   EXPECT_EQ(malformed.status, 422u);
   EXPECT_EQ(malformed.header("Content-Type"), "application/vnd.git-lfs+json");
   EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/locks/verify", {lfs_type, {"Authorization", alice_token}}, "{}").status, 404u);
+}
+
+// Law 1, at the route: a handler that throws as it starts ends its own request, answered 500,
+// logged and counted, and the node serves the next.
+TEST_F(HttpGitServiceTest, AHandlerThatThrowsEndsItsRequestAloneOnAFault) {
+  serve(true, [this](dannan::http::Router& router) {
+    router.add(dannan::http::Verb::get, "/throws", git->guard([](std::shared_ptr<dannan::http::Exchange>) -> void { throw 7; }));
+  });
+  const auto answered = exchange(bhttp::verb::get, "/throws");
+  EXPECT_EQ(answered.status, 500u) << answered.body;
+  EXPECT_EQ(faults.load(), 1u);
+  EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "GET /throws ended on a fault: an exception of no standard type"), 1u) << log_sink->text();
+  EXPECT_EQ(ls_refs("public").size(), 4u);
+  EXPECT_EQ(faults.load(), 1u);
 }
 
 }  // namespace

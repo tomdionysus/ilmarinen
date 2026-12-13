@@ -132,7 +132,20 @@ void LfsUpload::commit(LfsValue bytes) {
     late.why = "the upload: past its deadline";
     return end(std::move(late));
   }
-  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes)}}, true, *rest, _executor, [self = shared_from_this()](Committed committed) {
+  // Called from a completion: what the commit throws ends this upload as
+  // its fault, never on the event loop (law 1).
+  try {
+    commit_now(std::move(bytes), *rest);
+  } catch (const std::exception& error) {
+    LfsStored out;
+    out.why = error.what();
+    out.fault = error.what();
+    end(std::move(out));
+  }
+}
+
+void LfsUpload::commit_now(LfsValue bytes, std::chrono::milliseconds rest) {
+  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes)}}, true, rest, _executor, [self = shared_from_this()](Committed committed) {
     LfsStored out;
     if (committed.done()) {
       out.result = LfsStored::Result::stored;

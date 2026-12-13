@@ -44,10 +44,15 @@
 // may answer. A check that finds something wrong is answered 200 with its
 // evidence; 503 only until the shard spaces are open.
 //
+// A request whose work throws ends alone on a fault (http/route_guard.h):
+// answered 500 if nothing was answered, logged as an error with its method
+// and path, and counted in the `faults` the root hands in.
+//
 // Thread-safe. Every handler continues on a strand of its own made from
 // `executor`; it waits only on the directory's and the shard spaces' calls,
 // each bounded by its deadline.
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <functional>
@@ -111,20 +116,24 @@ std::string_view openapi_document();
 class ApiService : public std::enable_shared_from_this<ApiService> {
  public:
   // `wall` stamps what is made and is what a token's expiry is compared with.
+  // `faults` counts the requests whose work threw; it outlives the service.
   static std::shared_ptr<ApiService> make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                                          dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock());
+                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
+                                          const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock());
 
   // The shard spaces, once open, and the copy census over them.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census);
   // The checks of this node, once the shard spaces are open.
   void serve_node(std::shared_ptr<const NodeChecks> checks);
-  // Adds the API's routes to `router`.
+  // Adds the API's routes to `router`, each through guard().
   void route(dannan::http::Router& router);
+  // `handler`, what it throws as it starts ending that request on a fault.
+  dannan::http::Handler guard(dannan::http::Handler handler);
 
   struct Call;
 
   ApiService(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options, dannan::status::ScopedLogger log,
-             const dannan::contract::WallClock* wall);
+             std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
 
  private:
   friend struct Call;
@@ -132,11 +141,13 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   std::shared_ptr<const repo::CopyCensus> census() const;
   std::shared_ptr<const NodeChecks> node_checks() const;
   int64_t now_ns() const;
+  void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
   const std::shared_ptr<const directory::Directory> _directory;
   const boost::asio::any_io_executor _executor;
   const ApiOptions _options;
   const dannan::status::ScopedLogger _log;
+  std::atomic<uint64_t>& _faults;
   const dannan::contract::WallClock* const _wall;
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);

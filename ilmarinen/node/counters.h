@@ -36,8 +36,10 @@
 
 namespace ilmarinen::node {
 
-// One line: "memory used=... client dials=..." (or "client none").
-std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, const std::optional<dannan::net::ClientStats>& client);
+// One line: "memory used=... client dials=..." (or "client none"), then
+// " faults=<n> damage=<n>".
+std::string counters_line(const dannan::sched::RetainedMemoryStats& memory, const std::optional<dannan::net::ClientStats>& client, uint64_t faults,
+                          uint64_t damage);
 
 class CountersLog {
  public:
@@ -46,6 +48,10 @@ class CountersLog {
   struct Sources {
     std::function<dannan::sched::RetainedMemoryStats()> memory;
     std::function<std::optional<dannan::net::ClientStats>()> client;
+    // The requests that ended on a fault (http/git_service.h).
+    std::function<uint64_t()> faults;
+    // The requests that ended on damaged stored state (http/git_service.h).
+    std::function<uint64_t()> damage;
   };
 
   // Throws std::invalid_argument for a period that is not positive.
