@@ -326,9 +326,9 @@ To take a new, empty disk in its place:
 
 4. Start it. It takes the empty disk as new and reports ready.
 5. `POST /api/v1/node/refill` at the node, again until `complete` is true,
-   as under "Restoring a node". Nothing else brings the disk's share back: the
-   store's own repair makes again only what a write still owes. Then put the
-   node back in service.
+   as under "Restoring a node". The store's own repair makes again only what
+   a write still owes and what the node's claims name; no pack or Git LFS
+   piece comes back without the refill. Then put the node back in service.
 
 The old disk's ledger directory under `/var/lib/ilmarinen/dagda/ledger/` is
 left behind; it is harmless.
