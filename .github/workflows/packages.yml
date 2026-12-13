@@ -75,8 +75,15 @@ jobs:
             test "$found" = "$VERSION"
           done
 
+      # 0.1.1 ships without a manual page for ilmarinend; 0.2.0 adds one. The
+      # warning is let through for that tag alone, and every other is clean.
       - name: Lint
-        run: lintian --fail-on error,warning build-deb/*.changes
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          suppress=
+          if [ "$VERSION" = 0.1.1 ]; then suppress="--suppress-tags no-manual-page"; fi
+          lintian --fail-on error,warning $suppress build-deb/*.changes
 
       - name: Checksums
         run: sha256sum build-deb/*_amd64.deb
