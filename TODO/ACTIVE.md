@@ -47,8 +47,17 @@ in order:
    spaces, its peers check reads caught up, owed 0, claims complete,
    yet `/health` stays 503 on `ilmarinen.repos`: the caught-up gate
    (`ilmarinen/node/caught_up_gate.cpp`) neither fired nor logged a
-   waiting line. Run 1's identical roll 3 passed. Being diagnosed; to
-   Lir as a finding before any change; claim released. Run
+   waiting line. Run 1's identical roll 3 passed. Reported to Lir and
+   Dagda. Dagda's lead: the directory (generation 24) opened on n3 with
+   only its own acceptance (replicas 1/3), after history pushes between
+   the nodes went unanswered at 17:02:36 and were paused 30 s, so nothing
+   re-drives its first caught-up notice or converged read; Dagda is
+   writing a forced test (commit while pushes fail, restart, expect the
+   notice). Ilmarinen's side, by Lir: the gate now reports each short
+   space by name and stage at its report time (67af174, develop; ships
+   only when 0.1.2 is agreed). Cluster 1 stays up on neptune until Dagda
+   is done with it; then it comes down, and the rerun waits for Lir's
+   word: no repeat runs to catch the race. Run
    1's logs: `build/rehearsal/run1-1213/`
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two

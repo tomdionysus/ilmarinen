@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-13: the caught-up gate reports why it waits
+
+The rehearsal rerun stopped at roll 3: n3 on 0.1.1 stayed not ready, and
+its gate logged nothing (`ACTIVE.md`). By Lir's ruling, a gate that waits
+in silence is Ilmarinen's defect whatever Dagda finds. 67af174: the gate
+takes a timer and a report time (the open deadline, 60 s, in the daemon)
+and, each report time while short, says how many spaces are short and,
+for each by name, its generation and stage. Test first: the new report
+test red against the stub (it said nothing), green with the fix; the
+gate's other tests and a name-count refusal pass. Release, whole suite
+on corvus-neptune, -j 2: 587 passed, 1 skipped
+(`MembersAreListedInPages`), up from 585 by the two new tests. Not yet
+gated by `check` on the cluster (clang-format applied locally); ships
+with 0.1.2 only.
+
 ## 2026-12-13: 0.1.1 tagged, packaged and staged; hosted CI checked
 
 The gate of record (Lir): on `feature/upgrade-claims` 7e5b40a, one build
