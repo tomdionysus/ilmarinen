@@ -1,0 +1,78 @@
+#
+# Ilmarinen - The Forge
+#
+# Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+# Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+#
+# A release's x86-64 Debian packages, built from its tag and started by hand:
+# gh workflow run packages.yml -f version=<x.y.z>. The arm64 packages are built
+# on a build node. Dannan, Dagda and Boost come from the tomcully.com apt
+# repository at the versions debian/control pins. The suite runs inside the
+# build, and lintian fails it on any error or warning. The packages are the
+# run's artifact; nothing is signed or uploaded from here.
+# Started by hand only, read-only, with its actions pinned by commit.
+name: Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release's tag, x.y.z
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  amd64:
+    name: packages ${{ inputs.version }} (x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates
+          curl -fsSLo /etc/apt/sources.list.d/tomcully.sources https://tomcully.com/apt/tomcully.sources
+          apt-get update
+          apt-get install -y --no-install-recommends dpkg-dev debhelper git lintian
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          fetch-depth: 0  # tags and main, for the package's version and kind
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install build dependencies
+        run: apt-get build-dep -y ./
+
+      - name: Build
+        run: tools/build-deb.sh
+
+      # A build that is not exactly the tag's has another version in its name.
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          for deb in build-deb/*.deb; do
+            found=$(dpkg-deb -f "$deb" Version)
+            echo "$deb $found"
+            test "$found" = "$VERSION"
+          done
+
+      - name: Lint
+        run: lintian --fail-on error,warning build-deb/*.changes
+
+      - name: Checksums
+        run: sha256sum build-deb/*_amd64.deb
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: deb-${{ inputs.version }}-amd64
+          path: build-deb/*_amd64.deb
+          if-no-files-found: error
