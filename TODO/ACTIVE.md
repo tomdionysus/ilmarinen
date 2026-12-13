@@ -19,98 +19,76 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Now**: the request-path red, `http_git_service_test.cpp`
-   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` (a ref of
-   six 200-byte components, past `ref_name_max`, pushed over smart HTTP;
-   the node must answer and serve on), uncommitted, queued for a neptune
-   core (`claim-board wait`, build/wait-red.out). Its first run pushed
-   the fixture's pack again and got a 500, "locator: a pack named
-   twice": a finding of its own (a client's retried push resends the
-   same pack; git takes it); the test now pushes a fresh pack (c4).
-   Mechanism: Dannan runs io.run() bare in std::threads
-   (node_program.cpp:409), so an escaping exception is std::terminate.
-   Then fix the root (no refusal from a request's work reaches the event
-   loop). The sweep of push, fetch, ls-refs, LFS, admin and SSH for
-   uncaught throws is done; the list went to Lir (12-13), waiting on
-   the go: (1) Push::commit's refusal; (2) ref_key past 1024; (3) the
-   push continuations, `off_thread`'s `next` unguarded (push.cpp:167)
-   and `read_objects`' `want` outside its pump (serve.cpp:123), reached
-   by read_bases and read_gitmodules on inconsistent stored packs; (4) a
-   stored object not hashing to its id (received_pack.cpp:95, :188); (5)
-   the LFS upload commit (lfs_store.cpp:135), hard to reach; (6) the
-   duplicate-pack 500. Not traced: the authenticate and access callbacks.
-   **Lir's go (12-13) on (a), (b), (c), each red first, all 0.1.2**:
-   (a) one guard on every continuation of a push or LFS operation turns
+2. **Done, except the caught-up gate below (waits on Lir's go)**: no
+   request's failure reaches the event loop. Mechanism:
+   Dannan runs io.run() bare (node_program.cpp:409), so an escaping
+   exception is std::terminate. Red seen (neptune, -j1, 12-13):
+   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` (a ref past
+   `ref_name_max`) let "a ref name git would refuse" escape the loop. The
+   sweep is closed (Lir, 12-13): (1) Push::commit's refusal; (2) ref_key
+   past 1024; (3) push continuations unguarded (push.cpp `off_thread`,
+   serve.cpp:123 `want`) on inconsistent stored packs; (4) a stored object
+   not hashing to its id (received_pack.cpp:95, :188); (5) the LFS commit
+   (lfs_store.cpp:135); (6) a retried push's duplicate pack, 500
+   "locator: a pack named twice" (locator.cpp:45); (7) Dannan's server
+   posts a route handler bare (dannan/http/server.cpp:312), so a throw at
+   a handler's start terminates too. Authenticate, token and access
+   callbacks hold no throw of their own.
+   **Lir's go (12-13), each red first, all 0.1.2**: (a) one guard turns
    an exception into that request's failure, never swallowed: an ERROR
-   log with the request, the repository and the text, and a counter
-   (stored-state faults are damage, reported as damage); (b) bounds
-   checked before the commit, git's ng for an over-bound ref (the gap
-   stays on 0.2.0); (c) a pack already present is present only when its
-   content is the same: confirm pack names are content hashes, and test a
-   retried push end to end. Tests that build the bad stored state through
-   the fakes for 3, 4 and 5. (c) checked: a pack's name is its index
-   object's Dagda id, the SHA-256 of the index (`git/pack_index.h:66`,
-   `dagda/store/object_id.h:22`), which encodes the pack's length, piece
-   size and pieces' SHA-256 ids: one name is one content and one cut; the
-   500 is `Locator`'s "a pack named twice" (`repo/locator.cpp:45`).
-   Red seen (neptune, -j1, 12-13): the HTTP test
-   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` failed with
-   "repository entry: a ref name git would refuse" escaping the event
-   loop into the test body; the 2 other push tests passed. The test is
-   uncommitted until its fix is green.
-   **The fix as worked out (not yet written)**:
-   - (b) `PushCommand::State::check_commands` (push_command.cpp:112):
-     `if (!valid_ref(c.ref)) errors[i] = push_reason::<new reason>` (ref
-     names past `ref_name_max`; the protocol parser already refuses names
-     git refuses). Then the uncommitted HTTP test turns green as "ng".
-   - (a) In `repo/push.cpp` State: an `ended` flag so `end` answers once;
-     a `guarded(f)` wrapper that catches std::exception and calls a new
-     `fault(text)` (Pushed gets `std::string fault`, finished false). Wrap:
-     `off_thread`'s `next` post (:167), the read_objects callbacks (:292,
-     :317), write_pieces and write_index callbacks (:357, :372), serve's
-     (:432), commit's (:459), and `start_end` in `Push::finish` (:512).
-     `http/git_service.cpp` finish (:457): on `pushed.fault`, ERROR log
-     with the path, the repository and the text, and `++faults`. The
-     count: a `std::atomic<uint64_t>` declared in the root
-     (`tools/ilmarinend.cpp`, beside `steady_time`), passed by reference
-     to `GitService::make` (only other caller: http_git_service_test.cpp
-     :225), read by `CountersLog::Sources` (new `faults` function,
-     " faults=N" in `counters_line`, node_counters_test updated). Same for
-     the LFS upload commit (lfs_store.cpp:135 under write_pieces,
-     git_service.cpp LFS PUT).
-   - Tests (HttpGitServiceTest; switch its sink to
-     `dannan::test::RecordingSink`, dannan/test/fixtures/recording_sink.h,
-     and assert one ERROR and faults == 1, and that ls-refs still serves):
-     case 3, a repository whose multi-pack index gives the base tree t3 an
-     offset one past its entry (encode_multi_pack_index over
-     `name_of(add.pack)`, written by `packs.at(0)->write_index`, committed
-     as SetMultiPackIndex; PackIndex::parse validates a pack's own index's
-     offsets, so the damage must be in the MIDX), then a thin push: c4
-     with tree t4 = t3 + one entry, t4 a ref-delta on t3
-     (`git::create_delta`, git/delta.h:53; `PackWriter::add_ref_delta`);
-     case 4, the same with a MIDX whose entry for t3 names another
-     object's offset (content not hashing to the id); case 5, the LFS
-     commit refusal; (c) a retried push resending a held pack, end to end.
-   Trace the authenticate and access callbacks
-   before closing the sweep. Lir asks Dannan whether its node program
-   should log an escaping exception before terminating.
-3. The repack design note to Lir (being written,
-   `TODO/2026-12-13-repack.md`). What exists: `repo/repack.h`
-   `geometric_roll_up` (pure, tested); `repo/maintenance.h` (the lease
-   `repo/<id>/maint`, the index builds after a push, the place repack
-   runs); shard ops `AddPack`, `RemovePack` (a `false` candidate),
-   `SetMultiPackIndex`. A snapshot past `max_packs` fails to open
-   (`snapshot.cpp:141`), so the repository becomes unreadable, not only
-   unwritable. C: `EntryValues::references` returns nothing
-   (`shard.cpp:81`); Dagda's tree takes a value's references
-   (`dagda/heads/tree.h:215`), so whether naming a pack's extents there
-   frees withdrawn packs is a question for dagda-ee. Requirements: surviving node loss mid-run,
-   concurrent pushes, gc --auto style thresholds as settings, and taking
-   the live forge from ~900 packs down without a long outage (design
-   §4.6: geometric, under the lease, conditional pack-list swap). Then
-   built test first, node loss forced. No raised-limit stopgap; no exact
-   counts. B: snapshot `max_packs` 4096 (`repo/snapshot.h:71`); the
-   busiest live repository holds at most ~900 and gains 64 to 115 a day.
+   with the request, the repository and the text, and a fault counter;
+   tests build the bad stored state through the fakes for 3, 4 and 5;
+   (7) inside (a): every route handler registered through the guard, red
+   first through a route seam. (b) git's ng for an over-bound ref (the gap
+   stays on 0.2.0). (c) a held pack is present only when its content is
+   the same: pack names are content hashes (the index object's Dagda id,
+   SHA-256 of an index encoding length, piece size and pieces' ids,
+   `git/pack_index.h:66`); test a retried push end to end.
+   **Done (12-13, committed with this entry)**: (b) git's ng in
+   push_command.cpp; (a) `guarded` on every push continuation and
+   `Push::finish`, the root's `faults` counter to `GitService`,
+   `ApiService` and `CountersLog`; (c) push.cpp `run_command` drops an
+   AddPack whose name the snapshot holds; (7) `http/route_guard.h` on every
+   route and async completion. Damage (Lir's ruling): a `damage` counter
+   apart from `faults` (" damage=N"), an ERROR "found damaged stored
+   state" naming the repository and, where known, the pack and offset
+   (`StoredPackError`); `received_pack` throws `DamagedObject`; serve's
+   `read_objects` catches the reader's throw from `want()`. Red evidence:
+   suite-guard-3 on the old code (596 run, 594 passed, 1 skipped, 1 failed:
+   the size case a WARN not counted; the offset case counted as a fault).
+   Green: the three `...EndsAloneAsDamage` tests and `NodeCounters.*`
+   singly; suite (neptune -j2) 598 run, 597 passed, 1 skipped.
+   Dannan 0.16.0 will guard handlers: then drop what duplicates it, keep
+   the log and the counts. To report: `GitService::make` and
+   `ApiService::make` default `wall` to `system_wall_clock()`,
+   `LfsUpload` names steady_clock (`lfs_store.h:91`), and serve.cpp's Pump
+   reads `steady_clock::now()` (serve.cpp:18, :33).
+   **The caught-up gate (dagda-ee, 12-13, by reading, not proven)**:
+   `watch_caught_up` is edge-triggered (dagda heads/caught_up.cpp:447),
+   posting once when the holders are asked and then only when caught_up
+   flips; our gate retries a read that cannot happen on the next notice,
+   so a first true notice whose read does not finish waits for ever with
+   nothing in flight (rehearsal run 2, roll 3, exactly). Dagda's
+   suggestion: on a failed read call `caught_up(Freshness::fresh,
+   deadline)` and read again on its answer. To Lir for a go (0.1.2);
+   the gate report is also to log each notice (space, time, caught_up,
+   peers_compared, at's generation, behind, unheard, count since open,
+   last time) and each converged read's result.
+3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
+   the five points answered (the lease holds through membership; storage
+   read from the forge, worst case under 30 GB a node against 823 GB or
+   more free, so C goes to 0.2.0; real `git index-pack`/`verify-pack`/
+   `--strict` decide duplicates, back to Lir if plain index-pack refuses;
+   64-bit offsets; a `SpoolSpace` port). The C question is with dagda-ee.
+   B done (12-13): `SnapshotLimits::max_packs` and its refusal removed,
+   no setting. Red: `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`
+   failed on "the repository has more than 4096 packs" (238 s); green
+   after (234 s); in the suite above.
+   Then repack, test first, node loss forced; the note is committed with
+   the work. C: Dagda 0.9.0 carries space reachability; when declared,
+   `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
+   (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
+   repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
 4. ls-refs refuses past 256 ref-prefixes (`protocol/v2.cpp:181`); git
    past its bound ignores them and lists every ref: that behaviour, a
    setting defaulting to 65536.
@@ -120,6 +98,7 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    (`http/git_service.h:109`): settings at git's values, unbounded where
    git is, streaming and spilling. Also dumb HTTP, LFS locks,
    per-repository denyNonFastForwards, a fixed 32 MiB upload request,
+   the copy census listing at most 4096 objects (`repo/copy_census.h:87`),
    init.shards at most 1024, public_url with no path. Confirmed in git's
    source (12-13): receive-pack bounds no count of commands, shallows or
    push options (`read_head_info`, `read_push_options`), each line only
@@ -403,6 +382,29 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-13, Lir on B: remove `max_packs` and its refusal, no setting
+  (git bounds no count of packs; the bound protected nothing the others
+  do not). The note's earlier design (open from the multi-pack index past
+  the bound) did not fit: a snapshot holds every pack's own index.
+- 2026-12-13, Lir on damage: stored bytes that are wrong are damage,
+  counted apart from faults (" damage=N"), an ERROR with repository, pack
+  and offset; the request ends alone with 500. Both damage test variants
+  are kept.
+- 2026-12-13, dagda-ee on C: option 1 (our entries' references), no
+  provider of our own; AddPack's explicit claims go then; the domain's
+  `garbage_grace` covers readers.
+
+- 2026-12-13, Lir accepts the revised repack note: build, B first, red
+  first. A lost run's DATA pieces count in the worst case beside its spool
+  (neither is reclaimed until C); leftover spool cleanup removes only
+  spools no run on this node holds open, guaranteed by one run at a time
+  per node and said so in the code. The note is committed with the work.
+
+- 2026-12-13, Lir on the repack note (`2026-12-13-repack.md`):
+  - The shape is accepted: copy without recompressing, under the maint lease, one commit, node loss forced at each step. The copy roll-up is 0.1.2's repack; a full reachable-only rewrite goes on 0.2.0's list.
+  - B is in 0.1.2, red first: a repository is never unreadable past the pack bound.
+  - C goes to 0.2.0 only if the forge's Dagda share holds the storage the roll-ups add until then, with room to spare; otherwise C, or a bounded form of it, comes into 0.1.2. The design question goes to dagda-ee now either way.
+  - Before building, the note settles: renewing the lease through a long copy (tested with a copy forced to outlast one term), the storage numbers, git's index-pack on a rolled pack holding a duplicate, offsets past 4 GiB through the fake store, and a check of the spool's free space before a run.
 - 2026-12-13, Tom and Lir:
   - The capability principle goes into CLAUDE.md on Tom's yes. Git and a git host set the floor, and the only limits are git's own. The audit of our own limits follows the rehearsal; each limit goes to Lir before any fix.
   - The web interface never signs anyone in by a pasted token. This is Tom's rule everywhere, and it is now in the design and LLMS.yaml.

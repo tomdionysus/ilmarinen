@@ -2,6 +2,29 @@
 
 The record, newest first.
 
+## 2026-12-13: no request's failure reaches the event loop; damage; B
+
+The 0.1.2 request-path sweep (Lir's go). Dannan runs io.run() bare, so an
+exception escaping a push continuation, a route handler or an async
+completion ended the daemon. Now each ends its own request: a guard turns
+an exception into a 500 with an ERROR naming the request, the repository
+and the text, counted as " faults=N" on the counters line (a defect of
+ours); stored bytes that are wrong (a pack index entry that is no entry,
+an object of another size or id) are damage, counted apart as
+" damage=N", with the pack and offset where known. Also: git's ng for a
+ref past the bound, a retried push's duplicate pack dropped (pack names
+are content hashes), and every route registered through
+`http/route_guard.h`. B: `SnapshotLimits::max_packs` (4096) removed,
+with no setting; git bounds no pack count.
+
+Red: the request-path test let "a ref name git would refuse" escape the
+loop; suite-guard-3 on the guard code counted the offset case as a fault
+and the size case as an uncounted WARN; the B test failed on "the
+repository has more than 4096 packs". Green on corvus-neptune (release,
+-j2): the three `...EndsAloneAsDamage`, `NodeCounters.*` and the B test
+singly, then the whole suite once, 598 run, 597 passed, 1 skipped
+(588 + 1 before; nothing dropped). The caught-up gate fix waits on Lir.
+
 ## 2026-12-13: A, a push at receive-pack's bound fits one commit
 
 The capability audit's first finding (Lir's go): a push of a pack and
