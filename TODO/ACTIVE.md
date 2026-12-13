@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-11. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-13. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -42,8 +42,13 @@ in order:
    Diff f (accepted by Lir): replace records "not healthy" and puts back
    what it set aside; script 7d1d7f602402. **Rerun**: fresh cluster 1
    from image to roll 1, then limit 25, replace 3 kept onwards (load,
-   claims, slow not repeated), then clusters 2 and 3; queued for 2
-   cores on corvus-neptune (`claim-board wait`, last in priority). Run
+   claims, slow not repeated), then clusters 2 and 3. **The rerun
+   (12-13, 17:02Z) stopped at roll 3**: n3 on 0.1.1 opened its 16 shard
+   spaces, its peers check reads caught up, owed 0, claims complete,
+   yet `/health` stays 503 on `ilmarinen.repos`: the caught-up gate
+   (`ilmarinen/node/caught_up_gate.cpp`) neither fired nor logged a
+   waiting line. Run 1's identical roll 3 passed. Being diagnosed; to
+   Lir as a finding before any change; claim released. Run
    1's logs: `build/rehearsal/run1-1213/`
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
