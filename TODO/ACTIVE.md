@@ -45,7 +45,7 @@ in order:
    the store grows": it may fall between two pushes. count.py b36df3689acd,
    test_count.py f806ed6bccb4: the compaction cases red against count.py
    with its restart taken out (red.py never: 22 failures; list: 20) and
-   green whole (18 tests), 2026-12-13. Any further change goes to Lir as a
+   green whole (18 tests), 2026-12-13 (`build/control-count/run-red-1213.log`, accepted by Lir). Finding, left as it is: red.py gone fails nothing, since with the second listing in place the vanished-pack guard never fires first; it is redundant, not a gap. Any further change goes to Lir as a
    diff.
    It takes three throwaway clusters (the upgrade's and one per `bare`); a
    `bare` that loses nothing on the live files is a finding, not a case to
