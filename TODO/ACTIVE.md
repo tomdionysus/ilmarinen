@@ -19,7 +19,19 @@ counts and the CI report sent to Lir (`COMPLETED.md`, 2026-12-13). Next,
 in order:
 1. Lir's word on the packages going onto apt, and on GitHub's `ci.yml`
    and `codeql.yml`, which stay disabled until then (Lir is asking Tom).
-2. The rehearsal of the packages on a claimed build node, on Lir's word
+2. **Now** (Lir's go, 2026-12-13): the rehearsal of the staged packages on
+   one free build node, one claim per cluster, `$W` =
+   `/home/tom/ilmarinen/rehearsal` with old/ (`build/first-cluster/opt-new12`),
+   new/ (ilmarinen 0.1.1, libdagda0.8.5, libdannan0.14 0.14.2, arm64),
+   count.py b36df3689acd, leave_out.py, full.py. Order, from the upgrade
+   document's "The rehearsal": cluster 1: image, up, init, seed, piece;
+   `load` beside roll 3, roll 2, roll 1; claims; limit 25, slow, replace 3
+   kept, replace 2 lost, limit off; lost 1; restore 2; refill 3; full 1;
+   count 2; revert 3 then roll 3; reopen 1 owing; reopen 2 paid then roll
+   2; repeat 1 marked; down. Cluster 2 (live files): up, init, seed,
+   repeat 1 marked, repeat 1 bare, down. Cluster 3: the same after roll 3,
+   2, 1. Results to Lir as they come; a failure is a finding, not a case to
+   adjust. Run on Lir's word
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
    later changes, accepted (now e1220189d16e: `up` makes the DATA
@@ -73,7 +85,8 @@ releases: the token scheme, the Lugh plugin and the plugin's step 5
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Lir: apt for 0.1.1's packages, the workflows, the rehearsal |
+| Ilmarinen | the rehearsal's results; CI runs 49133606108 and 49133605906 (one fails: off again, cause to Lir) |
+| Lir | the maintainer: signing and apt for 0.1.1 |
 | Ilmarinen | Tom: the deploy |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
