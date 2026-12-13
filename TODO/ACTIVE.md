@@ -31,9 +31,17 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    (node_program.cpp:409), so an escaping exception is std::terminate.
    Then fix the root (no refusal from a request's work reaches the event
    loop). The sweep of push, fetch, ls-refs, LFS, admin and SSH for
-   uncaught throws is with a background agent; **its list, with the
-   duplicate-pack 500, goes to Lir before any fix beyond A and the
-   ref-name case**.
+   uncaught throws is done; the list went to Lir (12-13), waiting on
+   the go: (1) Push::commit's refusal; (2) ref_key past 1024; (3) the
+   push continuations, `off_thread`'s `next` unguarded (push.cpp:167)
+   and `read_objects`' `want` outside its pump (serve.cpp:123), reached
+   by read_bases and read_gitmodules on inconsistent stored packs; (4) a
+   stored object not hashing to its id (received_pack.cpp:95, :188); (5)
+   the LFS upload commit (lfs_store.cpp:135), hard to reach; (6) the
+   duplicate-pack 500. Not traced: the authenticate and access callbacks.
+   Proposed: one guard on every continuation of a push or LFS operation,
+   bounds checked before the commit with git's ng, a pack already
+   present taken as present; a red test each.
 3. The repack design note to Lir (being written,
    `TODO/2026-12-13-repack.md`). What exists: `repo/repack.h`
    `geometric_roll_up` (pure, tested); `repo/maintenance.h` (the lease
