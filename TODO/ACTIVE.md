@@ -37,7 +37,7 @@ charges; every job failed configuring Dannan from source), their last runs
 ci.yml's steps pass on c85095c: check, release, clang, coverage and admin
 are running once, cold, on a claimed build node (results in
 `build/ci-steps-c85095c.out` and `build/gate-<step>.out`). Name the steps
-only GitHub can run. Done that day and told to Lir: the next minor needs no
+only GitHub can run. Done that day and told to Lir: 0.2.0 needs no
 0.16-only feature; `feature/repo-store` pushed to both remotes;
 `feature/figures` deleted locally. The stray branches named HEAD come
 from the git client (Decisions).
@@ -64,10 +64,10 @@ the one new outside input is `expect` on `GET /api/v1/node/peers`, read
 once, whole, 1 to 1000; the two new POSTs read no body; all four routes are
 administrators' only. Finding for Lir, not changed: refill lists its
 missing objects and unlisted packs whole (bounded by names already held),
-where claims caps `unclaimed_ids`; proposed for the next minor. Counts, the finding
+where claims caps `unclaimed_ids`; proposed for 0.2.0. Counts, the finding
 and the post-quantum inventory (Open items) went to Lir the same day. Now
 waiting on Lir: the 0.1.1 tag, its merge to main and its packages each need
-a fresh yes (Decisions); the next minor releases on Dannan 0.15.0 and Dagda 0.9.0
+a fresh yes (Decisions); 0.2.0 releases on Dannan 0.15.0 and Dagda 0.9.0
 unless it needs a 0.16-only feature (Decisions).
 
 **The single focus** (Tom via Lir, 2026-12-07): get up to date with the
@@ -202,11 +202,11 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
    then `migration_done("ilmarinen")`.
 
 **Waiting behind the focus** (not started until it is done):
-- SSH for the next minor on feature/ssh (`TODO/2026-12-07-ssh.md`): done to
+- SSH for 0.2.0 on feature/ssh (`TODO/2026-12-07-ssh.md`): done to
   `ssh::Sessions` (45ee637, release 617 passed). Remaining, on Dannan
   0.15.0's U1 (`Client::upgrade` stays in it; D6's streaming client is not
   needed): the internal endpoints, the `KeyDirectory` adapter,
-  `ilmarinen-ssh`'s main and `serve`, the package, gate 8, the next minor, tagged on
+  `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0, tagged on
   its full gate (Decisions).
 - Link dependencies, never copy them (Decisions, 2026-12-07): the sanitizer
   and fuzz steps move to the sanitized debs when they land (Dannan 0.16.0: libdannan-asan-dev,
@@ -253,15 +253,24 @@ the deploy check that Mimir's start time on each node did not change.
 
 ## Open items
 
-Each with its owner and what it waits on.
+Each with its owner and what it waits on. Every planned feature here is in
+0.2.0, the minor after 0.1.1, unless descoped (Decisions: plans look one
+minor ahead). Descopes proposed to Lir, for Tom, 2026-12-13, each because
+it needs a release 0.2.0 is not built on (Dannan 0.15.0, Dagda 0.9.0):
 
-- **Post-quantum in the next minor** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
+- the admin kit's token scheme (Dannan 0.16.0);
+- **Dagda v20** (Dagda 0.10.0);
+- **The optional Lugh plugin** and step 5 of the Tir Admin plugin, the
+  API's CORS and Lugh bearer tokens (Dannan 0.16.0). Steps 1 to 4 and 6
+  stay in 0.2.0.
+
+- **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
   - Node to node, and the Dagda store at rest: both ends ours, all Dannan's and Dagda's; it goes post-quantum with their 0.15.0 and 0.9.0, and Ilmarinen has no crypto of its own there.
   - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Dannan 0.15.0's `listen::TlsTuning` takes the groups (the Suite's by default) and `Stream::group()` gives the per-client count for the retirement. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
   - SSH (feature/ssh, not yet released): the clients are standard OpenSSH. Key exchange is mlkem768x25519-sha256 only; user keys are the users' Ed25519 or ECDSA; the host key is Ed25519 under the host CA, because OpenSSH has no ML-DSA host keys: an external case until it does.
   - Not encryption, so not in scope: token digests (SHA-256), git object ids (SHA-1 or SHA-256, git's format), push certificates (refused).
-- **ilmarinend.8** (Ilmarinen, backlog): a hand-written manual page from `--help`, installed by the package, so lintian is clean again.
-- **admin/ as a Tir Admin plugin** (Ilmarinen; after 0.1.1 and the mission, Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
+- **ilmarinend.8** (Ilmarinen, 0.2.0): a hand-written manual page from `--help`, installed by the package, so lintian is clean again.
+- **admin/ as a Tir Admin plugin** (Ilmarinen, 0.2.0; Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
   on Manannan with each node's own ECDSA certificate by DNS-01:
@@ -390,12 +399,14 @@ Nothing open; every question goes by AskUserQuestion.
   only ever be a release if we have new functionality or something needs
   it"). Amended the same day: bug fixes to a version already in use may
   have a patch release, batched, one patch for many bugs, never one per
-  bug ("one patch version for 10 bugs"). 0.1.1 qualifies (the three-node deploy needs it); the next minor does
-  (post-quantum on Dannan 0.15.0 and Dagda 0.9.0). Only the version in
-  work has a number: a set of features is one minor, a set of fixes one
-  patch, and later work is unnumbered backlog that joins the next minor
-  when it is in work (Tom via Lir, 2026-12-13: "There's no 0.4.0, 0.5.0,
-  0.6.0 plan. It all goes in 0.4.0").
+  bug ("one patch version for 10 bugs"). 0.1.1 qualifies (the three-node deploy needs it); 0.2.0 does
+  (post-quantum on Dannan 0.15.0 and Dagda 0.9.0). Plans look one minor
+  ahead: every planned feature is in 0.2.0 by default, and leaving one out
+  is a deliberate descope, proposed to Lir with its reason for Tom (Tom via
+  Lir, 2026-12-13: "ALL new functionality planned until the end of time is
+  0.3.0. We MIGHT descope and leave more for 0.4.0, but we only plan one
+  minor version ahead", Mimir's numbers as the example). A set of fixes is
+  one patch.
 - The recovery of a lost piece ends with the claims made again at the
   restored node and `complete` from all three, and the rehearsal requires it
   (Lir, 2026-12-11). Reason: a node put back from a backup lacks the claims
@@ -418,20 +429,20 @@ Nothing open; every question goes by AskUserQuestion.
   does not pass answers 200 with its evidence, since the check itself
   worked; 503 only until the shard spaces are open. Each answer names its
   node, since a balancer may send the request to any.
-- The next minor releases on Dagda 0.9.0 and Dannan 0.15.0, which exists; it waits
+- 0.2.0 releases on Dagda 0.9.0 and Dannan 0.15.0, which exists; it waits
   for Dannan 0.16.0 only if it needs a 0.16-only feature, which is told to
   Lir first (Tom via Lir, 2026-12-13: "They should release on 0.15 now
   because it exists. They wait for 0.16 if they need 0.16 features"). This
-  overrules Lir's own "repin once, onto 0.16.0" of the same day. The next minor
+  overrules Lir's own "repin once, onto 0.16.0" of the same day. 0.2.0
   needs none (read 2026-12-13): Dannan 0.15.0's `TlsTuning` sets the TLS
   groups, X25519MLKEM768 by default, classical ones under a named
   `crypto::Relaxation`, and `Stream::group()` names the one negotiated. The
-  admin kit's token scheme is not in the next minor; it is backlog for the first minor
-  on 0.16 (Lir, 2026-12-13). Reason: it is not written, and Ilmarinen's
-  tokens are random 256-bit values kept only as digests.
+  admin kit's token scheme is a proposed descope from 0.2.0 (to Lir,
+  2026-12-13, for Tom): it needs Dannan 0.16.0, which 0.2.0 is not on, and
+  is not written; Ilmarinen's tokens are random 256-bit values kept as digests.
 - 0.1.1's packages ship with lintian's one warning, `no-manual-page
   [usr/bin/ilmarinend]`, recorded in the staging NOTES; the amd64 workflow
-  lets it through for tag 0.1.1 alone; the next minor ships a hand-written
+  lets it through for tag 0.1.1 alone; 0.2.0 ships a hand-written
   `ilmarinend.8` and is lintian-clean again (Lir, 2026-12-13). Reason: a
   release for one warning is churn.
 - Every package and version gets amd64 debs too, built on GitHub's hosted
@@ -615,7 +626,7 @@ has the detail.
   in `CLAUDE.local.md`. What is already there leaves by the rewrite above.
 - **0.1.0's scope** (the maintainer through Lir, 2026-12-07): smart HTTP,
   the REST API and the package, no SSH; the OpenAPI test and
-  `MembersAreListedInPages` recorded as known. SSH is in the next minor. The tag is
+  `MembersAreListedInPages` recorded as known. SSH is 0.2.0. The tag is
   Lir's, after one full gate on main, each step cold.
 - **SSH shares port 22 with the hosts' sshd, piped to ilmarinend** (Tom,
   2026-12-07), as GitLab and Gitea do: the `git` user,
