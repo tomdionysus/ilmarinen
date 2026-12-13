@@ -23,18 +23,21 @@ command (701370f), `feature/figures` (af0d005) and the
 Cut off by the stop and not taken up again without Lir: the read of the
 pushes of 12-11, the bench, check 4 (Tom declined the token question).
 
-The gate so far (2026-12-13, 7e5b40a on `feature/upgrade-claims`, local
-only, one build node at -j 2, every step cold): check clean; release 585
-passed, 1 skipped (`MembersAreListedInPages`, as before); TSan 585 passed,
-1 skipped. ASan running; then `-fsigned-char` (the release step with
+**0.1.1's gate passed** (2026-12-13, 7e5b40a on `feature/upgrade-claims`,
+one build node at -j 2, every step cold): check clean; release, TSan, ASan
+and `-fsigned-char` each 585 passed, 1 skipped (`MembersAreListedInPages`,
+as before), with no sanitizer report. `-fsigned-char` was the release step with
 `CXXFLAGS=-fsigned-char` in its own build directory, against the installed
-libraries, since `ci.sh` has no such step). Input read of 0.1.0..7e5b40a:
+libraries, since `ci.sh` has no such step. Input read of 0.1.0..7e5b40a:
 the one new outside input is `expect` on `GET /api/v1/node/peers`, read
 once, whole, 1 to 1000; the two new POSTs read no body; all four routes are
 administrators' only. Finding for Lir, not changed: refill lists its
 missing objects and unlisted packs whole (bounded by names already held),
-where claims caps `unclaimed_ids`. Then: counts and the finding to Lir;
-push, merge and packages on Lir's word.
+where claims caps `unclaimed_ids`; proposed for 0.2.0. Counts, the finding
+and the post-quantum inventory (Open items) went to Lir the same day. Now
+waiting on Lir: the 0.1.1 tag, its merge to main and its packages each need
+a fresh yes (Decisions); 0.2.0 goes onto Dannan 0.15.0 (out) and Dagda
+0.9.0 (not yet).
 
 **The single focus** (Tom via Lir, 2026-12-07): get up to date with the
 latest Dannan and Dagda. No other development, feature/ssh included, until
