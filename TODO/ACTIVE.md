@@ -39,9 +39,18 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    stored object not hashing to its id (received_pack.cpp:95, :188); (5)
    the LFS upload commit (lfs_store.cpp:135), hard to reach; (6) the
    duplicate-pack 500. Not traced: the authenticate and access callbacks.
-   Proposed: one guard on every continuation of a push or LFS operation,
-   bounds checked before the commit with git's ng, a pack already
-   present taken as present; a red test each.
+   **Lir's go (12-13) on (a), (b), (c), each red first, all 0.1.2**:
+   (a) one guard on every continuation of a push or LFS operation turns
+   an exception into that request's failure, never swallowed: an ERROR
+   log with the request, the repository and the text, and a counter
+   (stored-state faults are damage, reported as damage); (b) bounds
+   checked before the commit, git's ng for an over-bound ref (the gap
+   stays on 0.2.0); (c) a pack already present is present only when its
+   content is the same: confirm pack names are content hashes, and test a
+   retried push end to end. Tests that build the bad stored state through
+   the fakes for 3, 4 and 5. Trace the authenticate and access callbacks
+   before closing the sweep. Lir asks Dannan whether its node program
+   should log an escaping exception before terminating.
 3. The repack design note to Lir (being written,
    `TODO/2026-12-13-repack.md`). What exists: `repo/repack.h`
    `geometric_roll_up` (pure, tested); `repo/maintenance.h` (the lease
