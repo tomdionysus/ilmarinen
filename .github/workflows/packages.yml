@@ -48,8 +48,18 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
+      # apt would take the newest Dannan and Dagda; debian/control's lower
+      # bounds are the releases pinned, and each runtime package is named by
+      # its version, so both are installed at those first.
       - name: Install build dependencies
-        run: apt-get build-dep -y ./
+        run: |
+          dannan=$(sed -nE 's/^ libdannan-dev \(>= ([0-9.]+)\).*/\1/p' debian/control)
+          dagda=$(sed -nE 's/^ libdagda-dev \(>= ([0-9.]+)\).*/\1/p' debian/control)
+          test -n "$dannan" && test -n "$dagda"
+          apt-get install -y --no-install-recommends \
+            "libdannan-dev=$dannan" "libdannan${dannan%.*}=$dannan" \
+            "libdagda-dev=$dagda" "libdagda$dagda=$dagda"
+          apt-get build-dep -y ./
 
       - name: Build
         run: tools/build-deb.sh
