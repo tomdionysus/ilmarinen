@@ -317,7 +317,8 @@ To take a new, empty disk in its place:
 2. Take the node out of service at every load balancer, as for a restore, and
    stop `ilmarinend`.
 3. Delete the one file that records the old disk, and nothing else. Its name
-   is the SHA-256 of the DATA path, written without a trailing `/`:
+   is the SHA-256 of the DATA path exactly as the configuration writes it
+   (`storage.data.path`; a trailing `/`, if written, counts):
 
    ```sh
    id=$(printf %s /var/lib/ilmarinen/data | sha256sum | cut -c1-64)
