@@ -342,6 +342,12 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- No tag, version bump, release, package or announcement without a fresh
+  yes from Lir, given when the work is done; that includes versions already
+  planned or approved, 0.1.1 too (Tom via Lir, 2026-12-13: less version
+  churn). Expect Lir to fold several changes into one version. This replaces
+  CLAUDE.md's "a patch release is tagged on main as soon as its gate passes";
+  gates and work on branches and develop go on as before.
 - The recovery of a lost piece ends with the claims made again at the
   restored node and `complete` from all three, and the rehearsal requires it
   (Lir, 2026-12-11). Reason: a node put back from a backup lacks the claims
