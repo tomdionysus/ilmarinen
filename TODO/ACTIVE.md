@@ -48,7 +48,50 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    stays on 0.2.0); (c) a pack already present is present only when its
    content is the same: confirm pack names are content hashes, and test a
    retried push end to end. Tests that build the bad stored state through
-   the fakes for 3, 4 and 5. Trace the authenticate and access callbacks
+   the fakes for 3, 4 and 5. (c) checked: a pack's name is its index
+   object's Dagda id, the SHA-256 of the index (`git/pack_index.h:66`,
+   `dagda/store/object_id.h:22`), which encodes the pack's length, piece
+   size and pieces' SHA-256 ids: one name is one content and one cut; the
+   500 is `Locator`'s "a pack named twice" (`repo/locator.cpp:45`).
+   Red seen (neptune, -j1, 12-13): the HTTP test
+   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` failed with
+   "repository entry: a ref name git would refuse" escaping the event
+   loop into the test body; the 2 other push tests passed. The test is
+   uncommitted until its fix is green.
+   **The fix as worked out (not yet written)**:
+   - (b) `PushCommand::State::check_commands` (push_command.cpp:112):
+     `if (!valid_ref(c.ref)) errors[i] = push_reason::<new reason>` (ref
+     names past `ref_name_max`; the protocol parser already refuses names
+     git refuses). Then the uncommitted HTTP test turns green as "ng".
+   - (a) In `repo/push.cpp` State: an `ended` flag so `end` answers once;
+     a `guarded(f)` wrapper that catches std::exception and calls a new
+     `fault(text)` (Pushed gets `std::string fault`, finished false). Wrap:
+     `off_thread`'s `next` post (:167), the read_objects callbacks (:292,
+     :317), write_pieces and write_index callbacks (:357, :372), serve's
+     (:432), commit's (:459), and `start_end` in `Push::finish` (:512).
+     `http/git_service.cpp` finish (:457): on `pushed.fault`, ERROR log
+     with the path, the repository and the text, and `++faults`. The
+     count: a `std::atomic<uint64_t>` declared in the root
+     (`tools/ilmarinend.cpp`, beside `steady_time`), passed by reference
+     to `GitService::make` (only other caller: http_git_service_test.cpp
+     :225), read by `CountersLog::Sources` (new `faults` function,
+     " faults=N" in `counters_line`, node_counters_test updated). Same for
+     the LFS upload commit (lfs_store.cpp:135 under write_pieces,
+     git_service.cpp LFS PUT).
+   - Tests (HttpGitServiceTest; switch its sink to
+     `dannan::test::RecordingSink`, dannan/test/fixtures/recording_sink.h,
+     and assert one ERROR and faults == 1, and that ls-refs still serves):
+     case 3, a repository whose multi-pack index gives the base tree t3 an
+     offset one past its entry (encode_multi_pack_index over
+     `name_of(add.pack)`, written by `packs.at(0)->write_index`, committed
+     as SetMultiPackIndex; PackIndex::parse validates a pack's own index's
+     offsets, so the damage must be in the MIDX), then a thin push: c4
+     with tree t4 = t3 + one entry, t4 a ref-delta on t3
+     (`git::create_delta`, git/delta.h:53; `PackWriter::add_ref_delta`);
+     case 4, the same with a MIDX whose entry for t3 names another
+     object's offset (content not hashing to the id); case 5, the LFS
+     commit refusal; (c) a retried push resending a held pack, end to end.
+   Trace the authenticate and access callbacks
    before closing the sweep. Lir asks Dannan whether its node program
    should log an escaping exception before terminating.
 3. The repack design note to Lir (being written,
