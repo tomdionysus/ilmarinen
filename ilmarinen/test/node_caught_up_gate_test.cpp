@@ -10,12 +10,16 @@
 // hears and taken their heads, so a node coming back after its peers moved on
 // answers, once ready and with no peer reachable, what they committed while it
 // was away. A lone node, whose spaces no peer holds, still comes ready, so the
-// gate cannot wedge a single-site restart. No timer: every step below is the
-// world's.
+// gate cannot wedge a single-site restart. A gate still short when its report
+// time comes says which spaces, by name, and where each stands, again each
+// report time until ready, and nothing once ready or stopped: a node that
+// never comes ready is never silent about why. Every step below is the
+// world's; time is the world's.
 
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +29,7 @@
 #include "dagda/test/fixtures/sim_nodes.h"
 #include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/shard.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
@@ -42,18 +47,27 @@ struct Told {
   std::vector<std::string> waits;
 };
 
-std::shared_ptr<CaughtUpGate> gate(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, boost::asio::any_io_executor executor,
-                                   std::shared_ptr<Told> told) {
+// The shard spaces' names, in shard order, as the composition root gives them.
+std::vector<std::string> shard_names(size_t count) {
+  std::vector<std::string> names;
+  for (size_t shard = 0; shard < count; ++shard) names.push_back(repo::shard_name(static_cast<uint32_t>(shard)));
+  return names;
+}
+
+std::shared_ptr<CaughtUpGate> gate(dannan::test::sim::World& world, dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces,
+                                   boost::asio::any_io_executor executor, std::shared_ptr<Told> told, std::chrono::milliseconds report = deadline) {
+  auto names = shard_names(spaces.size());
   return CaughtUpGate::start(
-      context, std::move(spaces), deadline, std::move(executor), [told](std::string why) { told->waits.push_back(std::move(why)); },
-      [told] { told->ready = true; });
+      context, std::move(spaces), std::move(names), deadline,
+      [&world](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); }, report,
+      std::move(executor), [told](std::string why) { told->waits.push_back(std::move(why)); }, [told] { told->ready = true; });
 }
 
 using CaughtUpGateTest = repo::testing::SimRepositories;
 
 TEST_F(CaughtUpGateTest, ANodeCaughtUpWithItsPeersComesReady) {
   auto told = std::make_shared<Told>();
-  const auto started = gate(stores.api(1), repositories[1]->spaces(), world.io.get_executor(), told);
+  const auto started = gate(world, stores.api(1), repositories[1]->spaces(), world.io.get_executor(), told);
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return told->ready; })) << "never ready; it said: " << (told->waits.empty() ? "" : told->waits.back());
   started->stop();
 }
@@ -68,7 +82,7 @@ TEST_F(CaughtUpGateTest, ANodeBackFromAwayIsReadyOnlyWithWhatItsPeersCommittedMe
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) << "the nodes never met again";
 
   auto told = std::make_shared<Told>();
-  const auto started = gate(stores.api(2), repositories[2]->spaces(), world.io.get_executor(), told);
+  const auto started = gate(world, stores.api(2), repositories[2]->spaces(), world.io.get_executor(), told);
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return told->ready; })) << "never ready; it said: " << (told->waits.empty() ? "" : told->waits.back());
   started->stop();
 
@@ -83,14 +97,47 @@ TEST_F(CaughtUpGateTest, ANodeBackFromAwayIsReadyOnlyWithWhatItsPeersCommittedMe
 
 TEST_F(CaughtUpGateTest, AStoppedGateTellsNothingMore) {
   auto told = std::make_shared<Told>();
-  const auto started = gate(stores.api(1), repositories[1]->spaces(), world.io.get_executor(), told);
+  // A report time well inside the run below: stopped, the gate reports nothing.
+  const auto started = gate(world, stores.api(1), repositories[1]->spaces(), world.io.get_executor(), told, std::chrono::milliseconds(100));
   started->stop();
   (void)dagda::test::run_paced(world, [] { return false; }, std::chrono::seconds(5));
   EXPECT_FALSE(told->ready);
   EXPECT_TRUE(told->waits.empty());
 }
 
-TEST_F(CaughtUpGateTest, NoSpacesIsRefused) { EXPECT_THROW(gate(stores.api(0), {}, world.io.get_executor(), std::make_shared<Told>()), std::invalid_argument); }
+TEST_F(CaughtUpGateTest, AGateStillShortAtItsReportTimeNamesEachShortSpaceAndWhereItStands) {
+  auto told = std::make_shared<Told>();
+  // Reported at 1 ms, before any space's holders can have answered over the
+  // world's network: every space is short and none has had a notice.
+  const auto spaces = repositories[1]->spaces();
+  const auto started = gate(world, stores.api(1), spaces, world.io.get_executor(), told, std::chrono::milliseconds(1));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return told->ready; })) << "never ready; it said: " << (told->waits.empty() ? "" : told->waits.back());
+  ASSERT_FALSE(told->waits.empty()) << "short at its report time, the gate said nothing";
+  const auto& first = told->waits.front();
+  EXPECT_NE(first.find(std::to_string(spaces.size()) + " of " + std::to_string(spaces.size()) + " spaces short"), std::string::npos) << first;
+  // A name ends at its colon, or at its generation once a notice gave one.
+  for (const auto& name : shard_names(spaces.size()))
+    EXPECT_TRUE(first.find(name + ":") != std::string::npos || first.find(name + " (") != std::string::npos) << name << " not named in: " << first;
+  EXPECT_NE(first.find("no caught-up notice yet"), std::string::npos) << first;
+
+  // Ready, it reports no more, however long the world runs on.
+  const auto told_when_ready = told->waits.size();
+  (void)dagda::test::run_paced(world, [] { return false; }, std::chrono::seconds(5));
+  EXPECT_EQ(told->waits.size(), told_when_ready) << "reported after ready: " << told->waits.back();
+  started->stop();
+}
+
+TEST_F(CaughtUpGateTest, NoSpacesIsRefused) {
+  EXPECT_THROW(gate(world, stores.api(0), {}, world.io.get_executor(), std::make_shared<Told>()), std::invalid_argument);
+}
+
+TEST_F(CaughtUpGateTest, ANameForEachSpaceIsRequired) {
+  EXPECT_THROW(CaughtUpGate::start(
+                   stores.api(1), repositories[1]->spaces(), {"one name"}, deadline,
+                   [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
+                   deadline, world.io.get_executor(), [](std::string) {}, [] {}),
+               std::invalid_argument);
+}
 
 // One node and nothing else: no peer holds its spaces.
 class LoneNodeGateTest : public ::testing::Test {
@@ -111,7 +158,7 @@ TEST_F(LoneNodeGateTest, ALoneNodeWhoseSpacesNoPeerHoldsComesReady) {
   ASSERT_TRUE(opened && opened->first) << (opened ? opened->second : "never answered");
 
   auto told = std::make_shared<Told>();
-  const auto started = gate(stores.api(0), opened->first->spaces(), world.io.get_executor(), told);
+  const auto started = gate(world, stores.api(0), opened->first->spaces(), world.io.get_executor(), told);
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return told->ready; })) << "never ready; it said: " << (told->waits.empty() ? "" : told->waits.back());
   started->stop();
 }
