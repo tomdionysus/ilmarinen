@@ -300,3 +300,35 @@ under `held`, not `fetched`; nothing else in the answer changes.
 
 Copy the backup into place, never move it, and keep it until the refill is
 `complete` at every node.
+
+## Replacing a node's DATA disk
+
+A node whose DATA directory comes back empty, with its state kept, stays
+offline for that disk and never reports ready: the log says `storage backend
+offline ...: known backend marker is absent`, then `no disk online of 1`.
+That refusal is deliberate. A disk that failed to mount looks empty, and taking
+it would write the store onto the root filesystem.
+
+To take a new, empty disk in its place:
+
+1. Make sure the empty directory really is the new disk, mounted: `findmnt`
+   on the DATA path names the new filesystem, not `/`. This check is the only
+   thing between the step below and a store written to the wrong disk.
+2. Take the node out of service at every load balancer, as for a restore, and
+   stop `ilmarinend`.
+3. Delete the one file that records the old disk, and nothing else. Its name
+   is the SHA-256 of the DATA path, written without a trailing `/`:
+
+   ```sh
+   id=$(printf %s /var/lib/ilmarinen/data | sha256sum | cut -c1-64)
+   rm /var/lib/ilmarinen/dagda/backend-identities/$id.id
+   ```
+
+4. Start it. It takes the empty disk as new and reports ready.
+5. `POST /api/v1/node/refill` at the node, again until `complete` is true,
+   as under "Restoring a node". Nothing else brings the disk's share back: the
+   store's own repair makes again only what a write still owes. Then put the
+   node back in service.
+
+The old disk's ledger directory under `/var/lib/ilmarinen/dagda/ledger/` is
+left behind; it is harmless.
