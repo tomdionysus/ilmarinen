@@ -11,6 +11,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**Stopped** (Tom via Lir, 2026-12-11 ~14:40Z: "stop all agents except
+tomcully.com"). Nothing starts again until Tom, or Lir passing on his word,
+says so. The live forge is left exactly as it was; nothing of ours runs
+there, on the build nodes or here, and no claim is held. Cut off: the read
+of the pushes released through one node (14:37-14:54Z) and the comparison
+of their heads, the bench (old then new, once each, never run), check 4 and
+the question to Tom about its token. Read before the stop: all 132 heads
+equal at the three nodes (14:36Z), no warning of a new kind, no stuck
+lease seen. The details are in the private notes. Next, on Tom's word: the
+read of those pushes, then whatever Lir orders.
+
 **The single focus** (Tom via Lir, 2026-12-07): get up to date with the
 latest Dannan and Dagda. No other development, feature/ssh included, until
 then; the forge and the tokens other sessions ask for are still run here.
