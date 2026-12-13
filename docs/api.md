@@ -32,11 +32,48 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
+| `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
+| `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
+| `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
+| `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
 
 The census counts the packs' pieces only. The pack indexes, the multi-pack
 index and the reachability index are the store's CONTROL objects, which it
 does not count, and are listed as uncounted; Git LFS objects are not counted
 yet.
+
+The `/api/v1/node` paths are for an operator who restores or upgrades a node.
+Each speaks for the node that answers and names it in `node`: a load balancer
+may send the request to any, so ask the node itself. A check that does not
+pass is still `200`, with `caught_up` or `complete` false and the evidence.
+
+`expect` is the number of the cluster's other nodes. A space is caught up only
+when that many peers were compared, none was ahead and none was silent, so a
+node that is alone does not pass. `owed` counts the objects this node still
+owes copies of, pack pieces (`data`) and CONTROL objects (`control`).
+`figures` are the node's own: the requests in flight and the server's limit,
+how much history each space keeps and how many nodes hold its head, and the
+claims still owed. The store publishes its figures every 10 seconds, so they
+may be that old. One that is not known is `null`, never 0.
+
+The store's collector keeps a CONTROL object that is claimed: the tree nodes
+of every space, and a shard's pack, multi-pack and reachability indexes.
+`POST` may be repeated, and is when a space's `finished` is false because the
+time allowed ran out. `GET` is then asked at each node, since each holds its
+own claims.
+
+A refill is for a node whose stores were lost while its peers kept the
+copies. It goes through every CONTROL object and every piece of data the
+directory and the shards name, the packs' and the Git LFS objects', and
+fetches each one this node's own stores do not hold. It fetches copies and
+makes no claim. `complete` is true only when every one of them is in this
+node's own stores. Otherwise each space names what is not: `missing_objects`
+are those no peer supplied, all of them, each with its store (`control` or
+`data`); `unvisited` counts those the time allowed, four minutes, did not
+reach; `unlisted_packs` are packs whose index could not be read, so whose
+pieces are not known. Ask again until `complete` is true: what is held is
+passed over. The answer can take the whole four minutes, so the client and
+anything between must wait that long.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A

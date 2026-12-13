@@ -26,10 +26,18 @@
 // - until the shard spaces are open, making a repository is 503 with Retry-After;
 // - a repository's copy census is an administrator's admin token's only: its pack's index and
 //   pieces, each with Dagda's copy count, every copy held once made; 404 to anyone else, even its
-//   owner, 401 to anonymous, 503 until the shard spaces are open.
+//   owner, 401 to anonymous, 503 until the shard spaces are open;
+// - this node's check against its peers, with the copies it owes, and its CONTROL claims, read or
+//   made again, are an administrator's admin token's only, as the census is; each names the node
+//   that answers. A check that does not pass is 200 with its evidence: a peer missing from those
+//   expected, a claim that does not stand. How many peers to expect must be given (422). The same
+//   answer carries the node's figures, one that is not known as null and never as zero;
+// - this node's stores are filled again for the same token only: what they lost and a peer holds is
+//   here after it; what no node holds is named and the answer is 200, not complete.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <map>
@@ -46,6 +54,9 @@
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/repo/control_claims.h"
+#include "ilmarinen/repo/refill.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -151,6 +162,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
                                              std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }));
+      serve_node();
     }
     dannan::http::Router router;
     api->route(router);
@@ -162,6 +174,38 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     config.host = "127.0.0.1";
     listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, &time);
     server->serve(*listener);
+  }
+
+  // Node 0's checks, over the shard spaces: the directory's is open on node 0 alone here.
+  void serve_node() {
+    std::vector<node::NamedSpace> spaces;
+    for (const auto& id : repositories.at(0)->spaces()) spaces.push_back({"shard " + std::to_string(spaces.size()), id});
+    auto& context = stores.api(0);
+    auto peers = std::make_shared<const node::PeerCheck>(
+        spaces,
+        [&context](const dagda::heads::SpaceId& space, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                   std::function<void(dagda::CaughtUp)> done) {
+          context.heads().caught_up(space, dagda::heads::Freshness::fresh, wait, std::move(executor), std::move(done));
+        },
+        time);
+    auto claims = std::make_shared<const repo::ControlClaims>(
+        *stores.node(0).spaces(), std::make_shared<const repo::ShardOwner>(), repositories.at(0)->spaces(),
+        [&context](std::vector<dagda::store::ObjectId> ids, dagda::contract::RetentionDot dot, std::chrono::milliseconds wait,
+                   boost::asio::any_io_executor executor, std::function<void(dagda::ClaimEvidence)> done) {
+          context.claims().retain(dagda::contract::RetentionClass::control, std::move(ids), dot, {}, wait, std::move(executor), std::move(done),
+                                  dagda::Context::Claims::Scope::every_node);
+        },
+        [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
+        blocking.get_executor());
+    auto refill =
+        std::make_shared<const repo::Refill>(*stores.node(0).spaces(), std::make_shared<const repo::ShardOwner>(), repositories.at(0)->spaces(), packs.at(0),
+                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
+                                                              [&context](const dagda::store::ObjectId& id) { return context.control().ensure_local(id); }},
+                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
+                                                              [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }},
+                                             time, blocking.get_executor());
+    api->serve_node(std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; },
+                                                                  [this] { return figures; }, std::move(claims), std::move(refill), time}));
   }
 
   // One exchange over a connection of its own.
@@ -223,6 +267,9 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   }
 
   FixedWall wall;
+  // What node 0 is told it owes.
+  OwedCopies owed;
+  node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
   std::unique_ptr<dannan::listen::StreamListener> listener;
@@ -480,6 +527,170 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
   EXPECT_EQ(answer.status, 503u) << answer.body;
   EXPECT_EQ(answer.header("Retry-After"), "1");
   EXPECT_EQ(answer.code(), "unavailable");
+}
+
+TEST_F(ApiServiceTest, ThisNodesPeersAreCheckedForAnAdministratorOnly) {
+  serve();
+  owed = {3, 5};
+  figures.requests_in_flight = 1;
+  figures.requests_limit = 256;
+  figures.history_truncations = 0;
+  figures.spaces = {{"shard 0", 7, 8, 9, 10, 11, 12, 13, 14, std::nullopt}};
+  const auto answer = get("/api/v1/node/peers?expect=2", root_admin);
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  const auto passed = answer.value();
+  EXPECT_EQ(passed.at("node").as_string(), dannan::identity::to_string(nodes.id(0)));
+  EXPECT_TRUE(passed.at("caught_up").as_bool()) << answer.body;
+  EXPECT_EQ(passed.at("expected").to_number<int64_t>(), 2);
+  EXPECT_EQ(passed.at("owed").at("data").to_number<int64_t>(), 3);
+  EXPECT_EQ(passed.at("owed").at("control").to_number<int64_t>(), 5);
+  ASSERT_EQ(passed.at("spaces").as_array().size(), shards);
+  for (const auto& space : passed.at("spaces").as_array()) {
+    EXPECT_TRUE(space.at("caught_up").as_bool());
+    EXPECT_EQ(space.at("compared").to_number<int64_t>(), 2);
+    EXPECT_TRUE(space.at("behind").as_array().empty());
+    EXPECT_TRUE(space.at("unheard").as_array().empty());
+    EXPECT_EQ(space.at("head").at("hash").as_string().size(), 64u);
+  }
+  const auto shown = passed.at("figures");
+  EXPECT_EQ(shown.at("requests"), json::parse(R"({"in_flight":1,"limit":256})").value());
+  EXPECT_EQ(shown.at("history_truncations").to_number<uint64_t>(), 0u);
+  EXPECT_EQ(shown.at("spaces"), json::parse(R"([{"name":"shard 0","history_records":7,"history_file_bytes":8,"history_resident_payload_bytes":9,
+    "head_holders":10,"head_holders_present":11,"heads_set_aside":12,"claims_owed_commits":13,"claims_owed_bytes":14,"claims_owed_dropped":null}])")
+                                    .value());
+
+  // One more than there are: the same evidence, and it does not pass.
+  const auto missing = get("/api/v1/node/peers?expect=3", root_admin);
+  ASSERT_EQ(missing.status, 200u) << missing.body;
+  EXPECT_FALSE(missing.value().at("caught_up").as_bool());
+  EXPECT_FALSE(missing.value().at("spaces").as_array().front().at("caught_up").as_bool());
+
+  for (const std::string query : {"", "?expect=0", "?expect=-1", "?expect=two", "?expect=2x", "?expect=1001", "?expect=", "?expect=2&expect=3"}) {
+    const auto refused = get("/api/v1/node/peers" + query, root_admin);
+    EXPECT_EQ(refused.status, 422u) << query << ": " << refused.body;
+    EXPECT_EQ(refused.code(), "invalid");
+  }
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  EXPECT_EQ(get("/api/v1/node/peers?expect=2", ada_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/node/peers?expect=2", root_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/node/peers?expect=2").status, 401u);
+}
+
+TEST_F(ApiServiceTest, ThisNodesClaimsAreReadAndMadeAgainForAnAdministratorOnly) {
+  serve();
+  const auto made = post("/api/v1/repos", root_admin, R"({"owner":"root","name":"claimed"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const auto standing = get("/api/v1/node/claims", root_admin);
+  ASSERT_EQ(standing.status, 200u) << standing.body;
+  EXPECT_EQ(standing.value().at("node").as_string(), dannan::identity::to_string(nodes.id(0)));
+  EXPECT_TRUE(standing.value().at("complete").as_bool()) << standing.body;
+  const auto named = standing.value().at("named").to_number<int64_t>();
+  EXPECT_GE(named, 1) << "the shard's tree";
+  EXPECT_EQ(standing.value().at("spaces").as_array().size(), shards);
+
+  // Gone as if never made: released, and the release forgotten.
+  auto& held = stores.node(0).claims();
+  for (const auto& id : held.retained_ids(dagda::contract::RetentionClass::control)) {
+    dagda::contract::RetentionClock all;
+    for (const auto& [origin, sequence] : held.claims(dagda::contract::RetentionClass::control, id).adds) all[origin] = std::max(all[origin], sequence);
+    (void)held.release_observed(dagda::contract::RetentionClass::control, {id}, all);
+  }
+  (void)held.prune_unclaimed(dagda::contract::RetentionClass::control, [](const dagda::store::ObjectId&) { return false; }, 1 << 20);
+
+  const auto lost = get("/api/v1/node/claims", root_admin);
+  ASSERT_EQ(lost.status, 200u) << lost.body;
+  EXPECT_FALSE(lost.value().at("complete").as_bool());
+  EXPECT_EQ(lost.value().at("unclaimed").to_number<int64_t>(), named);
+  size_t listed = 0;
+  const boost::json::array lost_spaces = lost.value().at("spaces").as_array();
+  for (const auto& space : lost_spaces) {
+    EXPECT_TRUE(space.at("finished").as_bool());
+    listed += space.at("unclaimed_ids").as_array().size();
+  }
+  EXPECT_EQ(static_cast<int64_t>(listed), std::min<int64_t>(named, unclaimed_listed_max));
+
+  // Nobody else makes them.
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  for (const auto method : {bhttp::verb::get, bhttp::verb::post}) {
+    EXPECT_EQ(exchange(method, "/api/v1/node/claims", ada_write).status, 404u);
+    EXPECT_EQ(exchange(method, "/api/v1/node/claims", root_write).status, 404u);
+    EXPECT_EQ(exchange(method, "/api/v1/node/claims").status, 401u);
+  }
+  EXPECT_FALSE(get("/api/v1/node/claims", root_admin).value().at("complete").as_bool());
+
+  const auto again = exchange(bhttp::verb::post, "/api/v1/node/claims", root_admin);
+  ASSERT_EQ(again.status, 200u) << again.body;
+  EXPECT_TRUE(again.value().at("complete").as_bool()) << again.body;
+  EXPECT_EQ(again.value().at("named").to_number<int64_t>(), named);
+  EXPECT_TRUE(get("/api/v1/node/claims", root_admin).value().at("complete").as_bool());
+}
+
+TEST_F(ApiServiceTest, ThisNodesStoresAreFilledAgainForAnAdministratorOnly) {
+  serve();
+  const std::string path = "/api/v1/node/refill";
+  const auto made = post("/api/v1/repos", root_admin, R"({"owner":"root","name":"emptied"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const std::string id(made.value().at("id").as_string());
+  const auto repo = directory::RepoId::parse(id);
+  ASSERT_TRUE(repo);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *repo, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  for (size_t i = 0; i < nodes.size(); ++i) converge(i, *repo);
+
+  ASSERT_NO_FATAL_FAILURE(landed({pack->pack}, pack->extents));
+
+  // Node 0 without the pack; its peers hold it.
+  const auto empty = [&](size_t i) {
+    (void)stores.node(i).control().remove(pack->pack);
+    for (const auto& piece : pack->extents) (void)stores.node(i).data().remove(piece);
+  };
+  const auto held = [&] {
+    size_t out = stores.api(0).control().has(pack->pack) ? 1 : 0;
+    for (const auto& piece : pack->extents) out += stores.api(0).objects().has(piece) ? 1 : 0;
+    return out;
+  };
+  empty(0);
+  ASSERT_EQ(held(), 0u);
+
+  // Nobody else fills it.
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  EXPECT_EQ(exchange(bhttp::verb::post, path, ada_write).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, path, root_write).status, 404u);
+  EXPECT_EQ(exchange(bhttp::verb::post, path).status, 401u);
+  EXPECT_EQ(held(), 0u);
+
+  const auto filled = exchange(bhttp::verb::post, path, root_admin);
+  ASSERT_EQ(filled.status, 200u) << filled.body;
+  EXPECT_EQ(filled.value().at("node").as_string(), dannan::identity::to_string(nodes.id(0)));
+  EXPECT_TRUE(filled.value().at("complete").as_bool()) << filled.body;
+  EXPECT_EQ(filled.value().at("spaces").as_array().size(), shards);
+  EXPECT_GE(filled.value().at("fetched").to_number<int64_t>(), static_cast<int64_t>(1 + pack->extents.size()));
+  EXPECT_EQ(held(), 1 + pack->extents.size());
+
+  for (size_t i = 0; i < nodes.size(); ++i) empty(i);
+  const auto lost = exchange(bhttp::verb::post, path, root_admin);
+  ASSERT_EQ(lost.status, 200u) << lost.body;
+  EXPECT_FALSE(lost.value().at("complete").as_bool());
+  EXPECT_GE(lost.value().at("missing").to_number<int64_t>(), 1) << lost.body;
+  bool named = false;
+  const boost::json::array lost_spaces = lost.value().at("spaces").as_array();
+  for (const auto& space : lost_spaces)
+    for (const auto& object : space.at("missing_objects").as_array()) named = named || object.at("id").as_string() == dagda::store::to_string(pack->pack);
+  EXPECT_TRUE(named) << lost.body;
+}
+
+TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenThisNodesChecksAre503) {
+  serve(false);
+  for (const std::string path : {"/api/v1/node/peers?expect=2", "/api/v1/node/claims"}) {
+    const auto answer = get(path, root_admin);
+    EXPECT_EQ(answer.status, 503u) << answer.body;
+    EXPECT_EQ(answer.header("Retry-After"), "1");
+  }
+  EXPECT_EQ(exchange(bhttp::verb::post, "/api/v1/node/claims", root_admin).status, 503u);
+  EXPECT_EQ(exchange(bhttp::verb::post, "/api/v1/node/refill", root_admin).status, 503u);
 }
 
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenMakingARepositoryIs503) {

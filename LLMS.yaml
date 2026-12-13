@@ -26,8 +26,9 @@ project:
   kind: service
   status: beta
   license: GPL-3.0-only
-  checked_against: "0.1.0"
+  checked_against: "0.1.1"
   repository: https://github.com/tomdionysus/ilmarinen
+  manifest: https://raw.githubusercontent.com/tomdionysus/ilmarinen/HEAD/LLMS.yaml
   intent:
     goals:
       - The standard git client cannot tell Ilmarinen from any other git server.
@@ -89,10 +90,12 @@ stack:
       description: The distributed object store.
       relationship: builds-on
       repository: https://github.com/tomdionysus/dagda
+      manifest: https://raw.githubusercontent.com/tomdionysus/dagda/HEAD/LLMS.yaml
     - name: Lugh
       description: The directory and sign-on service.
       relationship: sister
       repository: https://github.com/tomdionysus/lugh
+      manifest: https://raw.githubusercontent.com/tomdionysus/lugh/HEAD/LLMS.yaml
 
 integration:
   - kind: protocol
@@ -155,7 +158,7 @@ interfaces:
     kind: api
     direction: provides
     role: server
-    description: Users, personal access tokens, repositories and the count of a repository's stored copies, under /api/v1.
+    description: Users, personal access tokens, repositories, the count of a repository's stored copies, a node's check against its peers and of its storage claims, and the refilling of its stores from them, under /api/v1.
     versions: ["1"]
     transports: [https]
     specification:
@@ -196,11 +199,16 @@ interfaces:
   - name: Dannan C++ API
     kind: api
     direction: consumes
+    provided_by:
+      project: Dannan
     role: hosted system
     description: How a node joins the cluster, listens, logs and tells the time.
   - name: Dagda C++ API
     kind: api
     direction: consumes
+    provided_by:
+      project: Dagda
+      interface: Store contract
     role: client
     description: How packs, refs, accounts and configuration are stored and replicated.
 
@@ -339,6 +347,7 @@ dependencies:
     kind: project
     relationship: requires
     needed_for: [build, runtime]
+    manifest: https://raw.githubusercontent.com/tomdionysus/dagda/HEAD/LLMS.yaml
     description: Stores and replicates the repositories, accounts and configuration.
   - name: Boost
     kind: library
@@ -361,15 +370,11 @@ dependencies:
     relationship: requires
     needed_for: [build, runtime]
     url: https://github.com/jbeder/yaml-cpp
-  - name: GoogleTest
-    kind: library
-    relationship: requires
-    needed_for: [test]
-    url: https://github.com/google/googletest
   - name: Lugh
     kind: project
     relationship: optional
     needed_for: [build]
+    manifest: https://raw.githubusercontent.com/tomdionysus/lugh/HEAD/LLMS.yaml
     description: The shared interface components the administration interface is built with. The daemon does not need it.
   - name: Node.js
     kind: runtime

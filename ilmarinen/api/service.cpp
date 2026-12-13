@@ -336,6 +336,99 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                       });
                     });
   }
+
+  // This node's checks, for administrators only: anyone else is told there is no such path.
+  // Nothing when the answer is already sent.
+  std::shared_ptr<const NodeChecks> checks() {
+    if (!user) return unauthenticated(), nullptr;
+    if (!administer) return not_found("path"), nullptr;
+    auto given = service->node_checks();
+    if (!given) unavailable("the shard spaces are not open yet");
+    return given;
+  }
+
+  void get_peers() {
+    const auto given = checks();
+    if (!given) return;
+    auto read = read_expected_peers(exchange->query());
+    size_t expected = 0;
+    if (!take(read, expected)) return;
+    given->peers->check(expected, options().peers, strand, [self = shared_from_this(), given](node::PeerReport report) {
+      self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures()));
+    });
+  }
+
+  void get_claims() { walk_claims(false); }
+  void make_claims() { walk_claims(true); }
+
+  // Every space asked in turn by `ask`, within one deadline, then `then` with the reports, each a
+  // Named{name, report}.
+  template <class Named>
+  struct Walk {
+    using Report = decltype(Named::report);
+    std::shared_ptr<const NodeChecks> given;
+    dannan::contract::TimePoint end;
+    std::function<void(const dagda::heads::SpaceId&, std::chrono::milliseconds, std::function<void(Report)>)> ask;
+    std::function<void(const std::vector<Named>&)> then;
+    std::vector<Named> out;
+  };
+  template <class Named>
+  void walk_next(const std::shared_ptr<Walk<Named>>& walk) {
+    const auto& spaces = walk->given->spaces;
+    while (walk->out.size() < spaces.size()) {
+      const auto& space = spaces[walk->out.size()];
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(walk->end - walk->given->time.now());
+      if (left.count() > 0)
+        return walk->ask(space.id, left, [self = shared_from_this(), walk, name = space.name](typename Walk<Named>::Report report) {
+          walk->out.push_back({name, std::move(report)});
+          self->walk_next(walk);
+        });
+      typename Walk<Named>::Report never;
+      never.why = "the deadline passed before this space was walked";
+      walk->out.push_back({space.name, std::move(never)});
+    }
+    walk->then(walk->out);
+  }
+
+  void walk_claims(bool make) {
+    auto given = checks();
+    if (!given) return;
+    auto walk = std::make_shared<Walk<SpaceClaims>>();
+    walk->end = given->time.now() + options().claims;
+    walk->ask = [claims = given->claims, strand = strand, make](const dagda::heads::SpaceId& space, std::chrono::milliseconds left, auto done) {
+      return make ? claims->claim(space, left, strand, std::move(done)) : claims->check(space, left, strand, std::move(done));
+    };
+    walk->then = [self = shared_from_this(), node = given->self, make](const std::vector<SpaceClaims>& spaces) {
+      const auto answer = claims_json(node, spaces);
+      if (make)
+        self->log().info("CONTROL claims made again by " + self->user->name + ": " + std::to_string(answer.at("named").as_uint64()) + " named, " +
+                         std::to_string(answer.at("unclaimed").as_uint64()) + " still unclaimed here" +
+                         (answer.at("complete").as_bool() ? "" : "; not complete"));
+      self->send(Status::ok, answer);
+    };
+    walk->given = std::move(given);
+    walk_next(walk);
+  }
+
+  void refill() {
+    auto given = checks();
+    if (!given) return;
+    auto walk = std::make_shared<Walk<SpaceRefill>>();
+    walk->end = given->time.now() + options().refill;
+    walk->ask = [refill = given->refill, strand = strand](const dagda::heads::SpaceId& space, std::chrono::milliseconds left, auto done) {
+      refill->fill(space, left, strand, std::move(done));
+    };
+    walk->then = [self = shared_from_this(), node = given->self](const std::vector<SpaceRefill>& spaces) {
+      const auto answer = refill_json(node, spaces);
+      const auto count = [&](const char* name) { return std::to_string(answer.at(name).as_uint64()) + " " + name; };
+      self->log().info("this node's stores filled again by " + self->user->name + ": " + count("named") + ", " + count("held") + ", " + count("fetched") +
+                       ", " + count("missing") + ", " + count("unvisited") + "; packs " + count("unlisted") +
+                       (answer.at("complete").as_bool() ? "" : "; not complete"));
+      self->send(Status::ok, answer);
+    };
+    walk->given = std::move(given);
+    walk_next(walk);
+  }
 };
 
 std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
@@ -351,6 +444,16 @@ void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> re
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
   _census = std::move(census);
+}
+
+void ApiService::serve_node(std::shared_ptr<const NodeChecks> checks) {
+  dannan::contract::Lock lock(_mutex);
+  _node_checks = std::move(checks);
+}
+
+std::shared_ptr<const NodeChecks> ApiService::node_checks() const {
+  dannan::contract::Lock lock(_mutex);
+  return _node_checks;
 }
 
 std::shared_ptr<const repo::CopyCensus> ApiService::census() const {
@@ -393,6 +496,10 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}", handle(true, &Call::get_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(false, &Call::get_copies), small);
+  router.add(dannan::http::Verb::get, "/api/v1/node/peers", handle(false, &Call::get_peers), small);
+  router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
+  router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
+  router.add(dannan::http::Verb::post, "/api/v1/node/refill", handle(false, &Call::refill), small);
 }
 
 }  // namespace ilmarinen::api

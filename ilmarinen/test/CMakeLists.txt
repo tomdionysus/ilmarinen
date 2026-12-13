@@ -25,7 +25,10 @@ add_executable(ilmarinen_tests
   lfs_batch_test.cpp
   node_caught_up_gate_test.cpp
   node_counters_test.cpp
+  node_figures_test.cpp
   node_init_test.cpp
+  node_peer_check_test.cpp
+  node_refusals_log_test.cpp
   node_service_drain_test.cpp
   node_settings_test.cpp
   protocol_pkt_line_test.cpp
@@ -35,6 +38,7 @@ add_executable(ilmarinen_tests
   protocol_v2_test.cpp
   repo_advertisement_test.cpp
   repo_bitmap_test.cpp
+  repo_control_claims_test.cpp
   repo_copy_census_test.cpp
   repo_fetch_command_test.cpp
   repo_fetch_pack_test.cpp
@@ -55,6 +59,7 @@ add_executable(ilmarinen_tests
   repo_ready_check_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
+  repo_refill_test.cpp
   repo_repack_test.cpp
   repo_repositories_test.cpp
   repo_serve_test.cpp

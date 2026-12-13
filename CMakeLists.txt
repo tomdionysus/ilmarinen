@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 # The tag, this number and `ilmarinend --version` are the same.
-project(ilmarinen VERSION 0.1.0 LANGUAGES CXX)
+project(ilmarinen VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,14 +63,16 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # Dannan 0.14.1: its zlib and SHA-1 with collision detection, which packs need, its HTTP server,
 # and data-lane reassembly that pauses a reader the memory ledger cannot hold rather than dropping
 # the control session; on the stack's Boost 1.92.0. 0.14.1: an exchange released late no longer
-# answers the next request on its connection.
-set(ILMARINEN_DANNAN_TAG "0.14.1")
-set(ILMARINEN_DANNAN_VERSION "0.14.1")
-# Dagda 0.8.2: CONTROL objects and claims owed to the nodes that were away, with their copy count
-# (contract 8), kept read buffers leased at their own size, and the collector over every open
-# register space.
-set(ILMARINEN_DAGDA_TAG "0.8.2")
-set(ILMARINEN_DAGDA_VERSION "0.8.2")
+# answers the next request on its connection. 0.14.2: an exchange that ended badly gives its place
+# back, so a long-running server does not come to answer 503 to everything.
+set(ILMARINEN_DANNAN_TAG "0.14.2")
+set(ILMARINEN_DANNAN_VERSION "0.14.2")
+# Dagda 0.8.5: CONTROL objects and claims owed to the nodes that were away, with their copy count
+# (contract 8), and the collector over every open register space; repair that does not stall, a
+# collector that keeps what a newly accepted head names, and journals that a refused write or a
+# disk read error no longer cut.
+set(ILMARINEN_DAGDA_TAG "0.8.5")
+set(ILMARINEN_DAGDA_VERSION "0.8.5")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package

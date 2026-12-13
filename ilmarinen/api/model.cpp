@@ -8,13 +8,16 @@
 #include "ilmarinen/api/model.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <functional>
 #include <limits>
 #include <map>
+#include <system_error>
 #include <utility>
 
+#include "dannan/encoding/base.h"
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/auth/token.h"
 
@@ -321,6 +324,134 @@ json::value copies_json(const directory::RepoId& repo, const repo::Census& censu
                       {"short", short_of},
                       {"objects", std::move(objects)},
                       {"uncounted", std::move(uncounted)}};
+}
+
+namespace {
+
+json::object head_json(const dagda::heads::HeadIdentity& head) { return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}}; }
+
+json::value figure_json(const node::Figure& figure) { return figure ? json::value(*figure) : json::value(nullptr); }
+
+json::object figures_json(const node::Figures& figures) {
+  json::array spaces;
+  for (const auto& space : figures.spaces) {
+    spaces.emplace_back(json::object{{"name", space.name},
+                                     {"history_records", figure_json(space.history_records)},
+                                     {"history_file_bytes", figure_json(space.history_file_bytes)},
+                                     {"history_resident_payload_bytes", figure_json(space.history_resident_payload_bytes)},
+                                     {"head_holders", figure_json(space.head_holders)},
+                                     {"head_holders_present", figure_json(space.head_holders_present)},
+                                     {"heads_set_aside", figure_json(space.heads_set_aside)},
+                                     {"claims_owed_commits", figure_json(space.claims_owed_commits)},
+                                     {"claims_owed_bytes", figure_json(space.claims_owed_bytes)},
+                                     {"claims_owed_dropped", figure_json(space.claims_owed_dropped)}});
+  }
+  return {{"requests", json::object{{"in_flight", figure_json(figures.requests_in_flight)}, {"limit", figure_json(figures.requests_limit)}}},
+          {"history_truncations", figure_json(figures.history_truncations)},
+          {"spaces", std::move(spaces)}};
+}
+
+}  // namespace
+
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures) {
+  json::array spaces;
+  for (const auto& space : report.spaces) {
+    json::array behind;
+    for (const auto& ahead : space.answer.behind) {
+      auto one = head_json(ahead.head);
+      one["node"] = dannan::identity::to_string(ahead.peer);
+      behind.emplace_back(std::move(one));
+    }
+    json::array unheard;
+    for (const auto& peer : space.answer.unheard) unheard.emplace_back(dannan::identity::to_string(peer));
+    spaces.emplace_back(json::object{{"name", space.name},
+                                     {"caught_up", space.stands},
+                                     {"compared", static_cast<uint64_t>(space.answer.peers_compared)},
+                                     {"head", head_json(space.answer.at)},
+                                     {"behind", std::move(behind)},
+                                     {"unheard", std::move(unheard)},
+                                     {"why", space.answer.why}});
+  }
+  return json::object{{"node", dannan::identity::to_string(node)},
+                      {"caught_up", report.caught_up},
+                      {"expected", static_cast<uint64_t>(report.peers)},
+                      {"owed", json::object{{"data", static_cast<uint64_t>(owed.data)}, {"control", static_cast<uint64_t>(owed.control)}}},
+                      {"spaces", std::move(spaces)},
+                      {"figures", figures_json(figures)}};
+}
+
+json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces) {
+  bool complete = true;
+  uint64_t named = 0, unclaimed = 0;
+  json::array out;
+  for (const auto& [name, report] : spaces) {
+    complete = complete && report.finished && report.unclaimed.empty();
+    named += report.named;
+    unclaimed += report.unclaimed.size();
+    json::array ids;
+    for (size_t i = 0; i < std::min(report.unclaimed.size(), unclaimed_listed_max); ++i) ids.emplace_back(dagda::store::to_string(report.unclaimed[i]));
+    out.emplace_back(json::object{{"name", name},
+                                  {"finished", report.finished},
+                                  {"named", static_cast<uint64_t>(report.named)},
+                                  {"unclaimed", static_cast<uint64_t>(report.unclaimed.size())},
+                                  {"unclaimed_ids", std::move(ids)},
+                                  {"head", head_json(report.at)},
+                                  {"why", report.why}});
+  }
+  return json::object{
+      {"node", dannan::identity::to_string(node)}, {"complete", complete}, {"named", named}, {"unclaimed", unclaimed}, {"spaces", std::move(out)}};
+}
+
+json::value refill_json(const dannan::identity::NodeId& node, const std::vector<SpaceRefill>& spaces) {
+  struct Counts {
+    uint64_t named = 0, held = 0, fetched = 0, missing = 0, unvisited = 0, unlisted = 0;
+    void put_in(json::object& out) const {
+      out["named"] = named;
+      out["held"] = held;
+      out["fetched"] = fetched;
+      out["missing"] = missing;
+      out["unvisited"] = unvisited;
+      out["unlisted"] = unlisted;
+    }
+  };
+  bool complete = true;
+  Counts all;
+  json::array out;
+  for (const auto& [name, report] : spaces) {
+    complete = complete && report.whole();
+    const Counts counts{report.named, report.held, report.fetched, report.missing.size(), report.unvisited, report.unlisted.size()};
+    all.named += counts.named;
+    all.held += counts.held;
+    all.fetched += counts.fetched;
+    all.missing += counts.missing;
+    all.unvisited += counts.unvisited;
+    all.unlisted += counts.unlisted;
+    json::array missing, unlisted;
+    for (const auto& object : report.missing)
+      missing.emplace_back(json::object{{"id", dagda::store::to_string(object.id)}, {"store", object.store == repo::StoreClass::control ? "control" : "data"}});
+    for (const auto& pack : report.unlisted) unlisted.emplace_back(dagda::store::to_string(pack));
+    json::object space{{"name", name}, {"finished", report.finished}};
+    counts.put_in(space);
+    space["missing_objects"] = std::move(missing);
+    space["unlisted_packs"] = std::move(unlisted);
+    space["head"] = head_json(report.at);
+    space["why"] = report.why;
+    out.emplace_back(std::move(space));
+  }
+  json::object answer{{"node", dannan::identity::to_string(node)}, {"complete", complete}};
+  all.put_in(answer);
+  answer["spaces"] = std::move(out);
+  return answer;
+}
+
+Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query) {
+  const Problem wrong{std::string(code_invalid), "expect must be given once: how many peers to compare with, 1 to 1000"};
+  if (query.count("expect") != 1) return wrong;
+  const auto& text = query.find("expect")->second;
+  size_t value = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (error != std::errc() || end != text.data() + text.size() || value < 1 || value > 1000) return wrong;
+  return value;
 }
 
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }

@@ -279,6 +279,16 @@ std::string ref_key(const RepoId& repo, std::string_view name) {
 }
 
 std::string pack_key(const RepoId& repo, const PackId& pack) { return pack_prefix(repo) + dannan::encoding::hex(pack.bytes); }
+std::optional<PackId> pack_of_key(std::string_view key) {
+  constexpr std::string_view kind = "/pack/";
+  const size_t repo_hex = 2 * sizeof(RepoId::bytes);
+  PackId out{};
+  if (key.size() != repo_hex + kind.size() + 2 * out.bytes.size() || key.substr(repo_hex, kind.size()) != kind) return std::nullopt;
+  const auto bytes = dannan::encoding::unhex(key.substr(repo_hex + kind.size()));
+  if (!bytes || bytes->size() != out.bytes.size()) return std::nullopt;
+  std::copy(bytes->begin(), bytes->end(), out.bytes.begin());
+  return out;
+}
 std::string midx_key(const RepoId& repo) { return repo_prefix(repo) + "midx"; }
 std::string reach_key(const RepoId& repo) { return repo_prefix(repo) + "reach"; }
 std::string lfs_prefix(const RepoId& repo) { return repo_prefix(repo) + "lfs/"; }

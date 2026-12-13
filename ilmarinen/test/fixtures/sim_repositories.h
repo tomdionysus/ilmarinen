@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
@@ -38,7 +39,9 @@ class SimRepositories : public ::testing::Test {
   static constexpr uint32_t shards = 2;
   static constexpr uint64_t piece_bytes = 1000;
 
-  SimRepositories() : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
+  SimRepositories() : SimRepositories(store_options()) {}
+  explicit SimRepositories(const dagda::test::SimStoreOptions& options)
+      : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -50,9 +53,9 @@ class SimRepositories : public ::testing::Test {
       });
       if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
       repositories.push_back(opened->value_or(nullptr));
-      PackStoreOptions options;
-      options.piece_bytes = piece_bytes;
-      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options));
+      PackStoreOptions pack_options;
+      pack_options.piece_bytes = piece_bytes;
+      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options));
     }
     spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "sim_repositories" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
     std::filesystem::create_directories(spool);
@@ -83,6 +86,29 @@ class SimRepositories : public ::testing::Test {
     (void)call<dagda::HeadReadEvidence>(world, [&](auto executor, auto done) {
       stores.api(i).heads().read(repositories.at(i)->space_of(repo), dagda::HeadRead::converged, deadline, executor, done);
     });
+  }
+
+  // Waits until every node holds all of `control` and `data`, no node owes a copy
+  // and no claim of a commit is still being made. A write answers once one node
+  // holds it, and the node that took it pays the rest later: it puts the object
+  // wherever a replica lacks it, its own store included. A commit's claims are made
+  // behind its answer too, and a node asked to claim an object its store lacks
+  // fetches it first. So a test that removes objects waits here first, or what it
+  // removed may be put back behind it.
+  void landed(const std::vector<dagda::store::ObjectId>& control, const std::vector<dagda::store::ObjectId>& data) {
+    const auto here = [&](size_t i) {
+      const auto& store = stores.node(i).store();
+      const auto exchanges = stores.node(i).spaces()->exchanges();
+      return store.owed_count() == 0 && store.control_owed_count() == 0 && store.prompt_replication_stats().queued == 0 &&
+             std::all_of(control.begin(), control.end(), [&](const auto& id) { return stores.api(i).control().has(id); }) &&
+             std::all_of(data.begin(), data.end(), [&](const auto& id) { return stores.api(i).objects().has(id); }) &&
+             std::all_of(exchanges.begin(), exchanges.end(), [](const auto* exchange) { return exchange->replication_pending() == 0; });
+    };
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+      for (size_t i = 0; i < nodes.size(); ++i)
+        if (!here(i)) return false;
+      return true;
+    })) << "the copies of what was written never all landed";
   }
 
   // The pack `bytes` stored through node `i` as a push stores it: its pieces,

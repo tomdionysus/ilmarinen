@@ -3,6 +3,29 @@
 Every release of Ilmarinen, newest first. Versions are semver; the tag, the
 CMake project version, the package and `ilmarinend --version` are one number.
 
+## 0.1.1
+
+For the operator who upgrades or restores a node (`docs/install.md`). Each
+path takes an administrator's `admin` token and speaks for the node that
+answers (`docs/api.md`).
+
+- `GET /api/v1/node/peers?expect=N`: whether this node holds everything its
+  peers hold, and the copies it still owes. Its `figures` are the requests in
+  flight and their limit, and what each space keeps and owes; one that is not
+  known is null.
+- `GET` and `POST /api/v1/node/claims`: the store's CONTROL objects this node
+  holds no claim on, and those claims made again on every node.
+- `POST /api/v1/node/refill`: every object the repositories name, the packs'
+  and the Git LFS objects' pieces included, fetched to this node's own stores
+  when they do not hold it. It names every object no node could supply and
+  says it is complete only when nothing is missing. It fetches copies and
+  makes no claim.
+- A request the HTTP server answers with 503 by itself is in the node's log:
+  the first at once, and those after it as one count a minute.
+- Built on Dannan 0.14.2, whose HTTP server no longer keeps the place of an
+  exchange that ended badly, and Dagda 0.8.5, whose repair no longer stalls
+  and whose collector keeps what a newly accepted head names.
+
 ## 0.1.0
 
 The first release: a distributed git server serving smart HTTP and a minimal

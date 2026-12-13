@@ -19,6 +19,10 @@
 //   POST   /api/v1/repos                         make a repository (its owner, administrators)
 //   GET    /api/v1/repos/{id}                    a repository (whoever may read it)
 //   GET    /api/v1/repos/{id}/copies             its stored objects' copy counts (administrators)
+//   GET    /api/v1/node/peers?expect=N           whether this node holds all N peers hold (administrators)
+//   GET    /api/v1/node/claims                   the CONTROL objects this node holds no claim on (administrators)
+//   POST   /api/v1/node/claims                   those claims made again on every node, then the same (administrators)
+//   POST   /api/v1/node/refill                   every object named here fetched to this node's own stores (administrators)
 //
 // Who asks is a personal access token, as a Bearer token (or HTTP Basic, as
 // git sends it; auth/authenticate.h). Administering takes a token scoped
@@ -35,23 +39,35 @@
 // directory write that then fails leaves a shard entry no name reaches. Until
 // the shard spaces are open, making a repository answers 503.
 //
+// The /node paths are for an operator who restores or upgrades a node. Each
+// speaks for the node that answers and names it: asked through a balancer, any
+// may answer. A check that finds something wrong is answered 200 with its
+// evidence; 503 only until the shard spaces are open.
+//
 // Thread-safe. Every handler continues on a strand of its own made from
 // `executor`; it waits only on the directory's and the shard spaces' calls,
 // each bounded by its deadline.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/http/server.h"
 #include "dannan/status/log.h"
+#include "ilmarinen/api/model.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/figures.h"
+#include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 
 namespace ilmarinen::api {
@@ -63,10 +79,30 @@ struct ApiOptions {
   std::chrono::milliseconds write{60000};
   // A repository's copy census, whole.
   std::chrono::milliseconds census{60000};
+  // A check of this node against its peers, whole.
+  std::chrono::milliseconds peers{60000};
+  // A walk of the CONTROL claims over every space, whole.
+  std::chrono::milliseconds claims{240000};
+  // A refill of this node's stores over every space, whole.
+  std::chrono::milliseconds refill{240000};
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;
   // What a 503 tells the client to wait.
   std::chrono::seconds retry_after{1};
+};
+
+// What the /node paths ask, over every space this node serves. `time` and what
+// the functions use must outlive the service.
+struct NodeChecks {
+  dannan::identity::NodeId self;
+  std::vector<node::NamedSpace> spaces;
+  std::shared_ptr<const node::PeerCheck> peers;
+  // Reads this node's own state.
+  std::function<OwedCopies()> owed;
+  std::function<node::Figures()> figures;
+  std::shared_ptr<const repo::ControlClaims> claims;
+  std::shared_ptr<const repo::Refill> refill;
+  const dannan::contract::TimeSource& time;
 };
 
 // The OpenAPI document, as written in the repository (api/openapi.json).
@@ -80,6 +116,8 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
 
   // The shard spaces, once open, and the copy census over them.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census);
+  // The checks of this node, once the shard spaces are open.
+  void serve_node(std::shared_ptr<const NodeChecks> checks);
   // Adds the API's routes to `router`.
   void route(dannan::http::Router& router);
 
@@ -92,6 +130,7 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   friend struct Call;
   std::shared_ptr<const repo::Repositories> repositories() const;
   std::shared_ptr<const repo::CopyCensus> census() const;
+  std::shared_ptr<const NodeChecks> node_checks() const;
   int64_t now_ns() const;
 
   const std::shared_ptr<const directory::Directory> _directory;
@@ -102,6 +141,7 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const repo::CopyCensus> _census DANNAN_GUARDED_BY(_mutex);
+  std::shared_ptr<const NodeChecks> _node_checks DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::api

@@ -42,7 +42,7 @@ documentation is.
 ## Building from source
 
 On Linux (Debian trixie), with g++ or clang++, CMake, Ninja, OpenSSL, yaml-cpp,
-GoogleTest and the stack's Boost, `dannan-boost1.92-dev` (Boost 1.92.0 exactly,
+GoogleTest and the Tir stack's Boost, `dannan-boost1.92-dev` (Boost 1.92.0 exactly,
 under `/opt/dannan/boost-1.92.0`, which Dannan finds; Ilmarinen takes Boost only
 through Dannan):
 

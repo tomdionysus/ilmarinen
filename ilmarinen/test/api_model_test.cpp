@@ -10,7 +10,8 @@
 // 400 for what is not one object and 422 for a member, naming the member and never its value;
 // times are RFC 3339 in UTC to the second, one spelling; records are shown with their ids in
 // lower-case hex, a token never with its secret, a repository with its clone URL when the cluster
-// has a public URL.
+// has a public URL. A refill's answer names every object that is missing and is complete only when
+// every space is whole.
 
 #include <gtest/gtest.h>
 
@@ -158,6 +159,59 @@ TEST(ApiModel, ARepositoryIsShownUnderItsOwnersNameWithItsCloneUrl) {
   EXPECT_EQ(with.at("visibility").as_string(), "public");
   EXPECT_TRUE(parsed(repo_json(repo, "forge", std::nullopt)).at("clone_url").is_null());
   EXPECT_EQ(parsed(error_json({"conflict", "taken"})).at("error").at("code").as_string(), "conflict");
+}
+
+TEST(ApiModel, ARefillNamesEveryMissingObjectAndIsCompleteOnlyWhenEverySpaceIsWhole) {
+  const auto object = [](uint16_t number) {
+    dagda::store::ObjectId out{};
+    out.bytes[0] = static_cast<uint8_t>(number >> 8);
+    out.bytes[1] = static_cast<uint8_t>(number);
+    return out;
+  };
+  dannan::identity::NodeId node{};
+  node.bytes.fill(0xab);
+  SpaceRefill whole{"directory", {}};
+  whole.report.finished = true;
+  whole.report.named = 5;
+  whole.report.held = 3;
+  whole.report.fetched = 2;
+  const auto good = parsed(refill_json(node, {whole}));
+  EXPECT_EQ(good.at("node").as_string(), dannan::identity::to_string(node));
+  EXPECT_TRUE(good.at("complete").as_bool());
+  EXPECT_EQ(good.at("spaces").as_array().front().at("head").at("hash").as_string().size(), 64u);
+
+  auto lost = whole;
+  lost.name = "shard 0";
+  lost.report.named = 5 + 1000;
+  lost.report.missing.push_back({object(0), repo::StoreClass::control});
+  for (uint16_t i = 1; i < 1000; ++i) lost.report.missing.push_back({object(i), repo::StoreClass::data});
+  lost.report.why = "no node could supply it";
+  const auto bad = parsed(refill_json(node, {whole, lost}));
+  EXPECT_FALSE(bad.at("complete").as_bool());
+  EXPECT_EQ(bad.at("named").to_number<int64_t>(), 1010);
+  EXPECT_EQ(bad.at("held").to_number<int64_t>(), 6);
+  EXPECT_EQ(bad.at("fetched").to_number<int64_t>(), 4);
+  EXPECT_EQ(bad.at("missing").to_number<int64_t>(), 1000);
+  const auto& space = bad.at("spaces").as_array().at(1);
+  EXPECT_EQ(space.at("why").as_string(), "no node could supply it");
+  const auto& missing = space.at("missing_objects").as_array();
+  ASSERT_EQ(missing.size(), 1000u) << "none left out";
+  EXPECT_EQ(missing.front().at("store").as_string(), "control");
+  EXPECT_EQ(missing.back().at("store").as_string(), "data");
+  EXPECT_EQ(missing.back().at("id").as_string(), dagda::store::to_string(object(999)));
+
+  auto unvisited = whole;
+  unvisited.report.unvisited = 1;
+  EXPECT_FALSE(parsed(refill_json(node, {unvisited})).at("complete").as_bool());
+  auto unfinished = whole;
+  unfinished.report.finished = false;
+  EXPECT_FALSE(parsed(refill_json(node, {unfinished, whole})).at("complete").as_bool());
+  auto unlisted = whole;
+  unlisted.report.unlisted.push_back(object(7));
+  const auto shown = parsed(refill_json(node, {unlisted}));
+  EXPECT_FALSE(shown.at("complete").as_bool());
+  EXPECT_EQ(shown.at("unlisted").to_number<int64_t>(), 1);
+  EXPECT_EQ(shown.at("spaces").as_array().front().at("unlisted_packs").as_array().front().as_string(), dagda::store::to_string(object(7)));
 }
 
 }  // namespace

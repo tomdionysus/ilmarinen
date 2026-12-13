@@ -38,7 +38,10 @@ add_library(ilmarinen STATIC
   node/await_shards.cpp
   node/caught_up_gate.cpp
   node/counters.cpp
+  node/figures.cpp
   node/init.cpp
+  node/peer_check.cpp
+  node/refusals_log.cpp
   node/settings.cpp
   protocol/pkt_line.cpp
   protocol/receive_pack.cpp
@@ -47,6 +50,7 @@ add_library(ilmarinen STATIC
   protocol/v2.cpp
   repo/advertisement.cpp
   repo/bitmap.cpp
+  repo/control_claims.cpp
   repo/copy_census.cpp
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
@@ -68,6 +72,7 @@ add_library(ilmarinen STATIC
   repo/ready_check.cpp
   repo/received_pack.cpp
   repo/records.cpp
+  repo/refill.cpp
   repo/repack.cpp
   repo/repositories.cpp
   repo/serve.cpp

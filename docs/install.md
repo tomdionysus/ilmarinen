@@ -81,6 +81,12 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
 `ilmarinend --help` lists every setting; each may also be given as a flag or
 an `ILMARINEN_` variable.
 
+The service logs to the journal. When the HTTP server has more requests in
+flight than it takes, it answers 503 and the journal says so at WARN: the
+first at once, and those after it as one count a minute until a minute passes
+without one. `GET /api/v1/node/peers` gives the requests in flight and the
+limit.
+
 ## Making the cluster
 
 Once the first nodes are up, make the cluster once, on one node, with its
@@ -207,6 +213,10 @@ transfer that stops moving is closed after `https.idle_ms`; one that keeps
 moving has 6 hours for a fetch, and a push has an hour from the end of its
 upload to its answer. The REST API's own limits are in `docs/api.md`.
 
+Deleting a repository or a Git LFS file does not give its disk space back:
+this version frees none of it, on any node. Size the disks for all that is
+ever pushed.
+
 ## Operating
 
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
@@ -216,3 +226,77 @@ upload to its answer. The REST API's own limits are in `docs/api.md`.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.
+
+## Restoring a node
+
+For one node put back from a backup of its state into a cluster that carried
+on without it. A node that hears no peer reports itself ready and takes
+pushes, so neither `GET /health` nor the load balancer keeps clients off a
+restored node: these steps do.
+
+1. Take the node out of service at every load balancer that names it, the
+   other sites' included (in HAProxy, `disabled` on its `server` line), and
+   refuse clients that call its HTTPS port directly.
+2. With `ilmarinend` stopped, restore the files. Never start a copy of a
+   node's state while the node it was copied from still runs: both would
+   write as one author. Use no backup that will be 30 days old before the
+   node has caught up (step 5), counted from when the node was stopped for
+   it. The other nodes keep the record of a removal for 30 days; after that,
+   a state with commits they never saw can bring back an account, SSH key,
+   token or ref that was removed. Nothing refuses an older one, so check its
+   age. The same holds for a node that was switched off that long.
+3. Before the first start, mark every space's author as broken. Never leave
+   this out, however new the backup: the node would count its commits on from
+   the backup's number, and the others drop, with no error and no line in a
+   log, commits under numbers they have already seen from it. Acknowledged
+   writes can then be lost at every node, not only at this one. Keeping
+   clients off is not enough, since the node commits by itself. With the mark it
+   writes under a new author id. A node that was only switched off does not
+   need it. It removes each file at its first commit in that
+   space:
+
+   ```sh
+   for space in /var/lib/ilmarinen/dagda/heads/*/; do
+     install -o ilmarinen -g ilmarinen -m 0600 /dev/null "${space}author-chain-broken"
+   done
+   ```
+
+4. Start it, and ask the node itself, not the load balancer, with an
+   administrator's `admin` token:
+   `GET /api/v1/node/peers?expect=2` in a cluster of three; `expect` is the
+   number of the other nodes (`docs/api.md`).
+5. **No client reaches the node until that answers `"caught_up": true`.** An
+   answer of false names what is missing: ask again once its peers are
+   reachable.
+6. Put it back in service at every load balancer.
+
+A write the node took while alone, and lost with its disk, is gone; no check
+shows it.
+
+`"caught_up": true` is about the repositories' heads, not the copies of their
+packs. Do not count on a node that lost pieces, by a replaced disk or an older
+backup, being filled again by itself: it reads a piece it lacks from a node
+that holds it. So never replace or restore a second node on the strength of
+the first having refilled. `GET /api/v1/repos/{id}/copies` counts the copies
+of each of a repository's pack pieces and says which nodes lack one; it does
+not count Git LFS objects.
+
+Once the check in step 5 passes, `POST /api/v1/node/claims` at the restored
+node, again while any space's `finished` is false, then
+`GET /api/v1/node/claims` at each node until `complete` is true. That makes
+again the claims on the pack indexes and tree nodes which a node that lost its
+state no longer holds (`docs/api.md`). It claims no pack or Git LFS piece: if
+that node loses those pieces again, the refill below brings them back, and
+nothing else is sure to.
+
+Then `POST /api/v1/node/refill` at the restored node, again until `complete`
+is true. It fetches to the node's own stores each index, tree node, pack piece
+and Git LFS piece they do not hold. It fetches copies and makes no claim, so
+it is no replacement for the step before it. An object it lists under
+`missing_objects` was supplied by no node: look for it on a node that is down
+or in a backup before anything else is replaced.
+An object the cluster was placing on the node at the same moment is counted
+under `held`, not `fetched`; nothing else in the answer changes.
+
+Copy the backup into place, never move it, and keep it until the refill is
+`complete` at every node.
