@@ -2,6 +2,51 @@
 
 The record, newest first.
 
+## 2026-12-13: 0.1.1 tagged, packaged and staged; hosted CI checked
+
+The gate of record (Lir): on `feature/upgrade-claims` 7e5b40a, one build
+node, -j 2, every step cold: check clean; release, TSan, ASan and
+`-fsigned-char` each 585 passed, 1 skipped (`MembersAreListedInPages`), no
+sanitizer report; input read of 0.1.0..7e5b40a (one new input, `expect` on
+`GET /api/v1/node/peers`, 1 to 1000). Again on 3971a08 (the same tree as
+the squash outside TODO/): check exit 0, release 585 passed, 1 skipped.
+
+Squashed onto develop as c85095c ("Version 0.1.1: claims walk, node
+checks, refill, Dagda 0.8.5"), main fast-forwarded to it, annotated tag
+0.1.1; develop, main, the tag, `feature/upgrade-claims` (3971a08) and
+`feature/repo-store` (283f046) pushed to GitHub and the forge.
+`feature/figures` (tip ede2519, inside `feature/upgrade-claims`) deleted
+locally with its clean worktree.
+
+Packages, from the tag with the suite inside, staged unsigned with NOTES
+in `tomcully-apt/incoming/ilmarinen/0.1.1/`:
+- arm64, on a build node from a fresh clone: 585 passed, 1 skipped;
+  lintian's one warning `no-manual-page [usr/bin/ilmarinend]`, accepted
+  for 0.1.1 (Lir). `ilmarinen_0.1.1_arm64.deb` 5fc0a539...8f4c92, dbgsym
+  efbe2083...dfff5d.
+- amd64, `.github/workflows/packages.yml` run 49126653688 (84871d3): 585
+  passed, 1 skipped; lint with that warning let through for 0.1.1 alone.
+  `ilmarinen_0.1.1_amd64.deb` 799a818b...c38f742, dbgsym
+  b753f875...c144a3. Run 49124138768 failed at build-dep (apt took Dannan
+  0.15.0; the pinned versions are now installed first, 63168b8); 49126535466
+  was cancelled for the lint step.
+
+Hosted CI, nothing enabled: `ci.yml` and `codeql.yml` disabled_manually
+2026-12-10 18:32Z; last runs 48609811221 and 48593149349 failed (Dannan not
+found by CMake). 0.1.1's `ci.yml` steps, each once cold on a build node:
+release 585/1, clang 585/1, coverage 94.4% lines (10213 of 10814) and
+97.0% functions, admin exit 0, check exit 0 (in the clean tag clone: the
+synced tree's `.git` on the node is feature/ssh's, so `check` there listed
+files develop lacks). `codeql.yml` is build-mode none and runs only on
+GitHub. All to Lir.
+
+The stray branches named HEAD on the forge: the git client. Pushing
+`refs/remotes/origin/*:refs/heads/*` sends the symref origin/HEAD; with git
+2.56.1 `^refs/remotes/origin/HEAD` does not stop it, `^refs/heads/HEAD`
+does; shown against a local bare repository. GitHub accepts the branch as
+the forge does (shown on both, then deleted). Tom: no forge change, no ref
+log. Revocations: Ilmarinen touches none (develop indexed and searched).
+
 ## 2026-12-11: hosted CI's pins, and the restore guide
 
 `feature/upgrade-claims` at 8a2c33c, pushed to the forge by name. The hosted

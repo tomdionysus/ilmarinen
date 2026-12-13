@@ -11,245 +11,83 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**In progress (2026-12-13, 0.1.1 release, Lir's fresh yes):** 0.1.1 is
-tagged: the squash c85095c on develop, main fast-forwarded to it, the
-annotated tag on it; develop, main, the tag and `feature/upgrade-claims`
-pushed to GitHub and to the forge (git.tomcully.com), which is a carbon
-copy of GitHub. The cluster gate is the record (Lir): check exit 0 and
-release 585 passed, 1 skipped on 3971a08 (the same tree outside TODO/);
-TSan, ASan and `-fsigned-char` on 7e5b40a. The debs, from the tag with the
-suite inside: arm64 built on a build node from a fresh clone, 585 passed, 1
-skipped, lintian's one warning `no-manual-page` (accepted for 0.1.1,
-Decisions), staged unsigned with NOTES in
-`tomcully-apt/incoming/ilmarinen/0.1.1/`. amd64: run 49126653688 of
-`.github/workflows/packages.yml` (84871d3 on develop: the pinned Dannan and
-Dagda installed before build-dep, and the warning let through for 0.1.1
-alone); runs 49124138768 (build-dep took Dannan 0.15.0) and 49126535466
-(cancelled for the lint step) came before it. Next: its artifact into
-staging, then both pairs of sums and its in-build count to Lir. GitHub's CI
-and CodeQL are disabled_manually: left as they are while Lir asks Tom.
-Rehearsal and deploy on Lir's word, the deploy on Tom's.
+**In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
+2026-12-13). Tagged on main (c85095c), its packages built from the tag
+for arm64 and amd64, the suite inside each 585 passed, 1 skipped, staged
+unsigned with NOTES in `tomcully-apt/incoming/ilmarinen/0.1.1/`; sums,
+counts and the CI report sent to Lir (`COMPLETED.md`, 2026-12-13). Next,
+in order:
+1. Lir's word on the packages going onto apt, and on GitHub's `ci.yml`
+   and `codeql.yml`, which stay disabled until then (Lir is asking Tom).
+2. The rehearsal of the packages on a claimed build node, on Lir's word
+   (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
+   2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
+   later changes, accepted (now e1220189d16e: `up` makes the DATA
+   directory, `seed` waits until every node knows the new repositories),
+   have had a syntax check only. Any further change goes to Lir as a diff.
+   It takes three throwaway clusters (the upgrade's and one per `bare`); a
+   `bare` that loses nothing on the live files is a finding, not a case to
+   repeat. `lost` makes the restored node's claims and needs `complete`
+   from all three; it shows `author-chain-broken` with and without the
+   mark (`repeat`). If the refill names a different number of objects after
+   the stores were emptied, it stops and keeps both answers. `full.py` has
+   not met a real node. Lir also wants, before it, where the refill
+   command, `feature/figures` and the `author-chain-broken` step stand:
+   all three are in 0.1.1.
+3. The deploy, on Tom's go: Dagda 0.7.0 straight to 0.1.1's Dagda 0.8.5
+   (`2026-12-10-dagda-upgrade.md`), the refill at every node at the end,
+   every backup and store kept until it has passed (Decisions).
 
-**Next for Lir, one report (asked 2026-12-13):** why and when CI and
-CodeQL were disabled (2026-12-10 18:32Z, Decisions: the failure emails and
-charges; every job failed configuring Dannan from source), their last runs
-(ci.yml 48609811221 and codeql 48593149349, both failures), and whether
-ci.yml's steps pass on c85095c: check, release, clang, coverage and admin
-are running once, cold, on a claimed build node (results in
-`build/ci-steps-c85095c.out` and `build/gate-<step>.out`). Name the steps
-only GitHub can run. Done that day and told to Lir: 0.2.0 needs no
-0.16-only feature; `feature/repo-store` pushed to both remotes;
-`feature/figures` deleted locally. The stray branches named HEAD come
-from the git client (Decisions).
+**Then 0.2.0** (one minor ahead, at full size; Decisions): the repin to
+Dannan 0.15.0 and Dagda 0.9.0 (the Suite built once in the root as
+`crypto::openssl::StandardSuite()` and passed to `Node` and
+`run_node_program`; main's SteadyTimeSource to the listener and server,
+`ilmarinend.cpp:220-230`; `check_openapi`; the TLS relaxations; OpenSSL
+3.5 as the floor; `Objects::register_migration_consumer("ilmarinen")`;
+at the sites `dannan-custody upgrade`, certificates re-issued, the cluster
+id changed), and with it every feature under Open items. Also in it: check
+7 (`2026-12-03-operational.md`, `Control::copies`, test first) and the
+`MembersAreListedInPages` unskip; `set_member`, `remove_member`,
+`set_access` and `remove_access` committed on the register as read, test
+first; the copy census reading LFS files; a maintenance run without a
+lease saying why (`repo/maintenance.cpp`); the refill's lists capped as
+claims caps `unclaimed_ids`; SSH on feature/ssh (`TODO/2026-12-07-ssh.md`,
+done to `ssh::Sessions`, 45ee637); reserved owner names. Held for their
+releases: the token scheme, the Lugh plugin and the plugin's step 5
+(Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
+(Dannan 0.16.0), the staged hold (Dagda's release with it).
 
-**Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
-stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
-on apt, so 0.1.1's repin to Dagda 0.8.5 and Dannan 0.14.2 and its full
-gate start now, once, on a claimed build node: the suite, TSan, ASan and
-`-fsigned-char` once each, and the input read of the changed files; counts
-to Lir. Packages, the rehearsal and any live step each wait for Lir's word,
-the deploy for Tom's. Before the rehearsal Lir wants where the refill
-command (701370f), `feature/figures` (af0d005) and the
-`author-chain-broken` step stand. The live forge is as the stop left it.
-Cut off by the stop and not taken up again without Lir: the read of the
-pushes of 12-11, the bench, check 4 (Tom declined the token question).
-
-**0.1.1's gate passed** (2026-12-13, 7e5b40a on `feature/upgrade-claims`,
-one build node at -j 2, every step cold): check clean; release, TSan, ASan
-and `-fsigned-char` each 585 passed, 1 skipped (`MembersAreListedInPages`,
-as before), with no sanitizer report. `-fsigned-char` was the release step with
-`CXXFLAGS=-fsigned-char` in its own build directory, against the installed
-libraries, since `ci.sh` has no such step. Input read of 0.1.0..7e5b40a:
-the one new outside input is `expect` on `GET /api/v1/node/peers`, read
-once, whole, 1 to 1000; the two new POSTs read no body; all four routes are
-administrators' only. Finding for Lir, not changed: refill lists its
-missing objects and unlisted packs whole (bounded by names already held),
-where claims caps `unclaimed_ids`; proposed for 0.2.0. Counts, the finding
-and the post-quantum inventory (Open items) went to Lir the same day. Now
-waiting on Lir: the 0.1.1 tag, its merge to main and its packages each need
-a fresh yes (Decisions); 0.2.0 releases on Dannan 0.15.0 and Dagda 0.9.0
-unless it needs a 0.16-only feature (Decisions).
-
-**The single focus** (Tom via Lir, 2026-12-07): get up to date with the
-latest Dannan and Dagda. No other development, feature/ssh included, until
-then; the forge and the tokens other sessions ask for are still run here.
-Cluster priority Dannan, Ilmarinen, Dagda, Manannan; Tir ML takes spare
-cores and yields; every step runs at -j 2 or waits in the queue.
-
-Tom, 2026-12-10, directly: continue autonomously, commit and push as
-necessary, interactive questions when one is needed.
-
-**In progress, in order.**
-1. 0.1.1 ("Next", 0): everything that can be checked on Dagda 0.8.2 passes.
-   It ships on Dagda 0.8.5 (Decisions) and Dannan 0.14.2 in one repin (Lir,
-   2026-12-11); nothing is repinned until Lir says they are tagged and
-   staged, and that word starts the repin and the full gate.
-   Lir has read and approved the rehearsal script, to run on a claimed build
-   node once 0.1.1's packages exist, with the Docker check below added; later
-   changes to it go to Lir as changes only. Until then no live node is read.
-   Meanwhile, in order:
-   - the refill command (Decisions), Dagda's figures in
-     `GET /api/v1/node/peers` and the log line for the HTTP server's own 503
-     answers are on `feature/upgrade-claims` (now 8a2c33c: since the tests
-     below, changed only in the check step's count, hosted CI's pins and the
-     install guide), on the forge and not
-     on GitHub: their tests pass under TSan and ASan on Dagda 0.8.2
-     (`COMPLETED.md`, 2026-12-11). No merge before the full gate on Dagda
-     0.8.5 and Dannan 0.14.2. No test starts a serving daemon, so the
-     rehearsal's `full` checks on a running node that `figures` has every
-     value and that each 503 of a full server is in the log;
-   - **a restored node can lose acknowledged writes, its own and other
-     nodes'** (Dagda, 2026-12-11, run; the upgrade document, "How long a
-     backup stays good"). The mark `author-chain-broken` prevents it, shown by
-     Dagda on 0.5.0, 0.7.0, 0.8.2 and 0.8.5's code; it was already in our
-     steps. The fault is Dagda's, whose own guard comes in 0.8.6; nothing is
-     built round it here. The rehearsal shows both, with the mark and without
-     (`repeat`, the rehearsal's 12). No live node is restored from a backup or
-     a disk snapshot without asking Lir;
-   - the rehearsal script: Lir has approved `piece`, `alone`, `count` and
-     the visit command as they stand (2026-12-11). `lost` now also
-     makes the restored node's claims and requires `complete` from all three
-     before PASSED; with that the script was approved whole, and runs when the
-     packages exist and Lir says so. With `full`, `repeat` and the writes after
-     a restore added, Lir approved it whole again on 2026-12-11 (sha256
-     50461a146ff2; dry run 70 of 70, stand-ins only); any later change goes
-     to them as a diff. One was accepted and applied that day (now
-     e1220189d16e): `up` makes the DATA directory, without which `init` never
-     comes up, and `seed` waits until every node knows the new repositories.
-     The dry run, repeated on the changed script, passes 70 of 70 and covers
-     neither step, so **these two changes have had a syntax check only**. It takes three throwaway clusters: the upgrade's, and
-     one for each `bare` run. A `bare` that loses nothing on the live files
-     is a finding for Lir and Dagda, not a case to change and repeat. `visit.sh`
-     without its two repair counts is accepted. `full.py` passes
-     against a stand-in HTTPS server on a build node and fails against three
-     bad ones; it has not met a real node.
-     Nothing has run on
-     a cluster; the visit and a live count wait for Lir's word, and the exact
-     command of the count goes to Lir first;
-     If the refill names another number of objects after the stores were
-     emptied than before, the rehearsal stops, both answers and the node's
-     state are kept, and the heads are compared space by space;
-   - Git LFS copies and owed counts cannot be read on the live build, so the
-     upgrade ends with the refill at every node, and all backups and stores
-     are kept until it has passed (Decisions).
-   0.1.0 is tagged and served by apt for arm64, not deployed.
-2. Every merge from now on (Tom's order of 2026-12-10, through Lir): what is
-   on GitHub is on the forge too, and a branch wholly merged into develop or
-   main on both servers is deleted from both, by name, its tip written in
-   `COMPLETED.md` first. A squash-merged branch goes the same way
-   once its content is shown to be in develop, its whole diff and not its
-   name; where that cannot be shown it is kept (Tom, through Lir). A refused
-   deletion or a missing repository on the forge, of any project, is told
-   to Lir.
-
-**The live upgrade** goes from Dagda 0.7.0 straight to the version 0.1.1
-ships on (Decisions, 2026-12-10). All Dagda has answered, the order, the
-rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
-
-**Next, in order** (each its own pin, fix by cause, gate and release):
-0. 0.1.1, a patch: check and release, with TSan and ASan on the new tests.
-   Its code, tests and documents are on the local branch
-   `feature/upgrade-claims` (`build/wt-claims`, develop merged in), kept off develop
-   so develop holds nothing compiled ahead of the gate; what it holds and
-   how it was checked is in `COMPLETED.md`, 2026-12-10. Left:
-   - the repin, hosted CI's pins with it, the runtime packages named at the
-     same version as the -dev ones (apt takes the newest runtime otherwise,
-     and the -dev package refuses it); Dagda's interfaces and the
-     upgrade document read again against the tag;
-   - `ci.yml`'s jobs run again in clean containers
-     (`build/hosted-ci.sh`). CodeQL runs only on GitHub;
-   - `LLMS.yaml`: read whole against the release, `project.checked_against`
-     set, the link to Dagda's "Store contract" confirmed against its tag,
-     Dannan's manifest linked if it has one by then, the checker run
-     (`build/llms-check/venv`, LLMS.yaml's `checker/check.py`);
-   - the gate and the package. The gate runs from a tree with its `.git`:
-     `check` read nothing without one, and passed; it now prints its file
-     counts and fails on none (feature/upgrade-claims, a723bef). The fuzz
-     step runs once within it, its target count recorded (Lir, 2026-12-11);
-   - the rehearsal of that package (`build/rehearsal/rehearsal.sh`,
-     gitignored, not run yet), a restore included: no tag before the
-     restore steps work;
-   - merge, tag, the package staged and its sha256s to Lir; then the deploy
-     goes to Tom;
-   - the workflows enabled once 0.1.1 lands, its packages being on apt: the
-     first run on develop is watched, then the one on main, and Lir told.
-1. Check 7 (`2026-12-03-operational.md`, contract 8's `Control::copies`,
-   test first) and the `MembersAreListedInPages` unskip (report to Dagda if
-   it fails). Before any API calls `set_member`, `remove_member`,
-   `set_access` or `remove_access` (nothing but tests does today), each
-   commits on the condition that its register still reads as it was read
-   (`at(version)`, as `update_user` does), test first (Lir, 2026-12-11).
-   The copy census reads Git LFS files too, which it leaves out today
-   (`repo/copy_census.h`), so that before a node goes an operator can read
-   whether it holds a file alone (Lir, 2026-12-11).
-   A maintenance run that takes no lease says why, with a test for each
-   (`repo/maintenance.cpp`, Lir, 2026-12-11): its warning says "taken N
-   times" though every claim was refused, and a lease held elsewhere writes
-   no line at all; that line names the holder and the epoch.
-2. Dannan 0.15.0 with Dagda 0.9.0 (0.16.0 only for a feature only it has): the Suite built once
-   in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
-   v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
-   listener and server take main's SteadyTimeSource
-   (`steady_time_source()`, `system_wall_clock()` and their defaults are
-   removed, Dannan b4f9240: `ilmarinend.cpp:220-230` builds both); `check_openapi(document, router,
-   prefix)`; the TLS relaxations; OpenSSL 3.5 as the floor in our
-   `find_package` and `debian/control` (Dannan 5f3ee35);
-   `Objects::register_migration_consumer("ilmarinen")` once per node. The
-   node upgrade at all three sites: `dannan-custody upgrade` (custody v2),
-   CA and node certificates re-issued, the cluster id changed (SHA-384).
-   Ilmarinen seals nothing, so `derive_local_v1` is not used.
-3. Dagda 0.10.0, the v20 cut (contract 9, 48-byte ids): the id rewrite,
-   then `migration_done("ilmarinen")`.
-
-**Waiting behind the focus** (not started until it is done):
-- SSH for 0.2.0 on feature/ssh (`TODO/2026-12-07-ssh.md`): done to
-  `ssh::Sessions` (45ee637, release 617 passed). Remaining, on Dannan
-  0.15.0's U1 (`Client::upgrade` stays in it; D6's streaming client is not
-  needed): the internal endpoints, the `KeyDirectory` adapter,
-  `ilmarinen-ssh`'s main and `serve`, the package, gate 8, 0.2.0, tagged on
-  its full gate (Decisions).
-- Link dependencies, never copy them (Decisions, 2026-12-07): the sanitizer
-  and fuzz steps move to the sanitized debs when they land (Dannan 0.16.0: libdannan-asan-dev,
-  libdannan-tsan-dev, libsha1dc-dev; Dagda's first release on 0.16.0:
-  libdagda-asan-dev, -tsan-dev under /opt/dagda/{asan,tsan}). Installing
-  stack debs on a node: 1 core claimed, a board note, apt-get update first.
-- The staged hold: Dagda runs the only collector (Decisions); a push's
-  pieces and index are unclaimed from write to AddPack, safe inside
-  `garbage_grace` (30 days from a node's first sighting). At Dagda's
-  "staged hold" release: hold them at write time, test first.
-- The IoC items (Open items).
-- Reserved owner names: `api` and the frontend's paths (Decisions).
-
-**Open questions.** None open with Tom.
+**Open questions.** None with Tom.
 
 **Who waits on what.**
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Dagda 0.9.0, the staged hold |
-| Ilmarinen | Dagda 0.8.5 tagged and staged for arm64; its collector test; no worse than 0.7.0 for our data; its two tests of a replaced disk |
-| Ilmarinen | Lir: one word for the repin and the full gate on 0.8.5; the release note's sentence on the limit |
-| Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions); its token is agreed |
-| Manannan | 0.5.1 (`_acme-challenge` at TTL 0) live on site A, on Tom's go; 0.6.0 for three-site DNS |
+| Ilmarinen | Lir: apt for 0.1.1's packages, the workflows, the rehearsal |
+| Ilmarinen | Tom: the deploy |
+| Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
+| Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
-On site A, site B and site C Mimir holds tomcully.com's only live
-data, in memory: never restart two of those nodes, or two Mimir services,
-at once; pin every package not meant to move, and run `apt-get -s` first
-(Lir, 2026-12-10).
+**The live sites.** Sites A, B and C run opt-new12 (commit 62e8e03,
+Dannan 0.14.1, Dagda 0.7.0), reverts disarmed. Stage with
+`build/first-cluster/stage.sh`, deploy with
+`build/first-cluster/deploy-one.sh` per node, real git against a node with
+`build/first-cluster/gp.sh <ip> <git args>`. Mimir holds tomcully.com's
+only live data there, in memory: never restart two of those nodes or two
+Mimir services at once, pin every package not meant to move, `apt-get -s`
+first, and nothing that restarts Mimir until Lir says so (Lir,
+2026-12-10). The rehearsal and the deploy check that Mimir's start time on
+each node did not change. No live node is restored from a backup or a
+disk snapshot without asking Lir.
 
-The nodes run opt-new12, from commit 62e8e03 (ilmarinend b9a2026c, Dannan 0.14.1, Dagda 0.7.0
-library), reverts disarmed. Stage with `build/first-cluster/stage.sh`,
-deploy with `build/first-cluster/deploy-one.sh` per node, real git against
-a node with `build/first-cluster/gp.sh <ip> <git args>`. Every push goes to
-origin, then to the remote `forge` (`git push forge <branch>`, tags with
-`--tags`; never `--mirror`, `--all` from remote refs, or force).
-
-Nothing that restarts Mimir on the three live nodes is done until a
-fixed Mimir release is out and Lir says so: no reboot, and no package work that
-could restart its service (Lir, 2026-12-10). The hold on ilmarinend's own
-restart is lifted: neither Ilmarinen nor Dagda uses Dannan's agreement. The
-rehearsal covers the rolling restart, and it and
-the deploy check that Mimir's start time on each node did not change.
+**Pushing.** Every push goes to origin and then to the remote `forge`,
+which is a carbon copy of GitHub, by branch name, tags with `--tags`;
+never `--mirror`, never force. Mirroring remote refs needs
+`'^refs/heads/HEAD'` (Decisions). A branch wholly merged into develop or
+main is deleted from both by name, its tip written in `COMPLETED.md`
+first; a squash-merged one once its whole diff is shown in develop (Tom,
+2026-12-10). Tom, 2026-12-10: continue autonomously, commit and push as
+necessary, interactive questions when one is needed.
 
 ## Open items
 
