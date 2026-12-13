@@ -35,17 +35,23 @@ project:
       - Every node serves every repository and accepts every push, even when it is the only one working.
       - Users, organisations, access tokens and public and private repositories work as people know them from other git hosts.
       - Every administrative function is available through the REST API.
+      - Anything git and a git host do, Ilmarinen does at the same scale, and better.
     non_goals:
       - Running builds or tests. It is not a CI system.
       - Storing files in general. It holds git repositories and their Git LFS objects.
       - Replicating or persisting anything itself. That is Dagda's work, over Dannan's network.
       - Serving git over plain HTTP, or with RSA certificates.
+      - Signing anyone in to the web interface by a pasted token. Tokens are for git over HTTPS and API clients.
     principles:
       - No node is special.
       - Fetch and push are equal client work, and the server's own maintenance gives way to both.
       - Compatibility is shown by running the real git client against a cluster, not assumed.
       - The server never advertises a capability it cannot keep.
       - Every queue, cache, parser and wait is bounded.
+      - >-
+        The only limits are git's own, configurable and at git's values. A
+        bound git lacks is configurable and set beyond any legitimate use; a
+        cap that comes from a lower layer is a defect there, not a limit here.
     audience:
       - People and small organisations who host their own git repositories on several machines.
       - Developers of tools that create repositories, users and tokens over a REST API.
