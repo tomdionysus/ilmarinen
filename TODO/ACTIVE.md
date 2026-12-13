@@ -221,6 +221,11 @@ the deploy check that Mimir's start time on each node did not change.
 
 Each with its owner and what it waits on.
 
+- **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
+  - Node to node, and the Dagda store at rest: both ends ours, all Dannan's and Dagda's; it goes post-quantum with their 0.15.0 and 0.9.0, and Ilmarinen has no crypto of its own there.
+  - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Not yet checked: whether Dannan 0.15.0's listener helper lets Ilmarinen set the TLS groups, or sets them itself. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
+  - SSH (feature/ssh, not yet released): the clients are standard OpenSSH. Key exchange is mlkem768x25519-sha256 only; user keys are the users' Ed25519 or ECDSA; the host key is Ed25519 under the host CA, because OpenSSH has no ML-DSA host keys: an external case until it does.
+  - Not encryption, so not in scope: token digests (SHA-256), git object ids (SHA-1 or SHA-256, git's format), push certificates (refused).
 - **admin/ as a Tir Admin plugin** (Ilmarinen; after 0.1.1 and the mission, Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
