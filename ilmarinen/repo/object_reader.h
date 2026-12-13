@@ -45,10 +45,13 @@
 
 namespace ilmarinen::repo {
 
-// Stored bytes that are not what the index says, or past a bound.
+// Stored bytes that are not what the index says, or past a bound: damage
+// to the stored state, never the client's bytes. Where it is known, the
+// message ends with the pack and the offset of the entry being read.
 class StoredPackError : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
+  StoredPackError(const std::string& what, const git::PackName& pack, uint64_t offset);
 };
 
 // Bytes of a stored pack.

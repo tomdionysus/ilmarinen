@@ -61,6 +61,14 @@ class UnpackError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// An object the repository holds, given to base() or gitmodules(), whose
+// content does not hash to its id: the stored state is damaged, the pack
+// pushed is not at fault.
+class DamagedObject : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
 struct ReceiveLimits {
   git::PackLimits pack;
   // Bytes of outside bases held at once, to complete a thin pack.

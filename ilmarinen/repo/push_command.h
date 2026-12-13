@@ -70,6 +70,8 @@ inline constexpr const char* reserved = "refs/ilmarinen/ is reserved";
 inline constexpr const char* delete_current = "deletion of the current branch prohibited";
 inline constexpr const char* non_fast_forward = "non-fast-forward";
 inline constexpr const char* bad_ref = "bad ref";
+// A ref name past ref_name_max: git sets no length; the bound is a gap (0.2.0).
+inline constexpr const char* ref_too_long = "ref name past this server's bound";
 inline constexpr const char* past_bound = "fast-forward check past its bound";
 inline constexpr const char* atomic_failure = "atomic push failure";
 inline constexpr const char* atomic_failed = "atomic transaction failed";

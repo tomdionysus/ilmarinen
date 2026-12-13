@@ -34,6 +34,8 @@ class Pump : public std::enable_shared_from_this<Pump> {
       if (left.count() <= 0) return end_locked("serving the repository: past its deadline");
       try {
         ranges = _command.requests();
+      } catch (const StoredPackError& error) {
+        return end_locked(error.what(), true);
       } catch (const std::exception& error) {
         return end_locked(error.what());
       }
@@ -67,6 +69,8 @@ class Pump : public std::enable_shared_from_this<Pump> {
       if (!got.finished) return end_locked(got.why);
       try {
         _command.supply(range, got.bytes);
+      } catch (const StoredPackError& error) {
+        return end_locked(error.what(), true);
       } catch (const std::exception& error) {
         return end_locked(error.what());
       }
@@ -74,10 +78,10 @@ class Pump : public std::enable_shared_from_this<Pump> {
     step();
   }
 
-  void end_locked(std::string why) {
+  void end_locked(std::string why, bool damage = false) {
     if (_ended) return;
     _ended = true;
-    post({false, std::move(why)});
+    post({false, std::move(why), damage});
   }
   void post(Served out) {
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
@@ -120,7 +124,15 @@ void serve(RangeSource source, Commanded command, std::chrono::milliseconds dead
 void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std::vector<std::pair<git::ObjectId, bool>> wanted,
                   std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(ObjectsRead)> done) {
   auto found = std::make_shared<ObjectsRead>();
-  for (const auto& [id, content] : wanted) reader->want(id, content);
+  try {
+    for (const auto& [id, content] : wanted) reader->want(id, content);
+  } catch (const StoredPackError& error) {
+    // A wanted object's first entry, placed as it is asked for, is damaged.
+    found->why = error.what();
+    found->damage = true;
+    boost::asio::post(executor, [found, done = std::move(done)] { done(std::move(*found)); });
+    return;
+  }
   const auto take = [reader, found] {
     for (auto& object : reader->take()) found->objects.push_back(std::move(object));
   };
@@ -136,6 +148,7 @@ void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std:
   serve(std::move(source), std::move(command), deadline, std::move(executor), [found, done = std::move(done)](Served served) {
     found->finished = served.finished;
     found->why = std::move(served.why);
+    found->damage = served.damage;
     done(std::move(*found));
   });
 }

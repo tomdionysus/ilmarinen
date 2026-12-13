@@ -20,6 +20,7 @@
 #include "ilmarinen/api/model.h"
 #include "ilmarinen/auth/authenticate.h"
 #include "ilmarinen/auth/token.h"
+#include "ilmarinen/http/route_guard.h"
 
 namespace ilmarinen::api {
 
@@ -99,10 +100,21 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void not_found(std::string what) { problem(Status::not_found, code_not_found, std::move(what) + " not found"); }
   void forbidden(std::string what) { problem(Status::forbidden, code_forbidden, std::move(what)); }
 
+  // `work`, a completion this request continues on: what it throws ends this
+  // request on a fault (http/route_guard.h), never the event loop.
+  template <class Work>
+  auto guard(Work work) {
+    return [self = shared_from_this(), work = std::move(work)](auto&&... args) mutable {
+      http::run_guarded(
+          self->exchange, [&self](const std::string& what) { self->service->faulted(*self->exchange, what); },
+          [&] { work(std::forward<decltype(args)>(args)...); });
+    };
+  }
+
   // Who asks: `then` runs for a user, or for anonymous when `anonymous` may.
   void authenticate(bool anonymous, std::function<void()> then) {
     auth::authenticate(names(), field(exchange->head(), "Authorization"), service->now_ns(), options().lookup, strand,
-                       [self = shared_from_this(), anonymous, then = std::move(then)](auth::Authenticated who) {
+                       guard([self = shared_from_this(), anonymous, then = std::move(then)](auth::Authenticated who) {
                          using Result = auth::Authenticated::Result;
                          if (who.result == Result::failed) return self->unavailable(who.why);
                          if (who.result == Result::refused) {
@@ -114,19 +126,19 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                          self->scope = who.scope;
                          self->administer = who.administer;
                          then();
-                       });
+                       }));
   }
 
   // The request's body, as JSON's text.
   void body(std::function<void(std::string)> then) {
     if (!is_json(field(exchange->head(), "Content-Type")))
       return problem(Status::unsupported_media_type, code_unsupported, "the request body must be application/json");
-    exchange->read_whole(body_max, [self = shared_from_this(), then = std::move(then)](std::optional<std::string> got, std::string why) {
-      boost::asio::post(self->strand, [self, got = std::move(got), why = std::move(why), then] {
-        if (!got) return self->log().info(self->exchange->path() + ": the body was not read: " + why);
-        then(*got);
-      });
-    });
+    exchange->read_whole(body_max, guard([self = shared_from_this(), then = std::move(then)](std::optional<std::string> got, std::string why) {
+                           boost::asio::post(self->strand, self->guard([self, got = std::move(got), why = std::move(why), then] {
+                             if (!got) return self->log().info(self->exchange->path() + ": the body was not read: " + why);
+                             then(*got);
+                           }));
+                         }));
   }
 
   // `T`'s request read from the body, or the problem answered.
@@ -148,17 +160,17 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (owner.kind == directory::OwnerKind::user) {
       directory::UserId id;
       id.bytes = owner.id;
-      return names()->user(id, options().lookup, strand, [fail, then = std::move(then)](directory::Found<directory::Named<directory::User>> found) {
-        if (!found.finished) return fail(found.why);
-        then(found.value ? std::optional<std::string>(found.value->entry.record.name) : std::nullopt);
-      });
+      return names()->user(id, options().lookup, strand, guard([fail, then = std::move(then)](directory::Found<directory::Named<directory::User>> found) {
+                             if (!found.finished) return fail(found.why);
+                             then(found.value ? std::optional<std::string>(found.value->entry.record.name) : std::nullopt);
+                           }));
     }
     directory::OrgId id;
     id.bytes = owner.id;
-    names()->org(id, options().lookup, strand, [fail, then = std::move(then)](directory::Found<directory::Named<directory::Org>> found) {
-      if (!found.finished) return fail(found.why);
-      then(found.value ? std::optional<std::string>(found.value->entry.record.name) : std::nullopt);
-    });
+    names()->org(id, options().lookup, strand, guard([fail, then = std::move(then)](directory::Found<directory::Named<directory::Org>> found) {
+                   if (!found.finished) return fail(found.why);
+                   then(found.value ? std::optional<std::string>(found.value->entry.record.name) : std::nullopt);
+                 }));
   }
 
   void create_user() {
@@ -174,7 +186,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       made.email = asked.email;
       made.admin = asked.admin;
       made.created_ns = self->service->now_ns();
-      self->names()->create_user(made, self->options().write, self->strand, [self, made](directory::Written written) {
+      self->names()->create_user(made, self->options().write, self->strand, self->guard([self, made](directory::Written written) {
         if (written.outcome == directory::Written::Outcome::conflict)
           return self->problem(Status::conflict, code_conflict, "the name " + made.name + " is taken");
         if (!written.done()) return self->unavailable("the user could not be written: " + written.why);
@@ -182,18 +194,18 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         Headers headers;
         headers.set(bhttp::field::location, "/api/v1/users/" + dannan::identity::to_string(made.id));
         self->send(Status::created, user_json(made, true), std::move(headers));
-      });
+      }));
     });
   }
 
   void get_user() {
     const auto id = id_in_path<directory::UserId>(exchange->parameters().at("id"));
     if (!id || !(administer || is_self(*id))) return not_found("user");
-    names()->user(*id, options().lookup, strand, [self = shared_from_this()](directory::Found<directory::Named<directory::User>> found) {
+    names()->user(*id, options().lookup, strand, guard([self = shared_from_this()](directory::Found<directory::Named<directory::User>> found) {
       if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
       if (!found.value) return self->not_found("user");
       self->send(Status::ok, user_json(found.value->entry.record, found.value->holds_name));
-    });
+    }));
   }
 
   void create_token() {
@@ -206,24 +218,25 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       if (!self->take(read, asked)) return;
       const auto now = self->service->now_ns();
       if (asked.expires_ns && *asked.expires_ns <= now) return self->problem(Status::unprocessable_entity, code_invalid, "expires_at must be in the future");
-      self->names()->user(id, self->options().lookup, self->strand, [self, id, asked, now](directory::Found<directory::Named<directory::User>> found) {
-        if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
-        if (!found.value) return self->not_found("user");
-        if (auth::grants_admin(asked.scopes) && !found.value->entry.record.admin)
-          return self->problem(Status::unprocessable_entity, code_invalid, "scopes may hold admin only for an administrator");
-        auto made = std::make_shared<auth::MadeToken>(auth::make_token(id, asked.name, asked.scopes, asked.expires_ns, now));
-        self->names()->add_token(made->record, self->options().write, self->strand, [self, made](directory::Written written) {
-          if (!written.done()) return self->unavailable("the token could not be written: " + written.why + written.conflict);
-          const auto token_id = dannan::identity::to_string(made->record.id);
-          self->log().info("token " + token_id + " made for user " + dannan::identity::to_string(made->record.user));
-          auto shown = token_json(made->record);
-          const auto secret = made->text.reveal();
-          shown.as_object()["token"] = json::string(std::string_view(reinterpret_cast<const char*>(secret.data()), secret.size()));
-          Headers headers;
-          headers.set(bhttp::field::location, "/api/v1/users/" + dannan::identity::to_string(made->record.user) + "/tokens/" + token_id);
-          self->send(Status::created, shown, std::move(headers));
-        });
-      });
+      self->names()->user(id, self->options().lookup, self->strand,
+                          self->guard([self, id, asked, now](directory::Found<directory::Named<directory::User>> found) {
+                            if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+                            if (!found.value) return self->not_found("user");
+                            if (auth::grants_admin(asked.scopes) && !found.value->entry.record.admin)
+                              return self->problem(Status::unprocessable_entity, code_invalid, "scopes may hold admin only for an administrator");
+                            auto made = std::make_shared<auth::MadeToken>(auth::make_token(id, asked.name, asked.scopes, asked.expires_ns, now));
+                            self->names()->add_token(made->record, self->options().write, self->strand, self->guard([self, made](directory::Written written) {
+                              if (!written.done()) return self->unavailable("the token could not be written: " + written.why + written.conflict);
+                              const auto token_id = dannan::identity::to_string(made->record.id);
+                              self->log().info("token " + token_id + " made for user " + dannan::identity::to_string(made->record.user));
+                              auto shown = token_json(made->record);
+                              const auto secret = made->text.reveal();
+                              shown.as_object()["token"] = json::string(std::string_view(reinterpret_cast<const char*>(secret.data()), secret.size()));
+                              Headers headers;
+                              headers.set(bhttp::field::location, "/api/v1/users/" + dannan::identity::to_string(made->record.user) + "/tokens/" + token_id);
+                              self->send(Status::created, shown, std::move(headers));
+                            }));
+                          }));
     });
   }
 
@@ -232,17 +245,17 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     const auto id = id_in_path<directory::UserId>(parameters.at("id"));
     const auto token = id_in_path<directory::TokenId>(parameters.at("token"));
     if (!id || !token || !(administer || is_self(*id))) return not_found("token");
-    names()->token(*token, options().lookup, strand, [self = shared_from_this(), id = *id, token = *token](directory::Found<directory::Token> found) {
+    names()->token(*token, options().lookup, strand, guard([self = shared_from_this(), id = *id, token = *token](directory::Found<directory::Token> found) {
       if (!found.finished) return self->unavailable("the token could not be read: " + found.why);
       if (!found.value || found.value->user != id) return self->not_found("token");
-      self->names()->remove_token(token, self->options().write, self->strand, [self, token](directory::Written written) {
+      self->names()->remove_token(token, self->options().write, self->strand, self->guard([self, token](directory::Written written) {
         if (!written.done()) return self->unavailable("the token could not be removed: " + written.why);
         self->log().info("token " + dannan::identity::to_string(token) + " revoked");
         dannan::http::Response response;
         response.status = Status::no_content;
         self->exchange->respond(std::move(response));
-      });
-    });
+      }));
+    }));
   }
 
   void create_repo() {
@@ -250,7 +263,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       auto read = read_new_repo(text);
       NewRepo asked;
       if (!self->take(read, asked)) return;
-      self->names()->owner(asked.owner, self->options().lookup, self->strand, [self, asked](directory::Found<directory::Owner> owner) {
+      self->names()->owner(asked.owner, self->options().lookup, self->strand, self->guard([self, asked](directory::Found<directory::Owner> owner) {
         if (!owner.finished) return self->unavailable("the owner could not be read: " + owner.why);
         if (!owner.value) return self->problem(Status::unprocessable_entity, code_invalid, "owner names no user or organisation");
         const bool writes = self->scope && *self->scope >= AccessLevel::write;
@@ -263,13 +276,13 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         directory::OrgId org;
         org.bytes = owner.value->id;
         self->names()->member(org, self->user->id, self->options().lookup, self->strand,
-                              [self, asked, at = *owner.value, writes](directory::Found<directory::Member> member) {
+                              self->guard([self, asked, at = *owner.value, writes](directory::Found<directory::Member> member) {
                                 if (!member.finished) return self->unavailable("the membership could not be read: " + member.why);
                                 if (!member.value || member.value->role != directory::OrgRole::owner || !writes)
                                   return self->forbidden("an organisation's repository is made by its owners with a repo:write token, or by an administrator");
                                 self->found_repo(asked, at);
-                              });
-      });
+                              }));
+      }));
     });
   }
 
@@ -287,9 +300,9 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     made.format = asked.format;
     made.created_ns = service->now_ns();
     repositories->commit({repo::CreateRepo{made.id, repo::Meta{made.format, "refs/heads/" + made.default_branch}}}, false, options().write, strand,
-                         [self = shared_from_this(), made](repo::Committed committed) {
+                         guard([self = shared_from_this(), made](repo::Committed committed) {
                            if (!committed.done()) return self->unavailable("the repository's shard did not hold it: " + committed.why);
-                           self->names()->create_repo(made, self->options().write, self->strand, [self, made](directory::Written written) {
+                           self->names()->create_repo(made, self->options().write, self->strand, self->guard([self, made](directory::Written written) {
                              if (written.outcome == directory::Written::Outcome::conflict)
                                return self->problem(Status::conflict, code_conflict, "the owner already has a repository named " + made.name);
                              if (!written.done()) return self->unavailable("the repository could not be named: " + written.why);
@@ -299,8 +312,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                                headers.set(bhttp::field::location, "/api/v1/repos/" + dannan::identity::to_string(made.id));
                                self->send(Status::created, repo_json(made, name.value_or(""), self->options().public_url), std::move(headers));
                              });
-                           });
-                         });
+                           }));
+                         }));
   }
 
   void get_repo() {
@@ -308,7 +321,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!id) return user ? not_found("repository") : unauthenticated();
     // An administrator's admin token sees every repository here; through git it reaches none.
     access::resolve(names(), *id, user, administer ? std::optional<AccessLevel>(AccessLevel::admin) : scope, options().lookup, strand,
-                    [self = shared_from_this()](access::Resolved resolved) {
+                    guard([self = shared_from_this()](access::Resolved resolved) {
                       if (!resolved.finished) return self->unavailable(resolved.why);
                       if (!resolved.repo || !resolved.level) return self->user ? self->not_found("repository") : self->unauthenticated();
                       const auto made = resolved.repo->record;
@@ -316,7 +329,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                         if (!owner) return self->not_found("repository");
                         self->send(Status::ok, repo_json(made, *owner, self->options().public_url));
                       });
-                    });
+                    }));
   }
 
   // Administrators only: anyone else is told the repository is not there.
@@ -327,14 +340,14 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     auto census = service->census();
     if (!census) return unavailable("the shard spaces are not open yet");
     access::resolve(names(), *id, user, AccessLevel::admin, options().lookup, strand,
-                    [self = shared_from_this(), id = *id, census = std::move(census)](access::Resolved resolved) {
+                    guard([self = shared_from_this(), id = *id, census = std::move(census)](access::Resolved resolved) {
                       if (!resolved.finished) return self->unavailable(resolved.why);
                       if (!resolved.repo || !resolved.level) return self->not_found("repository");
-                      census->count(id, self->options().census, self->strand, [self, id](repo::Census counted) {
+                      census->count(id, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
                         if (!counted.finished) return self->unavailable("the copy census did not finish: " + counted.why);
                         self->send(Status::ok, copies_json(id, counted));
-                      });
-                    });
+                      }));
+                    }));
   }
 
   // This node's checks, for administrators only: anyone else is told there is no such path.
@@ -353,9 +366,9 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     auto read = read_expected_peers(exchange->query());
     size_t expected = 0;
     if (!take(read, expected)) return;
-    given->peers->check(expected, options().peers, strand, [self = shared_from_this(), given](node::PeerReport report) {
-      self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures()));
-    });
+    given->peers->check(expected, options().peers, strand, guard([self = shared_from_this(), given](node::PeerReport report) {
+                          self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures()));
+                        }));
   }
 
   void get_claims() { walk_claims(false); }
@@ -379,10 +392,10 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       const auto& space = spaces[walk->out.size()];
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(walk->end - walk->given->time.now());
       if (left.count() > 0)
-        return walk->ask(space.id, left, [self = shared_from_this(), walk, name = space.name](typename Walk<Named>::Report report) {
-          walk->out.push_back({name, std::move(report)});
-          self->walk_next(walk);
-        });
+        return walk->ask(space.id, left, guard([self = shared_from_this(), walk, name = space.name](typename Walk<Named>::Report report) {
+                           walk->out.push_back({name, std::move(report)});
+                           self->walk_next(walk);
+                         }));
       typename Walk<Named>::Report never;
       never.why = "the deadline passed before this space was walked";
       walk->out.push_back({space.name, std::move(never)});
@@ -432,13 +445,13 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 };
 
 std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                                             dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall) {
-  return std::make_shared<ApiService>(std::move(directory), std::move(executor), std::move(options), std::move(log), wall);
+                                             dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall) {
+  return std::make_shared<ApiService>(std::move(directory), std::move(executor), std::move(options), std::move(log), faults, wall);
 }
 
 ApiService::ApiService(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                       dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall)
-    : _directory(std::move(directory)), _executor(std::move(executor)), _options(std::move(options)), _log(std::move(log)), _wall(wall) {}
+                       dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall)
+    : _directory(std::move(directory)), _executor(std::move(executor)), _options(std::move(options)), _log(std::move(log)), _faults(faults), _wall(wall) {}
 
 void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census) {
   dannan::contract::Lock lock(_mutex);
@@ -468,27 +481,36 @@ std::shared_ptr<const repo::Repositories> ApiService::repositories() const {
 
 int64_t ApiService::now_ns() const { return static_cast<int64_t>(_wall->unix_ms()) * 1'000'000; }
 
+void ApiService::faulted(const Exchange& exchange, const std::string& what) {
+  _faults.fetch_add(1, std::memory_order_relaxed);
+  _log.error(std::string(exchange.head().method_string()) + " " + exchange.path() + " ended on a fault: " + what);
+}
+
+dannan::http::Handler ApiService::guard(dannan::http::Handler handler) {
+  return http::guarded(std::move(handler), [self = shared_from_this()](const Exchange& exchange, const std::string& what) { self->faulted(exchange, what); });
+}
+
 void ApiService::route(dannan::http::Router& router) {
   const auto self = shared_from_this();
   // A call authenticated first, then `step`; `anonymous`: one without a token may go on.
   const auto handle = [self](bool anonymous, void (Call::*step)()) {
-    return [self, anonymous, step](std::shared_ptr<Exchange> exchange) {
+    return self->guard([self, anonymous, step](std::shared_ptr<Exchange> exchange) {
       auto call = std::make_shared<Call>();
       call->service = self;
       call->exchange = std::move(exchange);
       call->strand = boost::asio::make_strand(self->_executor);
       call->authenticate(anonymous, [call, step] { ((*call).*step)(); });
-    };
+    });
   };
   dannan::http::RouteOptions small;
   small.body_limit = body_max;
 
-  router.add(dannan::http::Verb::get, "/api/v1/openapi.json", [](std::shared_ptr<Exchange> exchange) {
-    dannan::http::Response response;
-    response.headers.set(bhttp::field::content_type, "application/json");
-    response.body = std::string(openapi_document());
-    exchange->respond(std::move(response));
-  });
+  router.add(dannan::http::Verb::get, "/api/v1/openapi.json", guard([](std::shared_ptr<Exchange> exchange) {
+               dannan::http::Response response;
+               response.headers.set(bhttp::field::content_type, "application/json");
+               response.body = std::string(openapi_document());
+               exchange->respond(std::move(response));
+             }));
   router.add(dannan::http::Verb::post, "/api/v1/users", handle(false, &Call::create_user), small);
   router.add(dannan::http::Verb::get, "/api/v1/users/{id}", handle(false, &Call::get_user), small);
   router.add(dannan::http::Verb::post, "/api/v1/users/{id}/tokens", handle(false, &Call::create_token), small);

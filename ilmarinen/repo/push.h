@@ -82,6 +82,14 @@ struct Pushed {
   // report says only "unpacker error".
   std::string pack_refused;
   std::string why;
+  // What a step threw, when one did: a defect, not a refusal. Set with
+  // `why`, `finished` false; the caller logs it as an error and counts it.
+  std::string fault;
+  // The stored state found damaged, when it was: an object of the
+  // repository that its packs cannot give, or that does not hash to its id.
+  // Set with `why`, `finished` false; the caller logs it as an error and
+  // counts it apart from faults.
+  std::string damage;
 };
 
 class Push;

@@ -22,7 +22,9 @@
 // deadline: finished once the command has; otherwise why not, a read that
 // could not happen or what the command threw (its message), and the caller
 // ends the response as the command's header says (an ERR packet, or an
-// error on side-band 3 once its pack has begun). Thread-safe.
+// error on side-band 3 once its pack has begun). What it threw as a
+// StoredPackError is damage: stored bytes that are not what their index
+// says, told apart so the node reports it as such. Thread-safe.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -44,6 +46,8 @@ namespace ilmarinen::repo {
 struct Served {
   bool finished = false;
   std::string why;
+  // Set with `why` when the stored packs were found damaged.
+  bool damage = false;
 };
 
 // A command's three calls.
@@ -79,6 +83,8 @@ struct ObjectsRead {
   bool finished = false;
   std::vector<std::pair<git::ObjectId, std::optional<Looked>>> objects;
   std::string why;
+  // Set with `why` when the stored packs were found damaged.
+  bool damage = false;
 };
 
 // Reads `wanted` (an id, and whether a blob's content is wanted) through

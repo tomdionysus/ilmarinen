@@ -55,6 +55,10 @@
 // once the client took the last, and closes the connection if a read fails
 // once begun. The locks API is not served (404).
 //
+// A request whose own work throws ends alone, never on the event loop: it
+// is answered 500, logged as an error and counted in `faults`, for what
+// throws there is damaged stored state or a defect, never a refusal.
+//
 // A push committed is told to `maintenance`, when there is one, which
 // brings the repository's indexes up to its packs after the client has its
 // answer (repo/maintenance.h).
@@ -67,6 +71,7 @@
 // a strand of its own made from `executor`; nothing waits on a thread of its
 // own but the pack store's blocking calls, which run on `blocking`.
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstddef>
@@ -151,26 +156,36 @@ class GitService : public std::enable_shared_from_this<GitService> {
   // `wall` stamps the time a token's expiry is compared with; `executor`
   // runs the handlers' continuations; `blocking`, the pack store's and the
   // push's blocking work. `maintenance`, when given, is told of every push
-  // committed, to bring the repository's indexes up to its packs.
+  // committed, to bring the repository's indexes up to its packs. `faults`
+  // counts the requests whose work threw (a defect), `damage` those that
+  // found the repository's stored objects damaged (an object its packs
+  // cannot give, or one not hashing to its id), each also logged as an
+  // error naming the repository and, where known, the pack and offset;
+  // both outlive the service.
   static std::shared_ptr<GitService> make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                           boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
-                                          dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock(),
+                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
+                                          const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock(),
                                           std::shared_ptr<repo::Maintenance> maintenance = nullptr);
 
   // The shard spaces, once open: until then every git route answers 503.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories);
-  // Adds the git routes to `router`.
+  // Adds the git routes to `router`, each through guard().
   void route(dannan::http::Router& router);
+  // `handler`, what it throws as it starts ending that request on a fault
+  // (http/route_guard.h): logged as an error and counted in `faults`.
+  dannan::http::Handler guard(dannan::http::Handler handler);
 
   struct Call;
 
   GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
-             boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, const dannan::contract::WallClock* wall,
-             std::shared_ptr<repo::Maintenance> maintenance);
+             boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
+             std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance);
 
  private:
   friend struct Call;
   std::shared_ptr<const repo::Repositories> repositories() const;
+  void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
   const std::shared_ptr<const directory::Directory> _directory;
   const std::shared_ptr<repo::PackStore> _packs;
@@ -178,6 +193,8 @@ class GitService : public std::enable_shared_from_this<GitService> {
   const boost::asio::any_io_executor _blocking;
   const GitServiceOptions _options;
   const dannan::status::ScopedLogger _log;
+  std::atomic<uint64_t>& _faults;
+  std::atomic<uint64_t>& _damage;
   const dannan::contract::WallClock* const _wall;
   const std::shared_ptr<repo::Maintenance> _maintenance;
   mutable dannan::contract::Mutex _mutex;

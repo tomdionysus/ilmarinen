@@ -34,6 +34,7 @@ add_library(ilmarinen STATIC
   http/body.cpp
   http/git_service.cpp
   http/outbox.cpp
+  http/route_guard.cpp
   lfs/batch.cpp
   node/await_shards.cpp
   node/caught_up_gate.cpp

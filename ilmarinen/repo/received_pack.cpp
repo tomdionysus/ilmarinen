@@ -92,7 +92,8 @@ std::vector<git::ObjectId> ReceivedPack::outside_candidates() const {
 
 void ReceivedPack::base(const git::ObjectId& id, git::OutsideObject object) {
   expect(Stage::scanned, "base");
-  if (git::object_id(_format, object.type, object.content) != id) throw std::invalid_argument("received pack: a base whose content is not its id");
+  if (git::object_id(_format, object.type, object.content) != id)
+    throw DamagedObject("received pack: " + id.hex() + ", a base the repository holds, does not hash to its id");
   if (_bases.contains(id)) return;
   if (object.content.size() > _limits.max_outside_bytes - _base_bytes) throw UnpackError("a thin pack's bases past max_outside_bytes");
   _base_bytes += object.content.size();
@@ -187,7 +188,8 @@ void ReceivedPack::gitmodules(const git::ObjectId& id, std::span<const uint8_t> 
   if (!std::binary_search(_outside_gitmodules.begin(), _outside_gitmodules.end(), id)) {
     throw std::invalid_argument("received pack: a .gitmodules blob not asked for");
   }
-  if (git::object_id(_format, git::ObjectType::blob, content) != id) throw std::invalid_argument("received pack: a .gitmodules blob not its id");
+  if (git::object_id(_format, git::ObjectType::blob, content) != id)
+    throw DamagedObject("received pack: " + id.hex() + ", a .gitmodules blob the repository holds, does not hash to its id");
   refuse_errors(id, git::check_gitmodules(content, _limits.max_gitmodules_size));
   _gitmodules_checked.insert(id);
 }
