@@ -388,7 +388,9 @@ Nothing open; every question goes by AskUserQuestion.
   tagged is no reason to ship. Asking Lir for a version names the
   functionality or what needs it (Tom via Lir, 2026-12-13: "there should
   only ever be a release if we have new functionality or something needs
-  it"). 0.1.1 qualifies (the three-node deploy needs it); 0.2.0 does
+  it"). Amended the same day: bug fixes to a version already in use may
+  have a patch release, batched, one patch for many bugs, never one per
+  bug ("one patch version for 10 bugs"). 0.1.1 qualifies (the three-node deploy needs it); 0.2.0 does
   (post-quantum on Dannan 0.15.0 and Dagda 0.9.0).
 - The recovery of a lost piece ends with the claims made again at the
   restored node and `complete` from all three, and the rehearsal requires it
