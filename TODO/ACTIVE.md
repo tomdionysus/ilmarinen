@@ -79,7 +79,15 @@ releases: the token scheme, the Lugh plugin and the plugin's step 5
 (Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
 (Dannan 0.16.0), the staged hold (Dagda's release with it).
 
-**Open questions.** None with Tom.
+**Open questions.** Tom: whether CLAUDE.md takes the capability principle
+(Lir, 2026-12-13, `lir-develop-cluster/docs/capability-principle.md`); a
+peer's request alone does not change CLAUDE.md.
+
+**After the rehearsal** (Lir, 2026-12-13): audit the plan, designs and
+code for every limit or missing capability that exists only because of
+how it was built (object, pack, repository and push sizes, ref counts,
+protocol features git has); each to Lir with its cause and the layer that
+must fix it, before any fix.
 
 **Who waits on what.**
 
