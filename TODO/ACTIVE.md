@@ -39,7 +39,8 @@ are running once, cold, on a claimed build node (results in
 `build/ci-steps-c85095c.out` and `build/gate-<step>.out`). Name the steps
 only GitHub can run. Done that day and told to Lir: 0.2.0 needs no
 0.16-only feature; `feature/repo-store` pushed to both remotes;
-`feature/figures` deleted locally; no stray refs/heads/HEAD on the forge.
+`feature/figures` deleted locally. The stray branches named HEAD come
+from the git client (Decisions).
 
 **Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
 stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
@@ -424,6 +425,14 @@ Nothing open; every question goes by AskUserQuestion.
   runners from the tag, as Dannan's are; arm64 is built on a build node
   (Tom, 2026-12-10, via Lir 2026-12-13). This supersedes the arm64-only
   decision of 2026-12-07.
+- The forge accepts a push creating `refs/heads/HEAD`, as GitHub does, and
+  logs no ref updates (Tom, 2026-12-13: "Don't add extra functionality
+  because of other people holding it wrong"; "No log"). Reason: the stray
+  HEAD branches come from the git client. Pushing
+  `refs/remotes/origin/*:refs/heads/*` sends the symref origin/HEAD, and
+  with git 2.56.1 `^refs/remotes/origin/HEAD` does not stop it, while
+  `^refs/heads/HEAD` does (shown against a local bare repository). The
+  sessions were told the command through Lir.
 - The single focus after 0.1.0 is the latest Dannan and Dagda: Dagda
   0.8.2, then Dannan 0.15.0, then Dagda 0.9.0 and 0.10.0 as each lands,
   each its own pin, fix by cause, gate and patch or minor release; no other
