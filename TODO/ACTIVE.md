@@ -54,8 +54,9 @@ missing objects and unlisted packs whole (bounded by names already held),
 where claims caps `unclaimed_ids`; proposed for 0.2.0. Counts, the finding
 and the post-quantum inventory (Open items) went to Lir the same day. Now
 waiting on Lir: the 0.1.1 tag, its merge to main and its packages each need
-a fresh yes (Decisions); 0.2.0 goes onto Dannan 0.15.0 (out) and Dagda
-0.9.0 (not yet).
+a fresh yes (Decisions); 0.2.0 releases on Dannan 0.16.0 and Dagda 0.9.0
+(cut on Dannan 0.16.0), with the kit's tokens; nothing ships on Dannan
+0.15.
 
 **The single focus** (Tom via Lir, 2026-12-07): get up to date with the
 latest Dannan and Dagda. No other development, feature/ssh included, until
@@ -173,7 +174,8 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
    (`repo/maintenance.cpp`, Lir, 2026-12-11): its warning says "taken N
    times" though every claim was refused, and a lease held elsewhere writes
    no line at all; that line names the holder and the epoch.
-2. Dannan 0.15.0 with Dagda 0.9.0 (still layout v19): the Suite built once
+2. Dannan 0.16.0 with Dagda 0.9.0 (one repin; developed against the
+   packaged 0.15.0 and Dannan develop's headers for 0.16 types): the Suite built once
    in the root as `crypto::openssl::StandardSuite()` (ML-DSA-65, handshake
    v3) and passed to `Node(io, suite, config)` and `run_node_program`; the
    listener and server take main's SteadyTimeSource
@@ -213,7 +215,7 @@ rehearsal and what is to settle are in `2026-12-10-dagda-upgrade.md`.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Dannan 0.15.0; Dagda 0.9.0, 0.10.0, the staged hold |
+| Ilmarinen | Dannan 0.16.0; Dagda 0.9.0 (on Dannan 0.16.0), the staged hold |
 | Ilmarinen | Dagda 0.8.5 tagged and staged for arm64; its collector test; no worse than 0.7.0 for our data; its two tests of a replaced disk |
 | Ilmarinen | Lir: one word for the repin and the full gate on 0.8.5; the release note's sentence on the limit |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions); its token is agreed |
@@ -242,9 +244,9 @@ the deploy check that Mimir's start time on each node did not change.
 
 Each with its owner and what it waits on.
 
-- **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
+- **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.16.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
   - Node to node, and the Dagda store at rest: both ends ours, all Dannan's and Dagda's; it goes post-quantum with their 0.15.0 and 0.9.0, and Ilmarinen has no crypto of its own there.
-  - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Not yet checked: whether Dannan 0.15.0's listener helper lets Ilmarinen set the TLS groups, or sets them itself. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
+  - The HTTPS listener (smart HTTP, REST API, LFS, admin UI; `node/settings.h` https.tls.*): the clients are the standard git client and browsers, which we don't control. Offer X25519MLKEM768 first; the X25519 fallback is a named Relaxation that warns on every use and can be refused, retired once the clients carry the hybrid. Not yet checked: whether Dannan 0.16.0's listener helper lets Ilmarinen set the TLS groups, or sets them itself. The certificate is the public WebPKI ECDSA one, because no public CA issues ML-DSA: an external case.
   - SSH (feature/ssh, not yet released): the clients are standard OpenSSH. Key exchange is mlkem768x25519-sha256 only; user keys are the users' Ed25519 or ECDSA; the host key is Ed25519 under the host CA, because OpenSSH has no ML-DSA host keys: an external case until it does.
   - Not encryption, so not in scope: token digests (SHA-256), git object ids (SHA-1 or SHA-256, git's format), push certificates (refused).
 - **admin/ as a Tir Admin plugin** (Ilmarinen; after 0.1.1 and the mission, Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
@@ -391,6 +393,13 @@ Nothing open; every question goes by AskUserQuestion.
   does not pass answers 200 with its evidence, since the check itself
   worked; 503 only until the shard spaces are open. Each answer names its
   node, since a balancer may send the request to any.
+- Repin once, onto Dannan 0.16.0: every Dannan minor has its own SONAME,
+  so nobody ships a release on Dannan 0.15. Dagda 0.9.0 is cut on Dannan
+  0.16.0; Ilmarinen 0.2.0 releases on both, with the admin kit's tokens,
+  the dual listener and dannan-ca listener certificates folded in (no
+  0.2.1 for them). Development goes on against the packaged 0.15.0 and
+  Dannan develop's headers; only the release waits. 0.1.1 is unchanged
+  (the coordinator via Lir, 2026-12-13).
 - Every package and version gets amd64 debs too, built on GitHub's hosted
   runners from the tag, as Dannan's are; arm64 is built on a build node
   (Tom, 2026-12-10, via Lir 2026-12-13). This supersedes the arm64-only
