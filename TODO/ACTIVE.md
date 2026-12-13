@@ -11,6 +11,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**Also in progress: the capability audit** (Lir's go, 2026-12-13; the
+principle in `CLAUDE.md`). Part 1 sent to Lir, nothing fixed before Lir
+answers: A, a push of a pack and 4096 commands is 4097 operations and
+refused (`protocol/receive_pack.h:77`, `repo/shard.h:48`,
+`repo/push_command.cpp:264`); B, more than 4096 packs and no repack
+(`repo/snapshot.h:71`); C, no collection; D, fixed pack bounds
+(`git/pack.h:102`); E, the walk's 2^24 objects (`repo/walk.h:120`); F,
+2^20 refs (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
+(`http/git_service.h:109`). Next: check the protocol gaps and smaller
+bounds against git, and Dagda's side of the record bounds; then the
+order of fixes to Lir (proposed A, then B with C, then D to G as
+settings at git's values).
+
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
 for arm64 and amd64, the suite inside each 585 passed, 1 skipped, staged
