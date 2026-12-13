@@ -255,11 +255,13 @@ the deploy check that Mimir's start time on each node did not change.
 
 Each with its owner and what it waits on. Every planned feature here is in
 0.2.0, the minor after 0.1.1, unless descoped (Decisions: plans look one
-minor ahead). Descopes proposed to Lir, for Tom, 2026-12-13, each because
-it needs a release 0.2.0 is not built on (Dannan 0.15.0, Dagda 0.9.0):
+minor ahead), at full size with no further cuts. Out of 0.2.0, each
+holding for the release it needs (Tom via Lir, 2026-12-13: "if they need
+functionality that isn't there, they hold. If they can build on 0.15.0,
+they should, now"):
 
 - the admin kit's token scheme (Dannan 0.16.0);
-- **Dagda v20** (Dagda 0.10.0);
+- **Dagda v20** (the Dagda release after 0.9.0);
 - **The optional Lugh plugin** and step 5 of the Tir Admin plugin, the
   API's CORS and Lugh bearer tokens (Dannan 0.16.0). Steps 1 to 4 and 6
   stay in 0.2.0.
