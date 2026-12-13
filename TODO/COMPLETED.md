@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-13: A, a push at receive-pack's bound fits one commit
+
+The capability audit's first finding (Lir's go): a push of a pack and
+receive-pack's 4096 commands was 4097 operations, one past the repository
+commit's bound, and refused. b12c376: `operations_max` (`repo/shard.h`)
+is 4096 + 1, and a static_assert in `push_command.cpp` ties it to
+`protocol::PushLimits{}.max_commands`. Test first,
+`PushTest.APushOfAPackAndTheMostCommandsTheProtocolTakesIsCommitted`:
+red on corvus-neptune (the new test threw "repository commit: more
+operations than the bound" out of the push; the other 6 passed), then the
+whole release suite green, 588 passed, 1 skipped (587 + 1 before). The
+red run showed the refusal escaping the push as an exception, which in
+the daemon ends the process; that, the request-path test and the sweep
+are 0.1.2 work in `ACTIVE.md`. Also checked in git's source (0ffa3e35c7):
+receive-pack bounds no count of commands, shallows or push options, and
+git's ref names have no length, so those bounds of Ilmarinen's are gaps
+on the 0.2.0 list. Before that, `tools/ci.sh check` on develop 8b8452c
+passed (220 files with the header block, 219 formatted; the other is the
+CMake template version.h.in).
+
 ## 2026-12-13: the caught-up gate reports why it waits
 
 The rehearsal rerun stopped at roll 3: n3 on 0.1.1 stayed not ready, and

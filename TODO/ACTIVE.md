@@ -17,22 +17,34 @@ source management"; Ilmarinen is first in the scheduler on all four Pis).
 0.1.2 is one patch: repack (+ C, collection, if the same design gives
 it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
-1. **Now**: A, a push of a pack and 4096 commands made 4097 operations
-   and was refused (`repo/shard.h:48`). Red seen on corvus-neptune
-   (`repo_push_test.cpp`,
-   `APushOfAPackAndTheMostCommandsTheProtocolTakesIsCommitted`); fix:
-   `operations_max` = 4096 + 1, tied to receive-pack's bound by a
-   static_assert in `push_command.cpp`; the green suite running.
-2. The refusal escaped `Push::commit` as an exception: in the daemon it
-   most likely ends the event loop, so any writer could restart a node.
-   Lir: prove it on the real request path (`http_git_service_test.cpp`,
-   the node surviving), red first, never on the live forge; the red case
-   is a ref name past the 1024-byte record bound, which still throws
-   after A. Fix the root (no refusal from a request's work reaches the
-   event loop) and sweep push, fetch, ls-refs, LFS and admin for
-   uncaught throws, a test each; **the list goes to Lir before fixing
-   beyond A and the ref-name case**.
-3. The repack design note to Lir: surviving node loss mid-run,
+1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
+   receive-pack's bound; red then green, 588 passed, 1 skipped.
+2. **Now**: the request-path red, `http_git_service_test.cpp`
+   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` (a ref of
+   six 200-byte components, past `ref_name_max`, pushed over smart HTTP;
+   the node must answer and serve on), uncommitted, queued for a neptune
+   core (`claim-board wait`, build/wait-red.out). Its first run pushed
+   the fixture's pack again and got a 500, "locator: a pack named
+   twice": a finding of its own (a client's retried push resends the
+   same pack; git takes it); the test now pushes a fresh pack (c4).
+   Mechanism: Dannan runs io.run() bare in std::threads
+   (node_program.cpp:409), so an escaping exception is std::terminate.
+   Then fix the root (no refusal from a request's work reaches the event
+   loop). The sweep of push, fetch, ls-refs, LFS, admin and SSH for
+   uncaught throws is with a background agent; **its list, with the
+   duplicate-pack 500, goes to Lir before any fix beyond A and the
+   ref-name case**.
+3. The repack design note to Lir (being written,
+   `TODO/2026-12-13-repack.md`). What exists: `repo/repack.h`
+   `geometric_roll_up` (pure, tested); `repo/maintenance.h` (the lease
+   `repo/<id>/maint`, the index builds after a push, the place repack
+   runs); shard ops `AddPack`, `RemovePack` (a `false` candidate),
+   `SetMultiPackIndex`. A snapshot past `max_packs` fails to open
+   (`snapshot.cpp:141`), so the repository becomes unreadable, not only
+   unwritable. C: `EntryValues::references` returns nothing
+   (`shard.cpp:81`); Dagda's tree takes a value's references
+   (`dagda/heads/tree.h:215`), so whether naming a pack's extents there
+   frees withdrawn packs is a question for dagda-ee. Requirements: surviving node loss mid-run,
    concurrent pushes, gc --auto style thresholds as settings, and taking
    the live forge from ~900 packs down without a long outage (design
    §4.6: geometric, under the lease, conditional pack-list swap). Then
@@ -48,8 +60,14 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    (`http/git_service.h:109`): settings at git's values, unbounded where
    git is, streaming and spilling. Also dumb HTTP, LFS locks,
    per-repository denyNonFastForwards, a fixed 32 MiB upload request,
-   init.shards at most 1024, public_url with no path; push options
-   (64 x 4096) and ref names (1024) only once confirmed in git's source.
+   init.shards at most 1024, public_url with no path. Confirmed in git's
+   source (12-13): receive-pack bounds no count of commands, shallows or
+   push options (`read_head_info`, `read_push_options`), each line only
+   by the pkt-line; `check_refname_format` has no length (the files
+   backend: 255 a component, PATH_MAX). So `PushLimits` (4096 commands,
+   65536 shallows, 64 x 4096 options, `protocol/receive_pack.h:76`) and
+   `ref_name_max` 1024 (`repo/records.h:78`) are gaps; commands past one
+   repository commit need a push committed in more than one.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
