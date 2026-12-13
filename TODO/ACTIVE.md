@@ -382,7 +382,14 @@ Nothing open; every question goes by AskUserQuestion.
   planned or approved, 0.1.1 too (Tom via Lir, 2026-12-13: less version
   churn). Expect Lir to fold several changes into one version. This replaces
   CLAUDE.md's "a patch release is tagged on main as soon as its gate passes";
-  gates and work on branches and develop go on as before.
+  gates and work on branches and develop go on as before. A release is
+  made only for new functionality or because something needs it; fixes
+  alone wait for the next release that qualifies, and being staged or
+  tagged is no reason to ship. Asking Lir for a version names the
+  functionality or what needs it (Tom via Lir, 2026-12-13: "there should
+  only ever be a release if we have new functionality or something needs
+  it"). 0.1.1 qualifies (the three-node deploy needs it); 0.2.0 does
+  (post-quantum on Dannan 0.15.0 and Dagda 0.9.0).
 - The recovery of a lost piece ends with the claims made again at the
   restored node and `complete` from all three, and the rehearsal requires it
   (Lir, 2026-12-11). Reason: a node put back from a backup lacks the claims
