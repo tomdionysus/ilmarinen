@@ -11,16 +11,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**Stopped** (Tom via Lir, 2026-12-11 ~14:40Z: "stop all agents except
-tomcully.com"). Nothing starts again until Tom, or Lir passing on his word,
-says so. The live forge is left exactly as it was; nothing of ours runs
-there, on the build nodes or here, and no claim is held. Cut off: the read
-of the pushes released through one node (14:37-14:54Z) and the comparison
-of their heads, the bench (old then new, once each, never run), check 4 and
-the question to Tom about its token. Read before the stop: all 132 heads
-equal at the three nodes (14:36Z), no warning of a new kind, no stuck
-lease seen. The details are in the private notes. Next, on Tom's word: the
-read of those pushes, then whatever Lir orders.
+**Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
+stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
+on apt, so 0.1.1's repin to Dagda 0.8.5 and Dannan 0.14.2 and its full
+gate start now, once, on a claimed build node: the suite, TSan, ASan and
+`-fsigned-char` once each, and the input read of the changed files; counts
+to Lir. Packages, the rehearsal and any live step each wait for Lir's word,
+the deploy for Tom's. Before the rehearsal Lir wants where the refill
+command (701370f), `feature/figures` (af0d005) and the
+`author-chain-broken` step stand. The live forge is as the stop left it.
+Cut off by the stop and not taken up again without Lir: the read of the
+pushes of 12-11, the bench, check 4 (Tom declined the token question).
 
 **The single focus** (Tom via Lir, 2026-12-07): get up to date with the
 latest Dannan and Dagda. No other development, feature/ssh included, until
