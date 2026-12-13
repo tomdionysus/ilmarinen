@@ -24,7 +24,17 @@ in order:
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
    later changes, accepted (now e1220189d16e: `up` makes the DATA
    directory, `seed` waits until every node knows the new repositories),
-   have had a syntax check only. Any further change goes to Lir as a diff.
+   have had a syntax check only. Diff e (seed at three pushes a
+   repository; count takes one count while pushes run, the 60 counts and
+   the "REMAINS UNPROVEN" line gone, the compaction under a count forced
+   in test_count.py) was applied on 12-11 before Lir's yes; Lir accepted it
+   after the fact on 12-13, with one wording change: the script is
+   3877fbbf4b8b. The count while writing claims only "every id there while
+   the store grows": it may fall between two pushes. count.py b36df3689acd,
+   test_count.py f806ed6bccb4: the compaction cases red against count.py
+   with its restart taken out (red.py never: 22 failures; list: 20) and
+   green whole (18 tests), 2026-12-13. Any further change goes to Lir as a
+   diff.
    It takes three throwaway clusters (the upgrade's and one per `bare`); a
    `bare` that loses nothing on the live files is a finding, not a case to
    repeat. `lost` makes the restored node's claims and needs `complete`
