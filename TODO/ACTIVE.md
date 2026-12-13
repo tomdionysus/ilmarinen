@@ -56,8 +56,10 @@ in order:
    notice). Ilmarinen's side, by Lir: the gate now reports each short
    space by name and stage at its report time (67af174, develop; ships
    only when 0.1.2 is agreed). Dagda is done with cluster 1; it is down
-   (run 2's logs: `build/rehearsal/run2-1213/`). The rerun waits for
-   Lir's word: no repeat runs to catch the race. Run
+   (run 2's logs: `build/rehearsal/run2-1213/`). Lir (12-13): the rerun waits for
+   Dagda's caught-up fix in a released libdagda; the staged set is then
+   rebuilt against it and rehearsed on Lir's word. The live forge stays
+   on 0.1.0 until then. No repeat runs to catch the race. Run
    1's logs: `build/rehearsal/run1-1213/`
    (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
    2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
