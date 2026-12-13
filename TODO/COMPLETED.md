@@ -13,8 +13,9 @@ for each by name, its generation and stage. Test first: the new report
 test red against the stub (it said nothing), green with the fix; the
 gate's other tests and a name-count refusal pass. Release, whole suite
 on corvus-neptune, -j 2: 587 passed, 1 skipped
-(`MembersAreListedInPages`), up from 585 by the two new tests. Not yet
-gated by `check` on the cluster (clang-format applied locally); ships
+(`MembersAreListedInPages`), up from 585 by the two new tests. Check on
+develop 8b8452c's committed tree, corvus-neptune, once: exit 0 (220 files
+read for the header block, 219 by clang-format). Accepted by Lir; ships
 with 0.1.2 only.
 
 ## 2026-12-13: 0.1.1 tagged, packaged and staged; hosted CI checked
