@@ -11,18 +11,45 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**Also in progress: the capability audit** (Lir's go, 2026-12-13; the
-principle in `CLAUDE.md`). Part 1 sent to Lir, nothing fixed before Lir
-answers: A, a push of a pack and 4096 commands is 4097 operations and
-refused (`protocol/receive_pack.h:77`, `repo/shard.h:48`,
-`repo/push_command.cpp:264`); B, more than 4096 packs and no repack
-(`repo/snapshot.h:71`); C, no collection; D, fixed pack bounds
-(`git/pack.h:102`); E, the walk's 2^24 objects (`repo/walk.h:120`); F,
-2^20 refs (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
-(`http/git_service.h:109`). Next: check the protocol gaps and smaller
-bounds against git, and Dagda's side of the record bounds; then the
-order of fixes to Lir (proposed A, then B with C, then D to G as
-settings at git's values).
+**P0, 0.1.2: repack, and no request's failure may reach the event loop**
+(the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
+source management"; Ilmarinen is first in the scheduler on all four Pis).
+0.1.2 is one patch: repack (+ C, collection, if the same design gives
+it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
+gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
+1. **Now**: A, a push of a pack and 4096 commands made 4097 operations
+   and was refused (`repo/shard.h:48`). Red seen on corvus-neptune
+   (`repo_push_test.cpp`,
+   `APushOfAPackAndTheMostCommandsTheProtocolTakesIsCommitted`); fix:
+   `operations_max` = 4096 + 1, tied to receive-pack's bound by a
+   static_assert in `push_command.cpp`; the green suite running.
+2. The refusal escaped `Push::commit` as an exception: in the daemon it
+   most likely ends the event loop, so any writer could restart a node.
+   Lir: prove it on the real request path (`http_git_service_test.cpp`,
+   the node surviving), red first, never on the live forge; the red case
+   is a ref name past the 1024-byte record bound, which still throws
+   after A. Fix the root (no refusal from a request's work reaches the
+   event loop) and sweep push, fetch, ls-refs, LFS and admin for
+   uncaught throws, a test each; **the list goes to Lir before fixing
+   beyond A and the ref-name case**.
+3. The repack design note to Lir: surviving node loss mid-run,
+   concurrent pushes, gc --auto style thresholds as settings, and taking
+   the live forge from ~900 packs down without a long outage (design
+   §4.6: geometric, under the lease, conditional pack-list swap). Then
+   built test first, node loss forced. No raised-limit stopgap; no exact
+   counts. B: snapshot `max_packs` 4096 (`repo/snapshot.h:71`); the
+   busiest live repository holds at most ~900 and gains 64 to 115 a day.
+4. ls-refs refuses past 256 ref-prefixes (`protocol/v2.cpp:181`); git
+   past its bound ignores them and lists every ref: that behaviour, a
+   setting defaulting to 65536.
+5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
+   2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
+   (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
+   (`http/git_service.h:109`): settings at git's values, unbounded where
+   git is, streaming and spilling. Also dumb HTTP, LFS locks,
+   per-repository denyNonFastForwards, a fixed 32 MiB upload request,
+   init.shards at most 1024, public_url with no path; push options
+   (64 x 4096) and ref names (1024) only once confirmed in git's source.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
