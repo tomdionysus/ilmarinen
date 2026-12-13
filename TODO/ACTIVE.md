@@ -11,23 +11,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**In progress (2026-12-13, 0.1.1 release, Lir's fresh yes):** on
-`feature/upgrade-claims`, 0257e3e "Version 0.1.1" and 3971a08
-"LLMS.yaml: read against 0.1.1" on top of the gated 7e5b40a; check and
-release cold on 3971a08 running on one build node. Then, in order: squash
-onto develop, fast-forward main, annotated tag 0.1.1, push all three to
-GitHub. The forge (git.tomcully.com) push is a slot: the forge's owner (we)
-says when it's safe, then pushes and compares heads at all three sites. Then
-debs from the tag (`tools/build-deb.sh --stage <incoming>`, nocheck),
-staged unsigned, for arm64 from a build node; amd64 from a hosted runner
-(`.github/workflows/packages.yml`, added to develop after the tag and
-dispatched with `version=0.1.1`, as Dannan's); sha256s, counts and the run
-id to Lir. Rehearsal and deploy on Lir's word, the deploy on Tom's.
-Mimir's unplanned push to the forge: compared at 14:37Z, all three sites
-equal and as Lir expected, no failed write on B (two A to B history gossip
-timeouts only); Lir accepted it; the second comparison, ten minutes later,
-goes to Lir. The hold on forge pushes stands for every other session
-until Lir and we lift it.
+**In progress (2026-12-13, 0.1.1 release, Lir's fresh yes):** 0.1.1 is
+tagged: the squash c85095c on develop, main fast-forwarded to it, the
+annotated tag on it; develop, main, the tag and `feature/upgrade-claims`
+pushed to GitHub and to the forge (git.tomcully.com), which is a carbon
+copy of GitHub. The cluster gate is the record (Lir): check exit 0 and
+release 585 passed, 1 skipped on 3971a08 (the same tree outside TODO/);
+TSan, ASan and `-fsigned-char` on 7e5b40a. Now: the debs, both from the
+tag with the suite inside and `lintian --fail-on error,warning`: arm64 on a
+build node from a fresh clone; amd64 by `.github/workflows/packages.yml`
+(50237f6 on develop, dispatched by hand), run 49124138768. Staged unsigned
+in `tomcully-apt/incoming/ilmarinen/0.1.1/`; sha256s, the counts inside
+each build, the run id and the workflow's commit to Lir; a lintian warning
+goes to Lir before anything is changed. GitHub's CI and CodeQL are
+disabled_manually: left as they are while Lir asks Tom. Rehearsal and
+deploy on Lir's word, the deploy on Tom's.
 
 **Resumed** (Tom, 2026-12-13, directly: "all work resumes", ending the
 stop of 2026-12-11). Lir's word the same day: Dagda 0.8.5 is tagged and
