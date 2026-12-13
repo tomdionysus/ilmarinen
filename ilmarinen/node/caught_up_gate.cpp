@@ -7,25 +7,34 @@
 
 #include "ilmarinen/node/caught_up_gate.h"
 
+#include <boost/asio/post.hpp>
 #include <stdexcept>
 #include <utility>
 
 namespace ilmarinen::node {
 
-CaughtUpGate::CaughtUpGate(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::chrono::milliseconds deadline,
-                           boost::asio::any_io_executor executor, Waiting waiting, Ready ready)
+CaughtUpGate::CaughtUpGate(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
+                           std::chrono::milliseconds deadline, After after, std::chrono::milliseconds report, boost::asio::any_io_executor executor,
+                           Waiting waiting, Ready ready)
     : _context(context),
       _ids(std::move(spaces)),
+      _names(std::move(names)),
       _deadline(deadline),
+      _after(std::move(after)),
+      _report(report),
       _executor(std::move(executor)),
       _waiting(std::move(waiting)),
       _ready(std::move(ready)),
       _spaces(_ids.size()) {}
 
-std::shared_ptr<CaughtUpGate> CaughtUpGate::start(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::chrono::milliseconds deadline,
+std::shared_ptr<CaughtUpGate> CaughtUpGate::start(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
+                                                  std::chrono::milliseconds deadline, After after, std::chrono::milliseconds report,
                                                   boost::asio::any_io_executor executor, Waiting waiting, Ready ready) {
   if (spaces.empty()) throw std::invalid_argument("the caught-up gate needs at least one space");
-  auto self = std::make_shared<CaughtUpGate>(context, std::move(spaces), deadline, std::move(executor), std::move(waiting), std::move(ready));
+  if (names.size() != spaces.size()) throw std::invalid_argument("the caught-up gate needs one name for each space");
+  if (report.count() <= 0) throw std::invalid_argument("the caught-up gate's report time is not positive");
+  auto self = std::make_shared<CaughtUpGate>(context, std::move(spaces), std::move(names), deadline, std::move(after), report, std::move(executor),
+                                             std::move(waiting), std::move(ready));
   // The notices hold the gate weakly: once stopped and dropped, a notice
   // still posted finds nothing.
   const std::weak_ptr<CaughtUpGate> weak = self;
@@ -53,7 +62,54 @@ std::shared_ptr<CaughtUpGate> CaughtUpGate::start(dagda::Context& context, std::
     self->_spaces[at].caught_up_watched = true;
     self->_spaces[at].caught_up_token = caught_up.token;
   }
+  self->arm_report();
   return self;
+}
+
+void CaughtUpGate::arm_report() {
+  // The timer holds the gate weakly and posts to the gate's executor, so the
+  // report is told there, never on the time source's thread.
+  const std::weak_ptr<CaughtUpGate> weak = weak_from_this();
+  _after(_report, [weak, executor = _executor] {
+    boost::asio::post(executor, [weak] {
+      if (const auto held = weak.lock()) held->report();
+    });
+  });
+}
+
+void CaughtUpGate::report() {
+  std::string line;
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (_over) return;
+    ++_reports;
+    std::string spaces;
+    size_t short_count = 0;
+    for (size_t at = 0; at < _spaces.size(); ++at) {
+      const auto& space = _spaces[at];
+      if (space.counted) continue;
+      ++short_count;
+      if (!spaces.empty()) spaces += "; ";
+      spaces += _names[at];
+      if (space.noticed) spaces += " (generation " + std::to_string(space.generation) + ")";
+      spaces += ": ";
+      if (!space.noticed)
+        spaces += "no caught-up notice yet";
+      else if (!space.notice_finished)
+        spaces += "could not be asked: " + space.why;
+      else if (!space.counts)
+        spaces += "behind " + std::to_string(space.behind) + " heads of " + std::to_string(space.peers_compared) + " peers compared, " +
+                  std::to_string(space.unheard) + " unheard";
+      else if (space.reading)
+        spaces += "caught up, taking its peers' heads";
+      else
+        spaces += "caught up, its peers' heads not taken: " + space.read_why;
+    }
+    line = "after " + std::to_string(_reports * static_cast<uint64_t>(_report.count())) + " ms, " + std::to_string(short_count) + " of " +
+           std::to_string(_spaces.size()) + " spaces short: " + spaces;
+  }
+  _waiting(line);
+  arm_report();
 }
 
 void CaughtUpGate::stop() {
@@ -79,7 +135,15 @@ void CaughtUpGate::noticed(size_t at, const dagda::CaughtUp& answer) {
   {
     dannan::contract::Lock lock(_mutex);
     if (_over) return;
-    _spaces[at].counts = counts;
+    auto& space = _spaces[at];
+    space.counts = counts;
+    space.noticed = true;
+    space.notice_finished = answer.finished;
+    space.generation = answer.at.generation;
+    space.peers_compared = answer.peers_compared;
+    space.behind = answer.behind.size();
+    space.unheard = answer.unheard.size();
+    space.why = answer.why;
   }
   if (!counts)
     _waiting(answer.finished ? "space " + std::to_string(at) + " is behind " + std::to_string(answer.behind.size()) + " of its peers' heads"
@@ -109,6 +173,7 @@ void CaughtUpGate::read(size_t at) {
       dannan::contract::Lock lock(self->_mutex);
       auto& space = self->_spaces[at];
       space.reading = false;
+      space.read_why = got.finished ? std::string() : got.why;
       if (self->_over) return;
       if (got.finished && counts) {
         space.counted = true;

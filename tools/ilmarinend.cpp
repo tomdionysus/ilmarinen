@@ -71,6 +71,7 @@
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/shard.h"
 #include "ilmarinen/version.h"
 
 namespace {
@@ -369,6 +370,9 @@ int main(int argc, char** argv) {
                 }
                 auto spaces = repositories->spaces();
                 spaces.push_back(directory->space());
+                std::vector<std::string> names;
+                for (uint32_t shard = 0; shard < shards; ++shard) names.push_back(repo::shard_name(shard));
+                names.push_back(ilmarinen::directory::space_name);
                 auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
                 if (api_service)
                   api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
@@ -380,8 +384,9 @@ int main(int argc, char** argv) {
                 serving.refill = std::move(refill);
                 try {
                   serving.gate = node::CaughtUpGate::start(
-                      store->context(), std::move(spaces), open_deadline, program_ptr->io().get_executor(),
-                      [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                      store->context(), std::move(spaces), std::move(names), open_deadline,
+                      [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, open_deadline,
+                      program_ptr->io().get_executor(), [log](std::string waiting) { log.info("not ready yet: " + waiting); },
                       [&context, log] {
                         context.readiness().set(readiness_check, dannan::status::Health::ready);
                         log.info("caught up with the peers in every space; ready");
