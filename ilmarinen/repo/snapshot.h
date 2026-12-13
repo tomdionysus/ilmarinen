@@ -66,9 +66,9 @@
 namespace ilmarinen::repo {
 
 struct SnapshotLimits {
-  // Refs and packs one repository may hold before a load refuses it.
+  // Refs one repository may hold before a load refuses it. Packs have no
+  // count bound: git bounds none, and nothing here is sized by one.
   size_t max_refs = size_t{1} << 20;
-  size_t max_packs = 4096;
   // Entries read per page of refs or packs.
   size_t page = 1024;
   size_t indexes_in_flight = 8;

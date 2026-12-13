@@ -138,8 +138,6 @@ class Loader : public std::enable_shared_from_this<Loader> {
       if (!page.finished) return self->fail("the repository's packs could not be read: " + page.why);
       for (const auto& [id, slot] : page.items)
         if (present(slot)) self->_pack_order.emplace_back(newest_present(slot), id);
-      if (self->_pack_order.size() > self->_limits.max_packs)
-        return self->fail("the repository has more than " + std::to_string(self->_limits.max_packs) + " packs");
       if (!page.complete) return self->read_packs(page.next);
       self->read_midx();
     });

@@ -14,7 +14,8 @@
 // throws ends the serving with its message. No node is special (Tom,
 // 2026-12-02; design 4.4, 4.5): a node cut off from its peers serves what it
 // has, and a push to a node alone is acknowledged there and reaches the
-// others once they hear it.
+// others once they hear it. git bounds no count of packs: a repository of
+// more than 4096 loads and is cloned (capability principle).
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "ilmarinen/git/pack.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/fetch_command.h"
 #include "ilmarinen/repo/ls_refs.h"
@@ -235,6 +237,52 @@ TEST_F(ServeTest, ACommandThatThrowsEndsTheServingWithItsMessage) {
   ASSERT_TRUE(served);
   EXPECT_FALSE(served->finished);
   EXPECT_EQ(served->why, "the command's own refusal");
+}
+
+TEST_F(ServeTest, ARepositoryOfMoreThan4096PacksIsListedAndCloned) {
+  // git bounds no count of packs, so neither does a load: a repository
+  // holding more packs than any earlier bound (4096) loads and is cloned.
+  make();
+  constexpr size_t more = 4096;
+  std::vector<Operation> batch;
+  for (size_t n = 0; n < more; ++n) {
+    std::vector<uint8_t> bytes;
+    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { bytes.insert(bytes.end(), b.begin(), b.end()); });
+    const std::string content = "blob " + std::to_string(n) + "\n";
+    writer.add_object(git::ObjectType::blob, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
+    writer.finish();
+    const auto pack = store_pack(0, a_repo(), bytes);
+    ASSERT_TRUE(pack);
+    batch.push_back(*pack);
+    if (batch.size() == 1024 || n + 1 == more) {
+      const auto committed = commit(0, std::move(batch));
+      ASSERT_TRUE(committed.done()) << committed.why;
+      batch.clear();
+    }
+  }
+  std::shared_ptr<const Snapshot> snapshot;
+  for (int attempt = 0; attempt < 100 && !snapshot; ++attempt) {
+    converge(2, a_repo());
+    const auto got = load(2);
+    ASSERT_TRUE(got);
+    if (got->finished && got->snapshot && got->snapshot->packs.size() == more + 1) {
+      snapshot = got->snapshot;
+    } else if (!got->finished) {
+      ASSERT_EQ(got->why, "") << "a load past 4096 packs is refused";
+    }
+    if (!snapshot) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  ASSERT_TRUE(snapshot) << "node 2 never loaded every pack";
+
+  std::string response;
+  const RefResolver resolve = [snapshot](const std::string& name) { return snapshot->resolve(name); };
+  auto fetch = std::make_shared<FetchCommand>(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "done", "ofs-delta"}), resolve, snapshot->tags(),
+                                              snapshot->locator(), snapshot->packs, [&](std::string_view bytes) { response.append(bytes); });
+  const auto fetched = run(2, snapshot, commanded(fetch));
+  ASSERT_TRUE(fetched && fetched->finished) << (fetched ? fetched->why : "never answered");
+  std::vector<uint8_t> pack;
+  ASSERT_FALSE(lines_of(response, &pack).empty());
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
 }
 
 }  // namespace
