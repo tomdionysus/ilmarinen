@@ -226,6 +226,15 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- 0.1.1 accepted (Lir, 2026-12-13, the four staged sums re-checked):
+  the rehearsal runs on the staged packages now; signing and apt are the
+  maintainer's; the deploy waits for Tom's go. GitHub's `ci.yml` and
+  `codeql.yml` are switched back on for develop and main, under Tom's
+  standing "There absolutely should be Github CI. But it should work
+  properly"; the first run of each is watched and reported. One that fails
+  is switched off again as a stopgap and its cause goes to Lir before any
+  fix. Both got `workflow_dispatch` so a first run can be started without a
+  code change; main's first run comes with the next release merged to it.
 - No tag, version bump, release, package or announcement without a fresh
   yes from Lir, given when the work is done; that includes versions already
   planned or approved, 0.1.1 too (Tom via Lir, 2026-12-13: less version
