@@ -48,21 +48,33 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    1. Done (a6c1b79, pushed): the (b) roll-up, `RollWriter`; tests 1,
       3, 9, 10 and 11. Red 29 passed, 4 failed, 1 skipped; green 33
       passed, 1 skipped (9b's refusal, E9), build/repack-green2.out.
-   2. Durability (Lir 12-14, below in Decisions), red first, each:
-      (a) the PackStore seam, with one-way blocks 0->1 and 0->2 (Dannan
-      0.14.2 has `SimNetwork::block`): `write_pieces` at `replicated`
-      does not answer as written, at `persisted` it does; `write_index`
-      to a majority likewise. (b) The run: a repack whose node reaches no
-      other ends without committing, withdraws nothing, and every object
-      reads on every node. (c) The full test 4 (piece replication held,
-      the commit let through, the node cut off) written now as DISABLED_,
-      citing Dannan 0.16.0's `SimNetwork::hold` and the pin move.
-      Then PackStore takes durability and index holders per call
-      (repo/pack_store.cpp:194, :246; today `persisted` and
-      `index_holders`): the repack asks `replicated` and a majority,
-      pushes keep `persisted`. Dagda's meaning of `replicated` and of
-      `control().offer` is in dagda/store/distributed_store.h:67, :275
-      and dagda/context.h:914 (read next).
+   2. Durability (Lir 12-14, in Decisions). Written, uncommitted on
+      feature/repack: `PackStore::write_pieces(..., Durability, ...)` and
+      `write_index(..., holders, ...)` (the old calls keep `persisted` and
+      `index_holders`); the repack writes `replicated` and
+      `RepackOptions::index_holders` = 2 (a majority of Dagda's set of
+      three; 0 refused at start); tests (a)
+      `PiecesAtReplicatedAndAnIndexToAMajorityNeedTheOthers`, (b)
+      `ARunWhoseNodeCannotReachTheOthersCommitsNothing`, (c)
+      `DISABLED_ANodeLostAfterItsCommitLeavesEveryObjectReadable`.
+      Red (build/durability-red.out): (a) on the stub, (b) never answered
+      (the old run's commit waits its 1 h bound); then a segfault tearing
+      down under a run still in flight (finding: the lease fixture's
+      teardown with a live run). Green (durability-green.out): 43 passed,
+      2 failed, both findings, told Lir and dagda-ee:
+      - Dagda: `Control::offer` takes no caller deadline; under a one-way
+        cut it holds the caller's thread about 340 s a peer, in turn (the
+        30 s presence probe, then the put). Our completion ends at our
+        deadline with held_by 0; the test took 683 s. Plan: (a)'s cut
+        index half becomes DISABLED_ until Dagda bounds offer by the
+        caller; per-call holders proved without a cut (4 short, 3 taken).
+      - `ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused` reads
+        node 0 straight after the heal with no catch-up condition: node 0
+        still named the four sources; it passed before only by the old
+        run's own traffic. Plan: wait for node 0's caught-up gate
+        (node/caught_up_gate.h, as node_caught_up_gate_test.cpp:117), then
+        read; expected values unchanged.
+      Then one green run, commit, push.
    3. The full suite on the branch merged with develop's tip; merge to
       develop; tell Lir; COMPLETED.md with the counts.
  C: Dagda 0.9.0 carries space reachability; when declared,
