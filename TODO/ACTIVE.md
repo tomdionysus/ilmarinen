@@ -35,8 +35,27 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    std::lock_guard, not Dannan's checked locks: pack_store.cpp (9
    lines), repositories.cpp :27 :77, serve.cpp :31 :56 :66 :96,
    snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Order
-   (Decisions, 12-14): (a) to (c) now; (d) with repack; (e) after it. Done before it (COMPLETED.md): the request-path sweep and
+   (Decisions, 12-14): (a) to (c) now; (d) with repack; (e) after it.
+   **In progress (uncommitted, not yet built)**: (a) the three defaults
+   removed, the root passing system_wall_clock() and
+   process_environment(); (b) LfsUpload, Push and serve's Pump measure by
+   the pack store's injected `time()` (serve() and read_objects() take a
+   `const TimeSource&`); (c) spool names from an injected
+   `dannan::crypto::Entropy&` (Push::start, LfsUpload::start,
+   GitService::make; the root's `openssl::SystemEntropy`; the fixture's
+   CountingEntropy over SeededEntropy, with `entropy.calls() > 0` asserted
+   in the push and LFS store tests). The red evidence for (b) is the IoC
+   check itself: a behavioural test telling steady_clock from the world's
+   time would turn on real time's pace (no brute force). Next: build on a
+   node, run IocCheck.* (now (d) and (e) only), then the suite; commit
+   (a) to (c) without the check; tell Lir. Done before it (COMPLETED.md): the request-path sweep and
    damage (12-13); the gate's fresh ask and its back-off (12-14).
+   Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
+   heal cases; in three, a node back from cut-off or down never reaches
+   caught_up(fresh). No 0.8.6 until both are mended. When the logged
+   rehearsal runs, check whether its stalled node matches (back from down,
+   never fresh, behind or unheard entries) and send those lines to
+   dagda-ee and Lir.
 3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
    the five points answered (the lease holds through membership; storage
    read from the forge, worst case under 30 GB a node against 823 GB or
