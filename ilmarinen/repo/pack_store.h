@@ -9,9 +9,11 @@
 
 // A repository's packs in Dagda (design, section 4.1): the store driver's
 // half that moves bytes. A pack's bytes are Dagda DATA objects, cut at the
-// storing node's extent size (`piece_bytes`), each written at `persisted`;
+// storing node's extent size (`piece_bytes`), each written at `persisted`
+// (a push's) or at the level the caller names (a repack's, `replicated`);
 // its index (git/pack_index.h) is a CONTROL object, put here and offered to
-// the other nodes, named by its id. Claims come with the commit that names
+// the other nodes, named by its id, and taken once `index_holders` nodes, or
+// the number the caller names, hold it. Claims come with the commit that names
 // them (`AddPack`, repo/shard.h), under that commit's dot, so nothing here
 // claims anything.
 //
@@ -92,6 +94,9 @@ struct PackStoreOptions {
 struct PiecesWritten {
   bool finished = false;
   git::PackBytes bytes;
+  // The acknowledgements each piece's write sought at its durability: for
+  // `replicated`, the majority of its replication set.
+  size_t sought = 0;
   std::string why;
 };
 
@@ -150,9 +155,16 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // `persisted`; up to pieces_in_flight of them are read at once, on the
   // blocking executor. Throws for a length of zero or no spool.
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
+  // As above, each piece written at `durability`: a repack's pieces, which
+  // replace sources every replica holds, at `replicated`.
+  void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
+                    boost::asio::any_io_executor executor, Wrote done);
   // A pack's index, put here and offered; unfinished when fewer than
   // `index_holders` nodes hold it after. Throws for no bytes.
   void write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);
+  // As above, unfinished when fewer than `holders` nodes hold it after.
+  // Throws also for holders of zero.
+  void write_index(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);
   // A pack's index or a multi-pack index by its id, from the cache, this
   // node's control store, or a peer that holds it. Unfinished when no node
   // could supply it (a record names it, so it should be there) or its bytes

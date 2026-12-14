@@ -51,6 +51,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -169,7 +170,7 @@ std::vector<uint8_t> pack_of(const std::string& response) {
 class RepackRunTest : public testing::SimRepositories {
  protected:
   RepackRunTest() : RepackRunTest(store_options()) {}
-  explicit RepackRunTest(const dagda::test::SimStoreOptions& store) : SimRepositories(store) {
+  explicit RepackRunTest(const dagda::test::SimStoreOptions& store, size_t count = 3) : SimRepositories(store, count) {
     for (size_t i = 0; i < nodes.size(); ++i) maintenance.push_back(make_maintenance(i, run_options()));
   }
 
@@ -182,7 +183,8 @@ class RepackRunTest : public testing::SimRepositories {
 
   std::shared_ptr<Maintenance> make_maintenance(size_t i, const MaintenanceOptions& options) { return make_maintenance(i, options, world.io.get_executor()); }
   std::shared_ptr<Maintenance> make_maintenance(size_t i, const MaintenanceOptions& options, boost::asio::any_io_executor on) {
-    return Maintenance::make(stores.api(i), packs.at(i), files, on, dannan::status::ScopedLogger(sink, "maint" + std::to_string(i)), options);
+    return Maintenance::make(
+        stores.api(i), [this, i] { return members(i); }, packs.at(i), files, on, dannan::status::ScopedLogger(sink, "maint" + std::to_string(i)), options);
   }
 
   void create() { ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done()); }
@@ -506,7 +508,8 @@ TEST_F(RepackRunTest, AnObjectHeldByTwoSourcesIsIndexedOnceAndServed) {
 
 // Node 0's maintenance does its blocking work on `parked`, which the test
 // runs only while it is not holding; the lease's absence window is short
-// enough to pass several times.
+// enough to pass several times. The nodes stop as the composition root stops
+// its node (tools/ilmarinend.cpp, on_stop), a run in flight or not.
 class RepackLeaseTest : public RepackRunTest {
  protected:
   static constexpr std::chrono::milliseconds absence{3000};
@@ -520,16 +523,55 @@ class RepackLeaseTest : public RepackRunTest {
     return out;
   }
 
-  RepackLeaseTest() : RepackRunTest(short_absence()) { maintenance.at(0) = make_maintenance(0, run_options(), parked.get_executor()); }
-  ~RepackLeaseTest() override {
+  RepackLeaseTest() : RepackRunTest(short_absence()) { maintenance.at(0) = make_maintenance(0, run_options(), parked->get_executor()); }
+  ~RepackLeaseTest() override { stop_as_the_root_does(); }
+
+  // The root's order: maintenance drained (each held lease released, within
+  // a bound, the store still running) and stopped, so no run calls the store
+  // again, and dropped; then each node stopped, its store first, which
+  // answers what it had in flight on the executors those calls named, still
+  // alive; then those answers run out and the blocking pool joined and
+  // dropped. `parked` is node 0's blocking pool.
+  void stop_as_the_root_does() {
+    holding = false;
+    drain_maintenance();
     keep.reset();
-    maintenance.at(0).reset();
+    for (auto& each : maintenance) {
+      if (each) each->stop();
+      each.reset();
+    }
+    for (size_t i = 0; i < nodes.size(); ++i) nodes.stop(i);
+    // The answers and what they post onward, between the pool and the world's
+    // io, until neither has work left.
+    for (size_t ran = 1; ran > 0;) {
+      ran = 0;
+      if (parked) {
+        parked->restart();
+        ran += parked->poll();
+      }
+      world.io.restart();
+      ran += world.io.poll();
+    }
+    blocking.join();
+    parked.reset();
+  }
+
+  // Drains every node's maintenance, as the root's drain step does, and steps
+  // the world until each has answered.
+  bool drain_maintenance(std::chrono::milliseconds within = std::chrono::milliseconds(2000)) {
+    auto left = std::make_shared<std::atomic<size_t>>(0);
+    for (auto& each : maintenance)
+      if (each) {
+        ++*left;
+        each->drain(within, [left] { --*left; });
+      }
+    return step_until([&] { return left->load() == 0; });
   }
 
   // Steps the world until `done`, running node 0's parked work unless held.
   bool step_until(const std::function<bool()>& done) {
     return dagda::test::run_paced(world, [&] {
-      if (!holding) parked.poll();
+      if (!holding && parked) parked->poll();
       return done();
     });
   }
@@ -554,8 +596,8 @@ class RepackLeaseTest : public RepackRunTest {
     ASSERT_TRUE(step_until([&] { return world.now_ms() >= from + static_cast<uint64_t>(span.count()); }));
   }
 
-  boost::asio::io_context parked;
-  boost::asio::executor_work_guard<boost::asio::io_context::executor_type> keep{parked.get_executor()};
+  std::unique_ptr<boost::asio::io_context> parked = std::make_unique<boost::asio::io_context>();
+  std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> keep{std::in_place, parked->get_executor()};
   bool holding = false;
 };
 
@@ -582,6 +624,102 @@ TEST_F(RepackLeaseTest, ACopyHeldAcrossSeveralAbsenceWindowsCommits) {
   }
 }
 
+// Step 4's durability (Lir, 2026-12-14): the commit withdraws sources every
+// replica holds, so the rolled pack must outlive the node that wrote it. A
+// run whose node is cut off from the others once its copy has begun cannot
+// write its pieces at `replicated`, and so ends without committing,
+// withdrawing nothing, on its own node too; after the heal every node names
+// the four packs and reads every object.
+TEST_F(RepackLeaseTest, ARunWhoseNodeCannotReachTheOthersCommitsNothing) {
+  // Each step bounded so that the write no other node can take ends within
+  // the test's real time.
+  auto options = run_options();
+  options.build = std::chrono::seconds(5);
+  maintenance.at(0) = make_maintenance(0, options, parked->get_executor());
+  const auto ids = four_packs();
+  const auto ended = start_held();
+  ASSERT_TRUE(holding);
+  nodes.network().block(0, 1);
+  nodes.network().block(0, 2);
+  holding = false;
+  ASSERT_TRUE(step_until([&] { return ended->has_value(); })) << "the run never answered";
+  EXPECT_FALSE((*ended)->finished) << "a run that wrote its pack nowhere else finished";
+  EXPECT_EQ((*ended)->repacked, 0u) << (*ended)->why;
+  const auto here = loaded(0);
+  ASSERT_TRUE(here);
+  EXPECT_EQ(here->packs.size(), 4u) << "node 0 committed the roll-up while cut off";
+  nodes.network().heal();
+
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot);
+    EXPECT_EQ(snapshot->packs.size(), 4u) << "node " << i;
+    const auto read = read_back(i, ids);
+    for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
+  }
+}
+
+// A node stopped while its run waits on the store (Lir, 2026-12-14): the
+// store answers what it had in flight as it stops, on the executor each call
+// named, so the run's executor must outlive the store's stop; the run ends on
+// those answers, promptly on the world's time, not at its own deadline. The
+// stop runs in a child process, so a crash is this test's failure, not the
+// suite's; the child's exit code says which check failed.
+TEST_F(RepackLeaseTest, ANodeStoppedWithARunInFlightStopsCleanly) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
+  EXPECT_EXIT(
+      {
+        auto options = run_options();
+        options.build = std::chrono::seconds(20);
+        maintenance.at(0) = make_maintenance(0, options, parked->get_executor());
+        (void)four_packs();
+        const auto ended = start_held();
+        nodes.network().block(0, 1);
+        nodes.network().block(0, 2);
+        holding = false;
+        pass(std::chrono::milliseconds(2000));  // the run now waits on its replicated write
+        if (ended->has_value()) std::_Exit(2);  // it was to be in flight
+        const auto from = world.now_ms();
+        stop_as_the_root_does();
+        if (!ended->has_value()) std::_Exit(3);            // the stop left the run unanswered
+        if (world.now_ms() - from >= 5000) std::_Exit(4);  // it waited out a deadline, not the stop
+        std::_Exit(0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
+
+// A node drained while its run holds the lease (Lir, 2026-12-14): the run
+// releases the lease before ending, its last call to the store, which still
+// runs, so another node takes the lease at once, without waiting out an
+// absence window, node 0 still a member.
+TEST_F(RepackLeaseTest, ANodeDrainedWithARunHoldingTheLeaseReleasesItForAnother) {
+  (void)four_packs();
+  const auto ended = start_held();
+  ASSERT_TRUE(holding);
+  auto drained = std::make_shared<std::atomic<bool>>(false);
+  maintenance.at(0)->drain(std::chrono::milliseconds(2000), [drained] { *drained = true; });
+  holding = false;
+  ASSERT_TRUE(step_until([&] { return drained->load() && ended->has_value(); })) << "the drain or the run never answered";
+  EXPECT_FALSE((*ended)->finished);
+  EXPECT_EQ((*ended)->why, "maintenance stopped");
+  EXPECT_EQ((*ended)->repacked, 0u);
+  const auto asked = maintain(1);
+  ASSERT_TRUE(asked) << "node 1 never answered";
+  EXPECT_FALSE(asked->held_elsewhere) << "the drained run left its lease held: " << asked->why;
+  EXPECT_TRUE(asked->finished) << asked->why;
+}
+
+// Test 4 as the repack's design states it (TODO/2026-12-13-repack.md,
+// "Tests", 4): the rolled pack's pieces replicated, its commit let through,
+// then the writing node lost; every node still reads every object, and a
+// later run on another node finishes the job. Holding one message type while
+// letting the commit through needs Dannan 0.16.0's SimNetwork::hold (by
+// message type); Ilmarinen's pin is 0.14.2. It is enabled when the pin
+// moves, and never deleted (Lir, 2026-12-14).
+TEST_F(RepackLeaseTest, DISABLED_ANodeLostAfterItsCommitLeavesEveryObjectReadable) {
+  GTEST_FAIL() << "needs Dannan 0.16.0's SimNetwork::hold by message type: hold the piece replication, let the commit through, then cut node 0 off";
+}
+
 TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused) {
   const auto ids = four_packs();
   const auto ended = start_held();
@@ -602,6 +740,9 @@ TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused)
   holding = false;
   ASSERT_TRUE(step_until([&] { return ended->has_value(); })) << "the held run never answered";
   EXPECT_TRUE((*ended)->finished || !(*ended)->why.empty()) << "the held run ended with no word";
+  // Node 0 serves again only once caught up with the others (design 4.5).
+  std::string short_of;
+  ASSERT_TRUE(caught_up(0, &short_of)) << "node 0 never came ready after the heal: " << short_of;
   for (size_t i = 0; i < nodes.size(); ++i) {
     const auto snapshot = loaded(i);
     ASSERT_TRUE(snapshot);
@@ -666,6 +807,73 @@ TEST_F(RepackRunTest, AFactorBelowTwoIsRefusedAtStart) {
   EXPECT_THROW((void)make_maintenance(0, options), std::invalid_argument);
   options.repack.geometric_factor = 0;
   EXPECT_THROW((void)make_maintenance(0, options), std::invalid_argument);
+}
+
+TEST_F(RepackRunTest, AnIndexNoNodeNeedHoldIsRefusedAtStart) {
+  MaintenanceOptions options;
+  options.repack.spool = spool;
+  options.repack.index_holders = 0;
+  EXPECT_THROW((void)make_maintenance(0, options), std::invalid_argument);
+}
+
+// The rolled pack's index is held by a majority of the agreed roster before
+// the commit names it (Lir, 2026-12-14): 2 of 3, 3 of 4 or 5. RepackOptions
+// may ask more, never fewer.
+TEST(RepackIndexHolders, AMajorityOfTheAgreedRosterOrMoreIfAsked) {
+  EXPECT_EQ(repack_index_holders(1, std::nullopt), 1u);
+  EXPECT_EQ(repack_index_holders(3, std::nullopt), 2u);
+  EXPECT_EQ(repack_index_holders(4, std::nullopt), 3u);
+  EXPECT_EQ(repack_index_holders(5, std::nullopt), 3u) << "two of five is short";
+  EXPECT_EQ(repack_index_holders(5, 2), 3u) << "an option lowered the majority";
+  EXPECT_EQ(repack_index_holders(5, 4), 4u);
+}
+
+// Five nodes, two of them stopped and past dead_after: the agreed roster
+// still counts five, so the index needs three holders, and the three left
+// hold it; the run commits and every node left reads every object. Asked
+// for four, the same run ends short, committing nothing.
+class RepackFiveNodeTest : public RepackRunTest {
+ protected:
+  RepackFiveNodeTest() : RepackRunTest(store_options(), 5) {}
+
+  void stop(size_t i) {
+    maintenance.at(i).reset();
+    packs.at(i).reset();
+    repositories.at(i).reset();
+    nodes.stop(i);
+  }
+};
+
+TEST_F(RepackFiveNodeTest, AnIndexNeedsThreeOfFiveAndTwoStoppedLeaveThree) {
+  const auto ids = four_packs();
+  stop(3);
+  stop(4);
+  const auto from = world.now_ms();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return world.now_ms() >= from + 4000; }));  // dead_after twice
+  ASSERT_EQ(members(0), 5u) << "a stopped node left the agreed roster";
+
+  auto options = run_options();
+  options.repack.index_holders = 4;
+  options.build = std::chrono::seconds(20);
+  const auto asked = maintain(0, make_maintenance(0, options));
+  ASSERT_TRUE(asked) << "never answered";
+  EXPECT_FALSE(asked->finished) << "an index three nodes hold was taken as held by four";
+  EXPECT_EQ(asked->repacked, 0u);
+  EXPECT_NE(asked->why.find("short of 4"), std::string::npos) << asked->why;
+  ASSERT_TRUE(loaded(0));
+  EXPECT_EQ(loaded(0)->packs.size(), 4u);
+
+  const auto ran = maintain(0);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_TRUE(ran->finished) << ran->why;
+  EXPECT_EQ(ran->repacked, 1u) << ran->why;
+  for (size_t i = 0; i < 3; ++i) {
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot) << "node " << i;
+    EXPECT_EQ(snapshot->packs.size(), 2u) << "node " << i;
+    const auto read = read_back(i, ids);
+    for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
+  }
 }
 
 TEST_F(RepackRunTest, MaxBytesCapsARunAndTheNextRollsTheRest) {
