@@ -50,7 +50,40 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    after (234 s); in the suite above.
    **Now**: repack, its 12 tests first (the note's list), each seen red,
    node loss forced, on a `feature/repack` branch gated by the full suite
-   merged up to develop before it lands. C: Dagda 0.9.0 carries space reachability; when declared,
+   merged up to develop before it lands.
+   Read so far (12-14), nothing written yet; branch `feature/repack` made
+   from develop 7ed65b1, empty:
+   - Where it runs: `repo/maintenance.cpp` Run, at `settled(Phase::holding)`
+     (indexes covered, lease held), before `release()`: when the present
+     packs exceed `repack.auto_packs` and `geometric_roll_up` (weights = each
+     pack index's `size()`) chooses some, within `rounds` repacks. After its
+     commit, `load(Phase::holding)` again, so the existing build covers the
+     new pack.
+   - Finding, for Lir before it is built: the note's step 6 names the new
+     multi-pack index in the repack's commit. That breaks `covered()`'s
+     invariant (maintenance.cpp:30: a multi-pack index and the reachability
+     index are named in one commit, so a multi naming every pack means its
+     reach index is beside it): after such a commit, `covered()` would see
+     the new midx and the old reach record and skip the build. Recommend:
+     the repack commits `AddPack` + `RemovePack`s only; the build that
+     follows in the same run names the midx and reach index together.
+   - The header count: a rolled pack holds duplicates its index omits, so
+     the new header's count is the sum of each source's own header count
+     (its first 12 bytes, read before the copy), and the 2^32 - 1 trim uses
+     those. Checksum: `git::Hasher` (git/object.h:74). Pieces read through
+     `PackStore::read(bytes_of(pack), ...)`; spool through `Spool`
+     (create, open, remove, names, space), the name `repack-<prefix>-<n>`.
+   - Maintenance needs `Spool&`, the spool directory and `RepackOptions`
+     (factor, auto_packs, max_bytes, spool_reserve) from the root; the
+     leftover cleanup runs before the node's first run.
+   - Node loss in the sim: `nodes.network().partition` cuts a node (a
+     split: it carries on locally and its commit folds in on heal);
+     `nodes.stop(i)` really loses it (dagda's SimStore closes the store,
+     `stores.api(i)` then dangles, so Ilmarinen's Repositories, PackStore
+     and Maintenance of that node must be dropped first, and a run in flight
+     there never answers). Points to force: the spool closed and the pieces
+     written (MemorySpool event hooks, to add), and after the commit.
+ C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
