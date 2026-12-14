@@ -20,57 +20,29 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
 2. **Now: the IoC check test and what it found** (Lir 12-14: written
-   first, red on the findings, green as each is fixed; then repack).
+   first, red on the findings, green as each is fixed). The check,
    `test/node_ioc_check_test.cpp` (Lugh's patterns; tools/ilmarinend.cpp
-   the only exemption; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt) is
-   written and uncommitted: it is red, and lands with its fixes. First
-   run on corvus-neptune (12-14), 39 hits in 11 files, reported to Lir:
-   (a) clock and environment defaults: `system_wall_clock()`
-   (api/service.h:122, http/git_service.h:168), `process_environment()`
-   (node/settings.h:110); (b) steady_clock reads: lfs_store.cpp :83 :171,
-   serve.cpp :23 :33, push.cpp :137 :561; (c) std::random_device for
-   spool names: lfs_store.cpp:22, push.cpp:28; (d) spool file writes
-   (ofstream, filesystem::remove): lfs_store.cpp :51 :165, lfs_store.h
-   :107, push.cpp :86 :126 :127 :148 :149 :378; (e) std::mutex and
-   std::lock_guard, not Dannan's checked locks: pack_store.cpp (9
-   lines), repositories.cpp :27 :77, serve.cpp :31 :56 :66 :96,
-   snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Order
-   (Decisions, 12-14): (a) to (c) now; (d) with repack; (e) after it.
-   **(a) to (c) done** (committed without the check): (a) the three
-   defaults removed, the root passing system_wall_clock() and
-   process_environment(); (b) LfsUpload, Push and serve's Pump measure by
-   the pack store's injected `time()` (serve() and read_objects() take a
-   `const TimeSource&`); (c) spool names from an injected `repo::Entropy`
-   (repo/spool.h, a function filling bytes; the root's draws on Dannan's
-   `identity::random_bytes`; the fixture's seeded, counting one, draws > 0
-   asserted in the push and LFS store tests). Dannan's `crypto::Entropy`
-   port is only in 0.15.0, past the 0.14.2 pin: repo::Entropy gives way
-   to it when the pin moves. The red evidence for (b) is the check itself
-   (a behavioural test telling steady_clock from the world's time would
-   turn on real time's pace). Suite on corvus-neptune: 609 run, 607
-   passed, 1 skipped, 1 failed: the check, on (d) and (e) only (27 lines).
-   Lir 12-14 accepted (a) and (c) (random_bytes is fine: spool names are
-   not key material) and asked for a behavioural red for (b) with a
-   stepped time: written, uncommitted,
-   `ServeDeadlineTest.AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheServing`
-   (SteppedTime, a source holding each read) and
-   `LfsStoreTest.AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate` (the
-   finish completing on the test's own io_context, the world moved past
-   the deadline first). Red is run against the steady_clock reads put
-   back with the signatures kept (build/red-serve.cpp, red-lfs.cpp,
-   build/redgreen.sh), then green; the red lines go to Lir, and the tests
-   are committed with (d). Counts answered to Lir: 609 = 605 + the
-   check's 4 cases; (c) added assertions, not tests.
-   Next: (d), the Spool port in repo/spool.h beside Entropy: `create(path)`
-   giving a SpoolFile (write, close), `remove(path)` (noexcept),
-   `space(directory)`, and the names in a directory for repack's start
-   cleanup; the real adapter in its own file (repo/spool_files.*, std
-   streams, filesystem::space), exempted in the check beside the root; a
-   fake in test/fixtures over the build tree with set free bytes and
-   forced failures. Reads stay on std::ifstream (the check covers writes;
-   say so to Lir). GitService and Maintenance take `Spool&`; the root
-   owns the adapter. Then repack. Done before it (COMPLETED.md): the request-path sweep and
-   damage (12-13); the gate's fresh ask and its back-off (12-14).
+   the only exemption; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
+   uncommitted and lands once green. First run 39 hits: (a) clock and
+   environment defaults, (b) steady_clock reads, (c) std::random_device,
+   (d) spool file writes, (e) std::mutex. (a) to (c) are done (6a00c78;
+   COMPLETED.md). Order (Decisions, 12-14): (d) with repack, (e) after.
+   - (b)'s behavioural tests, uncommitted, land with (d):
+     `ServeDeadlineTest.AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheServing`
+     and `LfsStoreTest.AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate`.
+     Red on the steady_clock reads put back (build/red-serve.cpp,
+     red-lfs.cpp): serve "the serving went on past its deadline (asked 2
+     reads)"; LFS "the upload went on past its deadline", then a segfault
+     as the never-ended upload outlived its test (red code only). Green:
+     15 of 15 (the two, ServeTest.*, LfsStoreTest.*). To Lir: pending.
+   - (d) in progress: the Spool port in repo/spool.h (`create(path)` giving
+     a SpoolFile with write and close, `remove` noexcept, `names(dir)`,
+     `space(dir)`), the adapter `FileSpool` in repo/spool_files.* (written,
+     not yet in CMake or the check's exemptions). Still to do: the fake in
+     test/fixtures (set free bytes, forced failures), Push and LfsUpload
+     writing through it, GitService and Maintenance taking `Spool&`, the
+     root owning FileSpool. Reads stay on std::ifstream (the check covers
+     writes; tell Lir). Then repack.
    Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
    heal cases; in three, a node back from cut-off or down never reaches
    caught_up(fresh). No 0.8.6 until both are mended. When the logged

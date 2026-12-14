@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-14: the IoC check's (a) to (c): clock, time and entropy injected
+
+6a00c78, Lir's order. (a) `system_wall_clock()` and `process_environment()`
+defaults removed from api/service.h, http/git_service.h and
+node/settings.h; the root passes them. (b) LfsUpload, Push and serve's Pump
+measure deadlines by the pack store's injected `time()`; serve() and
+read_objects() take a `const TimeSource&`. (c) Spool names come from an
+injected `repo::Entropy` (repo/spool.h): the root's draws on Dannan's
+`identity::random_bytes` (Lir: fine, spool names are not key material),
+the fixture's is a seeded counting one, draws > 0 asserted in the push and
+LFS store tests. Dannan's `crypto::Entropy` is only in 0.15.0, past the
+0.14.2 pin; repo::Entropy gives way to it when the pin moves. Suite on
+corvus-neptune: 609 run (605 + the check's 4 cases; (c) added assertions,
+not tests), 607 passed, 1 skipped, 1 failed: the uncommitted check, on (d)
+and (e) only (27 lines).
+
 ## 2026-12-14: the gate's fresh ask backs off
 
 By Lir's word: a converged read that fails fast while its space stays
