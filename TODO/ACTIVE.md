@@ -38,7 +38,8 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    the per-notice logging, is the evidence; a node back from down that
    never reports fresh goes, with its lines, to dagda-ee and Lir.
 2a. **Stop order**: done, merged to develop in d587b81 (COMPLETED.md,
-   2026-12-14). Maintenance drains at Dannan's on_drain; stop() is the
+   2026-12-14); the committed tree's suite is 630 passed, 2 skipped, 0
+   failed, so the merge stands. Maintenance drains at Dannan's on_drain; stop() is the
    flag-only backstop; then store->stop(), pool joined, store gone.
 2b. **Spool sweep at start**: done on feature/spool-sweep, e3a2e67,
    pushed. `repo::sweep_request_spools` (repo/spool.h) removes every
@@ -47,8 +48,8 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    service exists. Red 4 of 4 on a stub, green 4 of 4. Merges to develop
    after one full suite of the branch merged with develop.
 2c. **Dagda 0.8.6** (tagged 942ad182, the caught_up-after-heal fix that
-   the rehearsal's rerun waits on): after 2b, its own commit with one full
-   suite. The fixture keeps CaughtUpGate; each post-heal repack test also
+   the rehearsal's rerun waits on): committed on feature/dagda-086, not
+   yet built; after 2b lands, its own full suite. The fixture keeps CaughtUpGate; each post-heal repack test also
    asserts heads().caught_up is true when the gate opens. Red on 0.8.6 is
    a Dagda finding, sent to Lir.
 3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
