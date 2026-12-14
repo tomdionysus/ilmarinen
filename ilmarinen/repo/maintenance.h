@@ -67,6 +67,7 @@
 // `build`). after_push() returns at once. Thread-safe; kept alive by the
 // work it starts.
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
@@ -115,7 +116,16 @@ struct RepackOptions {
   uint64_t spool_reserve = uint64_t{1} << 30;
   // The spool directory a run copies into.
   std::filesystem::path spool;
+  // Nodes that must hold the rolled pack's index before the commit names it,
+  // a check git lacks: by default a majority of the agreed roster at the
+  // run's start, as the commit itself needs; a number here raises that, never
+  // lowers it. 0 is refused.
+  std::optional<size_t> index_holders;
 };
+
+// The nodes a run needs to hold its rolled pack's index: a majority of the
+// `members` of the agreed roster, or `asked` where that is more.
+size_t repack_index_holders(size_t members, std::optional<size_t> asked);
 
 struct MaintenanceOptions {
   // Acquiring and releasing the lease, each.
@@ -148,17 +158,23 @@ struct Maintained {
   std::string why;
 };
 
+struct MaintenanceRun;
+
 class Maintenance : public std::enable_shared_from_this<Maintenance> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
   using Done = std::function<void(Maintained)>;
+  // How many nodes the agreed roster holds now (Dannan's members()); waits on
+  // nothing.
+  using Roster = std::function<size_t()>;
 
   // `context`, `packs`' store and `spool` outlive this; `blocking`'s threads
-  // may block. Throws std::invalid_argument for no rounds, no room to wait, a
-  // deadline that is not positive, or a geometric factor below 2.
-  static std::shared_ptr<Maintenance> make(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
-                                           dannan::status::ScopedLogger log, MaintenanceOptions options = {});
+  // may block. Throws std::invalid_argument for no roster, no rounds, no room
+  // to wait, a deadline that is not positive, a geometric factor below 2, or
+  // an index no node need hold.
+  static std::shared_ptr<Maintenance> make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+                                           boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options = {});
 
   // Brings `repo`'s indexes up to its packs, as the header says.
   void maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done);
@@ -173,8 +189,22 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // node and no push has asked since.
   bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
 
-  Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log,
-              MaintenanceOptions options);
+  // The node is draining, its store still running: no run makes another
+  // call to the store but one, each run holding its lease releases it, within
+  // `within`, so that another node may take it at once; then `done`, on
+  // `blocking`. A release that fails or times out is logged, and the lease
+  // lapses by the absence window. A run in flight ends at its next step,
+  // short, "maintenance stopped", its spool removed; none waiting starts, and
+  // a later ask is refused. Waits on the releases, bounded by `within`.
+  void drain(std::chrono::milliseconds within, std::function<void()> done);
+
+  // Before the store under it stops, drained or not (the composition root's
+  // order): no run makes another call to the store; a lease still held lapses
+  // by the absence window. Waits on nothing.
+  void stop();
+
+  Maintenance(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
+              dannan::status::ScopedLogger log, MaintenanceOptions options);
 
  private:
   struct Queued {
@@ -188,11 +218,16 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   void sweep();
 
   dagda::Context& _context;
+  const Roster _roster;
   const std::shared_ptr<PackStore> _packs;
   Spool& _spool;
   const boost::asio::any_io_executor _blocking;
   const dannan::status::ScopedLogger _log;
   const MaintenanceOptions _options;
+  // Set by stop(); read by every run at each step.
+  const std::shared_ptr<std::atomic<bool>> _stopped = std::make_shared<std::atomic<bool>>(false);
+  // The runs started, for drain(); those ended are pruned as each starts.
+  std::vector<std::weak_ptr<MaintenanceRun>> _runs DANNAN_GUARDED_BY(_mutex);
 
   mutable dannan::contract::Mutex _mutex;
   // In the order asked for; `_queued` holds each once.

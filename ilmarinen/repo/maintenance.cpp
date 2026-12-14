@@ -53,13 +53,17 @@ bool covered(const Snapshot& snapshot, bool has_reach) {
   return false;
 }
 
-// One call of maintain(): every step on `strand`, one at a time.
-struct Run : std::enable_shared_from_this<Run> {
+}  // namespace
+
+// One call of maintain(): every step on `strand`, one at a time; named in
+// the header so that Maintenance can reach the runs it drains.
+struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   enum class Phase : uint8_t { holding, released };
 
-  Run(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, dannan::status::ScopedLogger log,
-      std::shared_ptr<const Repositories> repositories, RepoId repo, const MaintenanceOptions& options, boost::asio::any_io_executor strand,
-      boost::asio::any_io_executor executor, Maintenance::Done done)
+  MaintenanceRun(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, dannan::status::ScopedLogger log,
+                 std::shared_ptr<const Repositories> repositories, RepoId repo, const MaintenanceOptions& options, size_t index_holders,
+                 boost::asio::any_io_executor strand, boost::asio::any_io_executor executor, Maintenance::Done done,
+                 std::shared_ptr<const std::atomic<bool>> stopped)
       : _context(context),
         _packs(std::move(packs)),
         _spool(spool),
@@ -68,11 +72,45 @@ struct Run : std::enable_shared_from_this<Run> {
         _repo(repo),
         _name(maintenance_lease(repo)),
         _options(options),
+        _index_holders(index_holders),
         _strand(std::move(strand)),
         _executor(std::move(executor)),
-        _done(std::move(done)) {}
+        _done(std::move(done)),
+        _stopped(std::move(stopped)) {}
+
+  // Maintenance was stopped: the store under it is about to stop, or has, so
+  // this run calls it no more and ends here. Its lease, if held, is left for
+  // drain() to release, or to lapse by the absence window. Checked first by
+  // every step that calls the store.
+  bool halted() {
+    if (!_stopped->load(std::memory_order_acquire)) return false;
+    _roll.reset();
+    _file.reset();
+    remove_spool();
+    end_short("maintenance stopped");
+    return true;
+  }
+
+  // The node drains, its store still running: the lease, held and not being
+  // released already, is released within `within`, the run's last call to
+  // the store; then `done`. On the strand.
+  void drain(std::chrono::milliseconds within, std::function<void()> done) {
+    if (!_lease || _releasing) return done();
+    _releasing = true;
+    _draining = std::move(_lease);
+    _lease.reset();
+    _context.leases().release(
+        maintenance_scope, _name, *_draining, std::min(within, _options.lease), _strand,
+        [self = shared_from_this(), done = std::move(done)](dagda::lease::Release released) {
+          if (!released.released)
+            self->_log.warn("the lease " + self->_name + " was not released as the node drains; it lapses by the absence window: " + released.why);
+          self->_draining.reset();
+          done();
+        });
+  }
 
   void acquire() {
+    if (halted()) return;
     if (++_acquisitions > _options.rounds)
       return end_short("the lease " + _name + " was taken " + std::to_string(_options.rounds) + " times, packs still arriving");
     _context.leases().acquire(maintenance_scope, _name, _options.lease, _strand,
@@ -115,6 +153,7 @@ struct Run : std::enable_shared_from_this<Run> {
 
   // A fresh load, then the reachability index's register at its head.
   void load(Phase phase) {
+    if (halted()) return;
     load_snapshot(
         _repositories, _packs, _repo, true, _options.load, _strand,
         [self = shared_from_this(), phase](SnapshotLoaded loaded) {
@@ -154,6 +193,7 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void build(std::shared_ptr<const Snapshot> snapshot) {
+    if (halted()) return;
     ++_builds;
     std::shared_ptr<const git::PackIndex> midx;
     std::vector<uint8_t> bytes;
@@ -170,6 +210,7 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void read_packs(std::shared_ptr<const Snapshot> snapshot, std::shared_ptr<const git::PackIndex> midx, const PackId& midx_id) {
+    if (halted()) return;
     auto tips = snapshot->advertised();
     std::sort(tips.begin(), tips.end());
     tips.erase(std::unique(tips.begin(), tips.end()), tips.end());
@@ -251,6 +292,7 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void read_header(size_t source) {
+    if (halted()) return;
     if (source == _sources.size()) return trim_count();
     _packs->read(_roll_snapshot->bytes_of(_sources[source].name), 0, 12, _options.build, _strand, [self = shared_from_this(), source](RangeRead read) {
       if (!read.finished) return self->failed(Phase::holding, "a pack's header could not be read for the repack: " + read.why);
@@ -304,6 +346,7 @@ struct Run : std::enable_shared_from_this<Run> {
 
   // No repack this run: the build goes on over the packs as they are.
   void skip_repack() {
+    if (halted()) return;
     _sources.clear();
     auto snapshot = std::move(_roll_snapshot);
     _repositories->reach_index(_repo, snapshot->at, _options.load, _strand, [self = shared_from_this(), snapshot](Found<ReachSlot> found) {
@@ -334,6 +377,7 @@ struct Run : std::enable_shared_from_this<Run> {
   // Source `source`'s bytes from `offset` up to its checksum, a chunk at a
   // time.
   void copy(size_t source, uint64_t offset) {
+    if (halted()) return;
     const auto hash = git::raw_size(_roll_snapshot->meta.format);
     if (source == _sources.size()) return finish_copy();
     const auto end = _sources[source].length - hash;
@@ -353,6 +397,7 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void finish_copy() {
+    if (halted()) return;
     uint64_t length = 0;
     try {
       _roll->finish();
@@ -368,21 +413,25 @@ struct Run : std::enable_shared_from_this<Run> {
     } catch (const std::exception& error) {
       return copy_failed(std::string("the repack's spool could not be opened: ") + error.what());
     }
-    _packs->write_pieces(std::move(input), length, _options.build, _strand, [self = shared_from_this()](PiecesWritten pieces) {
-      self->remove_spool();
-      if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
-      self->index_rolled(std::move(pieces.bytes));
-    });
+    // Replicated before anything names it: the commit withdraws sources every
+    // replica holds, so the rolled pack must outlive this node (step 4).
+    _packs->write_pieces(std::move(input), length, dagda::store::Durability::replicated, _options.build, _strand,
+                         [self = shared_from_this()](PiecesWritten pieces) {
+                           self->remove_spool();
+                           if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
+                           self->index_rolled(std::move(pieces.bytes));
+                         });
   }
 
   void index_rolled(git::PackBytes bytes) {
+    if (halted()) return;
     std::vector<uint8_t> index;
     try {
       index = git::encode_pack_index(_roll_snapshot->meta.format, bytes, _roll->entries());
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the repacked pack's index could not be made: ") + error.what());
     }
-    _packs->write_index(std::move(index), _options.build, _strand, [self = shared_from_this(), bytes](IndexWritten written) {
+    _packs->write_index(std::move(index), _index_holders, _options.build, _strand, [self = shared_from_this(), bytes](IndexWritten written) {
       if (!written.finished) return self->failed(Phase::holding, "the repacked pack's index could not be written: " + written.why);
       self->commit_repack(written.id, bytes);
     });
@@ -391,6 +440,7 @@ struct Run : std::enable_shared_from_this<Run> {
   // The rolled pack named and its sources withdrawn in one atomic commit, if
   // this node still holds the lease.
   void commit_repack(const PackId& id, const git::PackBytes& bytes) {
+    if (halted()) return;
     const auto standing = _context.leases().standing(maintenance_scope, _name, *_lease);
     if (!standing.holds) {
       _lease.reset();
@@ -424,6 +474,7 @@ struct Run : std::enable_shared_from_this<Run> {
   // Both named in one commit, if this node still holds the lease: a holder
   // that has stood down names nothing.
   void commit(const PackId& midx_id, const PackId& reach_id) {
+    if (halted()) return;
     const auto standing = _context.leases().standing(maintenance_scope, _name, *_lease);
     if (!standing.holds) {
       _lease.reset();
@@ -438,6 +489,8 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void release() {
+    if (halted()) return;
+    _releasing = true;
     _context.leases().release(maintenance_scope, _name, *_lease, _options.lease, _strand, [self = shared_from_this()](dagda::lease::Release released) {
       self->_lease.reset();
       const auto unreleased = "the lease " + self->_name + " could not be released: " + released.why;
@@ -467,6 +520,8 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void end() {
+    if (_ended) return;
+    _ended = true;
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(_out)]() mutable { done(std::move(out)); });
   }
 
@@ -478,11 +533,20 @@ struct Run : std::enable_shared_from_this<Run> {
   const RepoId _repo;
   const std::string _name;
   const MaintenanceOptions _options;
+  // Read from the agreed roster when the run started.
+  const size_t _index_holders;
   const boost::asio::any_io_executor _strand;
   const boost::asio::any_io_executor _executor;
   Maintenance::Done _done;
+  const std::shared_ptr<const std::atomic<bool>> _stopped;
 
   std::optional<dagda::lease::Lease> _lease;
+  // The lease drain() is releasing.
+  std::optional<dagda::lease::Lease> _draining;
+  // A release of the lease has been asked for.
+  bool _releasing = false;
+  // done has been posted.
+  bool _ended = false;
   size_t _builds = 0;
   size_t _acquisitions = 0;
   // A step failed: release, then end without loading again.
@@ -498,26 +562,48 @@ struct Run : std::enable_shared_from_this<Run> {
   std::optional<RollWriter> _roll;
 };
 
-}  // namespace
+size_t repack_index_holders(size_t members, std::optional<size_t> asked) { return std::max(members / 2 + 1, asked.value_or(0)); }
 
-std::shared_ptr<Maintenance> Maintenance::make(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
-                                               dannan::status::ScopedLogger log, MaintenanceOptions options) {
-  return std::make_shared<Maintenance>(context, std::move(packs), spool, std::move(blocking), std::move(log), std::move(options));
+std::shared_ptr<Maintenance> Maintenance::make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+                                               boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options) {
+  return std::make_shared<Maintenance>(context, std::move(roster), std::move(packs), spool, std::move(blocking), std::move(log), std::move(options));
 }
 
-Maintenance::Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
+Maintenance::Maintenance(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
                          dannan::status::ScopedLogger log, MaintenanceOptions options)
-    : _context(context), _packs(std::move(packs)), _spool(spool), _blocking(std::move(blocking)), _log(std::move(log)), _options(std::move(options)) {
+    : _context(context),
+      _roster(std::move(roster)),
+      _packs(std::move(packs)),
+      _spool(spool),
+      _blocking(std::move(blocking)),
+      _log(std::move(log)),
+      _options(std::move(options)) {
+  if (!_roster) throw std::invalid_argument("maintenance: no roster");
   if (_options.rounds == 0) throw std::invalid_argument("maintenance: no rounds");
   if (_options.waiting == 0) throw std::invalid_argument("maintenance: no room to wait");
   if (_options.lease.count() <= 0 || _options.load.count() <= 0 || _options.build.count() <= 0)
     throw std::invalid_argument("maintenance: a deadline that is not positive");
   if (_options.repack.geometric_factor < 2) throw std::invalid_argument("maintenance: a geometric factor below two");
+  if (_options.repack.index_holders == size_t{0}) throw std::invalid_argument("maintenance: a rolled pack's index no node need hold");
 }
 
 void Maintenance::maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done) {
+  if (_stopped->load(std::memory_order_acquire)) {
+    Maintained out;
+    out.why = "maintenance stopped";
+    boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+    return;
+  }
   auto strand = boost::asio::make_strand(_blocking);
-  auto run = std::make_shared<Run>(_context, _packs, _spool, _log, std::move(repositories), repo, _options, strand, std::move(executor), std::move(done));
+  // The roster as agreed when the run starts.
+  const auto holders = repack_index_holders(_roster(), _options.repack.index_holders);
+  auto run = std::make_shared<MaintenanceRun>(_context, _packs, _spool, _log, std::move(repositories), repo, _options, holders, strand, std::move(executor),
+                                              std::move(done), _stopped);
+  {
+    dannan::contract::Lock lock(_mutex);
+    std::erase_if(_runs, [](const auto& each) { return each.expired(); });
+    _runs.push_back(run);
+  }
   boost::asio::post(strand, [self = shared_from_this(), run] {
     self->sweep();
     run->acquire();
@@ -559,6 +645,7 @@ bool Maintenance::after_fetch(std::shared_ptr<const Repositories> repositories, 
 bool Maintenance::ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
   {
     dannan::contract::Lock lock(_mutex);
+    if (_stopped->load(std::memory_order_acquire)) return false;
     auto queued = _queued.find(repo);
     if (queued == _queued.end()) {
       if (_queued.size() >= _options.waiting) {
@@ -576,12 +663,34 @@ bool Maintenance::ask(std::shared_ptr<const Repositories> repositories, const Re
   return true;
 }
 
+void Maintenance::stop() { _stopped->store(true, std::memory_order_release); }
+
+void Maintenance::drain(std::chrono::milliseconds within, std::function<void()> done) {
+  stop();
+  std::vector<std::shared_ptr<MaintenanceRun>> live;
+  {
+    dannan::contract::Lock lock(_mutex);
+    for (const auto& each : _runs)
+      if (auto run = each.lock()) live.push_back(std::move(run));
+    _runs.clear();
+  }
+  if (live.empty()) return boost::asio::post(_blocking, std::move(done));
+  auto left = std::make_shared<std::atomic<size_t>>(live.size());
+  auto once = std::make_shared<std::function<void()>>(std::move(done));
+  for (auto& run : live)
+    boost::asio::post(run->_strand, [run, within, left, once, blocking = _blocking] {
+      run->drain(within, [left, once, blocking] {
+        if (left->fetch_sub(1) == 1) boost::asio::post(blocking, std::move(*once));
+      });
+    });
+}
+
 void Maintenance::next() {
   RepoId repo;
   Queued queued;
   {
     dannan::contract::Lock lock(_mutex);
-    if (_running || _order.empty()) return;
+    if (_running || _order.empty() || _stopped->load(std::memory_order_acquire)) return;
     repo = _order.front();
     _order.pop_front();
     auto at = _queued.find(repo);
