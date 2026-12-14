@@ -116,6 +116,14 @@ TEST(NodeSettings, AnLfsObjectsLengthIsBounded) {
     EXPECT_THROW((void)node_settings(read({"--lfs-max-object-bytes", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, TheGatesBackOffIsBounded) {
+  EXPECT_EQ(node_settings(read({}), a_node()).gate_backoff_most, std::chrono::milliseconds(30000));
+  EXPECT_EQ(node_settings(read({"--gate-backoff-most-ms", "1000"}), a_node()).gate_backoff_most, std::chrono::milliseconds(1000));
+  EXPECT_EQ(node_settings(read({"--gate-backoff-most-ms", "3600000"}), a_node()).gate_backoff_most, std::chrono::milliseconds(3600000));
+  for (const char* bad : {"999", "3600001", "-1", "soon"})
+    EXPECT_THROW((void)node_settings(read({"--gate-backoff-most-ms", bad}), a_node()), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {
   // The default is (fall + 1) x inter of HAProxy's check, (2 + 1) x 5 s, under
   // Dannan's node.drain_ms default of 30 s.

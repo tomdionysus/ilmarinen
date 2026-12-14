@@ -23,7 +23,10 @@
 // more, so a space that cannot be asked never spins; each notice and each
 // read's result is noted, with the space's name, what it was told and the
 // peers behind; the report counts each space's notices and the time since
-// the last.
+// the last. A read that fails fast while its space stays caught up spaces
+// its fresh asks out: one round trip, doubling, never past the cap, and a
+// finished read starts it over; each failure is noted with its count in a
+// row, as a warning from the third, so a stuck space is never silent.
 
 #include <gtest/gtest.h>
 
@@ -51,12 +54,14 @@ using repo::testing::call;
 using repo::testing::everyone_knows_everyone;
 
 constexpr std::chrono::milliseconds deadline{10000};
+constexpr std::chrono::milliseconds backoff_most{30000};
 
 // What the gate told, kept for the test.
 struct Told {
   bool ready = false;
   std::vector<std::string> waits;
   std::vector<std::string> notes;
+  std::vector<CaughtUpGate::Level> levels;
   // The port the gate asks, kept as long as what it told.
   std::shared_ptr<GateHeads> held;
 };
@@ -82,8 +87,12 @@ std::shared_ptr<CaughtUpGate> gate(dannan::test::sim::World& world, dagda::Conte
   return CaughtUpGate::start(
       *heads, std::move(spaces), std::move(names), deadline,
       [&world](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
-      world_now(world), report, std::move(executor), [told](std::string why) { told->waits.push_back(std::move(why)); },
-      [told](std::string what) { told->notes.push_back(std::move(what)); }, [told] { told->ready = true; });
+      world_now(world), report, backoff_most, std::move(executor), [told](std::string why) { told->waits.push_back(std::move(why)); },
+      [told](CaughtUpGate::Level level, std::string what) {
+        told->levels.push_back(level);
+        told->notes.push_back(std::move(what));
+      },
+      [told] { told->ready = true; });
 }
 
 using CaughtUpGateTest = repo::testing::SimRepositories;
@@ -159,7 +168,7 @@ TEST_F(CaughtUpGateTest, ANameForEachSpaceIsRequired) {
   EXPECT_THROW(CaughtUpGate::start(
                    heads, repositories[1]->spaces(), {"one name"}, deadline,
                    [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
-                   world_now(world), deadline, world.io.get_executor(), [](std::string) {}, [](std::string) {}, [] {}),
+                   world_now(world), deadline, backoff_most, world.io.get_executor(), [](std::string) {}, [](CaughtUpGate::Level, std::string) {}, [] {}),
                std::invalid_argument);
 }
 
@@ -184,13 +193,16 @@ TEST_F(CaughtUpGateTest, EachNoticeAndEachReadIsNotedWithTheSpaceItIsFor) {
 }
 
 // A store's heads for one space, by hand: one caught-up notice and no other,
-// a converged read that does not finish the first `failing` times, and a
+// a converged read that finishes as `script` says while it lasts and after it
+// not the first `failing` times, each read taking `on_read`'s time, and a
 // fresh query answering as `fresh` says. Everything is posted, never inline.
 class FakeHeads final : public GateHeads {
  public:
   explicit FakeHeads(boost::asio::any_io_executor executor) : _executor(std::move(executor)) {}
 
   size_t failing = 1;
+  std::vector<bool> script;
+  std::function<void()> on_read = [] {};
   dagda::CaughtUp fresh = caught_up_answer();
   size_t reads = 0;
   size_t fresh_queries = 0;
@@ -227,8 +239,15 @@ class FakeHeads final : public GateHeads {
   void read(const dagda::heads::SpaceId&, dagda::HeadRead how, std::chrono::milliseconds, boost::asio::any_io_executor executor,
             std::function<void(dagda::HeadReadEvidence)> done) override {
     EXPECT_EQ(how, dagda::HeadRead::converged);
+    on_read();
     dagda::HeadReadEvidence got;
-    got.finished = reads++ >= failing;
+    if (!script.empty()) {
+      got.finished = script.front();
+      script.erase(script.begin());
+      ++reads;
+    } else {
+      got.finished = reads++ >= failing;
+    }
     if (!got.finished) got.why = "the deadline passed";
     boost::asio::post(executor, [done = std::move(done), got] { done(got); });
   }
@@ -238,21 +257,53 @@ class FakeHeads final : public GateHeads {
   std::function<void(dagda::CaughtUp)> _notice;
 };
 
-// One space on a fake store, its timers kept and fired by hand.
+// One space on a fake store, its timers kept and fired by hand: the report's
+// every `deadline`, a fresh ask's waits never past `most`, which is less.
 class FakeHeadsGateTest : public ::testing::Test {
  protected:
-  std::shared_ptr<CaughtUpGate> start_gate() {
+  using Timer = std::pair<std::chrono::milliseconds, std::function<void()>>;
+
+  std::shared_ptr<CaughtUpGate> start_gate(std::chrono::milliseconds most = std::chrono::milliseconds(20)) {
     return CaughtUpGate::start(
         heads, {dagda::heads::SpaceId{}}, {"ilmarinen/shard/0"}, deadline,
-        [this](std::chrono::milliseconds, std::function<void()> fn) { timers.push_back(std::move(fn)); }, [this] { return now; }, deadline, io.get_executor(),
-        [this](std::string why) { told.waits.push_back(std::move(why)); }, [this](std::string what) { told.notes.push_back(std::move(what)); },
+        [this](std::chrono::milliseconds delay, std::function<void()> fn) { timers.emplace_back(delay, std::move(fn)); }, [this] { return now; }, deadline,
+        most, io.get_executor(), [this](std::string why) { told.waits.push_back(std::move(why)); },
+        [this](CaughtUpGate::Level level, std::string what) {
+          told.levels.push_back(level);
+          told.notes.push_back(std::move(what));
+        },
         [this] { told.ready = true; });
+  }
+
+  // Fires the first timer of `report` or not, as asked, and runs what it
+  // posts; the time it waited, or none when there was no such timer.
+  std::optional<std::chrono::milliseconds> fire(bool report) {
+    for (auto it = timers.begin(); it != timers.end(); ++it) {
+      if ((it->first == deadline) != report) continue;
+      auto timer = std::move(*it);
+      timers.erase(it);
+      now += timer.first;
+      timer.second();
+      io.restart();
+      io.run();
+      return timer.first;
+    }
+    return std::nullopt;
+  }
+  std::optional<std::chrono::milliseconds> fire_ask() { return fire(false); }
+
+  // How many notes say `text`, and the levels they were given.
+  std::vector<CaughtUpGate::Level> noted(const std::string& text) const {
+    std::vector<CaughtUpGate::Level> found;
+    for (size_t at = 0; at < told.notes.size(); ++at)
+      if (told.notes[at].find(text) != std::string::npos) found.push_back(told.levels[at]);
+    return found;
   }
 
   boost::asio::io_context io;
   FakeHeads heads{io.get_executor()};
   dannan::contract::TimePoint now{std::chrono::milliseconds(1000)};
-  std::vector<std::function<void()>> timers;
+  std::vector<Timer> timers;
   Told told;
 };
 
@@ -260,12 +311,12 @@ TEST_F(FakeHeadsGateTest, ANoticeThatCountsWhoseReadDoesNotFinishIsAskedAfreshAn
   const auto started = start_gate();
   heads.notify(FakeHeads::caught_up_answer());
   io.run();
+  EXPECT_TRUE(fire_ask()) << "no fresh ask was armed; it said: " << (told.waits.empty() ? "" : told.waits.back());
   EXPECT_TRUE(told.ready) << "waited for a notice that never comes; it said: " << (told.waits.empty() ? "" : told.waits.back());
   EXPECT_EQ(heads.fresh_queries, 1u);
   EXPECT_EQ(heads.reads, 2u);
-  bool failed_noted = false;
-  for (const auto& note : told.notes) failed_noted = failed_noted || note == "ilmarinen/shard/0 converged read: not finished: the deadline passed (counts)";
-  EXPECT_TRUE(failed_noted) << "the read that did not finish was not noted";
+  EXPECT_EQ(noted("ilmarinen/shard/0 converged read: not finished: the deadline passed (counts, 1 in a row)").size(), 1u)
+      << "the read that did not finish was not noted";
   started->stop();
 }
 
@@ -276,6 +327,8 @@ TEST_F(FakeHeadsGateTest, AFreshQueryThatCannotBeAnsweredAsksNothingMore) {
   const auto started = start_gate();
   heads.notify(FakeHeads::caught_up_answer());
   io.run();
+  EXPECT_TRUE(fire_ask());
+  EXPECT_FALSE(fire_ask()) << "armed another ask with nothing to ask";
   EXPECT_FALSE(told.ready);
   EXPECT_EQ(heads.fresh_queries, 1u) << "asked again with nothing to ask";
   EXPECT_EQ(heads.reads, 1u);
@@ -292,6 +345,7 @@ TEST_F(FakeHeadsGateTest, ANoticeThatDoesNotCountIsNotAskedAfresh) {
   const auto started = start_gate();
   heads.notify(behind);
   io.run();
+  EXPECT_FALSE(fire_ask()) << "a space behind waits for the notice of its flip";
   EXPECT_FALSE(told.ready);
   EXPECT_EQ(heads.fresh_queries, 0u) << "a space behind waits for the notice of its flip";
   started->stop();
@@ -304,16 +358,50 @@ TEST_F(FakeHeadsGateTest, TheReportCountsEachSpacesNoticesAndTheTimeSinceTheLast
   const auto started = start_gate();
   heads.notify(FakeHeads::caught_up_answer());
   io.run();
-  now += std::chrono::milliseconds(2500);
-  ASSERT_EQ(timers.size(), 1u);
-  auto fire = std::move(timers.front());
-  timers.clear();
-  fire();
-  io.restart();
-  io.run();
+  ASSERT_TRUE(fire_ask());
+  ASSERT_TRUE(fire(true));
   ASSERT_FALSE(told.waits.empty());
   const auto& line = told.waits.back();
-  EXPECT_NE(line.find("ilmarinen/shard/0 (generation 24, 1 notices, the last 2500 ms ago)"), std::string::npos) << line;
+  EXPECT_NE(line.find("ilmarinen/shard/0 (generation 24, 1 notices, the last 10001 ms ago)"), std::string::npos) << line;
+  started->stop();
+}
+
+TEST_F(FakeHeadsGateTest, ReadsThatFailFastSpaceTheirAsksOutUntilOneFinishes) {
+  // Each read takes 3 ms, a round trip; every read fails, and every fresh
+  // answer is caught up, so the gate would ask at round-trip pace.
+  heads.failing = 1000;
+  heads.on_read = [this] { now += std::chrono::milliseconds(3); };
+  const auto started = start_gate(std::chrono::milliseconds(20));
+  heads.notify(FakeHeads::caught_up_answer());
+  io.run();
+  std::vector<std::chrono::milliseconds> waited;
+  for (int ask = 0; ask < 5; ++ask) {
+    const auto wait = fire_ask();
+    ASSERT_TRUE(wait) << "ask " << ask << " not armed";
+    waited.push_back(*wait);
+  }
+  using ms = std::chrono::milliseconds;
+  EXPECT_EQ(waited, (std::vector<ms>{ms(3), ms(6), ms(12), ms(20), ms(20)})) << "not one round trip, doubling, capped";
+  EXPECT_EQ(heads.fresh_queries, 5u);
+  EXPECT_EQ(heads.reads, 6u);
+  EXPECT_EQ(noted("(counts, 1 in a row)"), (std::vector<CaughtUpGate::Level>{CaughtUpGate::Level::info}));
+  EXPECT_EQ(noted("(counts, 2 in a row)"), (std::vector<CaughtUpGate::Level>{CaughtUpGate::Level::info}));
+  for (const char* row : {"(counts, 3 in a row)", "(counts, 6 in a row)"})
+    EXPECT_EQ(noted(row), (std::vector<CaughtUpGate::Level>{CaughtUpGate::Level::warn})) << row << ": a stuck space is warned of from the third";
+
+  // A finished read starts the back-off over: a notice that does not count,
+  // whose read finishes, then the armed ask, whose read fails once more.
+  heads.script = {true, false};
+  heads.failing = 0;
+  auto behind = FakeHeads::caught_up_answer();
+  behind.caught_up = false;
+  behind.behind.push_back(dagda::heads::BehindPeer{});
+  heads.notify(behind);
+  io.run();
+  EXPECT_EQ(fire_ask(), ms(20)) << "the ask armed before the finished read";
+  EXPECT_EQ(noted("(counts, 1 in a row)").size(), 2u) << "the count did not start over";
+  EXPECT_EQ(fire_ask(), ms(3)) << "the back-off did not start over at one round trip";
+  EXPECT_TRUE(told.ready) << "a finished read after a counting answer comes ready";
   started->stop();
 }
 

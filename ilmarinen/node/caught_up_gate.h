@@ -29,10 +29,16 @@
 // `deadline`), whose answer is taken as a notice and read after. A fresh
 // query that cannot be answered (the space not open here, the node
 // stopping) asks nothing more: the space waits for its next notice or moved
-// head (Heads::watch), and the report says so. No retry timer: each ask
-// follows the end of the one before, itself bounded by `deadline`
-// (discipline 2). `waiting` is told why after each notice or read that
-// leaves a space short, and `note` each notice and each read's result. A gate whose spaces neither notice nor read would
+// head (Heads::watch), and the report says so. Each ask follows the end of
+// the read before it, after a wait (discipline 2): a read that fails fast
+// while its space stays caught up would otherwise ask at round-trip pace of
+// a peer already in trouble. The first wait is the failed read's own time,
+// a round trip (at least 1 ms); each further failure in a row doubles it,
+// never past `backoff_most`; a finished read starts it over. The wait is
+// `after`'s timer, never a sleep. `waiting` is told why after each notice or
+// read that leaves a space short, and `note` each notice and each read's
+// result, a failed read with its count in a row and as a warning from the
+// third, so a stuck space is never silent. A gate whose spaces neither notice nor read would
 // otherwise wait in silence, so it reports: each `report` while short,
 // `waiting` is told how many spaces are short and, for each by its name,
 // where it stands (no notice yet, behind, not askable, or taking its peers'
@@ -101,7 +107,8 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
   using Waiting = std::function<void(std::string why)>;
-  using Note = std::function<void(std::string what)>;
+  enum class Level { info, warn };
+  using Note = std::function<void(Level level, std::string what)>;
   using Ready = std::function<void()>;
   // The time source's one-shot timer: runs `fn` once `delay` has passed.
   using After = std::function<void(std::chrono::milliseconds delay, std::function<void()> fn)>;
@@ -109,20 +116,23 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
   using Now = std::function<dannan::contract::TimePoint()>;
 
   // Starts the gate over `spaces`, each open on this node and named by the
-  // same place in `names`; each read is bounded by `deadline`, and a gate
-  // still short reports each `report`. `heads` outlives it, and `executor`
+  // same place in `names`; each read is bounded by `deadline`, a gate still
+  // short reports each `report`, and a fresh ask waits at most `backoff_most`. `heads` outlives it, and `executor`
   // and `after`'s timers outlive the watches. Throws std::runtime_error when
   // Dagda refuses a watch, and std::invalid_argument for no spaces, a name
-  // count that is not the space count, or a report time that is not positive.
+  // count that is not the space count, or a report or back-off time that is
+  // not positive.
   static std::shared_ptr<CaughtUpGate> start(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
                                              std::chrono::milliseconds deadline, After after, Now now, std::chrono::milliseconds report,
-                                             boost::asio::any_io_executor executor, Waiting waiting, Note note, Ready ready);
+                                             std::chrono::milliseconds backoff_most, boost::asio::any_io_executor executor, Waiting waiting, Note note,
+                                             Ready ready);
 
   void stop();
 
   // Use start().
   CaughtUpGate(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names, std::chrono::milliseconds deadline, After after,
-               Now now, std::chrono::milliseconds report, boost::asio::any_io_executor executor, Waiting waiting, Note note, Ready ready);
+               Now now, std::chrono::milliseconds report, std::chrono::milliseconds backoff_most, boost::asio::any_io_executor executor, Waiting waiting,
+               Note note, Ready ready);
 
  private:
   struct Space {
@@ -149,12 +159,16 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
     // Notices since the gate started, and when the last came.
     uint64_t notices = 0;
     dannan::contract::TimePoint last_notice{};
-    // A fresh caught-up query is out.
+    // A fresh caught-up query is waited for or out.
     bool asking = false;
+    // Reads in a row that did not finish, and the wait before the last ask.
+    uint64_t failures = 0;
+    std::chrono::milliseconds pause{0};
   };
 
   void noticed(size_t at, const dagda::CaughtUp& answer);
   void read(size_t at);
+  void arm_ask(size_t at, std::chrono::milliseconds wait);
   void ask(size_t at);
   void unwatch() DANNAN_REQUIRES(_mutex);
   void arm_report();
@@ -167,6 +181,7 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
   const After _after;
   const Now _now;
   const std::chrono::milliseconds _report;
+  const std::chrono::milliseconds _backoff_most;
   const boost::asio::any_io_executor _executor;
   const Waiting _waiting;
   const Note _note;

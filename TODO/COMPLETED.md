@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-14: the gate's fresh ask backs off
+
+By Lir's word: a converged read that fails fast while its space stays
+caught up no longer re-asks at round-trip pace. After a counting notice
+whose read fails, the gate waits before its fresh ask: the failed read's
+own time (at least 1 ms), doubling on each failure in a row, never past
+`gate.backoff_most_ms` (1000 to 3600000, default 30000); a finished read
+starts it over. The wait is the time source's timer. Each failed read is
+noted with its count in a row, as a WARN from the third.
+
+Red on corvus-neptune, the timer swapped for an immediate ask: four
+`FakeHeadsGateTest` tests failed ("ask 0 not armed"). Green: the 23 gate
+and settings tests, then the suite once, 605 run, 604 passed, 1 skipped
+(603 before, 2 added).
+
 ## 2026-12-14: the caught-up gate asks afresh, and notes every notice
 
 Rehearsal run 2 left n3 not ready for twenty minutes with nothing in

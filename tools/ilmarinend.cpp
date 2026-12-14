@@ -396,8 +396,14 @@ int main(int argc, char** argv) {
                   serving.gate = node::CaughtUpGate::start(
                       *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
                       [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
-                      [&context] { return context.time().now(); }, open_deadline, program_ptr->io().get_executor(),
-                      [log](std::string waiting) { log.info("not ready yet: " + waiting); }, [log](std::string what) { log.info("gate: " + what); },
+                      [&context] { return context.time().now(); }, open_deadline, settings.gate_backoff_most, program_ptr->io().get_executor(),
+                      [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                      [log](node::CaughtUpGate::Level level, std::string what) {
+                        if (level == node::CaughtUpGate::Level::warn)
+                          log.warn("gate: " + what);
+                        else
+                          log.info("gate: " + what);
+                      },
                       [&context, log] {
                         context.readiness().set(readiness_check, dannan::status::Health::ready);
                         log.info("caught up with the peers in every space; ready");
