@@ -73,12 +73,13 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
         IoC check (expected down to (e)'s lines).
      5. Commit (d) with (b)'s two tests; full suite (611 + the new test);
         tell Lir. Then repack on the same port, node loss forced, then (e).
-   Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
-   heal cases; in three, a node back from cut-off or down never reaches
-   caught_up(fresh). No 0.8.6 until both are mended. When the logged
-   rehearsal runs, check whether its stalled node matches (back from down,
-   never fresh, behind or unheard entries) and send those lines to
-   dagda-ee and Lir.
+   Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
+   passes the heal cases with maintenance on (the default, and what we
+   run); the faults Dagda found need maintenance off. So the stall was not
+   those faults: the gate fix (ac49b77 and the back-off) is our mend, and
+   nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
+   the per-notice logging, is the evidence; a node back from down that
+   never reports fresh goes, with its lines, to dagda-ee and Lir.
 3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
    the five points answered (the lease holds through membership; storage
    read from the forge, worst case under 30 GB a node against 823 GB or
