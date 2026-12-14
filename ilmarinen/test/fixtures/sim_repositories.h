@@ -29,8 +29,10 @@
 #include "dannan/contract/thread_safety.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/shard.h"
 #include "ilmarinen/repo/spool.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
@@ -44,8 +46,8 @@ class SimRepositories : public ::testing::Test {
   static constexpr uint64_t piece_bytes = 1000;
 
   SimRepositories() : SimRepositories(store_options()) {}
-  explicit SimRepositories(const dagda::test::SimStoreOptions& options)
-      : world(23), nodes(world, 3, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
+  explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3)
+      : world(23), nodes(world, count, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -76,12 +78,39 @@ class SimRepositories : public ::testing::Test {
     return out;
   }
 
+  // How many nodes node `i`'s agreed roster holds.
+  size_t members(size_t i) { return nodes.node(i).context().nodes().members().size(); }
+
   Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
     const auto done = call<Committed>(world, [&](auto executor, auto finish) { repositories.at(i)->commit(operations, atomic, deadline, executor, finish); });
     if (done) return *done;
     Committed never;
     never.why = "never answered";
     return never;
+  }
+
+  // Waits until node `i` would serve again (design 4.5): the composition
+  // root's gate into service, on every shard space, comes ready. What it said
+  // while short is in `why`.
+  bool caught_up(size_t i, std::string* why = nullptr) {
+    if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) return false;
+    const auto spaces = repositories.at(i)->spaces();
+    std::vector<std::string> names;
+    for (uint32_t shard = 0; shard < spaces.size(); ++shard) names.push_back(shard_name(shard));
+    auto heads = gate_heads.emplace_back(std::make_shared<node::DagdaGateHeads>(stores.api(i)));
+    auto ready = std::make_shared<bool>(false);
+    auto said = std::make_shared<std::string>();
+    const auto gate = node::CaughtUpGate::start(
+        *heads, spaces, std::move(names), deadline,
+        [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
+        [this] { return dannan::contract::TimePoint(std::chrono::milliseconds(world.now_ms())); }, deadline, std::chrono::milliseconds(30000),
+        world.io.get_executor(), [said](std::string wait) { *said = std::move(wait); }, [](node::CaughtUpGate::Level, std::string) {},
+        [ready] { *ready = true; });
+    const bool came = dagda::test::run_paced(world, [&] { return *ready; });
+    gate->stop();
+    (void)dagda::test::run_paced(world, [] { return true; });
+    if (why) *why = *said;
+    return came;
   }
 
   // Lets node `i` take its peers' heads of `repo`'s shard: a converged read.
@@ -171,6 +200,8 @@ class SimRepositories : public ::testing::Test {
   boost::asio::thread_pool blocking;
   std::vector<std::shared_ptr<const Repositories>> repositories;
   std::vector<std::shared_ptr<PackStore>> packs;
+  // The ports caught_up's gates asked, kept as long as the stores.
+  std::vector<std::shared_ptr<node::DagdaGateHeads>> gate_heads;
   std::filesystem::path spool;
   size_t stored = 0;
 };
