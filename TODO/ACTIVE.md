@@ -65,8 +65,19 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    12 Maintenance and 8 of 8 RepoRepack, and 6 of 6 RepackRun after the
    test's converge fix (0e53b0a, pushed). Test 2, an OFS_DELTA moved by
    the copy: red with the run off (repacked 0, not 1), green, 7 of 7
-   RepackRun. Next: tests 4 to 7, 9 and 10
-   (node loss forced through MemorySpool hooks), each red then green; then
+   RepackRun. Finding (12-14, with Lir for a go): the rolled pack is
+   written at `persisted` with index_holders 1, as a push is, but its
+   commit withdraws sources every replica holds; a node lost before
+   replication leaves the others naming a pack they cannot read
+   (unreadable today, lost once collection lands). Recommended: the
+   repack writes pieces at Durability::replicated and its index to a
+   majority (a per-call durability on PackStore), pushes unchanged; test
+   4 forces it (replication from the repacking node held, the commit let
+   through, the node cut off). Tests 5 and 7 written with MemorySpool
+   on_close and on_remove hooks: red with the run off (no copy reached;
+   repacked 0), green: 35 of 35 (9 RepackRun, 12 Maintenance, 6
+   PackStore, 8 RepoRepack). Next: test 4 and the durability fix on Lir's word; tests 6 (a split,
+   `nodes.network().partition`), 9 and 10, each red then green; then
    the full suite on the branch merged with develop's tip, and the merge.
    The run, as worked out 12-14:
    - API: `Maintenance::make(context, packs, Spool&, blocking, log,

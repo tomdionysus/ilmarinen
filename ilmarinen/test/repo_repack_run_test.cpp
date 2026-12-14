@@ -14,6 +14,10 @@
 //   pack reads back, its distance to its base held by the copy;
 // - test 3: an object held by two sources is indexed once and served, and
 //   the rolled pack's header counts every source's entries;
+// - test 5: a push committed while a run copies is kept: its pack and the
+//   rolled pack are both named afterwards, and nothing is lost;
+// - test 7: a clone that loaded its snapshot before the run reads every
+//   object through that snapshot after the sources are withdrawn;
 // - test 8: a factor below 2 is refused at start; `max_bytes` caps one run
 //   and the next rolls the rest;
 // - test 12: a spool short of the copy and its reserve refuses the repack,
@@ -23,6 +27,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -173,12 +178,17 @@ class RepackRunTest : public testing::SimRepositories {
 
   // `ids` as node `i` reads them now: type, size and content.
   std::map<git::ObjectId, std::optional<Looked>> read_back(size_t i, const std::vector<git::ObjectId>& ids) {
-    std::map<git::ObjectId, std::optional<Looked>> out;
     const auto snapshot = loaded(i);
     if (!snapshot) {
       ADD_FAILURE() << "node " << i << " could not load";
-      return out;
+      return {};
     }
+    return read_through(i, snapshot, ids);
+  }
+
+  // `ids` as node `i` reads them through `snapshot`, however old.
+  std::map<git::ObjectId, std::optional<Looked>> read_through(size_t i, std::shared_ptr<const Snapshot> snapshot, const std::vector<git::ObjectId>& ids) {
+    std::map<git::ObjectId, std::optional<Looked>> out;
     PackLayouts layouts(sha1, snapshot->packs);
     auto reader = std::make_shared<ObjectReader>(sha1, snapshot->locator(), layouts);
     std::vector<std::pair<git::ObjectId, bool>> wanted;
@@ -202,6 +212,21 @@ class RepackRunTest : public testing::SimRepositories {
         call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(snapshot->bytes_of(name), 0, length, deadline, executor, done); });
     if (!got || !got->finished) return {};
     return got->bytes;
+  }
+
+  // Starts node `i`'s maintenance without stepping the world; `ended` is
+  // set when it answers.
+  void start_maintain(size_t i, std::shared_ptr<std::optional<Maintained>> ended) {
+    maintenance.at(i)->maintain(repositories.at(i), a_repo(), world.io.get_executor(), [ended](Maintained got) { *ended = std::move(got); });
+  }
+
+  // The stored repository and three pushes, through nodes 0, 1 and 2: four
+  // packs, three of them out of progression. Every object's id.
+  std::vector<git::ObjectId> four_packs() {
+    make();
+    auto ids = stored_ids();
+    for (const auto& more : {push_blobs(0, {"one"}), push_blobs(1, {"two"}), push_blobs(2, {"three"})}) ids.insert(ids.end(), more.begin(), more.end());
+    return ids;
   }
 
   std::vector<git::ObjectId> stored_ids() const { return {r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}; }
@@ -271,6 +296,52 @@ TEST_F(RepackRunTest, AnOfsDeltaMovedByTheCopyReadsBack) {
   EXPECT_EQ(std::string(read.at(delta)->content.begin(), read.at(delta)->content.end()), base + " and its tail");
   ASSERT_TRUE(read.at(base_id));
   EXPECT_EQ(std::string(read.at(base_id)->content.begin(), read.at(base_id)->content.end()), base);
+}
+
+TEST_F(RepackRunTest, APushCommittedWhileARunCopiesIsKept) {
+  auto ids = four_packs();
+  bool closed = false;
+  files.on_close([&](const std::filesystem::path& path) {
+    if (path.filename().string().starts_with("repack-")) closed = true;
+  });
+  auto ended = std::make_shared<std::optional<Maintained>>();
+  start_maintain(0, ended);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return closed || ended->has_value(); }));
+  ASSERT_TRUE(closed) << "the run ended before its copy: " << (*ended ? (*ended)->why : "");
+  const auto during = push_blobs(1, {"pushed during the run"});
+  ids.insert(ids.end(), during.begin(), during.end());
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended->has_value(); }));
+  ASSERT_TRUE((*ended)->finished) << (*ended)->why;
+  EXPECT_EQ((*ended)->repacked, 1u);
+
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot);
+    EXPECT_EQ(snapshot->packs.size(), 3u) << "node " << i << ": the rolled pack, the largest and the push's";
+    EXPECT_TRUE(std::any_of(snapshot->packs.begin(), snapshot->packs.end(), [&](const auto& pack) { return pack.index->size() == 3; }))
+        << "node " << i << ": the rolled pack is named";
+    EXPECT_TRUE(std::any_of(snapshot->packs.begin(), snapshot->packs.end(), [&](const auto& pack) { return pack.index->find(during.front()).has_value(); }))
+        << "node " << i << ": the push's pack is named";
+    const auto read = read_back(i, ids);
+    for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
+  }
+}
+
+TEST_F(RepackRunTest, AStartedCloneReadsThroughItsSnapshotAfterTheSourcesAreWithdrawn) {
+  const auto ids = four_packs();
+  const auto held = loaded(2);  // the clone's, loaded before the run
+  ASSERT_TRUE(held);
+  ASSERT_EQ(held->packs.size(), 4u);
+
+  const auto ran = maintain(0);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  ASSERT_EQ(ran->repacked, 1u);
+  const auto now = loaded(2);
+  ASSERT_TRUE(now);
+  ASSERT_EQ(now->packs.size(), 2u) << "the sources are withdrawn";
+
+  const auto read = read_through(2, held, ids);
+  for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << id.hex() << " is not read through the clone's snapshot";
 }
 
 TEST_F(RepackRunTest, AnObjectHeldByTwoSourcesIsIndexedOnceAndServed) {
