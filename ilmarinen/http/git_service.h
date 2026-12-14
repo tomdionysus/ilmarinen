@@ -96,6 +96,7 @@
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/repo/spool.h"
 
 namespace ilmarinen::http {
 
@@ -161,11 +162,12 @@ class GitService : public std::enable_shared_from_this<GitService> {
   // found the repository's stored objects damaged (an object its packs
   // cannot give, or one not hashing to its id), each also logged as an
   // error naming the repository and, where known, the pack and offset;
-  // both outlive the service.
+  // both outlive the service. `entropy` names its spool files and outlives
+  // the service.
   static std::shared_ptr<GitService> make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                           boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
                                           dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
-                                          const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock(),
+                                          const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
                                           std::shared_ptr<repo::Maintenance> maintenance = nullptr);
 
   // The shard spaces, once open: until then every git route answers 503.
@@ -180,7 +182,8 @@ class GitService : public std::enable_shared_from_this<GitService> {
 
   GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
              boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-             std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance);
+             std::atomic<uint64_t>& damage, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
+             std::shared_ptr<repo::Maintenance> maintenance);
 
  private:
   friend struct Call;
@@ -195,6 +198,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
   const dannan::status::ScopedLogger _log;
   std::atomic<uint64_t>& _faults;
   std::atomic<uint64_t>& _damage;
+  const repo::Entropy& _entropy;
   const dannan::contract::WallClock* const _wall;
   const std::shared_ptr<repo::Maintenance> _maintenance;
   mutable dannan::contract::Mutex _mutex;

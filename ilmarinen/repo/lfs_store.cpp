@@ -7,8 +7,8 @@
 
 #include "ilmarinen/repo/lfs_store.h"
 
+#include <array>
 #include <boost/asio/post.hpp>
-#include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -18,9 +18,11 @@ namespace ilmarinen::repo {
 
 namespace {
 
-std::string spool_name() {
-  std::random_device random;
-  const uint64_t n = (uint64_t{random()} << 32) | random();
+std::string spool_name(const Entropy& entropy) {
+  std::array<uint8_t, 8> drawn{};
+  entropy(drawn);
+  uint64_t n = 0;
+  for (const auto byte : drawn) n = (n << 8) | byte;
   static const char* digits = "0123456789abcdef";
   std::string out = "lfs-";
   for (int shift = 60; shift >= 0; shift -= 4) out += digits[(n >> shift) & 0xf];
@@ -31,19 +33,19 @@ std::string spool_name() {
 
 std::shared_ptr<LfsUpload> LfsUpload::start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs,
                                             boost::asio::any_io_executor blocking, const RepoId& repo, const LfsOid& oid, uint64_t size,
-                                            std::filesystem::path spool) {
-  return std::make_shared<LfsUpload>(std::move(repositories), std::move(packs), std::move(blocking), repo, oid, size, std::move(spool));
+                                            std::filesystem::path spool, const Entropy& entropy) {
+  return std::make_shared<LfsUpload>(std::move(repositories), std::move(packs), std::move(blocking), repo, oid, size, std::move(spool), entropy);
 }
 
 LfsUpload::LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
-                     const RepoId& repo, const LfsOid& oid, uint64_t size, std::filesystem::path spool)
+                     const RepoId& repo, const LfsOid& oid, uint64_t size, std::filesystem::path spool, const Entropy& entropy)
     : _repositories(std::move(repositories)),
       _packs(std::move(packs)),
       _blocking(std::move(blocking)),
       _repo(repo),
       _oid(oid),
       _size(size),
-      _spool_path(spool / spool_name()) {}
+      _spool_path(spool / spool_name(entropy)) {}
 
 LfsUpload::~LfsUpload() {
   _spool_out.close();
@@ -80,7 +82,7 @@ void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor ex
 
 void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done) {
   _executor = std::move(executor);
-  _deadline = Clock::now() + deadline;
+  _deadline = _packs->time().now() + deadline;
   _done = std::move(done);
   boost::asio::post(_blocking, [self = shared_from_this()] {
     LfsStored refused;
@@ -168,7 +170,7 @@ void LfsUpload::end(LfsStored out) {
 }
 
 std::optional<std::chrono::milliseconds> LfsUpload::left() const {
-  const auto now = Clock::now();
+  const auto now = _packs->time().now();
   if (now >= _deadline) return std::nullopt;
   return std::chrono::ceil<std::chrono::milliseconds>(_deadline - now);
 }

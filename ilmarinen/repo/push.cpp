@@ -8,9 +8,9 @@
 #include "ilmarinen/repo/push.h"
 
 #include <algorithm>
+#include <array>
 #include <boost/asio/post.hpp>
 #include <fstream>
-#include <random>
 #include <stdexcept>
 #include <utility>
 
@@ -20,13 +20,13 @@
 namespace ilmarinen::repo {
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 constexpr const char* unstored = "cluster could not store the pack";
 
-std::string spool_name() {
-  std::random_device random;
-  const uint64_t n = (uint64_t{random()} << 32) | random();
+std::string spool_name(const Entropy& entropy) {
+  std::array<uint8_t, 8> drawn{};
+  entropy(drawn);
+  uint64_t n = 0;
+  for (const auto byte : drawn) n = (n << 8) | byte;
   static const char* digits = "0123456789abcdef";
   std::string out = "push-";
   for (int shift = 60; shift >= 0; shift -= 4) out += digits[(n >> shift) & 0xf];
@@ -87,7 +87,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   uint64_t spooled = 0;
 
   // The end.
-  Clock::time_point until;
+  dannan::contract::TimePoint until;
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
   std::ifstream spool_in;
@@ -103,7 +103,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   bool ended = false;
 
   State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
-        std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, bool may_force_, PushOptions options_)
+        std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, const Entropy& entropy, bool may_force_, PushOptions options_)
       : repositories(std::move(repositories_)),
         packs(std::move(packs_)),
         blocking(std::move(blocking_)),
@@ -113,7 +113,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
         format(snapshot->meta.format),
         reader(advertised(options, format), options.request),
         received(format, options.receive) {
-    const auto name = spool_name();
+    const auto name = spool_name(entropy);
     spool_path = spool / (name + ".pack");
     stored_path = spool / (name + ".stored");
     present_before = [snapshot = snapshot](const git::ObjectId& id) -> std::optional<git::ObjectType> {
@@ -134,7 +134,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   std::optional<std::chrono::milliseconds> left() const {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
+    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(until - packs->time().now());
     if (rest.count() <= 0) return std::nullopt;
     return rest;
   }
@@ -327,7 +327,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (!rest) return fail("the push: past its deadline");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
-    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), *rest, executor,
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
                    if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
@@ -354,7 +354,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (!rest) return fail("the push: past its deadline");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
-    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), *rest, executor,
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
                    if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
@@ -479,7 +479,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                         [pushing] { return pushing->idle(); }};
     const auto rest = left();
     if (!rest) return fail("the push: past its deadline");
-    serve(sources(), std::move(commanded), *rest, executor, guarded([self = shared_from_this()](Served served) {
+    serve(sources(), std::move(commanded), packs->time(), *rest, executor, guarded([self = shared_from_this()](Served served) {
             if (!served.finished) return self->fail("the push's checks could not be made: " + served.why);
             self->commit();
           }));
@@ -521,21 +521,21 @@ Push::Push(std::shared_ptr<State> state) : _state(std::move(state)) {}
 Push::~Push() = default;
 
 void Push::start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
-                 std::filesystem::path spool, bool may_force, PushOptions options, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                 std::function<void(PushStarted)> done) {
+                 std::filesystem::path spool, const Entropy& entropy, bool may_force, PushOptions options, std::chrono::milliseconds deadline,
+                 boost::asio::any_io_executor executor, std::function<void(PushStarted)> done) {
   auto limits = options.snapshot;
   auto loading_packs = packs;
   auto loading_repositories = repositories;
   load_snapshot(
       std::move(loading_repositories), std::move(loading_packs), repo, true, deadline, executor,
-      [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), may_force,
+      [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), &entropy, may_force,
        options = std::move(options), done = std::move(done)](SnapshotLoaded loaded) mutable {
         PushStarted out;
         out.why = std::move(loaded.why);
         out.finished = loaded.finished;
         if (loaded.snapshot) {
           auto state = std::make_shared<State>(std::move(repositories), std::move(packs), std::move(blocking), std::move(loaded.snapshot), std::move(spool),
-                                               may_force, std::move(options));
+                                               entropy, may_force, std::move(options));
           out.push = std::make_shared<Push>(std::move(state));
         }
         done(std::move(out));
@@ -558,7 +558,7 @@ void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_execut
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
   _state->executor = std::move(executor);
   _state->done = std::move(done);
-  _state->until = Clock::now() + deadline;
+  _state->until = _state->packs->time().now() + deadline;
   _state->guarded([state = _state.get()] { state->start_end(); })();
 }
 

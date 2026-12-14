@@ -15,12 +15,16 @@
 namespace ilmarinen::repo {
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 class Pump : public std::enable_shared_from_this<Pump> {
  public:
-  Pump(RangeSource source, Commanded command, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Served)> done)
-      : _source(std::move(source)), _command(std::move(command)), _until(Clock::now() + deadline), _executor(std::move(executor)), _done(std::move(done)) {}
+  Pump(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+       boost::asio::any_io_executor executor, std::function<void(Served)> done)
+      : _source(std::move(source)),
+        _command(std::move(command)),
+        _time(time),
+        _until(time.now() + deadline),
+        _executor(std::move(executor)),
+        _done(std::move(done)) {}
 
   // Asks the command what it wants next and reads it; ends it when it wants
   // nothing more and nothing is still being read.
@@ -30,7 +34,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
     {
       std::lock_guard lock(_mutex);
       if (_ended) return;
-      left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - Clock::now());
+      left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
       if (left.count() <= 0) return end_locked("serving the repository: past its deadline");
       try {
         ranges = _command.requests();
@@ -89,7 +93,8 @@ class Pump : public std::enable_shared_from_this<Pump> {
 
   RangeSource _source;
   Commanded _command;
-  const Clock::time_point _until;
+  const dannan::contract::TimeSource& _time;
+  const dannan::contract::TimePoint _until;
   const boost::asio::any_io_executor _executor;
   std::function<void(Served)> _done;
 
@@ -113,16 +118,18 @@ RangeSource stored_ranges(std::shared_ptr<PackStore> packs, std::shared_ptr<cons
   };
 }
 
-void serve(RangeSource source, Commanded command, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Served)> done) {
+void serve(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+           boost::asio::any_io_executor executor, std::function<void(Served)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("serve: a deadline that is not positive");
   auto start = executor;
-  auto pump = std::make_shared<Pump>(std::move(source), std::move(command), deadline, std::move(executor), std::move(done));
+  auto pump = std::make_shared<Pump>(std::move(source), std::move(command), time, deadline, std::move(executor), std::move(done));
   // The first step runs on the executor, so nothing completes inline.
   boost::asio::post(start, [pump] { pump->step(); });
 }
 
 void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std::vector<std::pair<git::ObjectId, bool>> wanted,
-                  std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(ObjectsRead)> done) {
+                  const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                  std::function<void(ObjectsRead)> done) {
   auto found = std::make_shared<ObjectsRead>();
   try {
     for (const auto& [id, content] : wanted) reader->want(id, content);
@@ -145,7 +152,7 @@ void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std:
                       take();
                     },
                     [reader] { return reader->idle(); }};
-  serve(std::move(source), std::move(command), deadline, std::move(executor), [found, done = std::move(done)](Served served) {
+  serve(std::move(source), std::move(command), time, deadline, std::move(executor), [found, done = std::move(done)](Served served) {
     found->finished = served.finished;
     found->why = std::move(served.why);
     found->damage = served.damage;

@@ -33,6 +33,7 @@
 // call bound and by its pieces in flight. Dannan's WorkerPool, whose class gates order background
 // work against foreground, is for repack when it comes.
 
+#include <algorithm>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <cstdio>
@@ -41,6 +42,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -51,6 +53,7 @@
 #include "dagda/node.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/http/server.h"
+#include "dannan/identity/crypto.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/listener.h"
 #include "dannan/supervise/node_program.h"
@@ -219,6 +222,11 @@ int main(int argc, char** argv) {
   std::atomic<uint64_t> faults{0};
   // The requests that found damaged stored state, likewise.
   std::atomic<uint64_t> damage{0};
+  // What the git service names its spool files from; it outlives the service.
+  const repo::Entropy entropy = [](std::span<uint8_t> out) {
+    const auto drawn = dannan::identity::random_bytes(out.size());
+    std::copy(drawn.begin(), drawn.end(), out.begin());
+  };
   std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
@@ -298,10 +306,11 @@ int main(int argc, char** argv) {
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
-                                 damage, &dannan::contract::system_wall_clock(), maintenance);
+                                 damage, entropy, &dannan::contract::system_wall_clock(), maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
-    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults);
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults,
+                                        &dannan::contract::system_wall_clock());
     dannan::http::Router router;
     api_service->route(router);
     git->route(router);
@@ -419,7 +428,7 @@ int main(int argc, char** argv) {
   // `ilmarinend init`: the helper once more without the word, joining as this node to make the
   // cluster, then stopping.
   spec.commands["init"] = [&](const dannan::config::Settings&) -> int {
-    const auto reader = node::program_reader();
+    const auto reader = node::program_reader(dannan::config::process_environment());
     const auto rest = node::arguments_without(reader, std::vector<std::string>(argv + 1, argv + argc), "init");
     if (!rest) throw std::runtime_error("init: the command word could not be told from the flags");
     std::vector<std::string> words{argv[0]};

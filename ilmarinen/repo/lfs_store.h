@@ -45,6 +45,7 @@
 #include "dannan/sched/work.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/spool.h"
 
 namespace ilmarinen::repo {
 
@@ -71,10 +72,11 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   using Finished = std::function<void(LfsStored)>;
 
   // An upload of the object `oid`, `size` bytes, to `repo`, spooled under
-  // `spool`. `blocking`'s threads may block.
+  // `spool`, its file named from `entropy`, which outlives the start.
+  // `blocking`'s threads may block; deadlines are measured by `packs`'s time.
   static std::shared_ptr<LfsUpload> start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs,
                                           boost::asio::any_io_executor blocking, const RepoId& repo, const LfsOid& oid, uint64_t size,
-                                          std::filesystem::path spool);
+                                          std::filesystem::path spool, const Entropy& entropy);
 
   // The next `bytes`; `done` is given the reason when they are refused.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done);
@@ -82,14 +84,12 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done);
 
   LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
-            const LfsOid& oid, uint64_t size, std::filesystem::path spool);
+            const LfsOid& oid, uint64_t size, std::filesystem::path spool, const Entropy& entropy);
   ~LfsUpload();
   LfsUpload(const LfsUpload&) = delete;
   LfsUpload& operator=(const LfsUpload&) = delete;
 
  private:
-  using Clock = std::chrono::steady_clock;
-
   void end(LfsStored out);
   void commit(LfsValue bytes);
   void commit_now(LfsValue bytes, std::chrono::milliseconds rest);
@@ -111,7 +111,7 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The finish's, on its executor.
   boost::asio::any_io_executor _executor;
-  Clock::time_point _deadline{};
+  dannan::contract::TimePoint _deadline{};
   Finished _done;
 };
 
