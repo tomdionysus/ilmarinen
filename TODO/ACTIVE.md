@@ -45,14 +45,25 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    claim asks again, within rounds; found by test 9b).
    Uncommitted, per the 12-14 rulings (Decisions): test 9 (a and b; 9b's
    "refused" assertion skipped, waiting on Dagda's fenced commit E9 in
-   0.9.0), test 10 asserting git's three answers (Tom's (a)), and test
+   0.9.0), test 10 asserting git's three readers accept (Tom's (b); red on
+   today's byte copy), and test
    1's real-git half (node 2 serves a clone of main as upload-pack; git
    `index-pack --stdin --fix-thin`, then `fsck --full --strict` clean).
    Last run, build/repack-9c.out: 31 of 33 before the rulings.
    **Next, in order:**
-   1. Run the repack filter once (build/repack-1.sh). venus's checkout
-      lacked the pin 0.14.2 at configure: sync Dannan with its .git first,
-      or use neptune. Commit tests 1, 9 and 10 if green.
+   1. The red run, in flight on saturn (build/repack-run.sh, which syncs
+      Dannan and Dagda with .git, so the pin is found): `RollWriter` and
+      `kept_by_source` stubbed (throwing) in repo/repack.cpp; test 11
+      recast (real packs with an OFS and a REF delta on a shared object;
+      synthetic sources past 4 and 8 GiB; refusals) red; test 10 red on
+      the byte copy; tests 1 and 9 expected green.
+   1b. Green: build/green-edit.py (written, unapplied) writes RollWriter
+      (first copy met kept, oldest first; each kept header rewritten by
+      `PackWriter::begin_copy`, an OFS_DELTA re-pointed to the kept copy,
+      always earlier; bytes copied verbatim; the index is the entries as
+      written), removes `rolled_pack`/`rolled_entries`, and moves
+      maintenance.cpp's copy onto the writer (trim by `kept_by_source`).
+      Run green, commit tests 1, 9, 10, 11 and the code, push.
    2. Test 4, red first: replication from the repacking node held, the
       commit let through, the node cut off. Then the fix: PackStore writes
       at a per-call durability (pieces `replicated`, index to a majority),
@@ -360,13 +371,12 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
-- 2026-12-14, Tom: a rolled pack holding a duplicate stays a byte copy
-  (choice (a)). git's plain `index-pack` accepts it; `verify-pack` and
-  `index-pack --strict` refuse it ("appears twice"); a client never
-  receives a stored pack whole. Any pack handed to git as it is (an
-  export, a mirror) is written fresh, each object once. Why: the copy keeps
-  every OFS_DELTA valid and the index computable from the sources alone;
-  (b) would rewrite deltas in the copy.
+- 2026-12-14, Tom (asked twice, confirmed): the roll-up drops duplicate
+  objects (choice (b)), so every stored pack passes git `verify-pack` and
+  `index-pack --strict` as well as plain `index-pack`. An OFS_DELTA naming
+  a dropped copy is re-pointed to the kept copy or made a REF_DELTA,
+  whichever is proved correct; the index comes from the pack as written.
+  Why: a stored pack is valid to git as it stands ("better than git").
 
 - 2026-12-14, Lir: repack step 6 commits AddPack and RemovePack only, then
   builds the midx and reach index together in the same lease run (the
