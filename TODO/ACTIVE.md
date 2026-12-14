@@ -431,6 +431,13 @@ Nothing open; every question goes by AskUserQuestion.
   force-pushed with lease to origin and the forge; the repo's user.email
   set to match. Reason: his credit, on his address. Third parties
   (dependabot, GitHub) are left as they are.
+  Done that day: 564 commits and both tags rewritten, every tree
+  identical, all six branches and both tags force-pushed with lease to
+  origin and the forge. Commit ids in these TODO files before 2026-12-14
+  are the old history's: the old-to-new map is
+  build/author-rewrite-commit-map.txt and the bundle
+  build/before-author-fix.bundle keeps the old ids (both local, never
+  committed).
 - 2026-12-14, Lir: maintenance drains at Dannan's on_drain, the store
   still running, and releases its held leases there (done only once each
   release answers or times out); stop() is the flag-only backstop. Reason:
