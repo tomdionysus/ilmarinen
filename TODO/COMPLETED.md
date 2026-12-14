@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-14: the IoC check's (d): the spool through a port, reads too
+
+7b20e75, Lir's order and correction (reads go through the port as writes
+do). repo/spool.h's `Spool` makes (SpoolFile), opens (SpoolInput, exact
+thread-safe reads that throw naming the path), removes, lists and weighs
+spool files; FileSpool (repo/spool_files.*) is the root's adapter,
+MemorySpool (test/fixtures/memory_spool.h) the fake that fails a make, a
+write or a read on demand. `PackStore::write_pieces` takes the reader, not
+a path; Push, LfsUpload and the git service take `Spool&`. With it, (b)'s
+two deadline tests (serve and LFS upload by the injected time).
+
+`PushTest.ASpoolReadFailingWhileThePiecesAreWrittenEndsThePushWithThePathAndCommitsNothing`:
+red on the old Push and pack_store (8 assertions: no read through the port,
+"unpack ok", committed); green: "ng refs/heads/main unpacker error", the
+path and "could not be read" in the refusal, nothing committed, no spool
+file left. Spool-related tests 57 of 57; the uncommitted check down to
+(e)'s 18 lines. Full suite on corvus-neptune, the check filtered out: 608
+run (605 + 2 + 1), 607 passed, 1 skipped (DirectoryTest, as before).
+
 ## 2026-12-14: the IoC check's (a) to (c): clock, time and entropy injected
 
 6a00c78, Lir's order. (a) `system_wall_clock()` and `process_environment()`

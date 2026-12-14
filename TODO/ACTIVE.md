@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-13. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-14. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -19,60 +19,17 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Now: the IoC check test and what it found** (Lir 12-14: written
-   first, red on the findings, green as each is fixed). The check,
-   `test/node_ioc_check_test.cpp` (Lugh's patterns; tools/ilmarinend.cpp
-   the only exemption; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
-   uncommitted and lands once green. First run 39 hits: (a) clock and
-   environment defaults, (b) steady_clock reads, (c) std::random_device,
-   (d) spool file writes, (e) std::mutex. (a) to (c) are done (6a00c78;
-   COMPLETED.md). Order (Decisions, 12-14): (d) with repack, (e) after.
-   - (b)'s behavioural tests, uncommitted, land with (d):
-     `ServeDeadlineTest.AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheServing`
-     and `LfsStoreTest.AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate`.
-     Red on the steady_clock reads put back (build/red-serve.cpp,
-     red-lfs.cpp): serve "the serving went on past its deadline (asked 2
-     reads)"; LFS "the upload went on past its deadline", then a segfault
-     as the never-ended upload outlived its test (red code only). Green:
-     15 of 15 (the two, ServeTest.*, LfsStoreTest.*). Lir accepted both;
-     expects 611 at the next full suite (609 + 2).
-   - Lir 12-14, correction: reads go through Spool too (the rule is ports
-     for files); the check is widened to std::ifstream/fstream/fread,
-     std::filesystem calls that touch the disk, and POSIX ::read, ::stat,
-     ::opendir (uncommitted, in node_ioc_check_test.cpp; adapters list
-     holds repo/spool_files.cpp and .h). Run once on corvus-neptune: 31
-     hits, the 27 known plus 4 spool reads: pack_store.cpp:107 read_file
-     (write_pieces reads the spool by path: outside every port),
-     push.cpp:57 read_range, :93 spool_in, :95 stored_in. Listed to Lir;
-     Lir: go.
-   - (d), agreed shape, in progress (uncommitted): repo/spool.h has
-     `Spool` (create -> SpoolFile write/close; open -> SpoolInput, whose
-     `read(offset, length)` is exact, throws naming the path, and is
-     thread-safe; remove noexcept; names(dir); space(dir)). Named
-     SpoolInput because received_pack.h already has `SpoolReader` (a
-     function type). FileSpool (repo/spool_files.*, in
-     ilmarinen/CMakeLists.txt) implements it; its reader serialises under
-     a Dannan Mutex. State (12-14, uncommitted in build/wt-develop):
-     1. Done: test/fixtures/memory_spool.h (MemorySpool: put, files(),
-        set_free, fail_create, fail_writes_past, fail_reads(suffix,
-        offset), failed_reads()); SimRepositories owns `files`.
-     2. Done: `Spool&` through Push::start, LfsUpload::start,
-        GitService::make; the root owns a FileSpool.
-     3. Written: `PushTest.ASpoolReadFailingWhileThePiecesAreWritten...`
-        (4000 seeded random bytes, tree, commit; fail_reads(".stored",
-        1000)). Red run on the old Push and pack_store, kept in
-        build/red-d/ (push.cpp, pack_store.*; build/red-d.sh syncs them
-        over the tree on the node): result pending.
-     4. Written, unbuilt: write_pieces takes shared_ptr<SpoolInput>
-        (read_file gone); Push and LfsUpload create, open and remove
-        only through the port; the fixtures (sim_repositories.h,
-        repo_pack_store_test.cpp, repo_refill_test.cpp) put bytes in
-        the fake; is_empty(spool) checks became files.files().empty().
-        Next: green build, the new test plus PushTest.*, LfsStoreTest.*,
-        PackStoreTest.*, RefillTest.*, the git service tests, and the
-        IoC check (expected down to (e)'s lines).
-     5. Commit (d) with (b)'s two tests; full suite (611 + the new test);
-        tell Lir. Then repack on the same port, node loss forced, then (e).
+2. **The IoC check test and what it found** (Lir 12-14: written first,
+   red on the findings, green as each is fixed). The check,
+   `test/node_ioc_check_test.cpp` (Lugh's patterns, widened to file reads
+   and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
+   exemptions; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
+   uncommitted and lands once green. (a) to (c) done (6a00c78); (d), the
+   spool through the Spool port, done (7b20e75; COMPLETED.md). Left: (e),
+   18 std::mutex and lock_guard lines in repo/pack_store.cpp,
+   repositories.cpp, serve.cpp and snapshot.cpp, to Dannan's Mutex and
+   annotated guards. Order (Lir): repack next, on the same port, node loss
+   forced; then (e); then the check is committed.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -85,13 +42,15 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    read from the forge, worst case under 30 GB a node against 823 GB or
    more free, so C goes to 0.2.0; real `git index-pack`/`verify-pack`/
    `--strict` decide duplicates, back to Lir if plain index-pack refuses;
-   64-bit offsets; a `SpoolSpace` port). The C question is with dagda-ee.
+   64-bit offsets; free space and leftover spools through the Spool port,
+   `space` and `names`). The C question is with dagda-ee.
    B done (12-13): `SnapshotLimits::max_packs` and its refusal removed,
    no setting. Red: `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`
    failed on "the repository has more than 4096 packs" (238 s); green
    after (234 s); in the suite above.
-   Then repack, test first, node loss forced; the note is committed with
-   the work. C: Dagda 0.9.0 carries space reachability; when declared,
+   **Now**: repack, its 12 tests first (the note's list), each seen red,
+   node loss forced, on a `feature/repack` branch gated by the full suite
+   merged up to develop before it lands. C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
