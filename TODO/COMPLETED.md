@@ -2,6 +2,28 @@
 
 The record, newest first.
 
+## 2026-12-14: repack merged to develop: durable roll-up, drain and stop order
+
+feature/repack (ids after the address rewrite). The roll-up drops
+duplicate objects (Tom, (b)); its pieces are written at replicated and its
+index held by a majority of the roster agreed at the run's start, or more
+if asked (repack_index_holders; none refused; a five-node case). A node
+stopped while maintenance waited on the store crashed on stop (0.1.0,
+0.1.1): on_stop now drains maintenance at Dannan's on_drain, the store
+still running (Maintenance::drain: no store call but each held lease's
+release, done once each answers or times out), stop() is the flag-only
+backstop, then store->stop(), the pool joined, the store gone. The
+fixture's caught_up waits on the real CaughtUpGate (Dagda 0.8.5's
+heads().caught_up does not turn true after a heal; 0.8.6 mends it).
+Tests: the PackStore seam (one DISABLED_ until Dagda 0.9.0's bounded
+offer), ANodeStoppedWithARunInFlightStopsCleanly (death test; red SIGSEGV,
+then green), ANodeDrainedWithARunHoldingTheLeaseReleasesItForAnother (red
+with a flag-only drain, then green), test 4 DISABLED_ until Dannan
+0.16.0's hold. Gates: repack filter on neptune 50 run, 49 passed, 1
+skipped; tools/ci.sh release on venus 633 passed, 2 skipped, 1 failed (the
+uncommitted IoC check, red by design until (e)). Next: 2b, the push spool
+sweep at start; then (e) and the IoC check; ls-refs; 0.1.2's gate.
+
 ## 2026-12-14: the IoC check's (d): the spool through a port, reads too
 
 7b20e75, Lir's order and correction (reads go through the port as writes

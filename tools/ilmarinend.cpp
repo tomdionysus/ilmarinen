@@ -249,8 +249,11 @@ int main(int argc, char** argv) {
     auto& context = program.context();
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
-    // serves, then the blocking pool, whose calls into the store end before the store under them
-    // closes.
+    // serves, and maintenance stopped (its runs in flight call the store no more: Dagda's parts
+    // are valid only while it runs), so nothing new reaches the store; then the store stopped, which answers every call
+    // still in flight on the executor that call named, the blocking pool's among them, so that
+    // pool is still alive; then the pool joined, its threads ending on those answers rather than
+    // waiting on a store that answers only once stopped (law 4); then the store gone.
     program.on_stop([&] {
       counters.reset();
       serving.stop_refill();
@@ -271,11 +274,12 @@ int main(int argc, char** argv) {
         serving.repositories.reset();
       }
       directory.reset();
+      if (maintenance) maintenance->stop();
       maintenance.reset();
       packs.reset();
+      if (store) store->stop();
       if (blocking) blocking->join();
       blocking.reset();
-      if (store) store->stop();
       store.reset();
     });
     store->context().require_version(dagda::context_version);
@@ -286,7 +290,11 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
-    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
+    repo::MaintenanceOptions maintenance_options;
+    maintenance_options.repack.spool = settings.spool;
+    maintenance = repo::Maintenance::make(
+        store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
+        maintenance_options);
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
         node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); },
@@ -359,6 +367,12 @@ int main(int argc, char** argv) {
       serving.stop_refill();
       log.info("draining: not ready, serving on for the grace before the listener closes");
       drain->drain(std::move(done));
+    });
+    // Maintenance's runs call the store no more but to release the leases they hold, while the
+    // store still runs, so that another node maintains those repositories at once.
+    program.on_drain([&maintenance](dannan::contract::Deadline within, std::function<void()> done) {
+      if (!maintenance) return done();
+      maintenance->drain(within, std::move(done));
     });
     auto* program_ptr = &program;
     const std::weak_ptr<const dannan::http::Server> serving_server = server;

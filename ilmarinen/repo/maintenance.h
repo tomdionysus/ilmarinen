@@ -30,6 +30,19 @@
 // whichever node held the lease when it landed, every push heard (design
 // 4.5).
 //
+// At its first load under the lease, a call also repacks, once
+// (TODO/2026-12-13-repack.md): past `repack.auto_packs` packs, the ones
+// `geometric_roll_up` finds out of progression, smallest first up to
+// `repack.max_bytes` and 2^32 - 1 entries (the rest left to the next call),
+// are copied oldest first into one spool file under `repack.spool` (one
+// header, each source's bytes whole, the checksum over all), written as
+// pieces, indexed from the sources' indexes (repo/repack.h), and, if the lease
+// still stands, named with every source withdrawn in one atomic commit; the
+// build then covers the new set. A spool directory short of the copy and
+// `repack.spool_reserve` skips the repack with a log line, and the build goes
+// on. A repack spool a stopped node left behind is removed before this
+// node's first run.
+//
 // This is speculative work (docs/principles-and-laws.md, "The classes of
 // work"): nobody waits for it, and law 2 says it may not delay a client. It
 // runs on a strand of `blocking`, never the io threads the clients are
@@ -54,11 +67,13 @@
 // `build`). after_push() returns at once. Thread-safe; kept alive by the
 // work it starts.
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
 #include <cstddef>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -74,8 +89,10 @@
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/reach_command.h"
 #include "ilmarinen/repo/records.h"
+#include "ilmarinen/repo/repack.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/repo/spool.h"
 
 namespace ilmarinen::repo {
 
@@ -83,6 +100,32 @@ inline constexpr const char* maintenance_scope = "ilmarinen";
 
 // The lease a repository's maintenance runs under: `repo/<id>/maint`.
 std::string maintenance_lease(const RepoId& repo);
+
+// The geometric repack (TODO/2026-12-13-repack.md, "Settings and limits"),
+// each beside git's equivalent.
+struct RepackOptions {
+  // git's `repack --geometric=2`, as `git maintenance` runs it. At least 2.
+  uint32_t geometric_factor = default_geometric_factor;
+  // git's gc.autoPackLimit: a run repacks only past this many packs.
+  size_t auto_packs = 50;
+  // git's pack.packSizeLimit, unlimited by default: the most bytes one run
+  // rolls; the rest is rolled by the next.
+  std::optional<uint64_t> max_bytes;
+  // Free bytes the spool directory keeps beyond a run's copy, a check git
+  // lacks: short of it, the run does not repack.
+  uint64_t spool_reserve = uint64_t{1} << 30;
+  // The spool directory a run copies into.
+  std::filesystem::path spool;
+  // Nodes that must hold the rolled pack's index before the commit names it,
+  // a check git lacks: by default a majority of the agreed roster at the
+  // run's start, as the commit itself needs; a number here raises that, never
+  // lowers it. 0 is refused.
+  std::optional<size_t> index_holders;
+};
+
+// The nodes a run needs to hold its rolled pack's index: a majority of the
+// `members` of the agreed roster, or `asked` where that is more.
+size_t repack_index_holders(size_t members, std::optional<size_t> asked);
 
 struct MaintenanceOptions {
   // Acquiring and releasing the lease, each.
@@ -98,6 +141,7 @@ struct MaintenanceOptions {
   size_t waiting = 1024;
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
+  RepackOptions repack;
 };
 
 // What one call came to.
@@ -106,23 +150,31 @@ struct Maintained {
   bool finished = false;
   // Builds committed.
   size_t built = 0;
+  // Repacks committed.
+  size_t repacked = 0;
   // The lease was held by another node when last asked for.
   bool held_elsewhere = false;
   // Why it ended short, or what it left to another node.
   std::string why;
 };
 
+struct MaintenanceRun;
+
 class Maintenance : public std::enable_shared_from_this<Maintenance> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
   using Done = std::function<void(Maintained)>;
+  // How many nodes the agreed roster holds now (Dannan's members()); waits on
+  // nothing.
+  using Roster = std::function<size_t()>;
 
-  // `context` and `packs`' store outlive this; `blocking`'s threads may
-  // block. Throws std::invalid_argument for no rounds, no room to wait, or a
-  // deadline that is not positive.
-  static std::shared_ptr<Maintenance> make(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
-                                           dannan::status::ScopedLogger log, MaintenanceOptions options = {});
+  // `context`, `packs`' store and `spool` outlive this; `blocking`'s threads
+  // may block. Throws std::invalid_argument for no roster, no rounds, no room
+  // to wait, a deadline that is not positive, a geometric factor below 2, or
+  // an index no node need hold.
+  static std::shared_ptr<Maintenance> make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+                                           boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options = {});
 
   // Brings `repo`'s indexes up to its packs, as the header says.
   void maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done);
@@ -137,8 +189,22 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // node and no push has asked since.
   bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
 
-  Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log,
-              MaintenanceOptions options);
+  // The node is draining, its store still running: no run makes another
+  // call to the store but one, each run holding its lease releases it, within
+  // `within`, so that another node may take it at once; then `done`, on
+  // `blocking`. A release that fails or times out is logged, and the lease
+  // lapses by the absence window. A run in flight ends at its next step,
+  // short, "maintenance stopped", its spool removed; none waiting starts, and
+  // a later ask is refused. Waits on the releases, bounded by `within`.
+  void drain(std::chrono::milliseconds within, std::function<void()> done);
+
+  // Before the store under it stops, drained or not (the composition root's
+  // order): no run makes another call to the store; a lease still held lapses
+  // by the absence window. Waits on nothing.
+  void stop();
+
+  Maintenance(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
+              dannan::status::ScopedLogger log, MaintenanceOptions options);
 
  private:
   struct Queued {
@@ -148,18 +214,27 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   bool ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done);
   // Starts the next repository waiting, if none is running.
   void next();
+  // Removes leftover repack spools, once, before the first run.
+  void sweep();
 
   dagda::Context& _context;
+  const Roster _roster;
   const std::shared_ptr<PackStore> _packs;
+  Spool& _spool;
   const boost::asio::any_io_executor _blocking;
   const dannan::status::ScopedLogger _log;
   const MaintenanceOptions _options;
+  // Set by stop(); read by every run at each step.
+  const std::shared_ptr<std::atomic<bool>> _stopped = std::make_shared<std::atomic<bool>>(false);
+  // The runs started, for drain(); those ended are pruned as each starts.
+  std::vector<std::weak_ptr<MaintenanceRun>> _runs DANNAN_GUARDED_BY(_mutex);
 
   mutable dannan::contract::Mutex _mutex;
   // In the order asked for; `_queued` holds each once.
   std::deque<RepoId> _order DANNAN_GUARDED_BY(_mutex);
   std::map<RepoId, Queued> _queued DANNAN_GUARDED_BY(_mutex);
   bool _running DANNAN_GUARDED_BY(_mutex) = false;
+  bool _swept DANNAN_GUARDED_BY(_mutex) = false;
   // Repositories whose last build ended short, not built again for a fetch
   // until a push asks; the oldest first, at most `waiting`.
   std::deque<RepoId> _short_order DANNAN_GUARDED_BY(_mutex);

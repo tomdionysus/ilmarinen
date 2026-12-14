@@ -39,6 +39,8 @@ using dannan::test::sim::World;
 using testing::call;
 
 constexpr std::chrono::milliseconds deadline{20000};
+// What a write that cannot be met is given: the world runs at real time.
+constexpr std::chrono::milliseconds cut_off{3000};
 constexpr uint64_t piece_bytes = 1000;
 
 git::PackName named(uint8_t n) {
@@ -271,6 +273,70 @@ TEST_F(PackStoreTest, AnIndexFewerNodesHoldThanAskedIsNotTaken) {
   EXPECT_FALSE(put->finished);
   EXPECT_EQ(put->held_by, 3u);
   EXPECT_NE(put->why.find("short of 4"), std::string::npos) << put->why;
+}
+
+// The repack's writes (TODO/2026-12-13-repack.md, step 4): its pieces at
+// `replicated`, which a node that cannot reach the others cannot meet; a
+// push's pieces stay at `persisted`, which the writing node's own disk meets.
+TEST_F(PackStoreTest, PiecesAtReplicatedNeedTheOthersAndAtPersistedDoNot) {
+  const auto bytes = pack_bytes(2500);
+  files.put(spool, bytes);
+  const auto joined = call<PiecesWritten>(world, [&](auto executor, auto done) {
+    packs.at(0)->write_pieces(files.open(spool), bytes.size(), dagda::store::Durability::replicated, deadline, executor, done);
+  });
+  ASSERT_TRUE(joined && joined->finished) << (joined ? joined->why : "never answered");
+  EXPECT_EQ(joined->sought, 2u) << "a majority of the replication set of three";
+
+  nodes.network().block(0, 1);
+  nodes.network().block(0, 2);
+  const auto other = pack_bytes(2600);
+  files.put(spool, other);
+  const auto cut = call<PiecesWritten>(world, [&](auto executor, auto done) {
+    packs.at(0)->write_pieces(files.open(spool), other.size(), dagda::store::Durability::replicated, cut_off, executor, done);
+  });
+  ASSERT_TRUE(cut) << "never answered";
+  EXPECT_FALSE(cut->finished) << "pieces no other node holds were taken as replicated";
+  EXPECT_FALSE(cut->why.empty());
+
+  const auto alone = write(0, other);
+  ASSERT_TRUE(alone);
+  EXPECT_TRUE(alone->finished) << "a push's pieces are persisted on the writing node: " << alone->why;
+  nodes.network().heal();
+}
+
+// The repack's index held by the number of nodes its call names, whatever the
+// store's own `index_holders`; none is refused before anything starts.
+TEST_F(PackStoreTest, AnIndexIsTakenOnlyOnceTheHoldersItsCallNamesHoldIt) {
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto index = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  const auto short_of = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(index, 4, deadline, executor, done); });
+  ASSERT_TRUE(short_of) << "never answered";
+  EXPECT_FALSE(short_of->finished) << "an index three nodes hold was taken as held by four";
+  EXPECT_EQ(short_of->held_by, 3u);
+  EXPECT_NE(short_of->why.find("short of 4"), std::string::npos) << short_of->why;
+  const auto taken = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(index, 3, deadline, executor, done); });
+  ASSERT_TRUE(taken && taken->finished) << (taken ? taken->why : "never answered");
+  EXPECT_EQ(taken->held_by, 3u);
+  EXPECT_THROW(packs.at(0)->write_index(index, 0, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
+}
+
+// An index its writer alone holds, the others cut off, is not taken as held
+// by a majority, and says how many hold it. Control::offer takes no caller's
+// deadline: cut off, it holds the calling thread past any deadline here
+// (about 340 s a peer, one after another), so the answer comes only from our
+// deadline, with no count. Enabled once Dagda bounds offer by its caller
+// (told dagda-ee, 2026-12-14); never deleted.
+TEST_F(PackStoreTest, DISABLED_AnIndexOnlyItsWriterHoldsIsNotTakenAsAMajority) {
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto index = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  nodes.network().block(0, 1);
+  nodes.network().block(0, 2);
+  const auto put = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(index, 2, cut_off, executor, done); });
+  ASSERT_TRUE(put) << "never answered";
+  EXPECT_FALSE(put->finished) << "an index only its writer holds was taken as held by a majority";
+  EXPECT_EQ(put->held_by, 1u);
+  EXPECT_NE(put->why.find("short of 2"), std::string::npos) << put->why;
+  nodes.network().heal();
 }
 
 TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {

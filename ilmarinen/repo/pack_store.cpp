@@ -22,6 +22,21 @@
 namespace ilmarinen::repo {
 namespace {
 
+// A write's acknowledgement level, as a failure names it.
+const char* level_of(dagda::store::Durability level) {
+  switch (level) {
+    case dagda::store::Durability::ephemeral:
+      return "queued";
+    case dagda::store::Durability::persisted:
+      return "persisted";
+    case dagda::store::Durability::replicated:
+      return "replicated";
+    case dagda::store::Durability::durable:
+      return "durable";
+  }
+  return "written";
+}
+
 // An operation's one completion: the first finish() posts `done` to the
 // caller's executor, every later one does nothing, and the deadline, as the
 // time source measures it, finishes it unfinished when nothing has before.
@@ -150,6 +165,13 @@ PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedge
 // finishes it.
 void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                              Wrote done) {
+  // On this node's disk, or the next in placement order: a push is
+  // acknowledged where it was taken and spreads from there (design 4.4).
+  write_pieces(std::move(spool), length, dagda::store::Durability::persisted, deadline, std::move(executor), std::move(done));
+}
+
+void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
+                             boost::asio::any_io_executor executor, Wrote done) {
   if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");
   if (!spool) throw std::invalid_argument("pack store: no spool to read");
   struct Writing {
@@ -159,6 +181,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
     uint64_t count = 0;
     uint64_t next = 0;
     uint64_t written = 0;
+    size_t sought = 0;
     std::vector<dagda::store::ObjectId> pieces;
   };
   auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
@@ -174,7 +197,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   // the last of them has.
   std::weak_ptr<std::function<void()>> weak_step = step;
   const uint64_t piece_bytes = _options.piece_bytes;
-  *step = [self, finish, writing, weak_step, piece_bytes] {
+  *step = [self, finish, writing, weak_step, piece_bytes, durability] {
     uint64_t at = 0;
     {
       std::lock_guard lock(writing->mutex);
@@ -182,43 +205,45 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
       at = writing->next++;
     }
     auto again = weak_step.lock();
-    boost::asio::post(self->_blocking, [self, finish, writing, at, again, piece_bytes] {
+    boost::asio::post(self->_blocking, [self, finish, writing, at, again, piece_bytes, durability] {
       if (finish->ended()) return;
       const uint64_t offset = at * self->_options.piece_bytes;
       const auto size = static_cast<size_t>(std::min(self->_options.piece_bytes, writing->length - offset));
       try {
         auto bytes = writing->spool->read(offset, size);
         dagda::store::WriteOptions options;
-        // On this node's disk, or the next in placement order: a push is
-        // acknowledged where it was taken and spreads from there (design 4.4).
-        options.ack_level = dagda::store::Durability::persisted;
+        options.ack_level = durability;
         options.frame = dannan::sched::FrameType::foreground;
-        self->_context.objects().write(
-            std::move(bytes), options, finish->left(), finish->executor(), [finish, writing, at, again, piece_bytes](dagda::store::WriteEvidence evidence) {
-              if (!evidence.met || evidence.cancelled) {
-                PiecesWritten out;
-                out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) +
-                          ") is not persisted: " + std::to_string(evidence.acknowledged()) + " of " + std::to_string(evidence.sought) + " acknowledged";
-                finish->finish(std::move(out));
-                return;
-              }
-              bool last = false;
-              {
-                std::lock_guard lock(writing->mutex);
-                writing->pieces[at] = evidence.id;
-                last = ++writing->written == writing->count;
-              }
-              if (last) {
-                PiecesWritten out;
-                out.finished = true;
-                out.bytes.length = writing->length;
-                out.bytes.piece_bytes = piece_bytes;
-                for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
-                finish->finish(std::move(out));
-              } else if (again) {
-                (*again)();
-              }
-            });
+        self->_context.objects().write(std::move(bytes), options, finish->left(), finish->executor(),
+                                       [finish, writing, at, again, piece_bytes, durability](dagda::store::WriteEvidence evidence) {
+                                         if (!evidence.met || evidence.cancelled) {
+                                           PiecesWritten out;
+                                           out.sought = evidence.sought;
+                                           out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) + ") is not " +
+                                                     level_of(durability) + ": " + std::to_string(evidence.acknowledged()) + " of " +
+                                                     std::to_string(evidence.sought) + " acknowledged";
+                                           finish->finish(std::move(out));
+                                           return;
+                                         }
+                                         bool last = false;
+                                         {
+                                           std::lock_guard lock(writing->mutex);
+                                           writing->pieces[at] = evidence.id;
+                                           writing->sought = std::max(writing->sought, evidence.sought);
+                                           last = ++writing->written == writing->count;
+                                         }
+                                         if (last) {
+                                           PiecesWritten out;
+                                           out.finished = true;
+                                           out.bytes.length = writing->length;
+                                           out.bytes.piece_bytes = piece_bytes;
+                                           out.sought = writing->sought;
+                                           for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
+                                           finish->finish(std::move(out));
+                                         } else if (again) {
+                                           (*again)();
+                                         }
+                                       });
       } catch (const std::exception& error) {
         PiecesWritten out;
         out.why = "piece " + std::to_string(at) + " of the pack: " + error.what();
@@ -231,9 +256,15 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
 }
 
 void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done) {
+  write_index(std::move(bytes), _options.index_holders, deadline, std::move(executor), std::move(done));
+}
+
+void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                            Indexed done) {
   if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
+  if (holders == 0) throw std::invalid_argument("pack store: an index no node need hold");
   auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index");
-  boost::asio::post(_blocking, [self = shared_from_this(), finish, bytes = std::move(bytes)] {
+  boost::asio::post(_blocking, [self = shared_from_this(), finish, holders, bytes = std::move(bytes)] {
     if (finish->ended()) return;
     IndexWritten out;
     out.id = dagda::store::object_id(bytes);
@@ -243,9 +274,8 @@ void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::millisecond
       } else {
         const auto offer = self->_context.control().offer({out.id});
         out.held_by = offer.held_by;
-        if (offer.held_by < self->_options.index_holders)
-          out.why = "the index " + text_of(out.id) + " is held by " + std::to_string(offer.held_by) + " nodes, short of " +
-                    std::to_string(self->_options.index_holders);
+        if (offer.held_by < holders)
+          out.why = "the index " + text_of(out.id) + " is held by " + std::to_string(offer.held_by) + " nodes, short of " + std::to_string(holders);
         else
           out.finished = true;
       }

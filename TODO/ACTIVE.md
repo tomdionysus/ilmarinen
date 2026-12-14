@@ -37,52 +37,90 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
    the per-notice logging, is the evidence; a node back from down that
    never reports fresh goes, with its lines, to dagda-ee and Lir.
-3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
-   the five points answered (the lease holds through membership; storage
-   read from the forge, worst case under 30 GB a node against 823 GB or
-   more free, so C goes to 0.2.0; real `git index-pack`/`verify-pack`/
-   `--strict` decide duplicates, back to Lir if plain index-pack refuses;
-   64-bit offsets; free space and leftover spools through the Spool port,
-   `space` and `names`). The C question is with dagda-ee.
-   B done (12-13): `SnapshotLimits::max_packs` and its refusal removed,
-   no setting. Red: `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`
-   failed on "the repository has more than 4096 packs" (238 s); green
-   after (234 s); in the suite above.
-   **Now**: repack, its 12 tests first (the note's list), each seen red,
-   node loss forced, on a `feature/repack` branch gated by the full suite
-   merged up to develop before it lands.
-   Read so far (12-14), nothing written yet; branch `feature/repack` made
-   from develop 7ed65b1, empty:
-   - Where it runs: `repo/maintenance.cpp` Run, at `settled(Phase::holding)`
-     (indexes covered, lease held), before `release()`: when the present
-     packs exceed `repack.auto_packs` and `geometric_roll_up` (weights = each
-     pack index's `size()`) chooses some, within `rounds` repacks. After its
-     commit, `load(Phase::holding)` again, so the existing build covers the
-     new pack.
-   - Finding, for Lir before it is built: the note's step 6 names the new
-     multi-pack index in the repack's commit. That breaks `covered()`'s
-     invariant (maintenance.cpp:30: a multi-pack index and the reachability
-     index are named in one commit, so a multi naming every pack means its
-     reach index is beside it): after such a commit, `covered()` would see
-     the new midx and the old reach record and skip the build. Recommend:
-     the repack commits `AddPack` + `RemovePack`s only; the build that
-     follows in the same run names the midx and reach index together.
-   - The header count: a rolled pack holds duplicates its index omits, so
-     the new header's count is the sum of each source's own header count
-     (its first 12 bytes, read before the copy), and the 2^32 - 1 trim uses
-     those. Checksum: `git::Hasher` (git/object.h:74). Pieces read through
-     `PackStore::read(bytes_of(pack), ...)`; spool through `Spool`
-     (create, open, remove, names, space), the name `repack-<prefix>-<n>`.
-   - Maintenance needs `Spool&`, the spool directory and `RepackOptions`
-     (factor, auto_packs, max_bytes, spool_reserve) from the root; the
-     leftover cleanup runs before the node's first run.
-   - Node loss in the sim: `nodes.network().partition` cuts a node (a
-     split: it carries on locally and its commit folds in on heal);
-     `nodes.stop(i)` really loses it (dagda's SimStore closes the store,
-     `stores.api(i)` then dangles, so Ilmarinen's Repositories, PackStore
-     and Maintenance of that node must be dropped first, and a run in flight
-     there never answers). Points to force: the spool closed and the pieces
-     written (MemorySpool event hooks, to add), and after the commit.
+2a. **Stop order** (Lir 12-14; in 0.1.0 and 0.1.1): done on
+   feature/repack, 943425b, pushed. Name for 0.1.2: "a node stopped while
+   maintenance waits on the store crashes on stop." Two faults: on_stop
+   dropped the blocking pool before store->stop() (Dagda answers in-flight
+   calls into it), and then the run's failure path released its lease
+   through a Dagda context already stopped (Context& is freed memory after
+   stop in 0.8.5 and 0.8.6; Dagda 0.9.0 refuses instead). Now:
+   Maintenance::drain at Dannan's on_drain (store still running) stops the
+   runs and releases each held lease within the drain's bound, done only
+   once every release answered; stop() the flag-only backstop in on_stop;
+   then store->stop(), pool joined, store gone. Every run step that calls
+   the store checks the flag first. Tests: ANodeStoppedWithARunInFlight
+   StopsCleanly (death test, cut-off node: lease lapses) and
+   ANodeDrainedWithARunHoldingTheLeaseReleasesItForAnother (red with a
+   flag-only drain: node 1 held_elsewhere; green). Gate (neptune,
+   durability-green5, repack filter): 50 run, 49 passed, 1 skipped (the
+   past-the-window test, to its skip until Dagda E9). Dagda's caught_up
+   not turning true after a heal is Dagda 0.8.5's fault (0.8.6 mends it);
+   the fixture now waits on the real CaughtUpGate (f30f929).
+2b. **Push spool sweep at start** (Lir 12-14: it mends any crash or
+   power loss, not only 2a's): a crash skips the push's
+   destructor (repo/push.cpp:117-121) and leaves its .pack and .stored
+   spool files; nothing sweeps them. Sweep every leftover push spool at
+   start, before serving, test first. After the repack merge.
+3. Repack (`TODO/2026-12-13-repack.md`, accepted by Lir 12-13; the run's
+   design and step 6 as corrected are there). B (no `max_packs`) done
+   12-13. On `feature/repack` (pushed): test 11 (5260705), the run and
+   tests 1, 3, 8, 12 (0e53b0a), tests 2, 5, 7, 6 (to 6c8d864), each red
+   with the run off then green; the lost-claim fix (2e0177b: a `lost`
+   claim asks again, within rounds; found by test 9b).
+   Then the (b) roll-up with tests 1, 3, 9, 10, 11 (a6c1b79).
+   **Next, in order:**
+   1. Done (a6c1b79, pushed): the (b) roll-up, `RollWriter`; tests 1,
+      3, 9, 10 and 11. Red 29 passed, 4 failed, 1 skipped; green 33
+      passed, 1 skipped (9b's refusal, E9), build/repack-green2.out.
+   2. Durability (Lir 12-14, in Decisions). Written, uncommitted on
+      feature/repack: `PackStore::write_pieces(..., Durability, ...)` and
+      `write_index(..., holders, ...)` (the old calls keep `persisted` and
+      `index_holders`); the repack writes `replicated` and
+      `RepackOptions::index_holders` = 2 (a majority of Dagda's set of
+      three; 0 refused at start); tests (a)
+      `PiecesAtReplicatedAndAnIndexToAMajorityNeedTheOthers`, (b)
+      `ARunWhoseNodeCannotReachTheOthersCommitsNothing`, (c)
+      `DISABLED_ANodeLostAfterItsCommitLeavesEveryObjectReadable`.
+      Red (build/durability-red.out): (a) on the stub, (b) never answered
+      (the old run's commit waits its 1 h bound); then a segfault tearing
+      down under a run still in flight (finding: the lease fixture's
+      teardown with a live run). Green (durability-green.out): 43 passed,
+      2 failed, both findings, told Lir and dagda-ee:
+      - Dagda: `Control::offer` takes no caller deadline; under a one-way
+        cut it holds the caller's thread about 340 s a peer, in turn (the
+        30 s presence probe, then the put). Our completion ends at our
+        deadline with held_by 0; the test took 683 s. Plan: (a)'s cut
+        index half becomes DISABLED_ until Dagda bounds offer by the
+        caller; per-call holders proved without a cut (4 short, 3 taken).
+      - `ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused` reads
+        node 0 straight after the heal with no catch-up condition: node 0
+        still named the four sources; it passed before only by the old
+        run's own traffic. Plan: wait for node 0's caught-up gate
+        (node/caught_up_gate.h, as node_caught_up_gate_test.cpp:117), then
+        read; expected values unchanged.
+      Lir accepted both plans (12-14) with conditions. State (uncommitted):
+      - Holders: `repack_index_holders(members, asked)` = max(majority of
+        the agreed roster, asked); `Maintenance::make` takes a `Roster`
+        (Dannan's `members().size()`, read at each run's start); the
+        option is `std::optional`, 0 refused. Tests: the rule, and
+        `RepackFiveNodeTest` (two of five stopped: asked 4 short, the
+        default 3 commits). The run cannot reach its index with 2 of 5:
+        the lease needs the same majority (say so to Lir).
+      - Seam test split: replicated vs persisted; holders per call (4
+        short, 3 taken); `DISABLED_AnIndexOnlyItsWriterHolds...` waits on
+        Dagda 0.9.0's bounded offer (dagda-ee confirmed).
+      - Fix 2: `SimRepositories::caught_up(i, repo)` before the reads.
+      - Teardown: production has it by reading. Dagda answers in-flight
+        calls on stop on the caller's executor (context.cpp:58-67), and
+        ilmarinend destroys the blocking pool (:277) before
+        `store->stop()` (:278). Forced test
+        `ANodeStoppedWithARunInFlightStopsCleanly` (threadsafe death
+        test, the root's order in `stop_as_the_root_does`). Next: run it
+        red, then the fix: the pool dropped after the store (root and
+        fixture).
+      Then one green run, commit, push.
+   3. The full suite on the branch merged with develop's tip; merge to
+      develop; tell Lir; COMPLETED.md with the counts.
  C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
@@ -371,6 +409,13 @@ they should, now"):
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
+- **Dagda's commit fenced by a lease epoch (E9, 0.9.0)**, asked of dagda-ee
+  by Lir 12-14: then unskip the "refused" half of
+  `RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
+  and make the repack's commit use it (Ilmarinen).
+- **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
+  pin move: enable the DISABLED_ repack test 4 (piece replication held,
+  the commit let through, the node cut off) (Ilmarinen).
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -379,6 +424,46 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-14, Tom: every commit's author and committer address is
+  mail@tomcully.com (name Tom Cully), history rewritten on every branch,
+  tags 0.1.0 and 0.1.1 moved to the rewritten commits (trees identical),
+  force-pushed with lease to origin and the forge; the repo's user.email
+  set to match. Reason: his credit, on his address. Third parties
+  (dependabot, GitHub) are left as they are.
+  Done that day: 564 commits and both tags rewritten, every tree
+  identical, all six branches and both tags force-pushed with lease to
+  origin and the forge. Commit ids in these TODO files before 2026-12-14
+  are the old history's: the old-to-new map is
+  build/author-rewrite-commit-map.txt and the bundle
+  build/before-author-fix.bundle keeps the old ids (both local, never
+  committed).
+- 2026-12-14, Lir: maintenance drains at Dannan's on_drain, the store
+  still running, and releases its held leases there (done only once each
+  release answers or times out); stop() is the flag-only backstop. Reason:
+  an ordinary restart must not delay a repository's maintenance by an
+  absence window, and Dagda's context is freed memory after stop.
+- 2026-12-14, Lir: test 4 as specified needs Dannan 0.16.0's hold by
+  message type (our pin 0.14.2, latest tag 0.15.0). Proved now at the
+  PackStore seam and by a run-level case, both with one-way blocks; the
+  full test 4 is kept written and DISABLED_ until that pin moves, never
+  deleted.
+
+- 2026-12-14, Tom (asked twice, confirmed): the roll-up drops duplicate
+  objects (choice (b)), so every stored pack passes git `verify-pack` and
+  `index-pack --strict` as well as plain `index-pack`. An OFS_DELTA naming
+  a dropped copy is re-pointed to the kept copy or made a REF_DELTA,
+  whichever is proved correct; the index comes from the pack as written.
+  Why: a stored pack is valid to git as it stands ("better than git").
+
+- 2026-12-14, Lir: repack step 6 commits AddPack and RemovePack only, then
+  builds the midx and reach index together in the same lease run (the
+  invariant covered() relies on). The rolled pack is written at
+  `Durability::replicated` and its index to a majority, committed only
+  when both have answered; durability per call, pushes stay `persisted`.
+  A `lost` claim always asks again, within rounds. Test 9b's "refused"
+  assertion is skipped until Dagda's commit fenced by a lease epoch (E9,
+  asked of dagda-ee for 0.9.0); every other assertion stays.
 
 - 2026-12-14, Lir: develop is always gated. Work lands on a
   `feature/<name>` branch; its full suite passes on the branch merged up to
