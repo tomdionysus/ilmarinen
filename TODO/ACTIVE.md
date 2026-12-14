@@ -19,8 +19,24 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Done, except the caught-up gate below (waits on Lir's go)**: no
-   request's failure reaches the event loop. Mechanism:
+2. **Now: the caught-up gate (Lir's go 12-14).** Written, not built:
+   `node/caught_up_gate.h` gains a `GateHeads` port (the real
+   `DagdaGateHeads` over `dagda::Context`, wired in the root as
+   `serving.gate_heads`), a `Now` clock and a `Note` callback (the root
+   logs "gate: ..."); after a counting notice whose converged read does
+   not finish, `ask()` sends `caught_up(Freshness::fresh, deadline)` and
+   takes a finished answer as a notice; an unfinished one asks no more;
+   the report adds each space's notices and the ms since the last. Tests
+   (node_caught_up_gate_test.cpp): `FakeHeadsGateTest` (the red:
+   `ANoticeThatCountsWhoseReadDoesNotFinishIsAskedAfreshAndComesReady`,
+   to be run with the `ask` call removed first), `AFreshQueryThatCannot
+   BeAnsweredAsksNothingMore`, `ANoticeThatDoesNotCountIsNotAskedAfresh`,
+   `TheReportCountsEachSpacesNoticesAndTheTimeSinceTheLast`, and
+   `EachNoticeAndEachReadIsNotedWithTheSpaceItIsFor` on the sim. Next:
+   build on a node, red (without the `ask` call), green, suite, commit;
+   then the three IoC findings, test first; then repack. Finding for
+   Lir: Ilmarinen has no IoC check test, which the rules require.
+   Done before it (12-13): no request's failure reaches the event loop. Mechanism:
    Dannan runs io.run() bare (node_program.cpp:409), so an escaping
    exception is std::terminate. Red seen (neptune, -j1, 12-13):
    `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` (a ref past
@@ -381,6 +397,17 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-14, Tom via Lir, push durability: "Keep one-node." The shard
+  spaces keep `SpaceSpec::majority` off; a push is acknowledged once one
+  node has fsynced it. The consequence is written into design 4.2 and
+  docs/install.md ("Operating"); the code is unchanged.
+- 2026-12-14, Lir: the caught-up gate fix (on a failed read after a
+  counting notice, a fresh caught-up query, its answer taken as a notice)
+  with per-notice and per-read logging, test first; the next rehearsal
+  decides dagda-ee's mechanism. The three IoC findings are fixed test
+  first in 0.1.2. Order: gate, repack (node loss forced), ls-refs. The
+  pin stays for 0.1.2; Dannan's handler guard is on its develop 44b496af.
 
 - 2026-12-13, Lir on B: remove `max_packs` and its refusal, no setting
   (git bounds no count of packs; the bound protected nothing the others

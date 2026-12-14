@@ -219,6 +219,12 @@ ever pushed.
 
 ## Operating
 
+- A push is acknowledged once the node that took it has its objects and its
+  ref change on disk; copies to the other nodes follow. A push reported done
+  is lost if that node's disk is lost before it has been copied: its refs
+  move back, and its objects remain, unnamed, until the collector's 30-day
+  grace ends. The client that pushed still holds every object it pushed.
+
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
   not load leaves the old one serving.
 - `systemctl stop ilmarinen` drains: the node leaves the load balancer's
