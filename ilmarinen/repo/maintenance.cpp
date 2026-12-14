@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "ilmarinen/git/object.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/reach_index.h"
 #include "ilmarinen/repo/serve.h"
@@ -26,6 +27,21 @@ std::string maintenance_lease(const RepoId& repo) { return "repo/" + repo_prefix
 namespace {
 
 using dagda::lease::Acquisition;
+
+// The bytes one read of a source moves into the spool: a buffer's bound, not
+// a limit on any pack.
+constexpr uint64_t copy_chunk = uint64_t{8} << 20;
+
+// `<repo hex>`, as the repack's spool names and log lines give it.
+std::string repo_hex(const RepoId& repo) {
+  auto prefix = repo_prefix(repo);
+  if (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
+  return prefix;
+}
+
+void put_be32(std::vector<uint8_t>& out, uint32_t value) {
+  for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(value >> shift));
+}
 
 // Whether a multi-pack index the snapshot holds names every present pack,
 // with a reachability index named beside it. Both are named in one commit,
@@ -45,10 +61,13 @@ bool covered(const Snapshot& snapshot, bool has_reach) {
 struct Run : std::enable_shared_from_this<Run> {
   enum class Phase : uint8_t { holding, released };
 
-  Run(dagda::Context& context, std::shared_ptr<PackStore> packs, std::shared_ptr<const Repositories> repositories, RepoId repo,
-      const MaintenanceOptions& options, boost::asio::any_io_executor strand, boost::asio::any_io_executor executor, Maintenance::Done done)
+  Run(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, dannan::status::ScopedLogger log,
+      std::shared_ptr<const Repositories> repositories, RepoId repo, const MaintenanceOptions& options, boost::asio::any_io_executor strand,
+      boost::asio::any_io_executor executor, Maintenance::Done done)
       : _context(context),
         _packs(std::move(packs)),
+        _spool(spool),
+        _log(std::move(log)),
         _repositories(std::move(repositories)),
         _repo(repo),
         _name(maintenance_lease(repo)),
@@ -109,6 +128,10 @@ struct Run : std::enable_shared_from_this<Run> {
             return self->settled(phase);
           }
           auto snapshot = loaded.snapshot;
+          if (phase == Phase::holding && !self->_repack_tried) {
+            self->_repack_tried = true;
+            if (self->repack(snapshot)) return;
+          }
           self->_repositories->reach_index(self->_repo, snapshot->at, self->_options.load, self->_strand, [self, phase, snapshot](Found<ReachSlot> found) {
             if (!found.finished) return self->failed(phase, "the reachability index's record could not be read: " + found.why);
             if (covered(*snapshot, found.value.has_value())) return self->settled(phase);
@@ -177,6 +200,240 @@ struct Run : std::enable_shared_from_this<Run> {
           });
   }
 
+  // ---- The geometric repack (TODO/2026-12-13-repack.md, "The roll-up") ------
+
+  struct Source {
+    git::PackName name;
+    const git::PackIndex* index = nullptr;
+    uint64_t length = 0;
+    uint32_t header_count = 0;
+  };
+
+  // Starts a repack of `snapshot`'s packs when they are past `auto_packs`
+  // and out of progression; false when there is none to do, the build going
+  // on as before.
+  bool repack(std::shared_ptr<const Snapshot> snapshot) {
+    const auto& options = _options.repack;
+    if (snapshot->packs.size() <= options.auto_packs) return false;
+    std::vector<PackWeight> weights;
+    std::map<PackId, size_t> at;
+    for (size_t i = 0; i < snapshot->packs.size(); ++i) {
+      const auto& pack = snapshot->packs[i];
+      if (!pack.index) return false;
+      weights.push_back({object_of(pack.name), pack.index->size()});
+      at[weights.back().pack] = i;
+    }
+    std::vector<PackId> chosen;
+    try {
+      chosen = geometric_roll_up(std::move(weights), options.geometric_factor);
+    } catch (const std::exception& error) {
+      _log.warn("repack of " + repo_hex(_repo) + " not chosen: " + error.what());
+      return false;
+    }
+    // Smallest first, as chosen, to the bytes one run may roll: the rest is
+    // rolled by the next run.
+    std::vector<size_t> taken;
+    uint64_t bytes = 0;
+    for (const auto& id : chosen) {
+      const auto i = at.at(id);
+      const auto length = snapshot->packs[i].index->pack_bytes().length;
+      if (options.max_bytes && (length > *options.max_bytes || bytes > *options.max_bytes - length)) break;
+      bytes += length;
+      taken.push_back(i);
+    }
+    if (taken.size() < 2) return false;
+    // Oldest first: `packs` is newest first.
+    std::sort(taken.begin(), taken.end(), std::greater<>());
+    _sources.clear();
+    for (const auto i : taken) {
+      const auto& pack = snapshot->packs[i];
+      _sources.push_back({pack.name, pack.index, pack.index->pack_bytes().length, 0});
+    }
+    _roll_snapshot = std::move(snapshot);
+    read_header(0);
+    return true;
+  }
+
+  void read_header(size_t source) {
+    if (source == _sources.size()) return trim_count();
+    _packs->read(_roll_snapshot->bytes_of(_sources[source].name), 0, 12, _options.build, _strand, [self = shared_from_this(), source](RangeRead read) {
+      if (!read.finished) return self->failed(Phase::holding, "a pack's header could not be read for the repack: " + read.why);
+      const auto& b = read.bytes;
+      if (b.size() != 12 || b[0] != 'P' || b[1] != 'A' || b[2] != 'C' || b[3] != 'K' || b[4] != 0 || b[5] != 0 || b[6] != 0 || (b[7] != 2 && b[7] != 3))
+        return self->failed(Phase::holding, "a stored pack of " + repo_hex(self->_repo) + " has no pack header");
+      self->_sources[source].header_count = (uint32_t{b[8]} << 24) | (uint32_t{b[9]} << 16) | (uint32_t{b[10]} << 8) | b[11];
+      self->read_header(source + 1);
+    });
+  }
+
+  // The header counts 32 bits of entries: past them, the newest sources are
+  // left to the next run (a roll-up of fewer, never a refusal).
+  void trim_count() {
+    uint64_t count = 0;
+    size_t keep = 0;
+    // Oldest first: the newest past the count are dropped.
+    for (; keep < _sources.size(); ++keep) {
+      count += _sources[keep].header_count;
+      if (count > UINT32_MAX) break;
+    }
+    _sources.resize(keep);
+    if (_sources.size() < 2) return skip_repack();
+    check_space();
+  }
+
+  void check_space() {
+    const auto& options = _options.repack;
+    uint64_t needed = options.spool_reserve;
+    for (const auto& source : _sources) needed = needed > UINT64_MAX - source.length ? UINT64_MAX : needed + source.length;
+    uint64_t free = 0;
+    try {
+      free = _spool.space(options.spool);
+    } catch (const std::exception& error) {
+      _log.warn("repack of " + repo_hex(_repo) + " not run: the spool " + options.spool.string() + "'s free space could not be read: " + error.what());
+      return skip_repack();
+    }
+    if (free < needed) {
+      _log.warn("repack of " + repo_hex(_repo) + " needs " + std::to_string(needed) + " spool bytes, " + std::to_string(free) + " free in " +
+                options.spool.string() + "; not repacked");
+      return skip_repack();
+    }
+    start_copy();
+  }
+
+  // No repack this run: the build goes on over the packs as they are.
+  void skip_repack() {
+    _sources.clear();
+    auto snapshot = std::move(_roll_snapshot);
+    _repositories->reach_index(_repo, snapshot->at, _options.load, _strand, [self = shared_from_this(), snapshot](Found<ReachSlot> found) {
+      if (!found.finished) return self->failed(Phase::holding, "the reachability index's record could not be read: " + found.why);
+      if (covered(*snapshot, found.value.has_value())) return self->settled(Phase::holding);
+      self->uncovered(Phase::holding, snapshot);
+    });
+  }
+
+  std::vector<RollSource> roll_sources() const {
+    std::vector<RollSource> out;
+    for (const auto& source : _sources) out.push_back({source.index, source.header_count});
+    return out;
+  }
+
+  void start_copy() {
+    const auto format = _roll_snapshot->meta.format;
+    const auto sources = roll_sources();
+    try {
+      _rolled = rolled_pack(format, sources);
+    } catch (const std::exception& error) {
+      return failed(Phase::holding, std::string("the repack could not be laid out: ") + error.what());
+    }
+    _spool_path = _options.repack.spool / ("repack-" + repo_hex(_repo) + "-" + std::to_string(_out.repacked));
+    std::vector<uint8_t> header{'P', 'A', 'C', 'K'};
+    put_be32(header, 2);
+    put_be32(header, _rolled.count);
+    try {
+      _file = _spool.create(*_spool_path);
+      _hasher.emplace(format);
+      _file->write(header);
+    } catch (const std::exception& error) {
+      return copy_failed(std::string("the repack's spool could not be written: ") + error.what());
+    }
+    _hasher->update(header);
+    _written = header.size();
+    copy(0, 12);
+  }
+
+  // Source `source`'s bytes from `offset` up to its checksum, a chunk at a
+  // time.
+  void copy(size_t source, uint64_t offset) {
+    const auto hash = git::raw_size(_roll_snapshot->meta.format);
+    if (source == _sources.size()) return finish_copy();
+    const auto end = _sources[source].length - hash;
+    if (offset >= end) return copy(source + 1, 12);
+    const auto length = std::min(copy_chunk, end - offset);
+    _packs->read(_roll_snapshot->bytes_of(_sources[source].name), offset, length, _options.build, _strand,
+                 [self = shared_from_this(), source, offset, length](RangeRead read) {
+                   if (!read.finished) return self->copy_failed("a pack could not be read for the repack: " + read.why);
+                   if (read.bytes.size() != length) return self->copy_failed("a pack read for the repack came back short");
+                   try {
+                     self->_file->write(read.bytes);
+                   } catch (const std::exception& error) {
+                     return self->copy_failed(std::string("the repack's spool could not be written: ") + error.what());
+                   }
+                   self->_hasher->update(read.bytes);
+                   self->_written += length;
+                   self->copy(source, offset + length);
+                 });
+  }
+
+  void finish_copy() {
+    try {
+      const auto checksum = _hasher->finish();
+      _file->write(checksum.raw());
+      _written += checksum.raw().size();
+      _file->close();
+    } catch (const std::exception& error) {
+      return copy_failed(std::string("the repack's spool could not be finished: ") + error.what());
+    }
+    _file.reset();
+    if (_written != _rolled.length) return copy_failed("the repack's spool is not the length its layout takes");
+    std::shared_ptr<SpoolInput> input;
+    try {
+      input = _spool.open(*_spool_path);
+    } catch (const std::exception& error) {
+      return copy_failed(std::string("the repack's spool could not be opened: ") + error.what());
+    }
+    _packs->write_pieces(std::move(input), _rolled.length, _options.build, _strand, [self = shared_from_this()](PiecesWritten pieces) {
+      self->remove_spool();
+      if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
+      self->index_rolled(std::move(pieces.bytes));
+    });
+  }
+
+  void index_rolled(git::PackBytes bytes) {
+    std::vector<uint8_t> index;
+    try {
+      const auto sources = roll_sources();
+      index = git::encode_pack_index(_roll_snapshot->meta.format, bytes, rolled_entries(sources, _rolled));
+    } catch (const std::exception& error) {
+      return failed(Phase::holding, std::string("the repacked pack's index could not be made: ") + error.what());
+    }
+    _packs->write_index(std::move(index), _options.build, _strand, [self = shared_from_this(), bytes](IndexWritten written) {
+      if (!written.finished) return self->failed(Phase::holding, "the repacked pack's index could not be written: " + written.why);
+      self->commit_repack(written.id, bytes);
+    });
+  }
+
+  // The rolled pack named and its sources withdrawn in one atomic commit, if
+  // this node still holds the lease.
+  void commit_repack(const PackId& id, const git::PackBytes& bytes) {
+    const auto standing = _context.leases().standing(maintenance_scope, _name, *_lease);
+    if (!standing.holds) {
+      _lease.reset();
+      return end_short("the lease " + _name + " no longer stands: " + standing.why);
+    }
+    AddPack added{_repo, id, {}};
+    for (const auto& piece : bytes.pieces) added.extents.push_back(object_of(piece));
+    std::vector<Operation> operations{std::move(added)};
+    for (const auto& source : _sources) operations.push_back(RemovePack{_repo, object_of(source.name)});
+    _repositories->commit(std::move(operations), true, _options.build, _strand, [self = shared_from_this()](Committed committed) {
+      if (!committed.done()) return self->failed(Phase::holding, "the repack could not be committed: " + committed.why);
+      ++self->_out.repacked;
+      self->_sources.clear();
+      self->_roll_snapshot.reset();
+      self->load(Phase::holding);
+    });
+  }
+
+  void copy_failed(std::string why) {
+    _file.reset();
+    remove_spool();
+    failed(Phase::holding, std::move(why));
+  }
+
+  void remove_spool() {
+    if (_spool_path) _spool.remove(*_spool_path);
+    _spool_path.reset();
+  }
+
   // Both named in one commit, if this node still holds the lease: a holder
   // that has stood down names nothing.
   void commit(const PackId& midx_id, const PackId& reach_id) {
@@ -228,6 +485,8 @@ struct Run : std::enable_shared_from_this<Run> {
 
   dagda::Context& _context;
   const std::shared_ptr<PackStore> _packs;
+  Spool& _spool;
+  const dannan::status::ScopedLogger _log;
   const std::shared_ptr<const Repositories> _repositories;
   const RepoId _repo;
   const std::string _name;
@@ -242,28 +501,58 @@ struct Run : std::enable_shared_from_this<Run> {
   // A step failed: release, then end without loading again.
   bool _broken = false;
   Maintained _out;
+
+  // The repack: tried at most once a call.
+  bool _repack_tried = false;
+  std::shared_ptr<const Snapshot> _roll_snapshot;
+  std::vector<Source> _sources;
+  RolledPack _rolled;
+  std::optional<std::filesystem::path> _spool_path;
+  std::unique_ptr<SpoolFile> _file;
+  std::optional<git::Hasher> _hasher;
+  uint64_t _written = 0;
 };
 
 }  // namespace
 
-std::shared_ptr<Maintenance> Maintenance::make(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
+std::shared_ptr<Maintenance> Maintenance::make(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
                                                dannan::status::ScopedLogger log, MaintenanceOptions options) {
-  return std::make_shared<Maintenance>(context, std::move(packs), std::move(blocking), std::move(log), std::move(options));
+  return std::make_shared<Maintenance>(context, std::move(packs), spool, std::move(blocking), std::move(log), std::move(options));
 }
 
-Maintenance::Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log,
-                         MaintenanceOptions options)
-    : _context(context), _packs(std::move(packs)), _blocking(std::move(blocking)), _log(std::move(log)), _options(std::move(options)) {
+Maintenance::Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
+                         dannan::status::ScopedLogger log, MaintenanceOptions options)
+    : _context(context), _packs(std::move(packs)), _spool(spool), _blocking(std::move(blocking)), _log(std::move(log)), _options(std::move(options)) {
   if (_options.rounds == 0) throw std::invalid_argument("maintenance: no rounds");
   if (_options.waiting == 0) throw std::invalid_argument("maintenance: no room to wait");
   if (_options.lease.count() <= 0 || _options.load.count() <= 0 || _options.build.count() <= 0)
     throw std::invalid_argument("maintenance: a deadline that is not positive");
+  if (_options.repack.geometric_factor < 2) throw std::invalid_argument("maintenance: a geometric factor below two");
 }
 
 void Maintenance::maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done) {
   auto strand = boost::asio::make_strand(_blocking);
-  auto run = std::make_shared<Run>(_context, _packs, std::move(repositories), repo, _options, strand, std::move(executor), std::move(done));
-  boost::asio::post(strand, [run] { run->acquire(); });
+  auto run = std::make_shared<Run>(_context, _packs, _spool, _log, std::move(repositories), repo, _options, strand, std::move(executor), std::move(done));
+  boost::asio::post(strand, [self = shared_from_this(), run] {
+    self->sweep();
+    run->acquire();
+  });
+}
+
+// A repack's spool left by a node that stopped mid-copy is removed before
+// this node's first run; no other spool file is touched.
+void Maintenance::sweep() {
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (_swept) return;
+    _swept = true;
+  }
+  try {
+    for (const auto& name : _spool.names(_options.repack.spool))
+      if (name.starts_with("repack-")) _spool.remove(_options.repack.spool / name);
+  } catch (const std::exception& error) {
+    _log.warn("leftover repack spools in " + _options.repack.spool.string() + " could not be listed: " + error.what());
+  }
 }
 
 bool Maintenance::after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
