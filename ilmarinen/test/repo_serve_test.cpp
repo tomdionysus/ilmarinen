@@ -15,14 +15,20 @@
 // 2026-12-02; design 4.4, 4.5): a node cut off from its peers serves what it
 // has, and a push to a node alone is acknowledged there and reaches the
 // others once they hear it. git bounds no count of packs: a repository of
-// more than 4096 loads and is cloned (capability principle).
+// more than 4096 loads and is cloned (capability principle). Serving's
+// deadline is measured by the time it is handed, never the machine's
+// clock: a read that returns after that time has passed the deadline ends
+// it.
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/io_context.hpp>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/fetch_command.h"
@@ -283,6 +289,46 @@ TEST_F(ServeTest, ARepositoryOfMoreThan4096PacksIsListedAndCloned) {
   std::vector<uint8_t> pack;
   ASSERT_FALSE(lines_of(response, &pack).empty());
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// No cluster: a source that holds each read until the test answers it, and
+// time that moves only when the test moves it.
+TEST(ServeDeadlineTest, AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheServing) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  size_t asked = 0;
+  std::function<void(RangeRead)> held;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+    ++asked;
+    held = std::move(done);
+  };
+  size_t requested = 0;
+  Commanded command{[&]() -> std::vector<Range> {
+                      if (requested == 2) return {};
+                      ++requested;
+                      Range range{};
+                      range.length = 10;
+                      return {range};
+                    },
+                    [](const Range&, std::span<const uint8_t>) {}, [&] { return requested == 2; }};
+  std::optional<Served> served;
+  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  ASSERT_EQ(asked, 1u);
+  ASSERT_TRUE(held);
+
+  time.advance(std::chrono::milliseconds(2000));
+  RangeRead first;
+  first.finished = true;
+  first.bytes.assign(10, 0);
+  auto answer = std::move(held);
+  answer(std::move(first));
+  io.restart();
+  io.run();
+  ASSERT_TRUE(served) << "the serving went on past its deadline (asked " << asked << " reads)";
+  EXPECT_FALSE(served->finished);
+  EXPECT_EQ(served->why, "serving the repository: past its deadline");
+  EXPECT_EQ(asked, 1u);
 }
 
 }  // namespace

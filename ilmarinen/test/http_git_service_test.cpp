@@ -250,7 +250,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
     git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
-                           faults, damaged, entropy, &wall);
+                           faults, damaged, files, entropy, &wall);
     if (open) git->serve_repositories(repositories.at(0));
     dannan::http::Router router;
     git->route(router);

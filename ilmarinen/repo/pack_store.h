@@ -15,7 +15,8 @@
 // them (`AddPack`, repo/shard.h), under that commit's dot, so nothing here
 // claims anything.
 //
-// Writing reads the pack from the local file it was spooled to, at most
+// Writing reads the pack from the spool it was written to, through the
+// spool's port (repo/spool.h), at most
 // `pieces_in_flight` pieces read or written at once (discipline 5). Reading
 // maps a range of a pack to its pieces by the index's `PackBytes` alone,
 // reads each piece through Objects::read, and keeps the pieces read lately
@@ -30,7 +31,7 @@
 // reads of one piece or one index at once are one read of the store.
 //
 // Dagda's CONTROL calls block their caller's thread (Control::put, offer,
-// get, ensure_local), and so do the spool file's reads: they run on
+// get, ensure_local), and so do the spool's reads: they run on
 // `blocking`, an executor whose threads may block, never on the caller's.
 // Dagda bounds each of them itself (its control call bound); the operation
 // still completes by its deadline.
@@ -69,6 +70,7 @@
 #include "ilmarinen/repo/byte_cache.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/records.h"
+#include "ilmarinen/repo/spool.h"
 
 namespace ilmarinen::repo {
 
@@ -144,9 +146,10 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // measures its own by it too.
   const dannan::contract::TimeSource& time() const noexcept { return _time; }
 
-  // The `length` bytes of the pack spooled to `file`, written as pieces at
-  // `persisted`. Throws for a length of zero.
-  void write_pieces(std::filesystem::path file, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
+  // The `length` bytes of the pack read from `spool`, written as pieces at
+  // `persisted`; up to pieces_in_flight of them are read at once, on the
+  // blocking executor. Throws for a length of zero or no spool.
+  void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
   // A pack's index, put here and offered; unfinished when fewer than
   // `index_holders` nodes hold it after. Throws for no bytes.
   void write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);

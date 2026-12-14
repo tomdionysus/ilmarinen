@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <boost/asio/post.hpp>
-#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -54,20 +53,12 @@ std::optional<size_t> packet_length(const std::vector<uint8_t>& bytes) {
   return length;
 }
 
-std::vector<uint8_t> read_range(std::ifstream& in, const std::filesystem::path& file, uint64_t offset, size_t length) {
-  in.clear();
-  in.seekg(static_cast<std::streamoff>(offset));
-  std::vector<uint8_t> out(length);
-  in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
-  if (static_cast<size_t>(in.gcount()) != length) throw std::runtime_error("the spool " + file.string() + " is shorter than asked");
-  return out;
-}
-
 }  // namespace
 
 struct Push::State : std::enable_shared_from_this<Push::State> {
   std::shared_ptr<const Repositories> repositories;
   std::shared_ptr<PackStore> packs;
+  Spool& files;
   boost::asio::any_io_executor blocking;
   std::shared_ptr<const Snapshot> snapshot;
   bool may_force = false;
@@ -83,16 +74,17 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   std::optional<std::string> unpack_error;
   std::string unstored_why;  // what the store said, when it refused the pack
   std::filesystem::path spool_path;
-  std::ofstream spool_out;
+  std::unique_ptr<SpoolFile> spool_out;
   uint64_t spooled = 0;
 
   // The end.
   dannan::contract::TimePoint until;
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
-  std::ifstream spool_in;
+  std::shared_ptr<SpoolInput> spool_in;
   std::filesystem::path stored_path;
-  std::ifstream stored_in;
+  // Shared with the pack store while it reads the pieces.
+  std::shared_ptr<SpoolInput> stored_in;
   std::optional<AddPack> add_pack;
   std::shared_ptr<const git::PackIndex> new_index;
   std::unique_ptr<Locator> locator;
@@ -103,9 +95,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   bool ended = false;
 
   State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
-        std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, const Entropy& entropy, bool may_force_, PushOptions options_)
+        std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, Spool& files_, const Entropy& entropy, bool may_force_, PushOptions options_)
       : repositories(std::move(repositories_)),
         packs(std::move(packs_)),
+        files(files_),
         blocking(std::move(blocking_)),
         snapshot(std::move(snapshot_)),
         may_force(may_force_),
@@ -122,9 +115,9 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     };
   }
   ~State() {
-    std::error_code ignored;
-    std::filesystem::remove(spool_path, ignored);
-    std::filesystem::remove(stored_path, ignored);
+    spool_out.reset();
+    files.remove(spool_path);
+    files.remove(stored_path);
   }
 
   static protocol::ReceivePackCapabilities advertised(const PushOptions& options, git::ObjectFormat format) {
@@ -142,11 +135,11 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void end(Pushed out) {
     if (ended) return;  // answered once, even when a fault follows the answer
     ended = true;
-    spool_in.close();
-    stored_in.close();
-    std::error_code ignored;
-    std::filesystem::remove(spool_path, ignored);
-    std::filesystem::remove(stored_path, ignored);
+    spool_out.reset();
+    spool_in.reset();
+    stored_in.reset();
+    files.remove(spool_path);
+    files.remove(stored_path);
     boost::asio::post(executor, [finish = std::move(done), out = std::move(out)]() mutable { finish(std::move(out)); });
   }
   void fail(std::string why) {
@@ -210,7 +203,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   SpoolReader spool_reader() {
-    return [this](uint64_t offset, size_t length) { return read_range(spool_in, spool_path, offset, length); };
+    return [this](uint64_t offset, size_t length) { return spool_in->read(offset, length); };
   }
 
   // The new pack's ranges from its local file, the rest from the store.
@@ -226,7 +219,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       boost::asio::post(self->blocking, [self, range, on = std::move(on), finish = std::move(finish)]() mutable {
         RangeRead out;
         try {
-          out.bytes = read_range(self->stored_in, self->stored_path, range.offset, static_cast<size_t>(range.length));
+          out.bytes = self->stored_in->read(range.offset, static_cast<size_t>(range.length));
           out.finished = true;
         } catch (const std::exception& error) {
           out.why = error.what();
@@ -275,12 +268,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     boost::asio::post(blocking, [self = shared_from_this(), rest = std::move(rest), taken = std::move(taken)]() mutable {
       std::optional<std::string> failed;
       try {
-        if (!self->spool_out.is_open()) {
-          self->spool_out.open(self->spool_path, std::ios::binary | std::ios::trunc);
-          if (!self->spool_out) throw std::runtime_error("the spool " + self->spool_path.string() + " could not be made");
-        }
-        self->spool_out.write(reinterpret_cast<const char*>(rest.data()), static_cast<std::streamsize>(rest.size()));
-        if (!self->spool_out) throw std::runtime_error("the spool " + self->spool_path.string() + " could not be written");
+        if (!self->spool_out) self->spool_out = self->files.create(self->spool_path);
+        self->spool_out->write(rest);
         self->spooled += rest.size();
         if (!self->unpack_error) {
           try {
@@ -310,10 +299,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (!request->expects_pack()) return run_command();
     off_thread(
         [this] {
-          spool_out.close();
+          if (spool_out) spool_out->close();
+          spool_out.reset();
           if (spooled == 0) throw UnpackError("no pack was sent");
-          spool_in.open(spool_path, std::ios::binary);
-          if (!spool_in) throw std::runtime_error("the spool " + spool_path.string() + " could not be opened");
+          spool_in = files.open(spool_path);
           received.finish();
         },
         [this] { read_bases(); });
@@ -375,16 +364,11 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     auto length = std::make_shared<uint64_t>(0);
     off_thread(
         [this, length] {
-          std::ofstream out(stored_path, std::ios::binary | std::ios::trunc);
-          if (!out) throw std::runtime_error("the spool " + stored_path.string() + " could not be made");
-          *length = received.write(spool_reader(), [&out](std::span<const uint8_t> bytes) {
-            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-          });
-          out.close();
-          if (!out) throw std::runtime_error("the spool " + stored_path.string() + " could not be written");
-          spool_in.close();
-          stored_in.open(stored_path, std::ios::binary);
-          if (!stored_in) throw std::runtime_error("the spool " + stored_path.string() + " could not be opened");
+          const auto out = files.create(stored_path);
+          *length = received.write(spool_reader(), [&out](std::span<const uint8_t> bytes) { out->write(bytes); });
+          out->close();
+          spool_in.reset();
+          stored_in = files.open(stored_path);
         },
         [this, length] {
           if (unpack_error) return run_command();
@@ -396,7 +380,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void store(uint64_t length) {
     const auto rest = left();
     if (!rest) return fail("the push: past its deadline");
-    packs->write_pieces(stored_path, length, *rest, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
+    packs->write_pieces(stored_in, length, *rest, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
                           if (!pieces.finished) {
                             self->unpack_error = unstored;
                             self->unstored_why = "its pieces: " + pieces.why;
@@ -521,21 +505,21 @@ Push::Push(std::shared_ptr<State> state) : _state(std::move(state)) {}
 Push::~Push() = default;
 
 void Push::start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
-                 std::filesystem::path spool, const Entropy& entropy, bool may_force, PushOptions options, std::chrono::milliseconds deadline,
+                 std::filesystem::path spool, Spool& files, const Entropy& entropy, bool may_force, PushOptions options, std::chrono::milliseconds deadline,
                  boost::asio::any_io_executor executor, std::function<void(PushStarted)> done) {
   auto limits = options.snapshot;
   auto loading_packs = packs;
   auto loading_repositories = repositories;
   load_snapshot(
       std::move(loading_repositories), std::move(loading_packs), repo, true, deadline, executor,
-      [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), &entropy, may_force,
+      [repositories = std::move(repositories), packs = std::move(packs), blocking = std::move(blocking), spool = std::move(spool), &files, &entropy, may_force,
        options = std::move(options), done = std::move(done)](SnapshotLoaded loaded) mutable {
         PushStarted out;
         out.why = std::move(loaded.why);
         out.finished = loaded.finished;
         if (loaded.snapshot) {
           auto state = std::make_shared<State>(std::move(repositories), std::move(packs), std::move(blocking), std::move(loaded.snapshot), std::move(spool),
-                                               entropy, may_force, std::move(options));
+                                               files, entropy, may_force, std::move(options));
           out.push = std::make_shared<Push>(std::move(state));
         }
         done(std::move(out));

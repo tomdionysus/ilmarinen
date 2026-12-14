@@ -162,11 +162,11 @@ class GitService : public std::enable_shared_from_this<GitService> {
   // found the repository's stored objects damaged (an object its packs
   // cannot give, or one not hashing to its id), each also logged as an
   // error naming the repository and, where known, the pack and offset;
-  // both outlive the service. `entropy` names its spool files and outlives
-  // the service.
+  // both outlive the service. `spool` holds its spool files and `entropy`
+  // names them; both outlive the service.
   static std::shared_ptr<GitService> make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                           boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
-                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
+                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, repo::Spool& spool,
                                           const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
                                           std::shared_ptr<repo::Maintenance> maintenance = nullptr);
 
@@ -182,7 +182,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
 
   GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
              boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-             std::atomic<uint64_t>& damage, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
+             std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
              std::shared_ptr<repo::Maintenance> maintenance);
 
  private:
@@ -198,6 +198,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
   const dannan::status::ScopedLogger _log;
   std::atomic<uint64_t>& _faults;
   std::atomic<uint64_t>& _damage;
+  repo::Spool& _spool;
   const repo::Entropy& _entropy;
   const dannan::contract::WallClock* const _wall;
   const std::shared_ptr<repo::Maintenance> _maintenance;

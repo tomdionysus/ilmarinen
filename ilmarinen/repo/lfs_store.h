@@ -34,7 +34,6 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -72,11 +71,12 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   using Finished = std::function<void(LfsStored)>;
 
   // An upload of the object `oid`, `size` bytes, to `repo`, spooled under
-  // `spool`, its file named from `entropy`, which outlives the start.
+  // `spool` through `files`, which outlives the upload, its file named from
+  // `entropy`, which outlives the start.
   // `blocking`'s threads may block; deadlines are measured by `packs`'s time.
   static std::shared_ptr<LfsUpload> start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs,
                                           boost::asio::any_io_executor blocking, const RepoId& repo, const LfsOid& oid, uint64_t size,
-                                          std::filesystem::path spool, const Entropy& entropy);
+                                          std::filesystem::path spool, Spool& files, const Entropy& entropy);
 
   // The next `bytes`; `done` is given the reason when they are refused.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done);
@@ -84,7 +84,7 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done);
 
   LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
-            const LfsOid& oid, uint64_t size, std::filesystem::path spool, const Entropy& entropy);
+            const LfsOid& oid, uint64_t size, std::filesystem::path spool, Spool& files, const Entropy& entropy);
   ~LfsUpload();
   LfsUpload(const LfsUpload&) = delete;
   LfsUpload& operator=(const LfsUpload&) = delete;
@@ -97,6 +97,7 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
+  Spool& _files;
   const boost::asio::any_io_executor _blocking;
   const RepoId _repo;
   const LfsOid _oid;
@@ -104,7 +105,9 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   const std::filesystem::path _spool_path;
 
   // Touched on `blocking` by one feed or the finish at a time.
-  std::ofstream _spool_out;
+  std::unique_ptr<SpoolFile> _spool_out;
+  // Shared with the pack store while it reads the pieces.
+  std::shared_ptr<SpoolInput> _spool_in;
   dannan::identity::Sha256Hasher _hasher;
   uint64_t _spooled = 0;
   std::optional<std::string> _refused;

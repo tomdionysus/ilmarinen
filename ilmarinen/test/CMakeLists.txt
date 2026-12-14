@@ -79,5 +79,7 @@ target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing dagda::t
 add_dependencies(ilmarinen_tests ilmarinend)
 target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
   ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+  # The IoC check reads the library's and the daemon's sources.
+  ILMARINEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   # Dannan's and Dagda's fixtures make their directories here, inside the build tree.
   DANNAN_TEST_TEMP_ROOT="${CMAKE_CURRENT_BINARY_DIR}/tmp")

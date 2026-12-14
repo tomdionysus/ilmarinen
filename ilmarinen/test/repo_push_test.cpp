@@ -14,11 +14,14 @@
 // a non-fast-forward is refused with nothing committed; a pack that is not
 // one is "unpacker error" for every command; a body the protocol refuses
 // fails its feed; the push says when its body is whole without its end,
-// as a stream transport needs (design 6.3); and a push of a pack and as
-// many commands as receive-pack takes is committed whole.
+// as a stream transport needs (design 6.3); a push of a pack and as
+// many commands as receive-pack takes is committed whole; and a spool read
+// failing while the pieces are written ends the push with the spool's path,
+// nothing committed.
 
 #include <gtest/gtest.h>
 
+#include <random>
 #include <string>
 #include <vector>
 
@@ -86,7 +89,7 @@ class PushTest : public testing::SimRepositories {
   std::shared_ptr<Push> started(size_t i, bool may_force = false) {
     for (int attempt = 0; attempt < 50; ++attempt) {
       const auto got = call<PushStarted>(world, [&](auto executor, auto done) {
-        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, entropy, may_force, {}, deadline, executor, done);
+        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, files, entropy, may_force, {}, deadline, executor, done);
       });
       if (got && got->push) return got->push;
       converge(i, a_repo());
@@ -140,7 +143,7 @@ TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
   ASSERT_EQ(snapshot->packs.size(), 1u);
   EXPECT_TRUE(snapshot->locator().find(r.blob3));
   // The spool files are gone.
-  EXPECT_TRUE(std::filesystem::is_empty(spool));
+  EXPECT_TRUE(files.files().empty());
 }
 
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
@@ -200,6 +203,41 @@ TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
   EXPECT_EQ(lines[2], "ng refs/heads/dev unpacker error");
   EXPECT_FALSE(pushed->committed);
   EXPECT_EQ("unpack " + pushed->pack_refused, lines[0]) << "the node's log says why";
+}
+
+// The spool is read through its port (repo/spool.h) when the pack is cut
+// into pieces: a read that fails part-way through ends the push with the
+// spool's path and why, every command refused, nothing committed and no
+// spool file left.
+TEST_F(PushTest, ASpoolReadFailingWhileThePiecesAreWrittenEndsThePushWithThePathAndCommitsNothing) {
+  std::mt19937_64 seeded(7);
+  std::string blob(4000, '\0');
+  for (auto& c : blob) c = static_cast<char>(seeded());
+  const auto blob_id = git::object_id(sha1, git::ObjectType::blob, bytes_of(blob));
+  const auto tree = testing::StoredRepository::entry("100644", "noise", blob_id);
+  const auto tree_id = git::object_id(sha1, git::ObjectType::tree, bytes_of(tree));
+  const auto commit = testing::StoredRepository::commit(tree_id, std::nullopt, 1700000700);
+  const auto commit_id = git::object_id(sha1, git::ObjectType::commit, bytes_of(commit));
+  const auto pack = pack_of({{git::ObjectType::blob, blob}, {git::ObjectType::tree, tree}, {git::ObjectType::commit, commit}});
+  ASSERT_GT(pack.size(), 3 * piece_bytes) << "the pack is cut into more than one piece";
+  // The first piece is read; the second fails.
+  files.fail_reads(".stored", piece_bytes);
+  const auto pushed = push(0, body({{null, commit_id, "refs/heads/main"}}, pack), 1 << 12);
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_GT(files.failed_reads(), 0u) << "the pieces were not read through the spool given";
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_NE(lines[0], "unpack ok");
+  EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
+  EXPECT_NE(pushed->pack_refused.find(spool.string()), std::string::npos) << pushed->pack_refused;
+  EXPECT_NE(pushed->pack_refused.find(".stored could not be read"), std::string::npos) << pushed->pack_refused;
+  EXPECT_FALSE(pushed->committed);
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+  const auto seen =
+      call<SnapshotLoaded>(world, [&](auto executor, auto done) { load_snapshot(repositories.at(0), packs.at(0), a_repo(), true, deadline, executor, done); });
+  ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");
+  EXPECT_FALSE(seen->snapshot->resolve("refs/heads/main")) << "a half-written push was committed";
+  EXPECT_TRUE(seen->snapshot->packs.empty());
 }
 
 TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {
