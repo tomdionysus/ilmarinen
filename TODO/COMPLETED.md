@@ -11,7 +11,8 @@ RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused),
 0 failed. The earlier 633/2/1 included the uncommitted IoC check file,
 whose failing test lands with (e). A first run of the same tree was lost to
 a node reboot at 173 passed; that was no result. feature/repack (tip
-214d9db) is deleted from both remotes.
+214d9db), merged in develop, is to be deleted from both remotes; that
+waits on Tom's leave, which the session's permissions ask for.
 
 ## 2026-12-14: repack merged to develop: durable roll-up, drain and stop order
 
