@@ -94,6 +94,8 @@ struct Serving {
   std::shared_ptr<const repo::Repositories> repositories DANNAN_GUARDED_BY(mutex);
   // The gate into service, from the spaces' opening until it is ready or the node stops.
   std::shared_ptr<node::CaughtUpGate> gate DANNAN_GUARDED_BY(mutex);
+  // The gate's port onto the store's heads; stopped, the gate asks it nothing more.
+  std::unique_ptr<node::DagdaGateHeads> gate_heads DANNAN_GUARDED_BY(mutex);
   std::shared_ptr<repo::Refill> refill DANNAN_GUARDED_BY(mutex);
 
   // Ends a refill under way between two objects.
@@ -253,6 +255,7 @@ int main(int argc, char** argv) {
         dannan::contract::Lock lock(serving.mutex);
         if (serving.gate) serving.gate->stop();
         serving.gate.reset();
+        serving.gate_heads.reset();
         serving.refill.reset();
         serving.repositories.reset();
       }
@@ -388,11 +391,13 @@ int main(int argc, char** argv) {
                 dannan::contract::Lock lock(serving.mutex);
                 serving.repositories = std::move(repositories);
                 serving.refill = std::move(refill);
+                serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
                 try {
                   serving.gate = node::CaughtUpGate::start(
-                      store->context(), std::move(spaces), std::move(names), open_deadline,
-                      [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, open_deadline,
-                      program_ptr->io().get_executor(), [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                      *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
+                      [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+                      [&context] { return context.time().now(); }, open_deadline, program_ptr->io().get_executor(),
+                      [log](std::string waiting) { log.info("not ready yet: " + waiting); }, [log](std::string what) { log.info("gate: " + what); },
                       [&context, log] {
                         context.readiness().set(readiness_check, dannan::status::Health::ready);
                         log.info("caught up with the peers in every space; ready");

@@ -11,35 +11,85 @@
 #include <stdexcept>
 #include <utility>
 
+#include "dannan/identity/node_id.h"
+
 namespace ilmarinen::node {
 
-CaughtUpGate::CaughtUpGate(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
-                           std::chrono::milliseconds deadline, After after, std::chrono::milliseconds report, boost::asio::any_io_executor executor,
-                           Waiting waiting, Ready ready)
-    : _context(context),
+namespace {
+
+// One caught-up answer, as the gate notes it.
+std::string describe(const dagda::CaughtUp& answer) {
+  std::string line = "caught_up=" + std::string(answer.caught_up ? "true" : "false") + " finished=" + (answer.finished ? "true" : "false") +
+                     " peers_compared=" + std::to_string(answer.peers_compared) + " generation=" + std::to_string(answer.at.generation) + " behind=[";
+  for (size_t at = 0; at < answer.behind.size(); ++at) {
+    if (at) line += " ";
+    line += dannan::identity::to_string(answer.behind[at].peer) + "@" + std::to_string(answer.behind[at].head.generation);
+  }
+  line += "] unheard=[";
+  for (size_t at = 0; at < answer.unheard.size(); ++at) {
+    if (at) line += " ";
+    line += dannan::identity::to_string(answer.unheard[at]);
+  }
+  line += "]";
+  if (!answer.why.empty()) line += " why=" + answer.why;
+  return line;
+}
+
+}  // namespace
+
+dagda::HeadWatch DagdaGateHeads::watch(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                                       std::function<void(dagda::heads::HeadMoved)> notice) {
+  return _context.heads().watch(space, std::move(executor), std::move(notice));
+}
+
+void DagdaGateHeads::unwatch(const dagda::heads::SpaceId& space, uint64_t token) { _context.heads().unwatch(space, token); }
+
+dagda::CaughtUpWatch DagdaGateHeads::watch_caught_up(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                                                     std::function<void(dagda::CaughtUp)> notice) {
+  return _context.heads().watch_caught_up(space, std::move(executor), std::move(notice));
+}
+
+void DagdaGateHeads::unwatch_caught_up(const dagda::heads::SpaceId& space, uint64_t token) { _context.heads().unwatch_caught_up(space, token); }
+
+void DagdaGateHeads::caught_up(const dagda::heads::SpaceId& space, dagda::heads::Freshness freshness, std::chrono::milliseconds deadline,
+                               boost::asio::any_io_executor executor, std::function<void(dagda::CaughtUp)> done) {
+  _context.heads().caught_up(space, freshness, deadline, std::move(executor), std::move(done));
+}
+
+void DagdaGateHeads::read(const dagda::heads::SpaceId& space, dagda::HeadRead how, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                          std::function<void(dagda::HeadReadEvidence)> done) {
+  _context.heads().read(space, how, deadline, std::move(executor), std::move(done));
+}
+
+CaughtUpGate::CaughtUpGate(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names, std::chrono::milliseconds deadline,
+                           After after, Now now, std::chrono::milliseconds report, boost::asio::any_io_executor executor, Waiting waiting, Note note,
+                           Ready ready)
+    : _heads(heads),
       _ids(std::move(spaces)),
       _names(std::move(names)),
       _deadline(deadline),
       _after(std::move(after)),
+      _now(std::move(now)),
       _report(report),
       _executor(std::move(executor)),
       _waiting(std::move(waiting)),
+      _note(std::move(note)),
       _ready(std::move(ready)),
       _spaces(_ids.size()) {}
 
-std::shared_ptr<CaughtUpGate> CaughtUpGate::start(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
-                                                  std::chrono::milliseconds deadline, After after, std::chrono::milliseconds report,
-                                                  boost::asio::any_io_executor executor, Waiting waiting, Ready ready) {
+std::shared_ptr<CaughtUpGate> CaughtUpGate::start(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
+                                                  std::chrono::milliseconds deadline, After after, Now now, std::chrono::milliseconds report,
+                                                  boost::asio::any_io_executor executor, Waiting waiting, Note note, Ready ready) {
   if (spaces.empty()) throw std::invalid_argument("the caught-up gate needs at least one space");
   if (names.size() != spaces.size()) throw std::invalid_argument("the caught-up gate needs one name for each space");
   if (report.count() <= 0) throw std::invalid_argument("the caught-up gate's report time is not positive");
-  auto self = std::make_shared<CaughtUpGate>(context, std::move(spaces), std::move(names), deadline, std::move(after), report, std::move(executor),
-                                             std::move(waiting), std::move(ready));
+  auto self = std::make_shared<CaughtUpGate>(heads, std::move(spaces), std::move(names), deadline, std::move(after), std::move(now), report,
+                                             std::move(executor), std::move(waiting), std::move(note), std::move(ready));
   // The notices hold the gate weakly: once stopped and dropped, a notice
   // still posted finds nothing.
   const std::weak_ptr<CaughtUpGate> weak = self;
   for (size_t at = 0; at < self->_ids.size(); ++at) {
-    const auto moved = context.heads().watch(self->_ids[at], self->_executor, [weak, at](dagda::heads::HeadMoved) {
+    const auto moved = heads.watch(self->_ids[at], self->_executor, [weak, at](dagda::heads::HeadMoved) {
       if (const auto held = weak.lock()) held->read(at);
     });
     if (!moved.watching) {
@@ -51,7 +101,7 @@ std::shared_ptr<CaughtUpGate> CaughtUpGate::start(dagda::Context& context, std::
       self->_spaces[at].moved_watched = true;
       self->_spaces[at].moved_token = moved.token;
     }
-    const auto caught_up = context.heads().watch_caught_up(self->_ids[at], self->_executor, [weak, at](dagda::CaughtUp answer) {
+    const auto caught_up = heads.watch_caught_up(self->_ids[at], self->_executor, [weak, at](dagda::CaughtUp answer) {
       if (const auto held = weak.lock()) held->noticed(at, answer);
     });
     if (!caught_up.watching) {
@@ -79,6 +129,7 @@ void CaughtUpGate::arm_report() {
 
 void CaughtUpGate::report() {
   std::string line;
+  const auto now = _now();
   {
     dannan::contract::Lock lock(_mutex);
     if (_over) return;
@@ -91,7 +142,9 @@ void CaughtUpGate::report() {
       ++short_count;
       if (!spaces.empty()) spaces += "; ";
       spaces += _names[at];
-      if (space.noticed) spaces += " (generation " + std::to_string(space.generation) + ")";
+      if (space.noticed)
+        spaces += " (generation " + std::to_string(space.generation) + ", " + std::to_string(space.notices) + " notices, the last " +
+                  std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now - space.last_notice).count()) + " ms ago)";
       spaces += ": ";
       if (!space.noticed)
         spaces += "no caught-up notice yet";
@@ -102,6 +155,8 @@ void CaughtUpGate::report() {
                   std::to_string(space.unheard) + " unheard";
       else if (space.reading)
         spaces += "caught up, taking its peers' heads";
+      else if (space.asking)
+        spaces += "caught up, its peers' heads not taken, asking again: " + space.read_why;
       else
         spaces += "caught up, its peers' heads not taken: " + space.read_why;
     }
@@ -121,8 +176,8 @@ void CaughtUpGate::stop() {
 void CaughtUpGate::unwatch() {
   for (size_t at = 0; at < _spaces.size(); ++at) {
     auto& space = _spaces[at];
-    if (space.moved_watched) _context.heads().unwatch(_ids[at], space.moved_token);
-    if (space.caught_up_watched) _context.heads().unwatch_caught_up(_ids[at], space.caught_up_token);
+    if (space.moved_watched) _heads.unwatch(_ids[at], space.moved_token);
+    if (space.caught_up_watched) _heads.unwatch_caught_up(_ids[at], space.caught_up_token);
     space.moved_watched = false;
     space.caught_up_watched = false;
   }
@@ -132,10 +187,14 @@ void CaughtUpGate::noticed(size_t at, const dagda::CaughtUp& answer) {
   // Behind no peer it hears is caught up as far as this node can know: a
   // node alone, or cut off, serves what it has (design 4.4).
   const bool counts = answer.finished && (answer.caught_up || answer.behind.empty());
+  const auto now = _now();
+  uint64_t notices = 0;
   {
     dannan::contract::Lock lock(_mutex);
     if (_over) return;
     auto& space = _spaces[at];
+    notices = ++space.notices;
+    space.last_notice = now;
     space.counts = counts;
     space.noticed = true;
     space.notice_finished = answer.finished;
@@ -145,6 +204,7 @@ void CaughtUpGate::noticed(size_t at, const dagda::CaughtUp& answer) {
     space.unheard = answer.unheard.size();
     space.why = answer.why;
   }
+  _note(_names[at] + " notice " + std::to_string(notices) + ": " + describe(answer));
   if (!counts)
     _waiting(answer.finished ? "space " + std::to_string(at) + " is behind " + std::to_string(answer.behind.size()) + " of its peers' heads"
                              : "space " + std::to_string(at) + " could not be asked: " + answer.why);
@@ -166,9 +226,10 @@ void CaughtUpGate::read(size_t at) {
     counts = space.counts;
   }
   // The peers' heads taken and decoded here: what a fetch reads next.
-  _context.heads().read(_ids[at], dagda::HeadRead::converged, _deadline, _executor, [self = shared_from_this(), at, counts](dagda::HeadReadEvidence got) {
+  _heads.read(_ids[at], dagda::HeadRead::converged, _deadline, _executor, [self = shared_from_this(), at, counts](dagda::HeadReadEvidence got) {
     bool ready = false;
     bool again = false;
+    bool ask = false;
     {
       dannan::contract::Lock lock(self->_mutex);
       auto& space = self->_spaces[at];
@@ -184,11 +245,33 @@ void CaughtUpGate::read(size_t at) {
         }
       } else {
         again = space.again;
+        // After a notice that counts, nothing else may come to try again:
+        // ask afresh (the header). One that does not count is followed by
+        // the notice of its flip.
+        ask = counts && !again && !got.finished && !space.asking;
+        if (ask) space.asking = true;
       }
     }
+    self->_note(self->_names[at] + " converged read: " + (got.finished ? "finished" : "not finished: " + got.why) + (counts ? " (counts)" : ""));
     if (ready) return self->_ready();
     if (!got.finished) self->_waiting("space " + std::to_string(at) + " could not take its peers' heads: " + got.why);
     if (again) self->read(at);
+    if (ask) self->ask(at);
+  });
+}
+
+void CaughtUpGate::ask(size_t at) {
+  _heads.caught_up(_ids[at], dagda::heads::Freshness::fresh, _deadline, _executor, [self = shared_from_this(), at](dagda::CaughtUp answer) {
+    {
+      dannan::contract::Lock lock(self->_mutex);
+      self->_spaces[at].asking = false;
+      if (self->_over || self->_spaces[at].counted) return;
+    }
+    // An answer is taken as a notice, which reads after; none ends the asking
+    // until the space's next notice or moved head.
+    if (answer.finished) return self->noticed(at, answer);
+    self->_note(self->_names[at] + " fresh query: " + describe(answer));
+    self->_waiting("space " + std::to_string(at) + " could not be asked afresh: " + answer.why);
   });
 }
 

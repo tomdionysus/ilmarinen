@@ -2,6 +2,29 @@
 
 The record, newest first.
 
+## 2026-12-14: the caught-up gate asks afresh, and notes every notice
+
+Rehearsal run 2 left n3 not ready for twenty minutes with nothing in
+flight. dagda-ee read why: Dagda's caught-up notice is edge-triggered, and
+the gate retried a failed converged read only on the next notice, which
+need never come. By Lir's go, the gate now sends a fresh caught-up query
+(`Freshness::fresh`, bounded by the deadline) after a counting notice
+whose read does not finish, and takes a finished answer as a notice. An
+unfinished answer asks no more, and a notice that does not count waits
+for the notice of its flip, so nothing spins. Each notice (caught_up,
+peers compared, generation, peers behind with their generations,
+unheard) and each read's result goes to the log as "gate: ...", and the
+report gives each space's notice count and the time since the last. The
+gate asks Dagda through a `GateHeads` port (`DagdaGateHeads` in the
+root), so a fake store could post one notice and fail a read.
+
+Red on corvus-neptune, built without the fresh ask:
+`FakeHeadsGateTest.ANoticeThatCountsWhoseReadDoesNotFinishIsAskedAfreshAndComesReady`
+waited for ever ("could not take its peers' heads: the deadline passed"),
+and `AFreshQueryThatCannotBeAnsweredAsksNothingMore` failed too. Green:
+the 12 gate tests, then the whole suite once, 603 run, 602 passed,
+1 skipped (598 before, 5 added).
+
 ## 2026-12-13: no request's failure reaches the event loop; damage; B
 
 The 0.1.2 request-path sweep (Lir's go). Dannan runs io.run() bare, so an
