@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-14: develop's repack merge confirmed
+
+d587b81 (feature/repack merged to develop), the committed tree only,
+`tools/ci.sh release` at -j4: 630 passed, 2 skipped
+(DirectoryTest.MembersAreListedInPages and
+RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused),
+0 failed. The earlier 633/2/1 included the uncommitted IoC check file,
+whose failing test lands with (e). A first run of the same tree was lost to
+a node reboot at 173 passed; that was no result. feature/repack (tip
+214d9db) is deleted from both remotes.
+
 ## 2026-12-14: repack merged to develop: durable roll-up, drain and stop order
 
 feature/repack (ids after the address rewrite). The roll-up drops
