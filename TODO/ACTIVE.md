@@ -51,19 +51,9 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    `index-pack --stdin --fix-thin`, then `fsck --full --strict` clean).
    Last run, build/repack-9c.out: 31 of 33 before the rulings.
    **Next, in order:**
-   1. The red run, in flight on saturn (build/repack-run.sh, which syncs
-      Dannan and Dagda with .git, so the pin is found): `RollWriter` and
-      `kept_by_source` stubbed (throwing) in repo/repack.cpp; test 11
-      recast (real packs with an OFS and a REF delta on a shared object;
-      synthetic sources past 4 and 8 GiB; refusals) red; test 10 red on
-      the byte copy; tests 1 and 9 expected green.
-   1b. Green: build/green-edit.py (written, unapplied) writes RollWriter
-      (first copy met kept, oldest first; each kept header rewritten by
-      `PackWriter::begin_copy`, an OFS_DELTA re-pointed to the kept copy,
-      always earlier; bytes copied verbatim; the index is the entries as
-      written), removes `rolled_pack`/`rolled_entries`, and moves
-      maintenance.cpp's copy onto the writer (trim by `kept_by_source`).
-      Run green, commit tests 1, 9, 10, 11 and the code, push.
+   1. Done (a6c1b79, pushed): the (b) roll-up, `RollWriter`; tests 1,
+      3, 9, 10 and 11. Red 29 passed, 4 failed, 1 skipped; green 33
+      passed, 1 skipped (9b's refusal, E9), build/repack-green2.out.
    2. Test 4, red first: replication from the repacking node held, the
       commit let through, the node cut off. Then the fix: PackStore writes
       at a per-call durability (pieces `replicated`, index to a majority),
