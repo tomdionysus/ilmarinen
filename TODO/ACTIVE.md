@@ -56,7 +56,15 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    not yet built. HELD (Lir, 2026-12-14): Dagda 0.8.6's candidate
    3b4be36d holds the code behind a heap corruption seen once in Dagda's
    CI (HeadsCaughtUp.AFreshAnswerCoversWhatAPeerAcceptedBeforeTheCall);
-   the branch stays where it is until Lir sends 0.8.6's final id. Then:
+   the branch stays where it is until Lir sends 0.8.6's final id.
+   FIRST ON RESUME (Lir, 2026-12-14), read only: 0.8.6 makes unwatch()
+   on heads().watch and watch_caught_up wait for a notice in flight on
+   another thread (0.8.5, live, could deliver one after unwatch returned:
+   a use after free). Check every watch of heads and caught_up
+   (node/caught_up_gate.cpp, node/await_shards.cpp, and any other): (i)
+   is the sink destroyed right after unwatch (exposed on 0.8.5)? (ii) is
+   unwatch called under a lock the notice takes (deadlocks on 0.8.6)?
+   Report both to Lir before any fix. Then:
    take develop into it after 2b lands, then after 2b lands, its own full suite. The fixture keeps CaughtUpGate; each post-heal repack test also
    asserts heads().caught_up is true when the gate opens. Red on 0.8.6 is
    a Dagda finding, sent to Lir.
