@@ -16,6 +16,9 @@
 //   the rolled pack's header counts every source's entries;
 // - test 5: a push committed while a run copies is kept: its pack and the
 //   rolled pack are both named afterwards, and nothing is lost;
+// - test 6: two runs on the two sides of a split, node 0 alone and nodes 1
+//   and 2: once healed, every node reads every object and names no more
+//   packs than before either run, and the majority's side has rolled;
 // - test 7: a clone that loaded its snapshot before the run reads every
 //   object through that snapshot after the sources are withdrawn;
 // - test 8: a factor below 2 is refused at start; `max_bytes` caps one run
@@ -322,6 +325,32 @@ TEST_F(RepackRunTest, APushCommittedWhileARunCopiesIsKept) {
         << "node " << i << ": the rolled pack is named";
     EXPECT_TRUE(std::any_of(snapshot->packs.begin(), snapshot->packs.end(), [&](const auto& pack) { return pack.index->find(during.front()).has_value(); }))
         << "node " << i << ": the push's pack is named";
+    const auto read = read_back(i, ids);
+    for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
+  }
+}
+
+TEST_F(RepackRunTest, TwoRunsOnTwoSidesOfASplitLeaveEveryObjectAndNoMorePacks) {
+  const auto ids = four_packs();
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto before = loaded(i);
+    ASSERT_TRUE(before);
+    ASSERT_EQ(before->packs.size(), 4u) << "node " << i;
+  }
+  nodes.network().partition({{0}, {1, 2}});
+  auto alone = std::make_shared<std::optional<Maintained>>();
+  auto majority = std::make_shared<std::optional<Maintained>>();
+  start_maintain(0, alone);
+  start_maintain(1, majority);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return alone->has_value() && majority->has_value(); })) << "a side's run never answered";
+  EXPECT_TRUE((*majority)->finished) << (*majority)->why;
+  EXPECT_EQ((*majority)->repacked, 1u) << "the majority's side rolls";
+  nodes.network().heal();
+
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot);
+    EXPECT_LE(snapshot->packs.size(), 4u) << "node " << i;
     const auto read = read_back(i, ids);
     for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
   }
