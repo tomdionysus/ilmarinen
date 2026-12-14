@@ -55,7 +55,17 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    rolled pack's layout and index computed from the sources' indexes
    alone (`rolled_pack`, `rolled_entries` in repo/repack.h; two tests in
    test/repo_repack_test.cpp), red against a stub, then green (8 of 8
-   RepoRepack; 5260705). Next, the run (worked out 12-14, not written):
+   RepoRepack; 5260705). Then the run (12-14, `feature/repack`): the API
+   below, callers updated; repo/maintenance.cpp Run::repack to
+   commit_repack and Maintenance::sweep; test/repo_repack_run_test.cpp
+   with tests 1, 3, 8 and 12 (six cases). Red with the run turned off on
+   the node's copy: six of six failed (test 1 in its setup: a push through
+   a node that had not converged the repository; the test now converges
+   first, as a push reads the repository). Green: 6 of 6 RepackRun, 12 of
+   12 Maintenance, 8 of 8 RepoRepack. Next: tests 2, 4 to 7, 9 and 10
+   (node loss forced through MemorySpool hooks), each red then green; then
+   the full suite on the branch merged with develop's tip, and the merge.
+   The run, as worked out 12-14:
    - API: `Maintenance::make(context, packs, Spool&, blocking, log,
      options)`; `MaintenanceOptions::repack` = RepackOptions {factor 2,
      auto_packs 50, optional max_bytes, spool_reserve 1 GiB, spool

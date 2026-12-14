@@ -286,7 +286,9 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
-    maintenance = repo::Maintenance::make(store->context(), packs, blocking->get_executor(), program.logger("ilmarinen.maint"));
+    repo::MaintenanceOptions maintenance_options;
+    maintenance_options.repack.spool = settings.spool;
+    maintenance = repo::Maintenance::make(store->context(), packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"), maintenance_options);
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
         node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); },
