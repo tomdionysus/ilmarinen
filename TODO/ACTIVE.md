@@ -37,6 +37,40 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
    the per-notice logging, is the evidence; a node back from down that
    never reports fresh goes, with its lines, to dagda-ee and Lir.
+2a. **Stop order** (Lir 12-14; in 0.1.0 and 0.1.1). A maintenance run
+   waiting on the store when the node stops crashes the stop: on_stop
+   joined and dropped the blocking pool before store->stop(), and Dagda
+   answers in-flight calls on stop into the executor each call named
+   (maintenance's strand is over that pool). Pushes are not affected:
+   they answer on the io strand. Fixed on feature/repack: what serves and
+   maintenance dropped, store->stop(), then the pool joined, then the
+   store gone; test ANodeStoppedWithARunInFlightStopsCleanly (death test:
+   no crash, answered, under 5 s of world time). Name for 0.1.2: "a node
+   stopped while maintenance waits on the store crashes on stop."
+   Red (venus, durability-red2): SIGSEGV in the child, suite went on.
+   Green attempt (neptune, durability-green2: 47 passed, 1 skipped, this
+   one failed): still SIGSEGV, now one step on. gdb: the run's "stopping"
+   answer runs on the live pool, its failed() calls release(), and
+   Context::Leases::release reaches node.lease_keeper(), which Dagda's
+   Node::stop() has reset (node.h:506 "Valid while running()";
+   node.cpp:644). Dropping the Maintenance pointer does not stop runs in
+   flight (each holds itself). NEXT: Maintenance::stop(), called by the
+   root (and the fixture) before store->stop(): a shared stop flag each
+   Run checks at the head of every step that calls the store (acquire,
+   load, build, read_packs, read_header, skip_repack, copy, finish_copy,
+   index_rolled, commit_repack, commit, release, and next() starts none):
+   a stopped run removes its spool, ends "maintenance stopped" with no
+   store call; its lease lapses by the absence window. Then green, commit,
+   push. Tell Lir and dagda-ee: a Context call after stop crashes rather
+   than refusing "the node is stopping"; a caller answered "stopping"
+   whose natural next step is a release walks into it.
+   The caught-up check now waits on the real CaughtUpGate (fixture
+   caught_up(i, &why)): the past-the-window test passes to its skip.
+2b. **Push spool sweep at start** (Lir 12-14: it mends any crash or
+   power loss, not only 2a's): a crash skips the push's
+   destructor (repo/push.cpp:117-121) and leaves its .pack and .stored
+   spool files; nothing sweeps them. Sweep every leftover push spool at
+   start, before serving, test first. After the repack merge.
 3. Repack (`TODO/2026-12-13-repack.md`, accepted by Lir 12-13; the run's
    design and step 6 as corrected are there). B (no `max_packs`) done
    12-13. On `feature/repack` (pushed): test 11 (5260705), the run and
