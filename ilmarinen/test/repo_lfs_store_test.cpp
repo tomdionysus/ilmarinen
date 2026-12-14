@@ -12,10 +12,14 @@
 // An upload whose hash or length differs from what the client named is
 // refused and nothing is written; bytes past the length are refused at the
 // feed. An object of length zero has no pieces. An upload to a repository
-// that does not exist fails. The spool is left empty every time.
+// that does not exist fails. The spool is left empty every time. The
+// upload's deadline is measured by the pack store's time, never the
+// machine's clock: once that time passes it, the upload ends as late.
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -54,7 +58,7 @@ class LfsStoreTest : public testing::SimRepositories {
   }
 
   std::shared_ptr<LfsUpload> started(size_t i, const RepoId& repo, const LfsOid& oid, uint64_t size) {
-    return LfsUpload::start(repositories.at(i), packs.at(i), blocking.get_executor(), repo, oid, size, spool, entropy);
+    return LfsUpload::start(repositories.at(i), packs.at(i), blocking.get_executor(), repo, oid, size, spool, files, entropy);
   }
 
   // Feeds `bytes` in pieces of `piece`; the first feed refused stops it,
@@ -119,7 +123,30 @@ TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
   EXPECT_EQ(where->length, bytes.size());
   EXPECT_EQ(where->pieces.size(), 3u);
   EXPECT_EQ(read(2, *where), bytes);
-  EXPECT_TRUE(std::filesystem::is_empty(spool));
+  EXPECT_TRUE(files.files().empty());
+}
+
+// The finish's completions run on an io_context of the test's own, so the
+// world's time can be moved past the deadline before the upload looks at it.
+TEST_F(LfsStoreTest, AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate) {
+  const auto bytes = content_of(2500);
+  auto uploading = started(1, a_repo(), oid_of(bytes), bytes.size());
+  ASSERT_FALSE(feed(*uploading, bytes));
+
+  boost::asio::io_context finishing;
+  auto held = boost::asio::make_work_guard(finishing);
+  std::optional<LfsStored> ended;
+  uploading->finish(std::chrono::milliseconds(1000), finishing.get_executor(), [&](LfsStored got) { ended = std::move(got); });
+  bool moved = false;
+  world.after(5000, [&] { moved = true; });
+  ASSERT_TRUE(world.run_until([&] { return moved; }, 10'000'000));
+  // The spool is closed and checked on `blocking`; its answer is the one
+  // handler run here, after the world's time has passed the deadline.
+  ASSERT_EQ(finishing.run_one(), 1u);
+  ASSERT_TRUE(ended) << "the upload went on past its deadline";
+  EXPECT_EQ(ended->result, LfsStored::Result::failed);
+  EXPECT_EQ(ended->why, "the upload: past its deadline");
+  EXPECT_TRUE(files.files().empty());
 }
 
 TEST_F(LfsStoreTest, AHashOrLengthThatDiffersIsRefusedWithNothingWritten) {
@@ -144,7 +171,7 @@ TEST_F(LfsStoreTest, AHashOrLengthThatDiffersIsRefusedWithNothingWritten) {
   EXPECT_EQ(ended->result, LfsStored::Result::refused);
   EXPECT_FALSE(found(0, oid_of(bytes)));
   longer.reset();
-  EXPECT_TRUE(std::filesystem::is_empty(spool));
+  EXPECT_TRUE(files.files().empty());
 }
 
 TEST_F(LfsStoreTest, AnObjectOfLengthZeroHasNoPieces) {
@@ -167,7 +194,7 @@ TEST_F(LfsStoreTest, AnUploadToNoSuchRepositoryFails) {
   ASSERT_TRUE(uploaded);
   EXPECT_EQ(uploaded->result, LfsStored::Result::failed);
   EXPECT_FALSE(uploaded->why.empty());
-  EXPECT_TRUE(std::filesystem::is_empty(spool));
+  EXPECT_TRUE(files.files().empty());
 }
 
 TEST_F(LfsStoreTest, TheFirstWholeCandidateServes) {

@@ -33,7 +33,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <fstream>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -155,9 +154,10 @@ class RefillTest : public testing::SimRepositories {
     const auto file = spool / "lfs";
     std::vector<uint8_t> content(2 * piece_bytes + 500);
     for (size_t i = 0; i < content.size(); ++i) content[i] = static_cast<uint8_t>((i * 131 + i / 1000) & 0xff);
-    std::ofstream(file, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(content.data()), static_cast<std::streamsize>(content.size()));
+    files.put(file, content);
     const auto written =
-        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_pieces(file, content.size(), deadline, executor, done); });
+        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
+    files.remove(file);
     if (!written || !written->finished) {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
       return std::nullopt;

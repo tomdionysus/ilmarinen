@@ -75,6 +75,7 @@
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/shard.h"
+#include "ilmarinen/repo/spool_files.h"
 #include "ilmarinen/version.h"
 
 namespace {
@@ -222,6 +223,8 @@ int main(int argc, char** argv) {
   std::atomic<uint64_t> faults{0};
   // The requests that found damaged stored state, likewise.
   std::atomic<uint64_t> damage{0};
+  // The node's spool files, on its disk; it outlives the git service.
+  repo::FileSpool spool;
   // What the git service names its spool files from; it outlives the service.
   const repo::Entropy entropy = [](std::span<uint8_t> out) {
     const auto drawn = dannan::identity::random_bytes(out.size());
@@ -306,7 +309,7 @@ int main(int argc, char** argv) {
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
-                                 damage, entropy, &dannan::contract::system_wall_clock(), maintenance);
+                                 damage, spool, entropy, &dannan::contract::system_wall_clock(), maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults,

@@ -105,11 +105,11 @@ struct PushStarted {
 class Push {
  public:
   // Loads the repository and makes a push of it. `spool` is a directory of
-  // this node's that the spool files go in, named from `entropy`, which
-  // outlives the start. `may_force`: the principal may
+  // this node's that the spool files go in, through `files`, which outlives
+  // the push, named from `entropy`, which outlives the start. `may_force`: the principal may
   // force-push here. The format advertised is the repository's.
   static void start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
-                    const RepoId& repo, std::filesystem::path spool, const Entropy& entropy, bool may_force, PushOptions options,
+                    const RepoId& repo, std::filesystem::path spool, Spool& files, const Entropy& entropy, bool may_force, PushOptions options,
                     std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(PushStarted)> done);
 
   // The body's next bytes; `done` with nothing once they are taken, or why

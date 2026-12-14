@@ -33,14 +33,15 @@ std::string spool_name(const Entropy& entropy) {
 
 std::shared_ptr<LfsUpload> LfsUpload::start(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs,
                                             boost::asio::any_io_executor blocking, const RepoId& repo, const LfsOid& oid, uint64_t size,
-                                            std::filesystem::path spool, const Entropy& entropy) {
-  return std::make_shared<LfsUpload>(std::move(repositories), std::move(packs), std::move(blocking), repo, oid, size, std::move(spool), entropy);
+                                            std::filesystem::path spool, Spool& files, const Entropy& entropy) {
+  return std::make_shared<LfsUpload>(std::move(repositories), std::move(packs), std::move(blocking), repo, oid, size, std::move(spool), files, entropy);
 }
 
 LfsUpload::LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking,
-                     const RepoId& repo, const LfsOid& oid, uint64_t size, std::filesystem::path spool, const Entropy& entropy)
+                     const RepoId& repo, const LfsOid& oid, uint64_t size, std::filesystem::path spool, Spool& files, const Entropy& entropy)
     : _repositories(std::move(repositories)),
       _packs(std::move(packs)),
+      _files(files),
       _blocking(std::move(blocking)),
       _repo(repo),
       _oid(oid),
@@ -48,9 +49,9 @@ LfsUpload::LfsUpload(std::shared_ptr<const Repositories> repositories, std::shar
       _spool_path(spool / spool_name(entropy)) {}
 
 LfsUpload::~LfsUpload() {
-  _spool_out.close();
-  std::error_code ignored;
-  std::filesystem::remove(_spool_path, ignored);
+  _spool_out.reset();
+  _spool_in.reset();
+  _files.remove(_spool_path);
 }
 
 void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done) {
@@ -63,12 +64,8 @@ void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor ex
         throw std::runtime_error(*self->_refused);
       }
       if (!bytes.empty()) {
-        if (!self->_spool_out.is_open()) {
-          self->_spool_out.open(self->_spool_path, std::ios::binary | std::ios::trunc);
-          if (!self->_spool_out) throw std::runtime_error("the spool " + self->_spool_path.string() + " could not be made");
-        }
-        self->_spool_out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!self->_spool_out) throw std::runtime_error("the spool " + self->_spool_path.string() + " could not be written");
+        if (!self->_spool_out) self->_spool_out = self->_files.create(self->_spool_path);
+        self->_spool_out->write(bytes);
         self->_hasher.update(bytes);
         self->_spooled += bytes.size();
       }
@@ -88,11 +85,10 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
     LfsStored refused;
     refused.result = LfsStored::Result::refused;
     try {
-      // An object of length zero never opened its spool, and closing a stream
-      // never opened sets its fail bit.
-      if (self->_spool_out.is_open()) {
-        self->_spool_out.close();
-        if (self->_spool_out.fail()) throw std::runtime_error("the spool " + self->_spool_path.string() + " could not be written");
+      // An object of length zero never made its spool.
+      if (self->_spool_out) {
+        self->_spool_out->close();
+        self->_spool_out.reset();
       }
       if (self->_refused) {
         refused.why = *self->_refused;
@@ -100,6 +96,8 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
         refused.why = "the object is " + std::to_string(self->_spooled) + " bytes, not the " + std::to_string(self->_size) + " it was named with";
       } else if (self->_hasher.finish().bytes != self->_oid) {
         refused.why = "the object's SHA-256 is not its oid";
+      } else if (self->_size > 0) {
+        self->_spool_in = self->_files.open(self->_spool_path);
       }
     } catch (const std::exception& error) {
       LfsStored failed;
@@ -115,7 +113,7 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
         late.why = "the upload: past its deadline";
         return self->end(std::move(late));
       }
-      self->_packs->write_pieces(self->_spool_path, self->_size, *rest, self->_executor, [self](PiecesWritten written) {
+      self->_packs->write_pieces(self->_spool_in, self->_size, *rest, self->_executor, [self](PiecesWritten written) {
         if (!written.finished) {
           LfsStored failed;
           failed.why = "the object could not be stored: " + written.why;
@@ -162,9 +160,9 @@ void LfsUpload::commit_now(LfsValue bytes, std::chrono::milliseconds rest) {
 }
 
 void LfsUpload::end(LfsStored out) {
-  _spool_out.close();
-  std::error_code ignored;
-  std::filesystem::remove(_spool_path, ignored);
+  _spool_out.reset();
+  _spool_in.reset();
+  _files.remove(_spool_path);
   auto done = std::move(_done);
   done(std::move(out));
 }

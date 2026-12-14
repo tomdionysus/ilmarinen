@@ -12,7 +12,6 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <cstring>
-#include <fstream>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -102,17 +101,6 @@ std::string text_of(const dagda::store::ObjectId& id) { return dagda::store::to_
 
 uint64_t pieces_for(uint64_t length, uint64_t piece_bytes) { return (length - 1) / piece_bytes + 1; }
 
-// Bytes [offset, offset + length) of `file`, exactly, or throws.
-std::vector<uint8_t> read_file(const std::filesystem::path& file, uint64_t offset, size_t length) {
-  std::ifstream in(file, std::ios::binary);
-  if (!in) throw std::runtime_error("the spool " + file.string() + " could not be opened");
-  in.seekg(static_cast<std::streamoff>(offset));
-  std::vector<uint8_t> out(length);
-  in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
-  if (static_cast<size_t>(in.gcount()) != length) throw std::runtime_error("the spool " + file.string() + " is shorter than the pack");
-  return out;
-}
-
 const char* end_name(dagda::store::ReadEnd end) {
   switch (end) {
     case dagda::store::ReadEnd::served:
@@ -160,12 +148,13 @@ PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedge
 // Writing: each piece read from the spool on `blocking`, then written, at
 // most pieces_in_flight of them between the two at once; the last written
 // finishes it.
-void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                              Wrote done) {
   if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");
+  if (!spool) throw std::invalid_argument("pack store: no spool to read");
   struct Writing {
     std::mutex mutex;
-    std::filesystem::path file;
+    std::shared_ptr<SpoolInput> spool;
     uint64_t length = 0;
     uint64_t count = 0;
     uint64_t next = 0;
@@ -174,7 +163,7 @@ void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::c
   };
   auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
   auto writing = std::make_shared<Writing>();
-  writing->file = std::move(file);
+  writing->spool = std::move(spool);
   writing->length = length;
   writing->count = pieces_for(length, _options.piece_bytes);
   writing->pieces.resize(writing->count);
@@ -198,7 +187,7 @@ void PackStore::write_pieces(std::filesystem::path file, uint64_t length, std::c
       const uint64_t offset = at * self->_options.piece_bytes;
       const auto size = static_cast<size_t>(std::min(self->_options.piece_bytes, writing->length - offset));
       try {
-        auto bytes = read_file(writing->file, offset, size);
+        auto bytes = writing->spool->read(offset, size);
         dagda::store::WriteOptions options;
         // On this node's disk, or the next in placement order: a push is
         // acknowledged where it was taken and spreads from there (design 4.4).

@@ -21,13 +21,13 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "ilmarinen/repo/byte_cache.h"
 #include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo {
@@ -100,8 +100,7 @@ class PackStoreTest : public ::testing::Test {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) packs.push_back(make(i));
-    spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "pack_store" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
-    std::filesystem::create_directories(spool.parent_path());
+    spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
   ~PackStoreTest() override { blocking.join(); }
 
@@ -133,11 +132,8 @@ class PackStoreTest : public ::testing::Test {
   }
 
   std::optional<PiecesWritten> write(size_t i, const std::vector<uint8_t>& bytes) {
-    {
-      std::ofstream out(spool, std::ios::binary | std::ios::trunc);
-      out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    }
-    return call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(spool, bytes.size(), deadline, executor, done); });
+    files.put(spool, bytes);
+    return call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(files.open(spool), bytes.size(), deadline, executor, done); });
   }
   std::optional<RangeRead> read(size_t i, const git::PackBytes& where, uint64_t offset, uint64_t length) {
     return call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(where, offset, length, deadline, executor, done); });
@@ -148,6 +144,8 @@ class PackStoreTest : public ::testing::Test {
 
   World world;
   dannan::test::sim::Time time{world};
+  // The spool, in memory; it outlives the blocking pool that reads it.
+  testing::MemorySpool files;
   SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
@@ -223,7 +221,9 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   // Pieces other than the length takes.
   EXPECT_THROW(store.read({2500, piece_bytes, {named(1)}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
   EXPECT_THROW(store.read({2500, 0, {}}, 0, 1, deadline, world.io.get_executor(), ignore), std::invalid_argument);
-  EXPECT_THROW(store.write_pieces(spool, 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
+  files.put(spool, {1});
+  EXPECT_THROW(store.write_pieces(files.open(spool), 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
+  EXPECT_THROW(store.write_pieces(nullptr, 1, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
   EXPECT_THROW(PackStore(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
 }

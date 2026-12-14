@@ -18,7 +18,6 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <random>
@@ -33,6 +32,7 @@
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/spool.h"
+#include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo::testing {
@@ -61,8 +61,7 @@ class SimRepositories : public ::testing::Test {
       pack_options.piece_bytes = piece_bytes;
       packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options));
     }
-    spool = std::filesystem::path(DANNAN_TEST_TEMP_ROOT) / "sim_repositories" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
-    std::filesystem::create_directories(spool);
+    spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
   ~SimRepositories() override { blocking.join(); }
 
@@ -119,11 +118,10 @@ class SimRepositories : public ::testing::Test {
   // then its index; the AddPack that names them.
   std::optional<AddPack> store_pack(size_t i, const RepoId& repo, const std::vector<uint8_t>& bytes, git::ObjectFormat format = git::ObjectFormat::sha1) {
     const auto file = spool / ("pack-" + std::to_string(stored++));
-    {
-      std::ofstream out(file, std::ios::binary | std::ios::trunc);
-      out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    }
-    const auto pieces = call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(file, bytes.size(), deadline, executor, done); });
+    files.put(file, bytes);
+    const auto pieces =
+        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(files.open(file), bytes.size(), deadline, executor, done); });
+    files.remove(file);
     if (!pieces || !pieces->finished) {
       ADD_FAILURE() << "pieces: " << (pieces ? pieces->why : "never answered");
       return std::nullopt;
@@ -151,6 +149,9 @@ class SimRepositories : public ::testing::Test {
   // connection armed may still fire (Dannan: "The TimeSource must outlive the
   // wait"). A test fixture never declares a time of its own.
   dannan::test::sim::Time time{world};
+  // The spool's files, in memory; declared before the blocking pool, so it
+  // outlives every spool step run there.
+  MemorySpool files;
   // What a push or an upload names its spool files from: the same names on
   // every run, and counted, so a test sees the component drew from it.
   size_t drawn() const {
