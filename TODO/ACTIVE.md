@@ -37,143 +37,28 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
    the per-notice logging, is the evidence; a node back from down that
    never reports fresh goes, with its lines, to dagda-ee and Lir.
-3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
-   the five points answered (the lease holds through membership; storage
-   read from the forge, worst case under 30 GB a node against 823 GB or
-   more free, so C goes to 0.2.0; real `git index-pack`/`verify-pack`/
-   `--strict` decide duplicates, back to Lir if plain index-pack refuses;
-   64-bit offsets; free space and leftover spools through the Spool port,
-   `space` and `names`). The C question is with dagda-ee.
-   B done (12-13): `SnapshotLimits::max_packs` and its refusal removed,
-   no setting. Red: `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`
-   failed on "the repository has more than 4096 packs" (238 s); green
-   after (234 s); in the suite above.
-   **Now**: repack, its 12 tests first (the note's list), each seen red,
-   node loss forced, on a `feature/repack` branch gated by the full suite
-   merged up to develop before it lands.
-   Written so far (12-14, `feature/repack`): test 11, the
-   rolled pack's layout and index computed from the sources' indexes
-   alone (`rolled_pack`, `rolled_entries` in repo/repack.h; two tests in
-   test/repo_repack_test.cpp), red against a stub, then green (8 of 8
-   RepoRepack; 5260705). Then the run (12-14, `feature/repack`): the API
-   below, callers updated; repo/maintenance.cpp Run::repack to
-   commit_repack and Maintenance::sweep; test/repo_repack_run_test.cpp
-   with tests 1, 3, 8 and 12 (six cases). Red with the run turned off on
-   the node's copy: six of six failed (test 1 in its setup: a push through
-   a node that had not converged the repository; the test now converges
-   first, as a push reads the repository). Green with the real code: 12 of
-   12 Maintenance and 8 of 8 RepoRepack, and 6 of 6 RepackRun after the
-   test's converge fix (0e53b0a, pushed). Test 2, an OFS_DELTA moved by
-   the copy: red with the run off (repacked 0, not 1), green, 7 of 7
-   RepackRun. Finding (12-14, with Lir for a go): the rolled pack is
-   written at `persisted` with index_holders 1, as a push is, but its
-   commit withdraws sources every replica holds; a node lost before
-   replication leaves the others naming a pack they cannot read
-   (unreadable today, lost once collection lands). Recommended: the
-   repack writes pieces at Durability::replicated and its index to a
-   majority (a per-call durability on PackStore), pushes unchanged; test
-   4 forces it (replication from the repacking node held, the commit let
-   through, the node cut off). Tests 5 and 7 written with MemorySpool
-   on_close and on_remove hooks: red with the run off (no copy reached;
-   repacked 0), green: 35 of 35 (9 RepackRun, 12 Maintenance, 6
-   PackStore, 8 RepoRepack). Test 6, two runs across a split: red with
-   the run off (the majority's side repacked 0), green, 10 of 10
-   RepackRun. In flight (uncommitted, 12-14): test 10
-   (`GitIndexesAndVerifiesARolledPackHoldingADuplicate`) and test 9
-   (`RepackLeaseTest`: node 0's maintenance on a parked io_context, held
-   mid-copy; absence 3 s, rank step 500 ms; (a) three windows pass, node
-   1 finds it held, the run commits; (b) node 0 split off past the window,
-   node 1 takes the lease and rolls, node 0's commit refused). Both red
-   with the run off. Green run (build/repack-9.sh, .out): 11 of 13, 9a
-   green. Two findings. (1) Test 10: git 2.47.3's plain `index-pack`
-   accepts a rolled pack holding a duplicate, but `verify-pack` and
-   `index-pack --strict` refuse it ("appears twice in the pack"), a case
-   the note did not foresee. Sent to Lir 12-14, recommending (a): keep the
-   byte copy, and state that any pack handed to git (export, mirror) is
-   written fresh, each object once; (b) would drop duplicates and rewrite
-   the deltas that point at them. Waits on Lir. (2) Test 9b: node 1, with
-   node 0 split off past the window, answered repacked 0. After the heal,
-   node 0's held run committed (repacked 1), and every node names node 0's
-   roll-up and the largest pack (every object still read). The lease never
-   moved. Mechanism (build/repack-9b.out): node 1's copy had not heard
-   node 0's epoch-1 claim, so it proposed epoch 1 and got `lost`;
-   maintenance.cpp made a `lost` that was not a release held_elsewhere and
-   stopped. Fixed (uncommitted): `lost` always asks again, within
-   `rounds`. Then (build/repack-9c.out, 31 of 33 in RepackRun,
-   RepackLease, Maintenance, RepoRepack) node 1 takes and rolls, but node
-   0's held run still commits after the heal: its standing check reads its
-   own copy, which has not heard epoch 2, and no Dagda commit carries a
-   lease epoch (EpochFence is a primitive only). Safe (the commit adds a
-   pack holding all it withdraws; here byte-identical), but the note's
-   "refused" needs a Dagda fenced commit. Sent to Lir 12-14: recommended
-   asking dagda-ee for it and skipping only that assertion until then.
-   Waits on Lir, as does test 10. The lost-claim fix is committed
-   (2e0177b, pushed); tests 9 and 10 stay uncommitted until the rulings.
-   In flight: test 1's real-git half (uncommitted): after the repack node
-   2 serves a clone of main (FetchCommand, as upload-pack), and git takes
-   the pack in as clone does (`index-pack --stdin --fix-thin`, ref and
-   HEAD set), then `fsck --full --strict` must be clean. Run:
-   build/repack-9c.sh (same filter), output build/repack-1.out.
-   Next: test 4 and the durability fix on Lir's word; test 1's real-git
-   clone and fsck; then
-   the full suite on the branch merged with develop's tip, and the merge.
-   The run, as worked out 12-14:
-   - API: `Maintenance::make(context, packs, Spool&, blocking, log,
-     options)`; `MaintenanceOptions::repack` = RepackOptions {factor 2,
-     auto_packs 50, optional max_bytes, spool_reserve 1 GiB, spool
-     directory}; factor < 2 throws in the constructor. `Maintained`
-     gains `repacked`. Run takes the logger.
-   - In Run: at load(holding), before covered(), at most once a run:
-     packs > auto_packs and geometric_roll_up (index size()) picks two or
-     more: read each chosen source's 12-byte header
-     (`PackStore::read(snapshot->bytes_of(name), 0, 12, ...)`), trim
-     smallest-first to max_bytes and 2^32 - 1 (rolls fewer), check
-     `spool.space(dir)` >= lengths + reserve (else log repo, needed, free;
-     no repack, the build goes on), copy oldest first (snapshot->packs is
-     newest first) into `repack-<repo hex>-<n>` (header PACK v2 count,
-     then [12, length - hash) of each, git::Hasher over all, checksum),
-     close, write_pieces(spool.open), remove the spool,
-     encode_pack_index(format, pieces.bytes, rolled_entries), write_index,
-     standing check, commit {AddPack, RemovePack per source} atomic, then
-     load(holding) so the build names midx and reach together.
-   - Cleanup of `repack-*` names in the first run's strand, before it
-     acquires.
-   - Tests in a new test/repo_repack_run_test.cpp on SimRepositories:
-     objects read back with `read_objects(stored_ranges(packs, snapshot),
-     make_shared<ObjectReader>(format, snapshot->locator(), PackLayouts,
-     ...), ...)` (repo/serve.h; push.cpp:232); log lines through Dannan's
-     `dannan/test/fixtures/recording_sink.h` RecordingSink.
-   The reading behind it:
-   - Where it runs: `repo/maintenance.cpp` Run, at `settled(Phase::holding)`
-     (indexes covered, lease held), before `release()`: when the present
-     packs exceed `repack.auto_packs` and `geometric_roll_up` (weights = each
-     pack index's `size()`) chooses some, within `rounds` repacks. After its
-     commit, `load(Phase::holding)` again, so the existing build covers the
-     new pack.
-   - Finding, for Lir before it is built: the note's step 6 names the new
-     multi-pack index in the repack's commit. That breaks `covered()`'s
-     invariant (maintenance.cpp:30: a multi-pack index and the reachability
-     index are named in one commit, so a multi naming every pack means its
-     reach index is beside it): after such a commit, `covered()` would see
-     the new midx and the old reach record and skip the build. Recommend:
-     the repack commits `AddPack` + `RemovePack`s only; the build that
-     follows in the same run names the midx and reach index together.
-   - The header count: a rolled pack holds duplicates its index omits, so
-     the new header's count is the sum of each source's own header count
-     (its first 12 bytes, read before the copy), and the 2^32 - 1 trim uses
-     those. Checksum: `git::Hasher` (git/object.h:74). Pieces read through
-     `PackStore::read(bytes_of(pack), ...)`; spool through `Spool`
-     (create, open, remove, names, space), the name `repack-<prefix>-<n>`.
-   - Maintenance needs `Spool&`, the spool directory and `RepackOptions`
-     (factor, auto_packs, max_bytes, spool_reserve) from the root; the
-     leftover cleanup runs before the node's first run.
-   - Node loss in the sim: `nodes.network().partition` cuts a node (a
-     split: it carries on locally and its commit folds in on heal);
-     `nodes.stop(i)` really loses it (dagda's SimStore closes the store,
-     `stores.api(i)` then dangles, so Ilmarinen's Repositories, PackStore
-     and Maintenance of that node must be dropped first, and a run in flight
-     there never answers). Points to force: the spool closed and the pieces
-     written (MemorySpool event hooks, to add), and after the commit.
+3. Repack (`TODO/2026-12-13-repack.md`, accepted by Lir 12-13; the run's
+   design and step 6 as corrected are there). B (no `max_packs`) done
+   12-13. On `feature/repack` (pushed): test 11 (5260705), the run and
+   tests 1, 3, 8, 12 (0e53b0a), tests 2, 5, 7, 6 (to 6c8d864), each red
+   with the run off then green; the lost-claim fix (2e0177b: a `lost`
+   claim asks again, within rounds; found by test 9b).
+   Uncommitted, per the 12-14 rulings (Decisions): test 9 (a and b; 9b's
+   "refused" assertion skipped, waiting on Dagda's fenced commit E9 in
+   0.9.0), test 10 asserting git's three answers (Tom's (a)), and test
+   1's real-git half (node 2 serves a clone of main as upload-pack; git
+   `index-pack --stdin --fix-thin`, then `fsck --full --strict` clean).
+   Last run, build/repack-9c.out: 31 of 33 before the rulings.
+   **Next, in order:**
+   1. Run the repack filter once (build/repack-1.sh). venus's checkout
+      lacked the pin 0.14.2 at configure: sync Dannan with its .git first,
+      or use neptune. Commit tests 1, 9 and 10 if green.
+   2. Test 4, red first: replication from the repacking node held, the
+      commit let through, the node cut off. Then the fix: PackStore writes
+      at a per-call durability (pieces `replicated`, index to a majority),
+      the repack uses it, pushes stay `persisted`.
+   3. The full suite on the branch merged with develop's tip; merge to
+      develop; tell Lir; COMPLETED.md with the counts.
  C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
@@ -462,6 +347,10 @@ they should, now"):
 - **Webhooks** on Dannan's HTTPS client, internal addresses refused by
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
+- **Dagda's commit fenced by a lease epoch (E9, 0.9.0)**, asked of dagda-ee
+  by Lir 12-14: then unskip the "refused" half of
+  `RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
+  and make the repack's commit use it (Ilmarinen).
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -470,6 +359,23 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-14, Tom: a rolled pack holding a duplicate stays a byte copy
+  (choice (a)). git's plain `index-pack` accepts it; `verify-pack` and
+  `index-pack --strict` refuse it ("appears twice"); a client never
+  receives a stored pack whole. Any pack handed to git as it is (an
+  export, a mirror) is written fresh, each object once. Why: the copy keeps
+  every OFS_DELTA valid and the index computable from the sources alone;
+  (b) would rewrite deltas in the copy.
+
+- 2026-12-14, Lir: repack step 6 commits AddPack and RemovePack only, then
+  builds the midx and reach index together in the same lease run (the
+  invariant covered() relies on). The rolled pack is written at
+  `Durability::replicated` and its index to a majority, committed only
+  when both have answered; durability per call, pushes stay `persisted`.
+  A `lost` claim always asks again, within rounds. Test 9b's "refused"
+  assertion is skipped until Dagda's commit fenced by a lease epoch (E9,
+  asked of dagda-ee for 0.9.0); every other assertion stays.
 
 - 2026-12-14, Lir: develop is always gated. Work lands on a
   `feature/<name>` branch; its full suite passes on the branch merged up to
