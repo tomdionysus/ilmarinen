@@ -36,19 +36,20 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    lines), repositories.cpp :27 :77, serve.cpp :31 :56 :66 :96,
    snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Order
    (Decisions, 12-14): (a) to (c) now; (d) with repack; (e) after it.
-   **In progress (uncommitted, not yet built)**: (a) the three defaults
-   removed, the root passing system_wall_clock() and
+   **(a) to (c) done** (committed without the check): (a) the three
+   defaults removed, the root passing system_wall_clock() and
    process_environment(); (b) LfsUpload, Push and serve's Pump measure by
    the pack store's injected `time()` (serve() and read_objects() take a
-   `const TimeSource&`); (c) spool names from an injected
-   `dannan::crypto::Entropy&` (Push::start, LfsUpload::start,
-   GitService::make; the root's `openssl::SystemEntropy`; the fixture's
-   CountingEntropy over SeededEntropy, with `entropy.calls() > 0` asserted
-   in the push and LFS store tests). The red evidence for (b) is the IoC
-   check itself: a behavioural test telling steady_clock from the world's
-   time would turn on real time's pace (no brute force). Next: build on a
-   node, run IocCheck.* (now (d) and (e) only), then the suite; commit
-   (a) to (c) without the check; tell Lir. Done before it (COMPLETED.md): the request-path sweep and
+   `const TimeSource&`); (c) spool names from an injected `repo::Entropy`
+   (repo/spool.h, a function filling bytes; the root's draws on Dannan's
+   `identity::random_bytes`; the fixture's seeded, counting one, draws > 0
+   asserted in the push and LFS store tests). Dannan's `crypto::Entropy`
+   port is only in 0.15.0, past the 0.14.2 pin: repo::Entropy gives way
+   to it when the pin moves. The red evidence for (b) is the check itself
+   (a behavioural test telling steady_clock from the world's time would
+   turn on real time's pace). Suite on corvus-neptune: 609 run, 607
+   passed, 1 skipped, 1 failed: the check, on (d) and (e) only (27 lines).
+   Next: (d) with repack. Done before it (COMPLETED.md): the request-path sweep and
    damage (12-13); the gate's fresh ask and its back-off (12-14).
    Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
    heal cases; in three, a node back from cut-off or down never reaches
