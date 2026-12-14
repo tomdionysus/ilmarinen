@@ -34,9 +34,8 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    :107, push.cpp :86 :126 :127 :148 :149 :378; (e) std::mutex and
    std::lock_guard, not Dannan's checked locks: pack_store.cpp (9
    lines), repositories.cpp :27 :77, serve.cpp :31 :56 :66 :96,
-   snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Each
-   is fixed test first; (d) wants a spool port with a real adapter and a
-   fake. Done before it (COMPLETED.md): the request-path sweep and
+   snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Order
+   (Decisions, 12-14): (a) to (c) now; (d) with repack; (e) after it. Done before it (COMPLETED.md): the request-path sweep and
    damage (12-13); the gate's fresh ask and its back-off (12-14).
 3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
    the five points answered (the lease holds through membership; storage
@@ -363,6 +362,14 @@ Nothing open; every question goes by AskUserQuestion.
   reads fail fast never spins against a peer in trouble (discipline 2).
   An IoC check test is written in 0.1.2, red on the three known
   findings, green as each is fixed; then repack.
+- 2026-12-14, Lir, the IoC check's 39 hits, all in 0.1.2, ordered
+  around repack (P0 by Tom's word): (a) to (c) now, each test first;
+  (d) with repack as one Spool port (open for writing, remove, space)
+  that LFS, push and repack share, the real adapter in its own file,
+  with a fake; then repack with node loss forced; (e) after repack,
+  since both touch the pack store's concurrency, so one TSan run covers
+  both. The check is committed once green; then ls-refs; then 0.1.2's
+  sanitizer run, once.
 
 - 2026-12-13, Lir on B: remove `max_packs` and its refusal, no setting
   (git bounds no count of packs; the bound protected nothing the others
