@@ -59,8 +59,9 @@ class MaintenanceTest : public testing::SimRepositories {
  protected:
   MaintenanceTest() {
     for (size_t i = 0; i < nodes.size(); ++i)
-      maintenance.push_back(
-          Maintenance::make(stores.api(i), packs.at(i), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint")));
+      maintenance.push_back(Maintenance::make(
+          stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
+          dannan::status::ScopedLogger(dannan::status::null_sink(), "maint")));
   }
 
   // The stored repository's pack on node 0, main at c3 and the tag v3.
@@ -272,8 +273,9 @@ TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) 
   make(a_repo(2));
   MaintenanceOptions options;
   options.waiting = 1;
-  auto bounded =
-      Maintenance::make(stores.api(0), packs.at(0), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  auto bounded = Maintenance::make(
+      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
   std::vector<std::pair<RepoId, Maintained>> ended;
   const auto told = [&](const RepoId& repo) { return [&ended, repo](Maintained got) { ended.emplace_back(repo, std::move(got)); }; };
   // The first starts at once, the second waits, a third is past the bound;
@@ -335,8 +337,9 @@ TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks
   make();
   MaintenanceOptions options;
   options.reach.reader.max_object_size = 1;  // every object past the bound: the build cannot read one
-  auto failing =
-      Maintenance::make(stores.api(0), packs.at(0), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  auto failing = Maintenance::make(
+      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
   std::vector<Maintained> ended;
   const auto told = [&ended](Maintained got) { ended.push_back(std::move(got)); };
 
