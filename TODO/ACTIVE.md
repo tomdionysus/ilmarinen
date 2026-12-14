@@ -46,10 +46,14 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    push- and lfs- file in the spool directory (an LFS upload leaves its
    file the same way a push does); the root calls it before the git
    service exists. Red 4 of 4 on a stub, green 4 of 4. Merges to develop
-   after one full suite of the branch merged with develop.
+   after one full suite of the branch merged with develop. Paused
+   2026-12-14 while compiling, before any test ran (no result): run it
+   again first. develop is an ancestor, so the tree under test is the
+   branch's own tip, committed only.
 2c. **Dagda 0.8.6** (tagged 942ad182, the caught_up-after-heal fix that
-   the rehearsal's rerun waits on): committed on feature/dagda-086, not
-   yet built; after 2b lands, its own full suite. The fixture keeps CaughtUpGate; each post-heal repack test also
+   the rehearsal's rerun waits on): committed on feature/dagda-0.8.6
+   (81af833, pushed; the local feature/dagda-086 is a superseded copy),
+   not yet built; take develop into it after 2b lands, then after 2b lands, its own full suite. The fixture keeps CaughtUpGate; each post-heal repack test also
    asserts heads().caught_up is true when the gate opens. Red on 0.8.6 is
    a Dagda finding, sent to Lir.
 3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
