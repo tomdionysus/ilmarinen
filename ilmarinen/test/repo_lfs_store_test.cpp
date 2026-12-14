@@ -54,7 +54,7 @@ class LfsStoreTest : public testing::SimRepositories {
   }
 
   std::shared_ptr<LfsUpload> started(size_t i, const RepoId& repo, const LfsOid& oid, uint64_t size) {
-    return LfsUpload::start(repositories.at(i), packs.at(i), blocking.get_executor(), repo, oid, size, spool);
+    return LfsUpload::start(repositories.at(i), packs.at(i), blocking.get_executor(), repo, oid, size, spool, entropy);
   }
 
   // Feeds `bytes` in pieces of `piece`; the first feed refused stops it,
@@ -113,6 +113,7 @@ TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
   ASSERT_TRUE(uploaded);
   ASSERT_EQ(uploaded->result, LfsStored::Result::stored) << uploaded->why;
   ASSERT_TRUE(uploaded->committed && uploaded->committed->done());
+  EXPECT_GT(drawn(), 0u) << "the spool was not named from the entropy given";
   const auto where = found(2, oid_of(bytes));
   ASSERT_TRUE(where) << "node 2 never found the object";
   EXPECT_EQ(where->length, bytes.size());

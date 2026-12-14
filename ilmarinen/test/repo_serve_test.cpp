@@ -105,7 +105,7 @@ class ServeTest : public testing::SimRepositories {
   }
 
   std::optional<Served> run(size_t i, std::shared_ptr<const Snapshot> snapshot, Commanded command) {
-    return call<Served>(world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(i), snapshot), command, deadline, executor, done); });
+    return call<Served>(world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(i), snapshot), command, time, deadline, executor, done); });
   }
 
   testing::StoredRepository r;

@@ -107,7 +107,7 @@ void add_settings(dannan::config::Reader& reader);
 
 // The reader the node-program helper reads ilmarinend's command line with:
 // Dannan's program settings and Ilmarinen's, under its prefix.
-dannan::config::Reader program_reader(const dannan::config::Environment& environment = dannan::config::process_environment());
+dannan::config::Reader program_reader(const dannan::config::Environment& environment);
 
 // `arguments` without the command word `word`, as `reader` finds it: the
 // first argument equal to the word whose removal leaves no positional word

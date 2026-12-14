@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/contract/time_source.h"
 #include "ilmarinen/repo/object_reader.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/snapshot.h"
@@ -73,9 +74,11 @@ using RangeSource =
 // The snapshot's packs, read through the pack store.
 RangeSource stored_ranges(std::shared_ptr<PackStore> packs, std::shared_ptr<const Snapshot> snapshot);
 
-// Runs `command` to its end, its ranges read from `source`. Throws
-// std::invalid_argument for a deadline that is not positive.
-void serve(RangeSource source, Commanded command, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Served)> done);
+// Runs `command` to its end, its ranges read from `source`, by the deadline
+// as `time` (which outlives it) measures it. Throws std::invalid_argument for
+// a deadline that is not positive.
+void serve(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+           boost::asio::any_io_executor executor, std::function<void(Served)> done);
 
 // Objects read through an ObjectReader, each with what the store holds, or
 // nothing when no pack holds it.
@@ -88,8 +91,10 @@ struct ObjectsRead {
 };
 
 // Reads `wanted` (an id, and whether a blob's content is wanted) through
-// `reader`, which no one else uses meanwhile, its ranges from `source`.
+// `reader`, which no one else uses meanwhile, its ranges from `source`, by
+// the deadline as `time` measures it.
 void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std::vector<std::pair<git::ObjectId, bool>> wanted,
-                  std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(ObjectsRead)> done);
+                  const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                  std::function<void(ObjectsRead)> done);
 
 }  // namespace ilmarinen::repo

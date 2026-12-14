@@ -118,8 +118,7 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   // `wall` stamps what is made and is what a token's expiry is compared with.
   // `faults` counts the requests whose work threw; it outlives the service.
   static std::shared_ptr<ApiService> make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-                                          const dannan::contract::WallClock* wall = &dannan::contract::system_wall_clock());
+                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
 
   // The shard spaces, once open, and the copy census over them.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census);

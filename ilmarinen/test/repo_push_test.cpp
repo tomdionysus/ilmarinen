@@ -86,7 +86,7 @@ class PushTest : public testing::SimRepositories {
   std::shared_ptr<Push> started(size_t i, bool may_force = false) {
     for (int attempt = 0; attempt < 50; ++attempt) {
       const auto got = call<PushStarted>(world, [&](auto executor, auto done) {
-        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, may_force, {}, deadline, executor, done);
+        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, entropy, may_force, {}, deadline, executor, done);
       });
       if (got && got->push) return got->push;
       converge(i, a_repo());
@@ -132,6 +132,7 @@ class PushTest : public testing::SimRepositories {
 TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
   const auto pushed = push(1, body({{null, r.c3, "refs/heads/main"}}, r.pack));
   ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_GT(drawn(), 0u) << "the spool was not named from the entropy given";
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
   ASSERT_TRUE(pushed->committed && pushed->committed->done());
   const auto snapshot = served(2, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == r.c3; });

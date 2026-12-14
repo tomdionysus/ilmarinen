@@ -262,7 +262,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // Runs `command` over the snapshot's packs, its response streamed through `outbox`. `failed`
   // ends the answer when it does not finish.
   void stream(repo::Commanded command, std::shared_ptr<Outbox> outbox, std::function<void(const std::string& why)> failed) {
-    repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), options().fetch, strand,
+    repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), service->_packs->time(), options().fetch, strand,
                 guard([self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
                   if (served.finished) return outbox->end();
                   if (served.damage) {
@@ -461,8 +461,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // --- POST git-receive-pack ---------------------------------------------------------------------
 
   void push(std::shared_ptr<BodyReader> reader) {
-    repo::Push::start(repositories, service->_packs, service->_blocking, target.id, options().spool, level >= AccessLevel::write, options().push_options,
-                      options().lookup, strand, guard([self = shared_from_this(), reader](repo::PushStarted started) {
+    repo::Push::start(repositories, service->_packs, service->_blocking, target.id, options().spool, service->_entropy, level >= AccessLevel::write,
+                      options().push_options, options().lookup, strand, guard([self = shared_from_this(), reader](repo::PushStarted started) {
                         if (!started.finished) return self->unavailable(started.why);
                         if (!started.push) return respond_text(self->exchange, Status::not_found, "repository not found");
                         self->feed(reader, started.push);
@@ -601,7 +601,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void upload_object(const repo::LfsOid& oid, uint64_t length) {
-    auto upload = repo::LfsUpload::start(repositories, service->_packs, service->_blocking, target.id, oid, length, options().spool);
+    auto upload = repo::LfsUpload::start(repositories, service->_packs, service->_blocking, target.id, oid, length, options().spool, service->_entropy);
     feed_object(std::make_shared<BodyReader>(exchange, false, length, options().body_piece, strand), std::move(upload));
   }
 
@@ -692,14 +692,16 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                              boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
                                              dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
-                                             const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance) {
+                                             const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
+                                             std::shared_ptr<repo::Maintenance> maintenance) {
   return std::make_shared<GitService>(std::move(directory), std::move(packs), std::move(executor), std::move(blocking), std::move(options), std::move(log),
-                                      faults, damage, wall, std::move(maintenance));
+                                      faults, damage, entropy, wall, std::move(maintenance));
 }
 
 GitService::GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
                        boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-                       std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall, std::shared_ptr<repo::Maintenance> maintenance)
+                       std::atomic<uint64_t>& damage, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
+                       std::shared_ptr<repo::Maintenance> maintenance)
     : _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
@@ -708,6 +710,7 @@ GitService::GitService(std::shared_ptr<const directory::Directory> directory, st
       _log(std::move(log)),
       _faults(faults),
       _damage(damage),
+      _entropy(entropy),
       _wall(wall),
       _maintenance(std::move(maintenance)) {}
 

@@ -161,7 +161,7 @@ struct Run : std::enable_shared_from_this<Run> {
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the reachability index could not be started: ") + error.what());
     }
-    serve(stored_ranges(_packs, snapshot), commanded(command), _options.build, _strand,
+    serve(stored_ranges(_packs, snapshot), commanded(command), _packs->time(), _options.build, _strand,
           [self = shared_from_this(), snapshot, midx, midx_id, command](Served served) {
             if (!served.finished) return self->failed(Phase::holding, "the reachability index could not be built: " + served.why);
             std::vector<uint8_t> bytes;

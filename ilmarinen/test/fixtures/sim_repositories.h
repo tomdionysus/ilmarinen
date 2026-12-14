@@ -21,14 +21,18 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <random>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "dannan/contract/thread_safety.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
+#include "ilmarinen/repo/spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo::testing {
@@ -147,6 +151,20 @@ class SimRepositories : public ::testing::Test {
   // connection armed may still fire (Dannan: "The TimeSource must outlive the
   // wait"). A test fixture never declares a time of its own.
   dannan::test::sim::Time time{world};
+  // What a push or an upload names its spool files from: the same names on
+  // every run, and counted, so a test sees the component drew from it.
+  size_t drawn() const {
+    dannan::contract::Lock lock(_entropy_mutex);
+    return _draws;
+  }
+  const Entropy entropy = [this](std::span<uint8_t> out) {
+    dannan::contract::Lock lock(_entropy_mutex);
+    ++_draws;
+    for (auto& byte : out) byte = static_cast<uint8_t>(_seeded());
+  };
+  mutable dannan::contract::Mutex _entropy_mutex;
+  std::mt19937_64 _seeded DANNAN_GUARDED_BY(_entropy_mutex){23};
+  size_t _draws DANNAN_GUARDED_BY(_entropy_mutex) = 0;
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
