@@ -387,6 +387,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-14, Lir: develop is always gated. Work lands on a
+  `feature/<name>` branch; its full suite passes on the branch merged up to
+  develop's tip, and only then is it merged to develop. Why: 7b20e75 went
+  onto develop before its full suite ran.
+
 - 2026-12-14, Lir: file reads go through the Spool port as writes do (the
   rule is ports for files; a check covering only writes was a gap). The
   IoC check covers reads and disk queries; write_pieces takes a reader,
