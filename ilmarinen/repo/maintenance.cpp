@@ -39,10 +39,6 @@ std::string repo_hex(const RepoId& repo) {
   return prefix;
 }
 
-void put_be32(std::vector<uint8_t>& out, uint32_t value) {
-  for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(value >> shift));
-}
-
 // Whether a multi-pack index the snapshot holds names every present pack,
 // with a reachability index named beside it. Both are named in one commit,
 // so while that multi-pack index is a candidate, the index built over it is
@@ -266,14 +262,20 @@ struct Run : std::enable_shared_from_this<Run> {
     });
   }
 
-  // The header counts 32 bits of entries: past them, the newest sources are
+  // The header counts 32 bits of objects: past them, the newest sources are
   // left to the next run (a roll-up of fewer, never a refusal).
   void trim_count() {
+    std::vector<uint64_t> kept;
+    try {
+      kept = kept_by_source(roll_sources());
+    } catch (const std::exception& error) {
+      return failed(Phase::holding, std::string("the repack could not be counted: ") + error.what());
+    }
     uint64_t count = 0;
     size_t keep = 0;
     // Oldest first: the newest past the count are dropped.
     for (; keep < _sources.size(); ++keep) {
-      count += _sources[keep].header_count;
+      count += kept[keep];
       if (count > UINT32_MAX) break;
     }
     _sources.resize(keep);
@@ -318,26 +320,14 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void start_copy() {
-    const auto format = _roll_snapshot->meta.format;
-    const auto sources = roll_sources();
-    try {
-      _rolled = rolled_pack(format, sources);
-    } catch (const std::exception& error) {
-      return failed(Phase::holding, std::string("the repack could not be laid out: ") + error.what());
-    }
     _spool_path = _options.repack.spool / ("repack-" + repo_hex(_repo) + "-" + std::to_string(_out.repacked));
-    std::vector<uint8_t> header{'P', 'A', 'C', 'K'};
-    put_be32(header, 2);
-    put_be32(header, _rolled.count);
     try {
       _file = _spool.create(*_spool_path);
-      _hasher.emplace(format);
-      _file->write(header);
+      // The writer lives in this run, beside the file it writes to.
+      _roll.emplace(_roll_snapshot->meta.format, roll_sources(), [this](std::span<const uint8_t> bytes) { _file->write(bytes); });
     } catch (const std::exception& error) {
-      return copy_failed(std::string("the repack's spool could not be written: ") + error.what());
+      return copy_failed(std::string("the repack could not be started: ") + error.what());
     }
-    _hasher->update(header);
-    _written = header.size();
     copy(0, 12);
   }
 
@@ -354,34 +344,31 @@ struct Run : std::enable_shared_from_this<Run> {
                    if (!read.finished) return self->copy_failed("a pack could not be read for the repack: " + read.why);
                    if (read.bytes.size() != length) return self->copy_failed("a pack read for the repack came back short");
                    try {
-                     self->_file->write(read.bytes);
+                     self->_roll->feed(read.bytes);
                    } catch (const std::exception& error) {
-                     return self->copy_failed(std::string("the repack's spool could not be written: ") + error.what());
+                     return self->copy_failed(std::string("the repack's copy failed: ") + error.what());
                    }
-                   self->_hasher->update(read.bytes);
-                   self->_written += length;
                    self->copy(source, offset + length);
                  });
   }
 
   void finish_copy() {
+    uint64_t length = 0;
     try {
-      const auto checksum = _hasher->finish();
-      _file->write(checksum.raw());
-      _written += checksum.raw().size();
+      _roll->finish();
+      length = _roll->written();
       _file->close();
     } catch (const std::exception& error) {
       return copy_failed(std::string("the repack's spool could not be finished: ") + error.what());
     }
     _file.reset();
-    if (_written != _rolled.length) return copy_failed("the repack's spool is not the length its layout takes");
     std::shared_ptr<SpoolInput> input;
     try {
       input = _spool.open(*_spool_path);
     } catch (const std::exception& error) {
       return copy_failed(std::string("the repack's spool could not be opened: ") + error.what());
     }
-    _packs->write_pieces(std::move(input), _rolled.length, _options.build, _strand, [self = shared_from_this()](PiecesWritten pieces) {
+    _packs->write_pieces(std::move(input), length, _options.build, _strand, [self = shared_from_this()](PiecesWritten pieces) {
       self->remove_spool();
       if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
       self->index_rolled(std::move(pieces.bytes));
@@ -391,8 +378,7 @@ struct Run : std::enable_shared_from_this<Run> {
   void index_rolled(git::PackBytes bytes) {
     std::vector<uint8_t> index;
     try {
-      const auto sources = roll_sources();
-      index = git::encode_pack_index(_roll_snapshot->meta.format, bytes, rolled_entries(sources, _rolled));
+      index = git::encode_pack_index(_roll_snapshot->meta.format, bytes, _roll->entries());
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the repacked pack's index could not be made: ") + error.what());
     }
@@ -424,6 +410,7 @@ struct Run : std::enable_shared_from_this<Run> {
   }
 
   void copy_failed(std::string why) {
+    _roll.reset();
     _file.reset();
     remove_spool();
     failed(Phase::holding, std::move(why));
@@ -506,11 +493,9 @@ struct Run : std::enable_shared_from_this<Run> {
   bool _repack_tried = false;
   std::shared_ptr<const Snapshot> _roll_snapshot;
   std::vector<Source> _sources;
-  RolledPack _rolled;
   std::optional<std::filesystem::path> _spool_path;
   std::unique_ptr<SpoolFile> _file;
-  std::optional<git::Hasher> _hasher;
-  uint64_t _written = 0;
+  std::optional<RollWriter> _roll;
 };
 
 }  // namespace

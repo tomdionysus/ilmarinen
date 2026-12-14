@@ -8,8 +8,8 @@
 #include "ilmarinen/repo/repack.h"
 
 #include <algorithm>
-#include <map>
 #include <stdexcept>
+#include <string>
 
 namespace ilmarinen::repo {
 namespace {
@@ -63,46 +63,162 @@ std::vector<PackId> geometric_roll_up(std::vector<PackWeight> packs, uint32_t fa
   return out;
 }
 
-RolledPack rolled_pack(git::ObjectFormat format, std::span<const RollSource> sources) {
-  if (sources.empty()) throw std::invalid_argument("repack: no packs to roll up");
-  const uint64_t frame = 12 + git::raw_size(format);
-  RolledPack out;
-  uint64_t count = 0;
-  uint64_t at = 12;
-  for (const auto& source : sources) {
-    if (!source.index) throw std::invalid_argument("repack: a pack with no index");
-    if (source.index->multi()) throw std::invalid_argument("repack: a multi-pack index given as a pack");
-    if (source.index->format() != format) throw std::invalid_argument("repack: a pack of another object format");
-    const auto length = source.index->pack_bytes().length;
-    if (length < frame) throw std::invalid_argument("repack: a pack shorter than its header and checksum");
-    count += source.header_count;
-    if (count > UINT32_MAX) throw std::invalid_argument("repack: entries past the 2^32 - 1 a pack header counts");
-    out.starts.push_back(at);
-    if (at > UINT64_MAX - (length - frame)) throw std::invalid_argument("repack: pack lengths past what 64 bits hold");
-    at += length - frame;
+std::vector<uint64_t> kept_by_source(std::span<const RollSource> sources) {
+  std::vector<uint64_t> out;
+  for (size_t source = 0; source < sources.size(); ++source) {
+    if (!sources[source].index) throw std::invalid_argument("repack: a pack with no index");
+    const auto& index = *sources[source].index;
+    uint64_t kept = 0;
+    for (size_t at = 0; at < index.size(); ++at) {
+      const auto id = index.entry(at).id;
+      bool older = false;
+      for (size_t before = 0; before < source && !older; ++before) older = sources[before].index->locate(id).has_value();
+      if (!older) ++kept;
+    }
+    out.push_back(kept);
   }
-  out.count = static_cast<uint32_t>(count);
-  if (at > UINT64_MAX - git::raw_size(format)) throw std::invalid_argument("repack: pack lengths past what 64 bits hold");
-  out.length = at + git::raw_size(format);
   return out;
 }
 
-std::vector<git::IndexEntry> rolled_entries(std::span<const RollSource> sources, const RolledPack& rolled) {
-  if (rolled.starts.size() != sources.size()) throw std::invalid_argument("repack: a layout of other sources");
-  std::map<git::ObjectId, git::IndexEntry> by_id;
-  // Oldest first, so a later source's copy replaces an earlier one's.
-  for (size_t source = 0; source < sources.size(); ++source) {
-    const auto& index = *sources[source].index;
+std::vector<RollWriter::Source> RollWriter::prepared(git::ObjectFormat format, const std::vector<RollSource>& sources) {
+  if (sources.empty()) throw std::invalid_argument("repack: no packs to roll up");
+  const auto hash = git::raw_size(format);
+  std::vector<Source> out;
+  for (const auto& source : sources) {
+    if (!source.index) throw std::invalid_argument("repack: a pack with no index");
+    const auto& index = *source.index;
+    if (index.multi()) throw std::invalid_argument("repack: a multi-pack index given as a pack");
+    if (index.format() != format) throw std::invalid_argument("repack: a pack of another object format");
+    if (index.size() != source.header_count)
+      throw std::invalid_argument("repack: a pack whose header counts " + std::to_string(source.header_count) + " entries and whose index lists " +
+                                  std::to_string(index.size()));
+    const auto length = index.pack_bytes().length;
+    if (length < 12 + hash) throw std::invalid_argument("repack: a pack shorter than its header and checksum");
+    Source prepared_source;
+    prepared_source.index = &index;
     for (size_t at = 0; at < index.size(); ++at) {
-      auto entry = index.entry(at);
-      entry.pack = 0;
-      entry.offset = entry.offset - 12 + rolled.starts[source];
-      by_id.insert_or_assign(entry.id, entry);
+      const auto entry = index.entry(at);
+      bool older = false;
+      for (size_t before = 0; before < out.size() && !older; ++before) older = out[before].index->locate(entry.id).has_value();
+      prepared_source.entries.push_back({entry.offset, 0, static_cast<uint32_t>(at), !older, std::nullopt});
+    }
+    auto& entries = prepared_source.entries;
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.offset < b.offset; });
+    const uint64_t end = length - hash;
+    if (entries.empty() ? end != 12 : entries.front().offset != 12)
+      throw std::invalid_argument("repack: a pack holding bytes before the first entry its index lists");
+    for (size_t at = 0; at < entries.size(); ++at) {
+      const uint64_t next = at + 1 < entries.size() ? entries[at + 1].offset : end;
+      if (next <= entries[at].offset) throw std::invalid_argument("repack: an index entry outside its pack or two at one offset");
+      entries[at].length = next - entries[at].offset;
+    }
+    prepared_source.by_position.resize(entries.size());
+    for (size_t at = 0; at < entries.size(); ++at) prepared_source.by_position[entries[at].position] = static_cast<uint32_t>(at);
+    out.push_back(std::move(prepared_source));
+  }
+  return out;
+}
+
+uint32_t RollWriter::counted(const std::vector<Source>& sources) {
+  uint64_t count = 0;
+  for (const auto& source : sources)
+    for (const auto& entry : source.entries) count += entry.kept ? 1 : 0;
+  if (count > UINT32_MAX) throw std::invalid_argument("repack: objects past the 2^32 - 1 a pack header counts");
+  return static_cast<uint32_t>(count);
+}
+
+RollWriter::RollWriter(git::ObjectFormat format, std::vector<RollSource> sources, git::PackSink sink)
+    : _format(format), _sources(prepared(format, sources)), _count(counted(_sources)), _writer(format, _count, std::move(sink)) {}
+
+void RollWriter::next_entry() {
+  _begun = false;
+  _done = 0;
+  _held.clear();
+  ++_entry;
+}
+
+uint64_t RollWriter::kept_offset(const git::ObjectId& id) const {
+  // The first source holding it holds the kept copy.
+  for (const auto& source : _sources) {
+    const auto position = source.index->locate(id);
+    if (!position) continue;
+    const auto& entry = source.entries[source.by_position[*position]];
+    if (!entry.moved) throw git::MalformedPack("repack: a delta's base is not written before it");
+    return *entry.moved;
+  }
+  throw git::MalformedPack("repack: a delta's base is in no pack rolled up");
+}
+
+void RollWriter::begin(Entry& entry, const git::EntryHeader& header) {
+  std::optional<uint64_t> base;
+  if (header.kind == git::PackEntryKind::ofs_delta) {
+    const auto& source = _sources[_source];
+    const auto at = std::lower_bound(source.entries.begin(), source.entries.end(), *header.base_offset,
+                                     [](const Entry& candidate, uint64_t offset) { return candidate.offset < offset; });
+    if (at == source.entries.end() || at->offset != *header.base_offset) throw git::MalformedPack("repack: an OFS_DELTA base that is not an entry of its pack");
+    base = kept_offset(source.index->entry(at->position).id);
+  }
+  entry.moved = _writer.begin_copy(header.kind, header.size, base, header.base_id);
+}
+
+void RollWriter::feed(std::span<const uint8_t> bytes) {
+  while (!bytes.empty()) {
+    while (_source < _sources.size() && _entry == _sources[_source].entries.size()) {
+      ++_source;
+      _entry = 0;
+    }
+    if (_source == _sources.size()) throw std::invalid_argument("repack: bytes past the packs rolled up");
+    auto& entry = _sources[_source].entries[_entry];
+    if (entry.kept && !_begun) {
+      // The header first, up to its longest, which never runs past the entry.
+      const auto want = static_cast<size_t>(std::min<uint64_t>(entry.length, git::max_entry_header));
+      const auto take = std::min(want - _held.size(), bytes.size());
+      _held.insert(_held.end(), bytes.begin(), bytes.begin() + static_cast<ptrdiff_t>(take));
+      _done += take;
+      bytes = bytes.subspan(take);
+      const auto header = git::parse_entry_header(_format, entry.offset, _held);
+      if (!header) {
+        if (_held.size() == want) throw git::MalformedPack("repack: an entry's header runs past its entry");
+        continue;
+      }
+      begin(entry, *header);
+      _begun = true;
+      _writer.copy_more(std::span<const uint8_t>(_held).subspan(header->length));
+      _held.clear();
+    } else {
+      const auto take = static_cast<size_t>(std::min<uint64_t>(entry.length - _done, bytes.size()));
+      if (entry.kept) _writer.copy_more(bytes.first(take));
+      _done += take;
+      bytes = bytes.subspan(take);
+    }
+    if (_done == entry.length) next_entry();
+  }
+}
+
+git::ObjectId RollWriter::finish() {
+  while (_source < _sources.size() && _entry == _sources[_source].entries.size()) {
+    ++_source;
+    _entry = 0;
+  }
+  if (_source != _sources.size()) throw std::invalid_argument("repack: the packs' bytes ended early");
+  auto checksum = _writer.finish();
+  _finished = true;
+  return checksum;
+}
+
+std::vector<git::IndexEntry> RollWriter::entries() const {
+  if (!_finished) throw std::logic_error("repack: entries before finish()");
+  std::vector<git::IndexEntry> out;
+  out.reserve(_count);
+  for (const auto& source : _sources) {
+    for (const auto& entry : source.entries) {
+      if (!entry.kept) continue;
+      auto indexed = source.index->entry(entry.position);
+      indexed.pack = 0;
+      indexed.offset = *entry.moved;
+      out.push_back(indexed);
     }
   }
-  std::vector<git::IndexEntry> out;
-  out.reserve(by_id.size());
-  for (auto& [id, entry] : by_id) out.push_back(entry);
   return out;
 }
 
