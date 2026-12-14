@@ -8,6 +8,7 @@
 #include "ilmarinen/repo/repack.h"
 
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 
 namespace ilmarinen::repo {
@@ -59,6 +60,49 @@ std::vector<PackId> geometric_roll_up(std::vector<PackWeight> packs, uint32_t fa
   }
   std::vector<PackId> out;
   for (size_t at = 0; at < split; ++at) out.push_back(packs[at].pack);
+  return out;
+}
+
+RolledPack rolled_pack(git::ObjectFormat format, std::span<const RollSource> sources) {
+  if (sources.empty()) throw std::invalid_argument("repack: no packs to roll up");
+  const uint64_t frame = 12 + git::raw_size(format);
+  RolledPack out;
+  uint64_t count = 0;
+  uint64_t at = 12;
+  for (const auto& source : sources) {
+    if (!source.index) throw std::invalid_argument("repack: a pack with no index");
+    if (source.index->multi()) throw std::invalid_argument("repack: a multi-pack index given as a pack");
+    if (source.index->format() != format) throw std::invalid_argument("repack: a pack of another object format");
+    const auto length = source.index->pack_bytes().length;
+    if (length < frame) throw std::invalid_argument("repack: a pack shorter than its header and checksum");
+    count += source.header_count;
+    if (count > UINT32_MAX) throw std::invalid_argument("repack: entries past the 2^32 - 1 a pack header counts");
+    out.starts.push_back(at);
+    if (at > UINT64_MAX - (length - frame)) throw std::invalid_argument("repack: pack lengths past what 64 bits hold");
+    at += length - frame;
+  }
+  out.count = static_cast<uint32_t>(count);
+  if (at > UINT64_MAX - git::raw_size(format)) throw std::invalid_argument("repack: pack lengths past what 64 bits hold");
+  out.length = at + git::raw_size(format);
+  return out;
+}
+
+std::vector<git::IndexEntry> rolled_entries(std::span<const RollSource> sources, const RolledPack& rolled) {
+  if (rolled.starts.size() != sources.size()) throw std::invalid_argument("repack: a layout of other sources");
+  std::map<git::ObjectId, git::IndexEntry> by_id;
+  // Oldest first, so a later source's copy replaces an earlier one's.
+  for (size_t source = 0; source < sources.size(); ++source) {
+    const auto& index = *sources[source].index;
+    for (size_t at = 0; at < index.size(); ++at) {
+      auto entry = index.entry(at);
+      entry.pack = 0;
+      entry.offset = entry.offset - 12 + rolled.starts[source];
+      by_id.insert_or_assign(entry.id, entry);
+    }
+  }
+  std::vector<git::IndexEntry> out;
+  out.reserve(by_id.size());
+  for (auto& [id, entry] : by_id) out.push_back(entry);
   return out;
 }
 

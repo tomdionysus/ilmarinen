@@ -51,8 +51,12 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    **Now**: repack, its 12 tests first (the note's list), each seen red,
    node loss forced, on a `feature/repack` branch gated by the full suite
    merged up to develop before it lands.
-   Read so far (12-14), nothing written yet; branch `feature/repack` made
-   from develop 7ed65b1, empty:
+   Written so far (12-14, `feature/repack`): test 11, the
+   rolled pack's layout and index computed from the sources' indexes
+   alone (`rolled_pack`, `rolled_entries` in repo/repack.h; two tests in
+   test/repo_repack_test.cpp), red against a stub, then green (8 of 8
+   RepoRepack). Next: MemorySpool event hooks, the run's tests, then the run.
+   The reading behind it:
    - Where it runs: `repo/maintenance.cpp` Run, at `settled(Phase::holding)`
      (indexes covered, lease held), before `release()`: when the present
      packs exceed `repack.auto_packs` and `geometric_roll_up` (weights = each
