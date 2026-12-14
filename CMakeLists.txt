@@ -70,9 +70,10 @@ set(ILMARINEN_DANNAN_VERSION "0.14.2")
 # Dagda 0.8.5: CONTROL objects and claims owed to the nodes that were away, with their copy count
 # (contract 8), and the collector over every open register space; repair that does not stall, a
 # collector that keeps what a newly accepted head names, and journals that a refused write or a
-# disk read error no longer cut.
-set(ILMARINEN_DAGDA_TAG "0.8.5")
-set(ILMARINEN_DAGDA_VERSION "0.8.5")
+# disk read error no longer cut. 0.8.6: a node back from a partition reads caught up again once
+# it has its peers' heads.
+set(ILMARINEN_DAGDA_TAG "0.8.6")
+set(ILMARINEN_DAGDA_VERSION "0.8.6")
 include(FetchContent)
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # Dannan is found by minor, at least the pinned patch (its SameMinorVersion). Dagda's package
