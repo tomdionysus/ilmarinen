@@ -19,15 +19,18 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Now: the gate's back-off** (Decisions, 12-14), test first with a
-   fake whose read always fails fast. **Then the IoC check test**, red
-   on the three findings, and **the three IoC findings**, each fixed
-   test first (Lir 12-14): the
+2. **Now: the IoC check test**,
+   `test/node_ioc_check_test.cpp` (Lugh's patterns; root
+   tools/ilmarinend.cpp the only exemption so far; ILMARINEN_SOURCE_DIR
+   in test/CMakeLists.txt), written, not yet built: its first run lists
+   every hit, which go to Lir before any is fixed or exempted as an
+   adapter. **Then the three IoC findings**, each fixed test first (Lir
+   12-14): the
    services' `wall` defaulting to `system_wall_clock()` in
    `GitService::make` and `ApiService::make`; `LfsUpload` naming
    steady_clock (`lfs_store.h:91`); serve.cpp's Pump reading
    `steady_clock::now()`. Then repack (item 3), then ls-refs (item 4).
-   Done 12-14: the caught-up gate asks afresh after a counting
+   Done 12-14: the gate's back-off; the caught-up gate asks afresh after a counting
    notice whose read fails, and notes each notice and read (COMPLETED.md).
    Done before it (12-13): no request's failure reaches the event loop. Mechanism:
    Dannan runs io.run() bare (node_program.cpp:409), so an escaping

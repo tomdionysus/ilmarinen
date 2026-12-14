@@ -42,6 +42,8 @@ constexpr int64_t drain_grace_most = 600000;
 // Dannan's node.drain_ms default (supervise/node_program.cpp).
 constexpr int64_t drain_default_ms = 30000;
 constexpr int64_t lfs_object_most = int64_t{1} << 36;
+constexpr int64_t gate_backoff_least = 1000;
+constexpr int64_t gate_backoff_most = 3600000;
 
 }  // namespace
 
@@ -91,6 +93,8 @@ void add_settings(config::Reader& reader) {
            setting("https.drain_grace_ms", Kind::value,
                    "how long a stopping node serves on after it says it is not ready, 0 to 600000, under node.drain_ms; default 15000"),
            setting("lfs.max_object_bytes", Kind::value, "the longest Git LFS object taken, 1 to 64 GiB; default 2 GiB"),
+           setting("gate.backoff_most_ms", Kind::value,
+                   "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
@@ -131,6 +135,8 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (out.https.drain_grace.count() >= static_cast<int64_t>(drain))
     throw settings.refuse("https.drain_grace_ms", "shorter than node.drain_ms (" + std::to_string(drain) + "), or the drain ends before the listener closes");
   if (const auto most = settings.number("lfs.max_object_bytes", 1, lfs_object_most)) out.lfs_max_object_bytes = static_cast<uint64_t>(*most);
+  if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
+    out.gate_backoff_most = std::chrono::milliseconds(*most);
   return out;
 }
 

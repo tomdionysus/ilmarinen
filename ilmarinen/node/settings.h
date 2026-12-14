@@ -48,6 +48,10 @@
 //   lfs.max_object_bytes: the longest Git LFS object taken (design 6.5), 1
 //     to 64 GiB, default 2 GiB; never past what lfs_pieces_max pieces of
 //     this node's extent size hold.
+//   gate.backoff_most_ms: the longest a node coming into service waits
+//     before it asks afresh whether a space has caught up, after reads of
+//     its peers' heads fail in a row (node/caught_up_gate.h), 1000 to
+//     3600000, default 30000.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -95,6 +99,7 @@ struct NodeSettings {
   std::string init_admin = "admin";
   HttpsSettings https;
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  std::chrono::milliseconds gate_backoff_most{30000};
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.
