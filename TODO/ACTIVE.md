@@ -34,15 +34,48 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
      red-lfs.cpp): serve "the serving went on past its deadline (asked 2
      reads)"; LFS "the upload went on past its deadline", then a segfault
      as the never-ended upload outlived its test (red code only). Green:
-     15 of 15 (the two, ServeTest.*, LfsStoreTest.*). To Lir: pending.
-   - (d) in progress: the Spool port in repo/spool.h (`create(path)` giving
-     a SpoolFile with write and close, `remove` noexcept, `names(dir)`,
-     `space(dir)`), the adapter `FileSpool` in repo/spool_files.* (written,
-     not yet in CMake or the check's exemptions). Still to do: the fake in
-     test/fixtures (set free bytes, forced failures), Push and LfsUpload
-     writing through it, GitService and Maintenance taking `Spool&`, the
-     root owning FileSpool. Reads stay on std::ifstream (the check covers
-     writes; tell Lir). Then repack.
+     15 of 15 (the two, ServeTest.*, LfsStoreTest.*). Lir accepted both;
+     expects 611 at the next full suite (609 + 2).
+   - Lir 12-14, correction: reads go through Spool too (the rule is ports
+     for files); the check is widened to std::ifstream/fstream/fread,
+     std::filesystem calls that touch the disk, and POSIX ::read, ::stat,
+     ::opendir (uncommitted, in node_ioc_check_test.cpp; adapters list
+     holds repo/spool_files.cpp and .h). Run once on corvus-neptune: 31
+     hits, the 27 known plus 4 spool reads: pack_store.cpp:107 read_file
+     (write_pieces reads the spool by path: outside every port),
+     push.cpp:57 read_range, :93 spool_in, :95 stored_in. Listed to Lir;
+     Lir: go.
+   - (d), agreed shape, in progress (uncommitted): repo/spool.h has
+     `Spool` (create -> SpoolFile write/close; open -> SpoolInput, whose
+     `read(offset, length)` is exact, throws naming the path, and is
+     thread-safe; remove noexcept; names(dir); space(dir)). Named
+     SpoolInput because received_pack.h already has `SpoolReader` (a
+     function type). FileSpool (repo/spool_files.*, in
+     ilmarinen/CMakeLists.txt) implements it; its reader serialises under
+     a Dannan Mutex. Still to do, in order:
+     1. test/fixtures/memory_spool.h: an in-memory Spool (files under a
+        Dannan Mutex, set free bytes, forced failures: create, writes,
+        reads of a file whose name ends in a suffix from an offset), used
+        by sim_repositories.h (store_pack writes through it; no
+        create_directories), repo_pack_store_test.cpp's own fixture, and
+        repo_refill_test.cpp:155.
+     2. Plumb `Spool&` into Push::start, LfsUpload::start and
+        GitService::make (http_git_service_test.cpp:252, root
+        tools/ilmarinend.cpp:308 owning a FileSpool), not yet used.
+     3. Lir's test, red first: `PushTest` with the fake failing reads of
+        the `.stored` file from offset 1000 (piece_bytes) during
+        write_pieces, on a pack of at least 3 pieces (a blob of 4000
+        seeded random bytes, its tree, its commit): the push answers
+        with the path and why in pack_refused, every command ng, and
+        nothing committed. Red because Push still uses real files.
+     4. Route every spool touch through the port: write_pieces takes a
+        `std::shared_ptr<SpoolInput>` in place of the path (read_file
+        removed); Push's spool_out, spool_in, stored file, stored_in and
+        removes; LfsUpload's _spool_out and removes (open the input on
+        blocking in finish). Tests assert the fake's names are empty, not
+        std::filesystem::is_empty. Green: the check down to (e)'s lines.
+     5. Commit (d) with (b)'s two tests; full suite (611 + the new test);
+        tell Lir. Then repack on the same port, node loss forced, then (e).
    Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
    heal cases; in three, a node back from cut-off or down never reaches
    caught_up(fresh). No 0.8.6 until both are mended. When the logged
@@ -356,6 +389,12 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-14, Lir: file reads go through the Spool port as writes do (the
+  rule is ports for files; a check covering only writes was a gap). The
+  IoC check covers reads and disk queries; write_pieces takes a reader,
+  never a path. Why: a fake that keeps files in memory cannot be read back
+  through std::ifstream, so tests would write real files again.
 
 - 2026-12-14, Tom via Lir, push durability: "Keep one-node." The shard
   spaces keep `SpaceSpec::majority` off; a push is acknowledged once one
