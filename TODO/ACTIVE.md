@@ -49,7 +49,27 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    (a behavioural test telling steady_clock from the world's time would
    turn on real time's pace). Suite on corvus-neptune: 609 run, 607
    passed, 1 skipped, 1 failed: the check, on (d) and (e) only (27 lines).
-   Next: (d) with repack. Done before it (COMPLETED.md): the request-path sweep and
+   Lir 12-14 accepted (a) and (c) (random_bytes is fine: spool names are
+   not key material) and asked for a behavioural red for (b) with a
+   stepped time: written, uncommitted,
+   `ServeDeadlineTest.AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheServing`
+   (SteppedTime, a source holding each read) and
+   `LfsStoreTest.AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate` (the
+   finish completing on the test's own io_context, the world moved past
+   the deadline first). Red is run against the steady_clock reads put
+   back with the signatures kept (build/red-serve.cpp, red-lfs.cpp,
+   build/redgreen.sh), then green; the red lines go to Lir, and the tests
+   are committed with (d). Counts answered to Lir: 609 = 605 + the
+   check's 4 cases; (c) added assertions, not tests.
+   Next: (d), the Spool port in repo/spool.h beside Entropy: `create(path)`
+   giving a SpoolFile (write, close), `remove(path)` (noexcept),
+   `space(directory)`, and the names in a directory for repack's start
+   cleanup; the real adapter in its own file (repo/spool_files.*, std
+   streams, filesystem::space), exempted in the check beside the root; a
+   fake in test/fixtures over the build tree with set free bytes and
+   forced failures. Reads stay on std::ifstream (the check covers writes;
+   say so to Lir). GitService and Maintenance take `Spool&`; the root
+   owns the adapter. Then repack. Done before it (COMPLETED.md): the request-path sweep and
    damage (12-13); the gate's fresh ask and its back-off (12-14).
    Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
    heal cases; in three, a node back from cut-off or down never reaches
