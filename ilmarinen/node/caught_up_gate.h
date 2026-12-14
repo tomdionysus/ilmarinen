@@ -22,21 +22,28 @@
 // withdrawn: falling behind later is a load's own question (repo/snapshot.h),
 // never a reason to leave service.
 //
-// No retry timer: a read that could not happen is tried again on the space's
-// next notice, caught-up or a head moved (Heads::watch), with the newest
-// caught-up answer. `waiting` is told why after each notice or read that
-// leaves a space short. A gate whose spaces neither notice nor read would
+// The caught-up notice is edge-triggered: posted once the holders have been
+// asked, then only when `caught_up` flips. A read that could not happen
+// after a notice that counts would otherwise wait for a notice that may
+// never come, so the gate asks again itself: a fresh caught-up query (Freshness::fresh, bounded by
+// `deadline`), whose answer is taken as a notice and read after. A fresh
+// query that cannot be answered (the space not open here, the node
+// stopping) asks nothing more: the space waits for its next notice or moved
+// head (Heads::watch), and the report says so. No retry timer: each ask
+// follows the end of the one before, itself bounded by `deadline`
+// (discipline 2). `waiting` is told why after each notice or read that
+// leaves a space short, and `note` each notice and each read's result. A gate whose spaces neither notice nor read would
 // otherwise wait in silence, so it reports: each `report` while short,
 // `waiting` is told how many spaces are short and, for each by its name,
 // where it stands (no notice yet, behind, not askable, or taking its peers'
-// heads), with the generation and peer counts its last notice gave. The
-// report only says; it retries nothing and changes no answer. Readiness is
+// heads), with the generation and peer counts its last notice gave, the
+// notices it has had and how long since the last. The report only says; it retries nothing and changes no answer. Readiness is
 // control (law 1): a node kept out of service says why, by its report time.
 //
 // Contract. Every callback is posted to `executor`, never called inline.
 // stop() withdraws the watches; after it nothing more is told. Thread-safe.
-// Waits: each read as Heads::read with HeadRead::converged does, bounded by
-// `deadline`.
+// Waits: each read as Heads::read with HeadRead::converged does, and each
+// fresh query as Heads::caught_up does, bounded by `deadline`.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -47,34 +54,75 @@
 
 #include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/sched/work.h"
 
 namespace ilmarinen::node {
+
+// What the gate asks of Dagda's heads (dagda::Context::Heads), as a port so a
+// test can stand in a store whose read fails and whose notice does not come
+// again. Each operation carries the contract of the Heads member it names.
+class GateHeads {
+ public:
+  virtual ~GateHeads() = default;
+  virtual dagda::HeadWatch watch(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                                 std::function<void(dagda::heads::HeadMoved)> notice) = 0;
+  virtual void unwatch(const dagda::heads::SpaceId& space, uint64_t token) = 0;
+  virtual dagda::CaughtUpWatch watch_caught_up(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                                               std::function<void(dagda::CaughtUp)> notice) = 0;
+  virtual void unwatch_caught_up(const dagda::heads::SpaceId& space, uint64_t token) = 0;
+  virtual void caught_up(const dagda::heads::SpaceId& space, dagda::heads::Freshness freshness, std::chrono::milliseconds deadline,
+                         boost::asio::any_io_executor executor, std::function<void(dagda::CaughtUp)> done) = 0;
+  virtual void read(const dagda::heads::SpaceId& space, dagda::HeadRead how, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                    std::function<void(dagda::HeadReadEvidence)> done) = 0;
+};
+
+// The port over a node's dagda::Context, which outlives it.
+class DagdaGateHeads final : public GateHeads {
+ public:
+  explicit DagdaGateHeads(dagda::Context& context) : _context(context) {}
+  dagda::HeadWatch watch(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                         std::function<void(dagda::heads::HeadMoved)> notice) override;
+  void unwatch(const dagda::heads::SpaceId& space, uint64_t token) override;
+  dagda::CaughtUpWatch watch_caught_up(const dagda::heads::SpaceId& space, boost::asio::any_io_executor executor,
+                                       std::function<void(dagda::CaughtUp)> notice) override;
+  void unwatch_caught_up(const dagda::heads::SpaceId& space, uint64_t token) override;
+  void caught_up(const dagda::heads::SpaceId& space, dagda::heads::Freshness freshness, std::chrono::milliseconds deadline,
+                 boost::asio::any_io_executor executor, std::function<void(dagda::CaughtUp)> done) override;
+  void read(const dagda::heads::SpaceId& space, dagda::HeadRead how, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+            std::function<void(dagda::HeadReadEvidence)> done) override;
+
+ private:
+  dagda::Context& _context;
+};
 
 class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
   using Waiting = std::function<void(std::string why)>;
+  using Note = std::function<void(std::string what)>;
   using Ready = std::function<void()>;
   // The time source's one-shot timer: runs `fn` once `delay` has passed.
   using After = std::function<void(std::chrono::milliseconds delay, std::function<void()> fn)>;
+  // The time source's steady time.
+  using Now = std::function<dannan::contract::TimePoint()>;
 
   // Starts the gate over `spaces`, each open on this node and named by the
   // same place in `names`; each read is bounded by `deadline`, and a gate
-  // still short reports each `report`. `context` outlives it, and `executor`
+  // still short reports each `report`. `heads` outlives it, and `executor`
   // and `after`'s timers outlive the watches. Throws std::runtime_error when
   // Dagda refuses a watch, and std::invalid_argument for no spaces, a name
   // count that is not the space count, or a report time that is not positive.
-  static std::shared_ptr<CaughtUpGate> start(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
-                                             std::chrono::milliseconds deadline, After after, std::chrono::milliseconds report,
-                                             boost::asio::any_io_executor executor, Waiting waiting, Ready ready);
+  static std::shared_ptr<CaughtUpGate> start(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names,
+                                             std::chrono::milliseconds deadline, After after, Now now, std::chrono::milliseconds report,
+                                             boost::asio::any_io_executor executor, Waiting waiting, Note note, Ready ready);
 
   void stop();
 
   // Use start().
-  CaughtUpGate(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names, std::chrono::milliseconds deadline,
-               After after, std::chrono::milliseconds report, boost::asio::any_io_executor executor, Waiting waiting, Ready ready);
+  CaughtUpGate(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names, std::chrono::milliseconds deadline, After after,
+               Now now, std::chrono::milliseconds report, boost::asio::any_io_executor executor, Waiting waiting, Note note, Ready ready);
 
  private:
   struct Space {
@@ -98,22 +146,30 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
     std::string why;
     // The last read finished, and why not when it did not.
     std::string read_why;
+    // Notices since the gate started, and when the last came.
+    uint64_t notices = 0;
+    dannan::contract::TimePoint last_notice{};
+    // A fresh caught-up query is out.
+    bool asking = false;
   };
 
   void noticed(size_t at, const dagda::CaughtUp& answer);
   void read(size_t at);
+  void ask(size_t at);
   void unwatch() DANNAN_REQUIRES(_mutex);
   void arm_report();
   void report();
 
-  dagda::Context& _context;
+  GateHeads& _heads;
   const std::vector<dagda::heads::SpaceId> _ids;
   const std::vector<std::string> _names;
   const std::chrono::milliseconds _deadline;
   const After _after;
+  const Now _now;
   const std::chrono::milliseconds _report;
   const boost::asio::any_io_executor _executor;
   const Waiting _waiting;
+  const Note _note;
   const Ready _ready;
 
   dannan::contract::Mutex _mutex;
