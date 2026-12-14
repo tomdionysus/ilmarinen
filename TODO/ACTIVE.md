@@ -425,6 +425,17 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-14, Tom: every commit's author and committer address is
+  mail@tomcully.com (name Tom Cully), history rewritten on every branch,
+  tags 0.1.0 and 0.1.1 moved to the rewritten commits (trees identical),
+  force-pushed with lease to origin and the forge; the repo's user.email
+  set to match. Reason: his credit, on his address. Third parties
+  (dependabot, GitHub) are left as they are.
+- 2026-12-14, Lir: maintenance drains at Dannan's on_drain, the store
+  still running, and releases its held leases there (done only once each
+  release answers or times out); stop() is the flag-only backstop. Reason:
+  an ordinary restart must not delay a repository's maintenance by an
+  absence window, and Dagda's context is freed memory after stop.
 - 2026-12-14, Lir: test 4 as specified needs Dannan 0.16.0's hold by
   message type (our pin 0.14.2, latest tag 0.15.0). Proved now at the
   PackStore seam and by a run-level case, both with one-way blocks; the
