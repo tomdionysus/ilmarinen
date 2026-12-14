@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-14: forge accounts, and ilm designed
+
+- On Tom's word here: two repo:write tokens for tomdionysus, Anghammarad's
+  and Fintan's (0600 files, never printed), and the private, empty
+  repository tomdionysus/fintan; Anghammarad pushed with its own.
+- `ilm`, the forge's gh-conformant command line, designed for 0.2.0
+  (`TODO/2026-12-14-ilm.md`); 2b's merged suite paused before any test.
+
 ## 2026-12-14: develop's repack merge confirmed
 
 d587b81 (feature/repack merged to develop), the committed tree only,
