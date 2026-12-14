@@ -74,6 +74,19 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
         run's own traffic. Plan: wait for node 0's caught-up gate
         (node/caught_up_gate.h, as node_caught_up_gate_test.cpp:117), then
         read; expected values unchanged.
+      Lir accepted both plans (12-14) with conditions, now the work:
+      - index_holders from the agreed roster at the run's start (a
+        majority of the holders it counts), RepackOptions raising it, 0
+        refused; a five-node case (3 needed, 2 short). Dagda's context
+        names no roster: find where Ilmarinen reads Dannan's.
+      - The cut-index half is written DISABLED_ (seam test split, the
+        holder count proved 4 short, 3 taken); dagda-ee mends offer in
+        0.9.0 (offer(ids, deadline), peers side by side) and tells us the
+        version. A wait, below.
+      - The teardown segfault before the merge: does production stop with
+        a run in flight crash? If so, a forced test (stop mid-run) red,
+        then the fix; if only the fixture, fix the fixture. A failing test
+        reports, never crashes the suite.
       Then one green run, commit, push.
    3. The full suite on the branch merged with develop's tip; merge to
       develop; tell Lir; COMPLETED.md with the counts.
