@@ -19,13 +19,15 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Now: the three IoC findings, test first** (Lir 12-14): the
+2. **Now: the gate's back-off** (Decisions, 12-14), test first with a
+   fake whose read always fails fast. **Then the IoC check test**, red
+   on the three findings, and **the three IoC findings**, each fixed
+   test first (Lir 12-14): the
    services' `wall` defaulting to `system_wall_clock()` in
    `GitService::make` and `ApiService::make`; `LfsUpload` naming
    steady_clock (`lfs_store.h:91`); serve.cpp's Pump reading
    `steady_clock::now()`. Then repack (item 3), then ls-refs (item 4).
-   Finding for Lir: Ilmarinen has no IoC check test, which the rules
-   require. Done 12-14: the caught-up gate asks afresh after a counting
+   Done 12-14: the caught-up gate asks afresh after a counting
    notice whose read fails, and notes each notice and read (COMPLETED.md).
    Done before it (12-13): no request's failure reaches the event loop. Mechanism:
    Dannan runs io.run() bare (node_program.cpp:409), so an escaping
@@ -399,6 +401,13 @@ Nothing open; every question goes by AskUserQuestion.
   decides dagda-ee's mechanism. The three IoC findings are fixed test
   first in 0.1.2. Order: gate, repack (node loss forced), ls-refs. The
   pin stays for 0.1.2; Dannan's handler guard is on its develop 44b496af.
+- 2026-12-14, Lir: the gate's fresh ask backs off on consecutive failed
+  reads (one round trip, doubling, capped by a setting defaulting to
+  30 s, reset by a finished read; the injected timer, no sleep; each
+  failure logged with its count, WARN from the third), so a space whose
+  reads fail fast never spins against a peer in trouble (discipline 2).
+  An IoC check test is written in 0.1.2, red on the three known
+  findings, green as each is fixed; then repack.
 
 - 2026-12-13, Lir on B: remove `max_packs` and its refusal, no setting
   (git bounds no count of packs; the bound protected nothing the others
