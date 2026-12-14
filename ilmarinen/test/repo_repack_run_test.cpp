@@ -10,6 +10,8 @@
 // - test 1: a repository past `auto_packs` has its out-of-progression packs
 //   rolled into one, the largest kept; every object reads back as it was on
 //   every node, and the build that follows covers the new set;
+// - test 2: an OFS_DELTA in a source moved to a new place in the rolled
+//   pack reads back, its distance to its base held by the copy;
 // - test 3: an object held by two sources is indexed once and served, and
 //   the rolled pack's header counts every source's entries;
 // - test 8: a factor below 2 is refused at start; `max_bytes` caps one run
@@ -77,6 +79,29 @@ std::pair<std::vector<uint8_t>, std::vector<git::ObjectId>> blob_pack(const std:
   return {pack, ids};
 }
 
+void put_varint(std::vector<uint8_t>& out, uint64_t value) {
+  do {
+    uint8_t byte = value & 0x7f;
+    value >>= 7;
+    if (value) byte |= 0x80;
+    out.push_back(byte);
+  } while (value);
+}
+
+// A git delta: the whole of `base` (under 64 KiB) copied, then `tail`
+// inserted (under 128 bytes).
+std::vector<uint8_t> copy_then_insert(const std::string& base, const std::string& tail) {
+  std::vector<uint8_t> delta;
+  put_varint(delta, base.size());
+  put_varint(delta, base.size() + tail.size());
+  delta.push_back(0x80 | 0x10 | 0x20);  // copy from offset 0, two size bytes
+  delta.push_back(static_cast<uint8_t>(base.size() & 0xff));
+  delta.push_back(static_cast<uint8_t>(base.size() >> 8));
+  delta.push_back(static_cast<uint8_t>(tail.size()));
+  delta.insert(delta.end(), tail.begin(), tail.end());
+  return delta;
+}
+
 class RepackRunTest : public testing::SimRepositories {
  protected:
   RepackRunTest() {
@@ -112,6 +137,25 @@ class RepackRunTest : public testing::SimRepositories {
     }
     lengths.push_back(bytes.size());
     return ids;
+  }
+
+  // A pack of a blob and an OFS_DELTA blob on it, pushed through node 0;
+  // the delta's id.
+  git::ObjectId push_delta(const std::string& base, const std::string& tail) {
+    std::vector<uint8_t> bytes;
+    git::PackWriter writer(sha1, 2, [&](std::span<const uint8_t> b) { bytes.insert(bytes.end(), b.begin(), b.end()); });
+    const auto base_offset = writer.add_object(git::ObjectType::blob, {reinterpret_cast<const uint8_t*>(base.data()), base.size()});
+    writer.add_ofs_delta(base_offset, copy_then_insert(base, tail));
+    writer.finish();
+    const auto added = store_pack(0, a_repo(), bytes);
+    EXPECT_TRUE(added);
+    if (added) {
+      const auto pushed = commit(0, {*added}, true);
+      EXPECT_TRUE(pushed.done()) << pushed.why;
+    }
+    lengths.push_back(bytes.size());
+    const auto target = base + tail;
+    return git::object_id(sha1, git::ObjectType::blob, {reinterpret_cast<const uint8_t*>(target.data()), target.size()});
   }
 
   std::optional<Maintained> maintain(size_t i, std::shared_ptr<Maintenance> with = nullptr) {
@@ -200,6 +244,33 @@ TEST_F(RepackRunTest, PacksOutOfProgressionAreRolledUpAndEveryObjectReadsBack) {
     }
   }
   EXPECT_TRUE(files.files().empty()) << "the spool is removed";
+}
+
+TEST_F(RepackRunTest, AnOfsDeltaMovedByTheCopyReadsBack) {
+  make();
+  const std::string base = "the base of a delta, long enough that copying it is worth an instruction";
+  push_blobs(0, {"first"});
+  const auto delta = push_delta(base, " and its tail");
+  push_blobs(0, {"last"});
+  const auto base_id = git::object_id(sha1, git::ObjectType::blob, {reinterpret_cast<const uint8_t*>(base.data()), base.size()});
+
+  const auto ran = maintain(0);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  ASSERT_EQ(ran->repacked, 1u);
+  const auto snapshot = loaded(2);
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(snapshot->packs.size(), 2u);
+  const auto& rolled = *snapshot->packs.front().index;
+  EXPECT_EQ(rolled.size(), 4u);
+  const auto entry = rolled.find(delta);
+  ASSERT_TRUE(entry);
+  EXPECT_GT(entry->offset, lengths[0] - 20) << "the delta's source is not the first copied: its offsets moved";
+
+  const auto read = read_back(2, {delta, base_id});
+  ASSERT_TRUE(read.at(delta)) << "the delta is not read back";
+  EXPECT_EQ(std::string(read.at(delta)->content.begin(), read.at(delta)->content.end()), base + " and its tail");
+  ASSERT_TRUE(read.at(base_id));
+  EXPECT_EQ(std::string(read.at(base_id)->content.begin(), read.at(base_id)->content.end()), base);
 }
 
 TEST_F(RepackRunTest, AnObjectHeldByTwoSourcesIsIndexedOnceAndServed) {

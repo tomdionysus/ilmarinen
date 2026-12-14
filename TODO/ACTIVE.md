@@ -61,8 +61,11 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    with tests 1, 3, 8 and 12 (six cases). Red with the run turned off on
    the node's copy: six of six failed (test 1 in its setup: a push through
    a node that had not converged the repository; the test now converges
-   first, as a push reads the repository). Green: 6 of 6 RepackRun, 12 of
-   12 Maintenance, 8 of 8 RepoRepack. Next: tests 2, 4 to 7, 9 and 10
+   first, as a push reads the repository). Green with the real code: 12 of
+   12 Maintenance and 8 of 8 RepoRepack, and 6 of 6 RepackRun after the
+   test's converge fix (0e53b0a, pushed). Test 2, an OFS_DELTA moved by
+   the copy: red with the run off (repacked 0, not 1), green, 7 of 7
+   RepackRun. Next: tests 4 to 7, 9 and 10
    (node loss forced through MemorySpool hooks), each red then green; then
    the full suite on the branch merged with develop's tip, and the merge.
    The run, as worked out 12-14:
