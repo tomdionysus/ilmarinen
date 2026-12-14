@@ -11,11 +11,13 @@
 // disk, sees what a component left behind, and makes the disk run short or
 // fail where it chooses: the free bytes are set, and a make, a write or a
 // read of a chosen file from a chosen offset can be made to throw, naming the
-// path as the real adapter does.
+// path as the real adapter does; and a test is told when a file is closed or
+// removed, to act at that step of the component that holds it.
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -45,8 +47,12 @@ class MemorySpool final : public Spool {
   }
 
   void remove(const std::filesystem::path& path) noexcept override {
-    dannan::contract::Lock lock(_mutex);
-    _files.erase(path);
+    Told told;
+    {
+      dannan::contract::Lock lock(_mutex);
+      if (_files.erase(path)) told = _on_remove;
+    }
+    if (told) told(path);
   }
 
   std::vector<std::string> names(const std::filesystem::path& directory) override {
@@ -95,6 +101,17 @@ class MemorySpool final : public Spool {
     dannan::contract::Lock lock(_mutex);
     _fail_reads = Failing{std::move(suffix), offset};
   }
+  // Called, outside the spool's lock, with each file's path as it is closed
+  // or as a file held is removed.
+  using Told = std::function<void(const std::filesystem::path&)>;
+  void on_close(Told told) {
+    dannan::contract::Lock lock(_mutex);
+    _on_close = std::move(told);
+  }
+  void on_remove(Told told) {
+    dannan::contract::Lock lock(_mutex);
+    _on_remove = std::move(told);
+  }
   // The reads that were made to throw.
   size_t failed_reads() const {
     dannan::contract::Lock lock(_mutex);
@@ -117,7 +134,14 @@ class MemorySpool final : public Spool {
         throw std::runtime_error("the spool " + _path.string() + " could not be written");
       held.insert(held.end(), bytes.begin(), bytes.end());
     }
-    void close() override {}
+    void close() override {
+      Told told;
+      {
+        dannan::contract::Lock lock(_spool._mutex);
+        told = _spool._on_close;
+      }
+      if (told) told(_path);
+    }
 
    private:
     MemorySpool& _spool;
@@ -153,6 +177,8 @@ class MemorySpool final : public Spool {
   std::optional<uint64_t> _fail_writes_past DANNAN_GUARDED_BY(_mutex);
   std::optional<Failing> _fail_reads DANNAN_GUARDED_BY(_mutex);
   size_t _failed_reads DANNAN_GUARDED_BY(_mutex) = 0;
+  Told _on_close DANNAN_GUARDED_BY(_mutex);
+  Told _on_remove DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::repo::testing
