@@ -76,8 +76,10 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    through, the node cut off). Tests 5 and 7 written with MemorySpool
    on_close and on_remove hooks: red with the run off (no copy reached;
    repacked 0), green: 35 of 35 (9 RepackRun, 12 Maintenance, 6
-   PackStore, 8 RepoRepack). Next: test 4 and the durability fix on Lir's word; tests 6 (a split,
-   `nodes.network().partition`), 9 and 10, each red then green; then
+   PackStore, 8 RepoRepack). Test 6, two runs across a split: red with
+   the run off (the majority's side repacked 0), green, 10 of 10
+   RepackRun. Next: test 4 and the durability fix on Lir's word; tests 9 and 10
+   (and test 1's real-git clone and fsck), each red then green; then
    the full suite on the branch merged with develop's tip, and the merge.
    The run, as worked out 12-14:
    - API: `Maintenance::make(context, packs, Spool&, blocking, log,
