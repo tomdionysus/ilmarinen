@@ -52,28 +52,25 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
      SpoolInput because received_pack.h already has `SpoolReader` (a
      function type). FileSpool (repo/spool_files.*, in
      ilmarinen/CMakeLists.txt) implements it; its reader serialises under
-     a Dannan Mutex. Still to do, in order:
-     1. test/fixtures/memory_spool.h: an in-memory Spool (files under a
-        Dannan Mutex, set free bytes, forced failures: create, writes,
-        reads of a file whose name ends in a suffix from an offset), used
-        by sim_repositories.h (store_pack writes through it; no
-        create_directories), repo_pack_store_test.cpp's own fixture, and
-        repo_refill_test.cpp:155.
-     2. Plumb `Spool&` into Push::start, LfsUpload::start and
-        GitService::make (http_git_service_test.cpp:252, root
-        tools/ilmarinend.cpp:308 owning a FileSpool), not yet used.
-     3. Lir's test, red first: `PushTest` with the fake failing reads of
-        the `.stored` file from offset 1000 (piece_bytes) during
-        write_pieces, on a pack of at least 3 pieces (a blob of 4000
-        seeded random bytes, its tree, its commit): the push answers
-        with the path and why in pack_refused, every command ng, and
-        nothing committed. Red because Push still uses real files.
-     4. Route every spool touch through the port: write_pieces takes a
-        `std::shared_ptr<SpoolInput>` in place of the path (read_file
-        removed); Push's spool_out, spool_in, stored file, stored_in and
-        removes; LfsUpload's _spool_out and removes (open the input on
-        blocking in finish). Tests assert the fake's names are empty, not
-        std::filesystem::is_empty. Green: the check down to (e)'s lines.
+     a Dannan Mutex. State (12-14, uncommitted in build/wt-develop):
+     1. Done: test/fixtures/memory_spool.h (MemorySpool: put, files(),
+        set_free, fail_create, fail_writes_past, fail_reads(suffix,
+        offset), failed_reads()); SimRepositories owns `files`.
+     2. Done: `Spool&` through Push::start, LfsUpload::start,
+        GitService::make; the root owns a FileSpool.
+     3. Written: `PushTest.ASpoolReadFailingWhileThePiecesAreWritten...`
+        (4000 seeded random bytes, tree, commit; fail_reads(".stored",
+        1000)). Red run on the old Push and pack_store, kept in
+        build/red-d/ (push.cpp, pack_store.*; build/red-d.sh syncs them
+        over the tree on the node): result pending.
+     4. Written, unbuilt: write_pieces takes shared_ptr<SpoolInput>
+        (read_file gone); Push and LfsUpload create, open and remove
+        only through the port; the fixtures (sim_repositories.h,
+        repo_pack_store_test.cpp, repo_refill_test.cpp) put bytes in
+        the fake; is_empty(spool) checks became files.files().empty().
+        Next: green build, the new test plus PushTest.*, LfsStoreTest.*,
+        PackStoreTest.*, RefillTest.*, the git service tests, and the
+        IoC check (expected down to (e)'s lines).
      5. Commit (d) with (b)'s two tests; full suite (611 + the new test);
         tell Lir. Then repack on the same port, node loss forced, then (e).
    Lir 12-14, waits: Dagda's candidate 0.8.6 mends one of Aonbharr's four
