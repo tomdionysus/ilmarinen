@@ -78,8 +78,38 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    repacked 0), green: 35 of 35 (9 RepackRun, 12 Maintenance, 6
    PackStore, 8 RepoRepack). Test 6, two runs across a split: red with
    the run off (the majority's side repacked 0), green, 10 of 10
-   RepackRun. Next: test 4 and the durability fix on Lir's word; tests 9 and 10
-   (and test 1's real-git clone and fsck), each red then green; then
+   RepackRun. In flight (uncommitted, 12-14): test 10
+   (`GitIndexesAndVerifiesARolledPackHoldingADuplicate`) and test 9
+   (`RepackLeaseTest`: node 0's maintenance on a parked io_context, held
+   mid-copy; absence 3 s, rank step 500 ms; (a) three windows pass, node
+   1 finds it held, the run commits; (b) node 0 split off past the window,
+   node 1 takes the lease and rolls, node 0's commit refused). Both red
+   with the run off. Green run (build/repack-9.sh, .out): 11 of 13, 9a
+   green. Two findings. (1) Test 10: git 2.47.3's plain `index-pack`
+   accepts a rolled pack holding a duplicate, but `verify-pack` and
+   `index-pack --strict` refuse it ("appears twice in the pack"), a case
+   the note did not foresee. Sent to Lir 12-14, recommending (a): keep the
+   byte copy, and state that any pack handed to git (export, mirror) is
+   written fresh, each object once; (b) would drop duplicates and rewrite
+   the deltas that point at them. Waits on Lir. (2) Test 9b: node 1, with
+   node 0 split off past the window, answered repacked 0. After the heal,
+   node 0's held run committed (repacked 1), and every node names node 0's
+   roll-up and the largest pack (every object still read). The lease never
+   moved. Mechanism (build/repack-9b.out): node 1's copy had not heard
+   node 0's epoch-1 claim, so it proposed epoch 1 and got `lost`;
+   maintenance.cpp made a `lost` that was not a release held_elsewhere and
+   stopped. Fixed (uncommitted): `lost` always asks again, within
+   `rounds`. Then (build/repack-9c.out, 31 of 33 in RepackRun,
+   RepackLease, Maintenance, RepoRepack) node 1 takes and rolls, but node
+   0's held run still commits after the heal: its standing check reads its
+   own copy, which has not heard epoch 2, and no Dagda commit carries a
+   lease epoch (EpochFence is a primitive only). Safe (the commit adds a
+   pack holding all it withdraws; here byte-identical), but the note's
+   "refused" needs a Dagda fenced commit. Sent to Lir 12-14: recommended
+   asking dagda-ee for it and skipping only that assertion until then.
+   Waits on Lir, as does test 10.
+   Next: test 4 and the durability fix on Lir's word; test 1's real-git
+   clone and fsck; then
    the full suite on the branch merged with develop's tip, and the merge.
    The run, as worked out 12-14:
    - API: `Maintenance::make(context, packs, Spool&, blocking, log,
