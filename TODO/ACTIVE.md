@@ -55,7 +55,32 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    rolled pack's layout and index computed from the sources' indexes
    alone (`rolled_pack`, `rolled_entries` in repo/repack.h; two tests in
    test/repo_repack_test.cpp), red against a stub, then green (8 of 8
-   RepoRepack). Next: MemorySpool event hooks, the run's tests, then the run.
+   RepoRepack; 5260705). Next, the run (worked out 12-14, not written):
+   - API: `Maintenance::make(context, packs, Spool&, blocking, log,
+     options)`; `MaintenanceOptions::repack` = RepackOptions {factor 2,
+     auto_packs 50, optional max_bytes, spool_reserve 1 GiB, spool
+     directory}; factor < 2 throws in the constructor. `Maintained`
+     gains `repacked`. Run takes the logger.
+   - In Run: at load(holding), before covered(), at most once a run:
+     packs > auto_packs and geometric_roll_up (index size()) picks two or
+     more: read each chosen source's 12-byte header
+     (`PackStore::read(snapshot->bytes_of(name), 0, 12, ...)`), trim
+     smallest-first to max_bytes and 2^32 - 1 (rolls fewer), check
+     `spool.space(dir)` >= lengths + reserve (else log repo, needed, free;
+     no repack, the build goes on), copy oldest first (snapshot->packs is
+     newest first) into `repack-<repo hex>-<n>` (header PACK v2 count,
+     then [12, length - hash) of each, git::Hasher over all, checksum),
+     close, write_pieces(spool.open), remove the spool,
+     encode_pack_index(format, pieces.bytes, rolled_entries), write_index,
+     standing check, commit {AddPack, RemovePack per source} atomic, then
+     load(holding) so the build names midx and reach together.
+   - Cleanup of `repack-*` names in the first run's strand, before it
+     acquires.
+   - Tests in a new test/repo_repack_run_test.cpp on SimRepositories:
+     objects read back with `read_objects(stored_ranges(packs, snapshot),
+     make_shared<ObjectReader>(format, snapshot->locator(), PackLayouts,
+     ...), ...)` (repo/serve.h; push.cpp:232); log lines through Dannan's
+     `dannan/test/fixtures/recording_sink.h` RecordingSink.
    The reading behind it:
    - Where it runs: `repo/maintenance.cpp` Run, at `settled(Phase::holding)`
      (indexes covered, lease held), before `release()`: when the present
