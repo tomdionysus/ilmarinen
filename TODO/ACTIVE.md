@@ -87,6 +87,10 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    65536 shallows, 64 x 4096 options, `protocol/receive_pack.h:76`) and
    `ref_name_max` 1024 (`repo/records.h:78`) are gaps; commands past one
    repository commit need a push committed in more than one.
+6. 0.2.0, `ilm` (Tom, 2026-12-14; `TODO/2026-12-14-ilm.md`): the forge's
+   command line as `gh` is GitHub's, with the API calls it needs added to
+   the server, and repository-scoped tokens (every session's forge token
+   reaches all of tomdionysus's repositories today). After 0.1.2.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -369,6 +373,12 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **Tom, 2026-12-14: `ilm`.** A `gh`-conformant command line for the
+  forge, `tools/ilm.cpp` in this repository, packaged with ilmarinend;
+  the missing API calls added to the server; every group (auth, api, repo,
+  administration, node, and the later gh groups after their forge
+  designs); 0.2.0, after 0.1.2. Reason: his answers that day
+  (`TODO/2026-12-14-ilm.md`).
 - **Lir, 2026-12-14: Dagda 0.8.6 and the gate.** The pin moves to 0.8.6
   (a fix Ilmarinen needs: the rehearsal waits on it) after 2b. The tests
   keep waiting on CaughtUpGate, the gate production serves behind, and
