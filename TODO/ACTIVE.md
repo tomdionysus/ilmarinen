@@ -19,73 +19,25 @@ it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
 gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **Now: the IoC check test**,
-   `test/node_ioc_check_test.cpp` (Lugh's patterns; root
-   tools/ilmarinend.cpp the only exemption so far; ILMARINEN_SOURCE_DIR
-   in test/CMakeLists.txt), written, not yet built: its first run lists
-   every hit, which go to Lir before any is fixed or exempted as an
-   adapter. **Then the three IoC findings**, each fixed test first (Lir
-   12-14): the
-   services' `wall` defaulting to `system_wall_clock()` in
-   `GitService::make` and `ApiService::make`; `LfsUpload` naming
-   steady_clock (`lfs_store.h:91`); serve.cpp's Pump reading
-   `steady_clock::now()`. Then repack (item 3), then ls-refs (item 4).
-   Done 12-14: the gate's back-off; the caught-up gate asks afresh after a counting
-   notice whose read fails, and notes each notice and read (COMPLETED.md).
-   Done before it (12-13): no request's failure reaches the event loop. Mechanism:
-   Dannan runs io.run() bare (node_program.cpp:409), so an escaping
-   exception is std::terminate. Red seen (neptune, -j1, 12-13):
-   `APushTheRepositoryCannotHoldIsAnsweredAndTheNodeServesOn` (a ref past
-   `ref_name_max`) let "a ref name git would refuse" escape the loop. The
-   sweep is closed (Lir, 12-13): (1) Push::commit's refusal; (2) ref_key
-   past 1024; (3) push continuations unguarded (push.cpp `off_thread`,
-   serve.cpp:123 `want`) on inconsistent stored packs; (4) a stored object
-   not hashing to its id (received_pack.cpp:95, :188); (5) the LFS commit
-   (lfs_store.cpp:135); (6) a retried push's duplicate pack, 500
-   "locator: a pack named twice" (locator.cpp:45); (7) Dannan's server
-   posts a route handler bare (dannan/http/server.cpp:312), so a throw at
-   a handler's start terminates too. Authenticate, token and access
-   callbacks hold no throw of their own.
-   **Lir's go (12-13), each red first, all 0.1.2**: (a) one guard turns
-   an exception into that request's failure, never swallowed: an ERROR
-   with the request, the repository and the text, and a fault counter;
-   tests build the bad stored state through the fakes for 3, 4 and 5;
-   (7) inside (a): every route handler registered through the guard, red
-   first through a route seam. (b) git's ng for an over-bound ref (the gap
-   stays on 0.2.0). (c) a held pack is present only when its content is
-   the same: pack names are content hashes (the index object's Dagda id,
-   SHA-256 of an index encoding length, piece size and pieces' ids,
-   `git/pack_index.h:66`); test a retried push end to end.
-   **Done (12-13, committed with this entry)**: (b) git's ng in
-   push_command.cpp; (a) `guarded` on every push continuation and
-   `Push::finish`, the root's `faults` counter to `GitService`,
-   `ApiService` and `CountersLog`; (c) push.cpp `run_command` drops an
-   AddPack whose name the snapshot holds; (7) `http/route_guard.h` on every
-   route and async completion. Damage (Lir's ruling): a `damage` counter
-   apart from `faults` (" damage=N"), an ERROR "found damaged stored
-   state" naming the repository and, where known, the pack and offset
-   (`StoredPackError`); `received_pack` throws `DamagedObject`; serve's
-   `read_objects` catches the reader's throw from `want()`. Red evidence:
-   suite-guard-3 on the old code (596 run, 594 passed, 1 skipped, 1 failed:
-   the size case a WARN not counted; the offset case counted as a fault).
-   Green: the three `...EndsAloneAsDamage` tests and `NodeCounters.*`
-   singly; suite (neptune -j2) 598 run, 597 passed, 1 skipped.
-   Dannan 0.16.0 will guard handlers: then drop what duplicates it, keep
-   the log and the counts. To report: `GitService::make` and
-   `ApiService::make` default `wall` to `system_wall_clock()`,
-   `LfsUpload` names steady_clock (`lfs_store.h:91`), and serve.cpp's Pump
-   reads `steady_clock::now()` (serve.cpp:18, :33).
-   **The caught-up gate (dagda-ee, 12-13, by reading, not proven)**:
-   `watch_caught_up` is edge-triggered (dagda heads/caught_up.cpp:447),
-   posting once when the holders are asked and then only when caught_up
-   flips; our gate retries a read that cannot happen on the next notice,
-   so a first true notice whose read does not finish waits for ever with
-   nothing in flight (rehearsal run 2, roll 3, exactly). Dagda's
-   suggestion: on a failed read call `caught_up(Freshness::fresh,
-   deadline)` and read again on its answer. To Lir for a go (0.1.2);
-   the gate report is also to log each notice (space, time, caught_up,
-   peers_compared, at's generation, behind, unheard, count since open,
-   last time) and each converged read's result.
+2. **Now: the IoC check test and what it found** (Lir 12-14: written
+   first, red on the findings, green as each is fixed; then repack).
+   `test/node_ioc_check_test.cpp` (Lugh's patterns; tools/ilmarinend.cpp
+   the only exemption; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt) is
+   written and uncommitted: it is red, and lands with its fixes. First
+   run on corvus-neptune (12-14), 39 hits in 11 files, reported to Lir:
+   (a) clock and environment defaults: `system_wall_clock()`
+   (api/service.h:122, http/git_service.h:168), `process_environment()`
+   (node/settings.h:110); (b) steady_clock reads: lfs_store.cpp :83 :171,
+   serve.cpp :23 :33, push.cpp :137 :561; (c) std::random_device for
+   spool names: lfs_store.cpp:22, push.cpp:28; (d) spool file writes
+   (ofstream, filesystem::remove): lfs_store.cpp :51 :165, lfs_store.h
+   :107, push.cpp :86 :126 :127 :148 :149 :378; (e) std::mutex and
+   std::lock_guard, not Dannan's checked locks: pack_store.cpp (9
+   lines), repositories.cpp :27 :77, serve.cpp :31 :56 :66 :96,
+   snapshot.cpp :178 :195 :289. Lir's three are within (a) and (b). Each
+   is fixed test first; (d) wants a spool port with a real adapter and a
+   fake. Done before it (COMPLETED.md): the request-path sweep and
+   damage (12-13); the gate's fresh ask and its back-off (12-14).
 3. Repack (`TODO/2026-12-13-repack.md`): **accepted by Lir 12-13** with
    the five points answered (the lease holds through membership; storage
    read from the forge, worst case under 30 GB a node against 823 GB or
