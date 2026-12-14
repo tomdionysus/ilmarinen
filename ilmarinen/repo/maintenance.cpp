@@ -93,13 +93,13 @@ struct Run : std::enable_shared_from_this<Run> {
       case Acquisition::Outcome::held_elsewhere:
         return held_elsewhere(got.why);
       // The claim was decided on this node's copy of the record, which had
-      // not heard the record that stands. Another's claim: held elsewhere.
-      // A release this node had not heard: the lease is takeable now, so it
-      // is asked for again, a taking counted against `rounds` (discipline 2:
-      // the retry follows the evidence, never a timer).
+      // not heard the record that stands. That record is now this node's
+      // copy, so the lease is asked for again and decided on it: a member's
+      // claim is held elsewhere, a release or a holder absent past the
+      // window is taken. Counted against `rounds` (discipline 2: the retry
+      // follows the evidence, never a timer).
       case Acquisition::Outcome::lost:
         if (!got.lease) break;
-        if (!dagda::lease::released(*got.lease)) return held_elsewhere(got.why);
         return acquire();
       // Takeable, but this node's rank has not come: nobody else was asked to
       // do the work, so it is not left to anyone (rank 0 never waits).
