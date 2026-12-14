@@ -107,7 +107,13 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    pack holding all it withdraws; here byte-identical), but the note's
    "refused" needs a Dagda fenced commit. Sent to Lir 12-14: recommended
    asking dagda-ee for it and skipping only that assertion until then.
-   Waits on Lir, as does test 10.
+   Waits on Lir, as does test 10. The lost-claim fix is committed
+   (2e0177b, pushed); tests 9 and 10 stay uncommitted until the rulings.
+   In flight: test 1's real-git half (uncommitted): after the repack node
+   2 serves a clone of main (FetchCommand, as upload-pack), and git takes
+   the pack in as clone does (`index-pack --stdin --fix-thin`, ref and
+   HEAD set), then `fsck --full --strict` must be clean. Run:
+   build/repack-9c.sh (same filter), output build/repack-1.out.
    Next: test 4 and the durability fix on Lir's word; test 1's real-git
    clone and fsck; then
    the full suite on the branch merged with develop's tip, and the merge.
