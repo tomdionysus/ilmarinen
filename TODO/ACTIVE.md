@@ -43,21 +43,26 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    tests 1, 3, 8, 12 (0e53b0a), tests 2, 5, 7, 6 (to 6c8d864), each red
    with the run off then green; the lost-claim fix (2e0177b: a `lost`
    claim asks again, within rounds; found by test 9b).
-   Uncommitted, per the 12-14 rulings (Decisions): test 9 (a and b; 9b's
-   "refused" assertion skipped, waiting on Dagda's fenced commit E9 in
-   0.9.0), test 10 asserting git's three readers accept (Tom's (b); red on
-   today's byte copy), and test
-   1's real-git half (node 2 serves a clone of main as upload-pack; git
-   `index-pack --stdin --fix-thin`, then `fsck --full --strict` clean).
-   Last run, build/repack-9c.out: 31 of 33 before the rulings.
+   Then the (b) roll-up with tests 1, 3, 9, 10, 11 (a6c1b79).
    **Next, in order:**
    1. Done (a6c1b79, pushed): the (b) roll-up, `RollWriter`; tests 1,
       3, 9, 10 and 11. Red 29 passed, 4 failed, 1 skipped; green 33
       passed, 1 skipped (9b's refusal, E9), build/repack-green2.out.
-   2. Test 4, red first: replication from the repacking node held, the
-      commit let through, the node cut off. Then the fix: PackStore writes
-      at a per-call durability (pieces `replicated`, index to a majority),
-      the repack uses it, pushes stay `persisted`.
+   2. Durability (Lir 12-14, below in Decisions), red first, each:
+      (a) the PackStore seam, with one-way blocks 0->1 and 0->2 (Dannan
+      0.14.2 has `SimNetwork::block`): `write_pieces` at `replicated`
+      does not answer as written, at `persisted` it does; `write_index`
+      to a majority likewise. (b) The run: a repack whose node reaches no
+      other ends without committing, withdraws nothing, and every object
+      reads on every node. (c) The full test 4 (piece replication held,
+      the commit let through, the node cut off) written now as DISABLED_,
+      citing Dannan 0.16.0's `SimNetwork::hold` and the pin move.
+      Then PackStore takes durability and index holders per call
+      (repo/pack_store.cpp:194, :246; today `persisted` and
+      `index_holders`): the repack asks `replicated` and a majority,
+      pushes keep `persisted`. Dagda's meaning of `replicated` and of
+      `control().offer` is in dagda/store/distributed_store.h:67, :275
+      and dagda/context.h:914 (read next).
    3. The full suite on the branch merged with develop's tip; merge to
       develop; tell Lir; COMPLETED.md with the counts.
  C: Dagda 0.9.0 carries space reachability; when declared,
@@ -352,6 +357,9 @@ they should, now"):
   by Lir 12-14: then unskip the "refused" half of
   `RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
   and make the repack's commit use it (Ilmarinen).
+- **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
+  pin move: enable the DISABLED_ repack test 4 (piece replication held,
+  the commit let through, the node cut off) (Ilmarinen).
 - **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
   `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
@@ -360,6 +368,12 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-14, Lir: test 4 as specified needs Dannan 0.16.0's hold by
+  message type (our pin 0.14.2, latest tag 0.15.0). Proved now at the
+  PackStore seam and by a run-level case, both with one-way blocks; the
+  full test 4 is kept written and DISABLED_ until that pin moves, never
+  deleted.
 
 - 2026-12-14, Tom (asked twice, confirmed): the roll-up drops duplicate
   objects (choice (b)), so every stored pack passes git `verify-pack` and
