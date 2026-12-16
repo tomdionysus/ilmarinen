@@ -178,6 +178,9 @@ class Directory {
   // and one's removal, on condition that it is as it was read.
   void deleted_repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                      Page<Entry<DeletedRepo>> done) const;
+  // One repository's marker: none when it was not deleted, or its marker is
+  // forgotten.
+  void deleted_repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Entry<DeletedRepo>> done) const;
   void forget_deleted_repo(const Entry<DeletedRepo>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // `/<owner>/<name>`, both read at one head: none when either name is free.
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,

@@ -392,6 +392,18 @@ void Directory::deleted_repos(std::optional<RepoId> after, size_t limit, Deadlin
   });
 }
 
+void Directory::deleted_repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<DeletedRepo>> done) const {
+  const auto key = deleted_repo_key(id);
+  _context.registers().get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
+    if (!read.finished) return done(failed<Entry<DeletedRepo>>(read.why));
+    if (!read.value) return done(found<Entry<DeletedRepo>>(std::nullopt));
+    std::optional<DeletedRepo> marker;
+    std::string why;
+    if (!decoded<DeletedRepo>(key, *read.value, decode_deleted_repo, marker, why)) return done(failed<Entry<DeletedRepo>>(why));
+    done(found<Entry<DeletedRepo>>(Entry<DeletedRepo>{*marker, read.value->version()}));
+  });
+}
+
 void Directory::forget_deleted_repo(const Entry<DeletedRepo>& read, Deadline deadline, Executor executor, Wrote done) const {
   commit({RegisterOp::remove(deleted_repo_key(read.record.id), RegisterExpect::at(read.version))}, deadline, std::move(executor), std::move(done));
 }
