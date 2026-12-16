@@ -46,12 +46,19 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
    0.8.6 at 4972353e; the hold is over. The stop fix it needed is done and
    merged to develop (COMPLETED.md, 2026-12-16). The pin is on
-   feature/dagda-0.8.6 (81af833), not built.
-   The IoC check is kept in `build/scratch/ioc-check/` until (e).
-   Next: take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
-   CaughtUpGate; each post-heal repack test also asserts heads().caught_up
-   is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
-   Lir.
+   feature/dagda-0.8.6 (worktree `build/wt-pin`, 27ac1de, develop merged in,
+   local). Its full suite is building on jupiter since 15:15Z
+   (`build/pin-full.log` there), against the released 0.8.6 packages
+   unpacked in our own directory (Decisions, 2026-12-16). Then, under the
+   same claim, the stop barrier's reds, never seen because the stub tree
+   kept the real barrier: `build/scratch/barrier-red/` `open.h` (red:
+   `AClosedBarrierRunsNoBody`, `WaitReturnsOnlyOnceABodyOnAnotherThreadHas`),
+   `drops.h` (red: `ShardOpeningTest.TheAnswerIsGiven`) and `self.h`
+   (`ABodyMayStopItsOwnComponent` hangs, run under `timeout`); results to
+   Lir. Green: merge to develop and push. The IoC check is kept in
+   `build/scratch/ioc-check/` until (e). The fixture keeps CaughtUpGate;
+   each post-heal repack test also asserts heads().caught_up is true when
+   the gate opens. Red on 0.8.6 is a Dagda finding, sent to Lir.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -138,7 +145,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    tests are committed, then the code, with `api/service.cpp` as it was
    built (`build/scratch/node-green`), without (c)'s `remove_token` line.
 
-   (c) is written in `build/wt-ilm`, uncommitted and never compiled, in two
+   (c) is written in `build/wt-ilm`, uncommitted, in two
    layers:
    - the index of a user's tokens and keys (Decisions): `directory/records`,
      `directory/directory` (`keys_of`, `tokens_of`, `index_owned`),
@@ -147,10 +154,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    - `Directory::change_user` (in place of `rename_user` and `update_user`)
      and `delete_user`, `read_user_change`, and the routes
      `PATCH` and `DELETE /users/{id}` and `GET /users/{id}/tokens`, with
-     their tests. Left: the fuzz line, the walk in the root (made beside
-     the purge, started when the gate is ready, stopped with the purge, and
-     given to the API by `serve_owned`), docs/api.md, openapi.json, the red
-     tree.
+     their tests, the fuzz line, the walk in the root (started when the gate
+     is ready, stopped with the purge, given to the API by `serve_owned`),
+     docs/api.md and openapi.json.
+   Both build on venus since 15:30Z, red then green, from
+   `build/scratch/red-users-src` and `green-users-src` (`build/users-red.log`,
+   `users-green.log` there). Green: committed as the index (tests, code),
+   then the user change (tests, code).
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -433,6 +443,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **Lir, 2026-12-16: the build nodes keep the installed libdagda 0.8.5**,
+  which Tir ML's run 3 links and others pin exactly; Lir says when they
+  move. So the 0.8.6 pin is gated against the released packages unpacked in
+  Ilmarinen's own directory on the node and named by CMAKE_PREFIX_PATH
+  before `tools/ci.sh release`.
 - **2026-12-16: a user's tokens and keys are found by an index**, a
   register per token and key written in the record's own commit, not by a
   scan (mine). A scan costs every token of the cluster for one user's list.
