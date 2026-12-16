@@ -416,6 +416,134 @@ TEST_F(DirectoryTest, ARepositoryThatLostItsNameIsRenamedAndTakesNoOthers) {
   }
 }
 
+// A repository deleted is gone from every read, its name free, in one commit
+// that marks it for the purge of what it held.
+TEST_F(DirectoryTest, ARepositoryIsDeletedAndMarkedForItsPurge) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo forge;
+  forge.id = RepoId::random();
+  forge.owner = Owner::of(ada.id);
+  forge.name = "Forge";
+  const auto create = [&](const Repo& repo) {
+    return write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); });
+  };
+  const auto read = [&](const RepoId& id) {
+    return call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(id, deadline, executor, done); });
+  };
+  const auto remove = [&](const Named<Repo>& from, int64_t when) {
+    return write(0, [&](const Directory& d, auto executor, auto done) { d.delete_repo(from, when, deadline, executor, done); });
+  };
+  const auto at_path = [&] {
+    return call<Found<Entry<Repo>>>(world, [&](auto executor, auto done) { at(0).repo_at_path("ada", "forge", deadline, executor, done); });
+  };
+  const auto marked = [&] {
+    return every_page<Entry<DeletedRepo>>(world, 1, [&](const auto& after, size_t most, auto executor, auto done) {
+      at(0).deleted_repos(after ? RepoId::parse(*after) : std::nullopt, most, deadline, executor, done);
+    });
+  };
+  ASSERT_TRUE(create(forge).done());
+  EXPECT_TRUE(marked().empty());
+
+  // Changed since it was read: not deleted, and not marked.
+  const auto stale = read(forge.id);
+  ASSERT_TRUE(stale && stale->value) << (stale ? stale->why : "never answered");
+  auto changed = forge;
+  changed.description = "Where it is made";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.update_repo(*stale->value, changed, deadline, executor, done); }).done());
+  EXPECT_EQ(remove(*stale->value, 5).outcome, Written::Outcome::conflict);
+  EXPECT_TRUE(marked().empty());
+  ASSERT_TRUE(at_path() && at_path()->value);
+
+  const auto now = read(forge.id);
+  ASSERT_TRUE(now && now->value);
+  ASSERT_TRUE(remove(*now->value, 7).done());
+  const auto gone = read(forge.id);
+  ASSERT_TRUE(gone && gone->finished);
+  EXPECT_FALSE(gone->value);
+  const auto nothing = at_path();
+  ASSERT_TRUE(nothing && nothing->finished);
+  EXPECT_FALSE(nothing->value);
+  const auto first = marked();
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_EQ(first[0].record, (DeletedRepo{forge.id, 7}));
+
+  // Its name is another's to take, which its own deletion then frees too.
+  auto next = forge;
+  next.id = RepoId::random();
+  ASSERT_TRUE(create(next).done());
+  ASSERT_TRUE(at_path() && at_path()->value);
+  EXPECT_EQ(at_path()->value->record, next);
+  const auto again = read(next.id);
+  ASSERT_TRUE(again && again->value);
+  ASSERT_TRUE(remove(*again->value, 9).done());
+  auto both = marked();
+  ASSERT_EQ(both.size(), 2u);
+
+  // The purge done, its marker goes, if it is still the one that was read.
+  const auto forget = [&](const Entry<DeletedRepo>& marker) {
+    return write(0, [&](const Directory& d, auto executor, auto done) { d.forget_deleted_repo(marker, deadline, executor, done); });
+  };
+  ASSERT_TRUE(forget(both[0]).done());
+  const auto left = marked();
+  ASSERT_EQ(left.size(), 1u);
+  EXPECT_EQ(left[0].record, both[1].record);
+  EXPECT_EQ(forget(both[0]).outcome, Written::Outcome::conflict);
+}
+
+// A repository that lost its name is deleted without freeing its holder's.
+TEST_F(DirectoryTest, DeletingARepositoryThatLostItsNameLeavesTheNameWithItsHolder) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo holder, loser;
+  for (auto* repo : {&holder, &loser}) {
+    repo->id = RepoId::random();
+    repo->owner = Owner::of(ada.id);
+    repo->name = "forge";
+  }
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(holder, deadline, executor, done); }).done());
+  const auto left = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::put(repo_key(loser.id), encode(loser))}, deadline, executor, done);
+  });
+  ASSERT_TRUE(left && left->mutation.finished);
+  const auto read = call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(loser.id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value) << (read ? read->why : "never answered");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_repo(*read->value, 3, deadline, executor, done); }).done());
+  const auto found = call<Found<Entry<Repo>>>(world, [&](auto executor, auto done) { at(0).repo_at_path("ada", "forge", deadline, executor, done); });
+  ASSERT_TRUE(found && found->value);
+  EXPECT_EQ(found->value->record, holder);
+}
+
+// The users given access to a repository, in pages, and taken away together.
+TEST_F(DirectoryTest, ARepositorysAccessIsListedAndRemovedTogether) {
+  const auto repo = RepoId::random();
+  const auto other = RepoId::random();
+  std::vector<UserId> users;
+  for (int i = 0; i < 3; ++i) {
+    users.push_back(UserId::random());
+    for (const auto& to : {repo, other})
+      ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) {
+                    d.set_access(to, users.back(), {AccessLevel::write}, deadline, executor, done);
+                  }).done());
+  }
+  std::sort(users.begin(), users.end(), [](const UserId& a, const UserId& b) { return a.bytes < b.bytes; });
+  const auto listed = [&](const RepoId& of, size_t limit) {
+    std::vector<UserId> out;
+    for (const auto& [user, access] : every_page<std::pair<UserId, Access>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
+           at(0).accesses(of, after ? UserId::parse(*after) : std::nullopt, most, deadline, executor, done);
+         })) {
+      EXPECT_EQ(access.level, AccessLevel::write);
+      out.push_back(user);
+    }
+    return out;
+  };
+  for (const size_t limit : {1u, 2u, 100u}) EXPECT_EQ(listed(repo, limit), users) << "in pages of " << limit;
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_accesses(repo, users, deadline, executor, done); }).done());
+  EXPECT_TRUE(listed(repo, 100).empty());
+  EXPECT_EQ(listed(other, 100), users);
+  EXPECT_THROW(at(0).remove_accesses(repo, {}, deadline, world.io.get_executor(), [](Written) {}), std::invalid_argument);
+}
+
 TEST_F(DirectoryTest, ARepositoryIsFoundByItsPath) {
   const auto ada = user_named("ada");
   const auto bob = user_named("bob");

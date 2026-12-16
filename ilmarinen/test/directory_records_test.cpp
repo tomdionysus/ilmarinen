@@ -98,6 +98,8 @@ TEST(DirectoryRecords, EachRoundTrips) {
   const RepoName named{RepoId::random()};
   EXPECT_EQ(decode_repo_name(encode(named)), named);
   EXPECT_EQ(decode_shards(encode(Shards{16})), Shards{16});
+  const DeletedRepo gone{RepoId::random(), 1'700'000'000'000'000'000};
+  EXPECT_EQ(decode_deleted_repo(encode(gone)), gone);
 }
 
 TEST(DirectoryRecords, TheShardCountIsBounded) {
@@ -130,6 +132,7 @@ TEST(DirectoryRecords, AnotherKindIsRefused) {
   EXPECT_THROW(decode_member(encode(Access{AccessLevel::read})), MalformedRecord);
   EXPECT_THROW(decode_org(encode(a_user())), MalformedRecord);
   EXPECT_THROW(decode_repo_name(encode(OwnerName{})), MalformedRecord);
+  EXPECT_THROW(decode_deleted_repo(encode(RepoName{RepoId::random()})), MalformedRecord);
 }
 
 TEST(DirectoryRecords, TruncatedOrTrailingBytesAreRefused) {

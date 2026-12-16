@@ -44,6 +44,7 @@ void check(std::span<const uint8_t> data) {
   round_trip(data, "owner name", decode_owner_name);
   round_trip(data, "repo name", decode_repo_name);
   round_trip(data, "shards", decode_shards);
+  round_trip(data, "deleted repo", decode_deleted_repo);
 }
 
 const dannan::fuzz::Registration registration("directory_record", check, [] {
@@ -64,10 +65,17 @@ const dannan::fuzz::Registration registration("directory_record", check, [] {
   token.scopes = {"repo"};
   token.expires_ns = 1;
   return std::vector<std::vector<uint8_t>>{
-      encode(user),       encode(Org{OrgId::random(), "forge", "", 0}), encode(Member{OrgRole::owner}),
-      encode(repo),       encode(Access{AccessLevel::admin}),           encode(key),
-      encode(token),      encode(OwnerName{Owner::of(user.id)}),        encode(RepoName{repo.id}),
+      encode(user),
+      encode(Org{OrgId::random(), "forge", "", 0}),
+      encode(Member{OrgRole::owner}),
+      encode(repo),
+      encode(Access{AccessLevel::admin}),
+      encode(key),
+      encode(token),
+      encode(OwnerName{Owner::of(user.id)}),
+      encode(RepoName{repo.id}),
       encode(Shards{16}),
+      encode(DeletedRepo{repo.id, 1}),
   };
 });
 
