@@ -121,8 +121,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Written,
-   NOTHING compiled or run yet, each with its tests in the commit before:
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Its first
+   compile, with its own tests, runs on saturn from 2026-12-16 14:45Z at
+   f5eeb9e (`build/ilm-first.log` there): no result yet, and no red seen.
+   Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
    - The directory's pages `users`, `repos`, `repos_of` (b0daa77), and the
@@ -130,9 +132,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    - The directory's half of a repository's PATCH: `named_repo`,
      `update_repo` (185da40), conditional on the record and the name as
      they were read. No route calls it yet.
-   docs/api.md and openapi.json go with the routes. First when cores allow:
-   the red, with stubs (`build/scratch/ilm-red/` has b0daa77's), then the
-   code. Next: PATCH and DELETE of repositories and users, the token and
+   docs/api.md and openapi.json go with the routes. The red, with stubs
+   (`build/scratch/ilm-red/` has b0daa77's), follows that compile. Then: PATCH and DELETE of repositories and users, the token and
    key lists, a key's delete. Changing and deleting a repository is designed
    (Decisions; `2026-12-14-ilm.md`, last section); the shard's `SetHead`, `DeleteRepo`
    and `PurgeKeys`, and `Repositories::live_keys`, are written (23ce514
