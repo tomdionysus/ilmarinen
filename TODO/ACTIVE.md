@@ -86,8 +86,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    since its 65536 lines a request refused first; the setting
    `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
    search, not against every prefix (`protocol/response.cpp`). Red seen
-   (neptune, 2026-12-16, filtered): 5 failed as they must, 29 passed; the
-   green is building there (`build/lsrefs-green.log`). Then: the guard
+   (neptune, 2026-12-16, filtered): 5 failed as they must, 29 passed;
+   green the same day: 34 passed, 0 failed. Left: the guard
    `LsRefs.ARefIsListedWhenAnyPrefixBeginsItsName` passes in that red, so
    it needs its own: `build/scratch/red-lsguard-src` keeps a prefix that
    begins with another, which the guard did not catch until it was given
