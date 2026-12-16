@@ -153,17 +153,17 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `cli/json_output.{h,cpp}` (`--json` and its `--jq`, in place of
    `cli/command`'s fields; `auth status` uses it), `--jq` in `ilm api`,
    the JSON FIELDS part of a command's help, the topic formatting, and
-   their tests (`cli_json_output_test.cpp` is new). Their
-   red and green trees are made and stubbed, not run:
-   `build/scratch/{red,green}-cli2-src`, the same filter; if the second
-   run finds something in wt-cli to mend, mend both trees too. Then the
-   repo, user, token and node commands (the repo ones' reference is in
-   `gh-reference/pkg_cmd_repo_*`, the table's in
-   `go-gh-reference/{tableprinter,text}.go.txt`): first `cli/table`, tests
-   first (headings on a terminal only, tab-separated otherwise, gh's
-   column widths and "..." cut; control characters shown, not sent; "about
-   2 days ago" from an injected clock, the time itself otherwise), then
-   `repo list` and `view`, then those that change something. `--template`, its own Debian package `ilm` (linked without
+   their tests (`cli_json_output_test.cpp` is new). Then, also
+   written and never compiled: `cli/table` (lists, "about 2 days ago"),
+   command aliases, `cli/repo` with `repo list` and `repo view`. The run on
+   saturn takes `build/scratch/red-cli-src` (the first step's red)
+   then `green-cli2-src` (all of it), logs `build/cli-{red,green}.log`.
+   After it, `red-cli2-src` alone gives the second step's red (jq in `api`,
+   json_output, aliases, table, repo); what is mended in wt-cli is mended
+   in both cli2 trees too. Next in the group: `repo create`, `edit`,
+   `rename`, `delete`, `clone`, `set-default` (reference:
+   `gh-reference/pkg_cmd_repo_*`), the README call on the server, then the
+   user, token and node commands. `--template`, its own Debian package `ilm` (linked without
    Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
    Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
