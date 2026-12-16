@@ -158,6 +158,7 @@ class Members {
 };
 
 const std::map<std::string, directory::Visibility> visibilities{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}};
+constexpr const char* owner_name_rule = "name must be 1 to 39 letters, digits and single hyphens, not starting or ending with one";
 constexpr const char* repo_name_rule = "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git";
 constexpr const char* branch_rule = "default_branch must be a branch name git takes";
 
@@ -180,8 +181,34 @@ Read<NewUser> read_new_user(std::string_view body) {
   members.text("full_name", directory::full_name_max, false, true, out.full_name);
   members.text("email", directory::email_max, false, true, out.email);
   members.flag("admin", out.admin);
-  members.check(directory::valid_owner_name(out.name), "name must be 1 to 39 letters, digits and single hyphens, not starting or ending with one");
+  members.check(directory::valid_owner_name(out.name), owner_name_rule);
   members.check(email_like(out.email), "email must be an address");
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<UserChange> read_user_change(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  const auto& given = std::get<json::object>(object);
+  Members members(given);
+  std::string name, full_name, email;
+  bool admin = false;
+  auto state = directory::UserState::active;
+  members.text("name", directory::owner_name_max, false, false, name);
+  members.text("full_name", directory::full_name_max, false, true, full_name);
+  members.text("email", directory::email_max, false, true, email);
+  members.flag("admin", admin);
+  members.choice("state", std::map<std::string, directory::UserState>{{"active", directory::UserState::active}, {"suspended", directory::UserState::suspended}},
+                 state);
+  UserChange out;
+  if (given.contains("name")) out.name = std::move(name);
+  if (given.contains("full_name")) out.full_name = std::move(full_name);
+  if (given.contains("email")) out.email = std::move(email);
+  if (given.contains("admin")) out.admin = admin;
+  if (given.contains("state")) out.state = state;
+  members.check(!out.name || directory::valid_owner_name(*out.name), owner_name_rule);
+  members.check(!out.email || email_like(*out.email), "email must be an address");
   if (auto problem = members.finish()) return *problem;
   return out;
 }

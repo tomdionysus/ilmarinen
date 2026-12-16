@@ -30,6 +30,9 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/users` | an administrator's `admin` token | lists every user, by id |
 | `POST /api/v1/users` | an administrator's `admin` token | makes a user |
 | `GET /api/v1/users/{id}` | the user, an administrator | a user |
+| `PATCH /api/v1/users/{id}` | an administrator's `admin` token | changes the name, full name, email, administrator's right or state (`active`, `suspended`), those the body names |
+| `DELETE /api/v1/users/{id}` | the same | deletes a user that owns no repository, with its tokens and keys |
+| `GET /api/v1/users/{id}/tokens` | the user, an administrator | lists the user's tokens, by id, without their text |
 | `POST /api/v1/users/{id}/tokens` | an administrator's `admin` token | makes a token; the answer's `token` is its text, shown once |
 | `DELETE /api/v1/users/{id}/tokens/{token}` | the token's user, an administrator | revokes a token |
 | `GET /api/v1/users/{name}/repos` | anyone | lists the repositories of a user or organisation that the caller may read, by name |
@@ -44,6 +47,13 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
 | `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
+
+An administrator cannot demote, suspend or delete themselves: another
+administrator does. A suspended user's tokens are refused until it is active
+again. A user's id is never given to another, and a deleted user's name is
+free at once. For a short time after a node first starts on 0.1.2, the list
+of a user's tokens and the deletion of a user answer `503`, until the node
+has indexed the tokens and keys that older versions stored.
 
 A repository's default branch is what its HEAD names. It must be a branch the
 repository has, unless it has no refs yet. A change that answers `503` may

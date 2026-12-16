@@ -233,6 +233,104 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     }));
   }
 
+  using NamedUser = directory::Named<directory::User>;
+
+  // The path's user, for an administrator to change or delete; answered here
+  // for anyone else, and for an administrator themselves when `undoes`.
+  void administered_user(bool undoes, std::function<void(NamedUser)> then) {
+    const auto id = id_in_path<directory::UserId>(exchange->parameters().at("id"));
+    if (!id || !(administer || is_self(*id))) return not_found("user");
+    if (!administer) return forbidden("only an administrator's admin token changes and deletes users");
+    if (undoes && is_self(*id)) return undoes_oneself();
+    names()->user(*id, options().lookup, strand, guard([self = shared_from_this(), then = std::move(then)](directory::Found<NamedUser> found) {
+      if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+      if (!found.value) return self->not_found("user");
+      then(std::move(*found.value));
+    }));
+  }
+  // So that a cluster never loses its last administrator to a slip.
+  void undoes_oneself() {
+    problem(Status::unprocessable_entity, code_invalid, "an administrator does not demote, suspend or delete themselves; another administrator does");
+  }
+  void user_changed_meanwhile() { problem(Status::conflict, code_conflict, "the user was changed meanwhile; try again"); }
+
+  void change_user() {
+    administered_user(false, [self = shared_from_this()](NamedUser read) {
+      self->body([self, read = std::move(read)](std::string text) {
+        auto given = read_user_change(text);
+        UserChange asked;
+        if (!self->take(given, asked)) return;
+        auto made = read.entry.record;
+        if (asked.name) made.name = *asked.name;
+        if (asked.full_name) made.full_name = *asked.full_name;
+        if (asked.email) made.email = *asked.email;
+        if (asked.admin) made.admin = *asked.admin;
+        if (asked.state) made.state = *asked.state;
+        if (self->is_self(made.id) && (!made.admin || made.state != directory::UserState::active)) return self->undoes_oneself();
+        if (made == read.entry.record) return self->send(Status::ok, user_json(made, read.holds_name));
+        // A name given anew is held by the commit that writes it.
+        const bool holds = read.holds_name || made.name != read.entry.record.name;
+        self->names()->change_user(read, made, self->options().write, self->strand, self->guard([self, made, holds](directory::Written written) {
+          if (written.outcome == directory::Written::Outcome::conflict) {
+            if (written.conflict == directory::owner_name_key(made.name))
+              return self->problem(Status::conflict, code_conflict, "the name " + made.name + " is taken");
+            return self->user_changed_meanwhile();
+          }
+          if (!written.done()) return self->unavailable("the user could not be changed: " + written.why);
+          self->log().info("user " + dannan::identity::to_string(made.id) + " (" + made.name + ") changed by " + self->user->name);
+          self->send(Status::ok, user_json(made, holds));
+        }));
+      });
+    });
+  }
+
+  void delete_user() {
+    administered_user(true, [self = shared_from_this()](NamedUser read) {
+      if (!self->service->owned_whole()) return self->index_not_whole();
+      self->names()->delete_user(read, self->options().write, self->strand, self->guard([self, read](directory::Written written) {
+        const auto& gone = read.entry.record;
+        if (written.outcome == directory::Written::Outcome::conflict) {
+          if (written.conflict.starts_with(directory::repo_name_prefix(directory::Owner::of(gone.id))))
+            return self->problem(Status::conflict, code_conflict, "the user owns repositories; delete them first");
+          return self->user_changed_meanwhile();
+        }
+        if (!written.done()) return self->unavailable("the user could not be deleted: " + written.why);
+        self->log().info("user " + dannan::identity::to_string(gone.id) + " (" + gone.name + ") deleted by " + self->user->name);
+        self->no_content();
+      }));
+    });
+  }
+  void index_not_whole() { unavailable("the index of users' tokens and keys is not whole yet"); }
+
+  void list_tokens() {
+    const auto id = id_in_path<directory::UserId>(exchange->parameters().at("id"));
+    if (!id || !(administer || is_self(*id))) return not_found("user");
+    auto page = page_asked([](const std::string& after) { return id_in_path<directory::TokenId>(after).has_value(); });
+    if (!page) return;
+    if (!service->owned_whole()) return index_not_whole();
+    names()->user(*id, options().lookup, strand, guard([self = shared_from_this(), id = *id, page](directory::Found<NamedUser> found) {
+      if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+      if (!found.value) return self->not_found("user");
+      self->list_tokens_of(id, page);
+    }));
+  }
+  struct Page;
+  void list_tokens_of(const directory::UserId& id, std::shared_ptr<Page> page) {
+    using Token = directory::Entry<directory::Token>;
+    auto list = std::make_shared<List<Token>>();
+    list->read = [this, id](std::optional<std::string> after, size_t limit, std::function<void(directory::Listed<Token>)> then) {
+      names()->tokens_of(id, after ? id_in_path<directory::TokenId>(*after) : std::nullopt, limit, options().lookup, strand, std::move(then));
+    };
+    list->show = [](std::vector<Token> tokens, auto then) {
+      std::vector<Shown> shown;
+      shown.reserve(tokens.size());
+      for (const auto& each : tokens) shown.push_back({dannan::identity::to_string(each.record.id), token_json(each.record)});
+      then(std::move(shown), std::nullopt);
+    };
+    list->done = [this](std::shared_ptr<Page> filled, bool more) { send_page(filled, more); };
+    fill<Token>(std::move(list), std::move(page));
+  }
+
   // The token's own user. Its sign-in held its name (auth/authenticate.h).
   void get_self() {
     std::string named;
@@ -282,7 +380,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     names()->token(*token, options().lookup, strand, guard([self = shared_from_this(), id = *id, token = *token](directory::Found<directory::Token> found) {
       if (!found.finished) return self->unavailable("the token could not be read: " + found.why);
       if (!found.value || found.value->user != id) return self->not_found("token");
-      self->names()->remove_token(token, self->options().write, self->strand, self->guard([self, token](directory::Written written) {
+      self->names()->remove_token(*found.value, self->options().write, self->strand, self->guard([self, token](directory::Written written) {
         if (!written.done()) return self->unavailable("the token could not be removed: " + written.why);
         self->log().info("token " + dannan::identity::to_string(token) + " revoked");
         self->no_content();
@@ -876,6 +974,20 @@ ApiService::Deleted ApiService::deleted() const {
   return _deleted;
 }
 
+void ApiService::serve_owned(std::function<bool()> whole) {
+  dannan::contract::Lock lock(_mutex);
+  _owned_whole = std::move(whole);
+}
+
+bool ApiService::owned_whole() const {
+  std::function<bool()> whole;
+  {
+    dannan::contract::Lock lock(_mutex);
+    whole = _owned_whole;
+  }
+  return whole && whole();
+}
+
 void ApiService::serve_node(std::shared_ptr<const NodeChecks> checks) {
   dannan::contract::Lock lock(_mutex);
   _node_checks = std::move(checks);
@@ -935,6 +1047,9 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/repositories", handle(false, &Call::list_repositories), small);
   router.add(dannan::http::Verb::post, "/api/v1/users", handle(false, &Call::create_user), small);
   router.add(dannan::http::Verb::get, "/api/v1/users/{id}", handle(false, &Call::get_user), small);
+  router.add(dannan::http::Verb::patch, "/api/v1/users/{id}", handle(false, &Call::change_user), small);
+  router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}", handle(false, &Call::delete_user), small);
+  router.add(dannan::http::Verb::get, "/api/v1/users/{id}/tokens", handle(false, &Call::list_tokens), small);
   router.add(dannan::http::Verb::post, "/api/v1/users/{id}/tokens", handle(false, &Call::create_token), small);
   router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}/tokens/{token}", handle(false, &Call::delete_token), small);
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
