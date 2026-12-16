@@ -176,6 +176,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
                               [this](const directory::RepoId& repo) { purges_asked.push_back(repo); });
       serve_node();
     }
+    api->serve_owned([this] { return indexed; });
     dannan::http::Router router;
     api->route(router);
     if (more) more(router);
@@ -357,6 +358,8 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   std::atomic<uint64_t> faults{0};
   // The repositories whose purge the service asked for.
   std::vector<directory::RepoId> purges_asked;
+  // Whether every token made before this version is in its user's index.
+  bool indexed = true;
   // What node 0 is told it owes.
   OwedCopies owed;
   node::Figures figures;
@@ -657,6 +660,124 @@ TEST_F(ApiServiceTest, AChangeReplacesWhatItNamesAndNothingElse) {
   EXPECT_EQ(patch(path_of(id), ada_write, "{").status, 400u);
   EXPECT_EQ(exchange(bhttp::verb::patch, path_of(id), ada_write, "{}", "text/plain").status, 415u);
   EXPECT_TRUE(purges_asked.empty());
+}
+
+TEST_F(ApiServiceTest, AnAdministratorChangesAUser) {
+  serve();
+  const auto id = api_user("ada");
+  api_user("bob");
+  const auto hers = api_token(id, R"(["repo:write"])");
+  const auto path = "/api/v1/users/" + id;
+
+  auto answer = patch(path, root_admin, R"({"name":"lovelace","full_name":"Ada Lovelace","email":"ada@example.org","admin":true})");
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  for (const auto& shown : {answer.value(), get(path, root_admin).value()}) {
+    EXPECT_EQ(shown.at("id").as_string(), id);
+    EXPECT_EQ(shown.at("name").as_string(), "lovelace");
+    EXPECT_EQ(shown.at("full_name").as_string(), "Ada Lovelace");
+    EXPECT_EQ(shown.at("email").as_string(), "ada@example.org");
+    EXPECT_TRUE(shown.at("admin").as_bool());
+    EXPECT_EQ(shown.at("state").as_string(), "active");
+    EXPECT_FALSE(shown.at("needs_rename").as_bool());
+  }
+  // What is not named is kept.
+  answer = patch(path, root_admin, R"({"admin":false})");
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  EXPECT_FALSE(answer.value().at("admin").as_bool());
+  EXPECT_EQ(answer.value().at("full_name").as_string(), "Ada Lovelace");
+  EXPECT_EQ(patch(path, root_admin, "{}").status, 200u);
+
+  // A name that is taken changes nothing named beside it.
+  answer = patch(path, root_admin, R"({"name":"bob","email":"other@example.org"})");
+  EXPECT_EQ(answer.status, 409u);
+  EXPECT_EQ(answer.code(), "conflict");
+  EXPECT_EQ(get(path, root_admin).value().at("email").as_string(), "ada@example.org");
+
+  // Her own token sees her and changes nothing; another's does not see her.
+  EXPECT_EQ(patch(path, hers, R"({"full_name":"x"})").status, 403u);
+  EXPECT_EQ(patch("/api/v1/users/" + dannan::identity::to_string(root.id), hers, R"({"full_name":"x"})").status, 404u);
+  EXPECT_EQ(patch(path, std::nullopt, "{}").status, 401u);
+  EXPECT_EQ(patch("/api/v1/users/" + std::string(32, '0'), root_admin, "{}").status, 404u);
+  EXPECT_EQ(patch(path, root_admin, R"({"name":"not a name"})").status, 422u);
+  EXPECT_EQ(patch(path, root_admin, R"({"id":"x"})").status, 422u);
+
+  // Suspended, her token signs in no more, until she is active again.
+  ASSERT_EQ(patch(path, root_admin, R"({"state":"suspended"})").status, 200u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 401u);
+  ASSERT_EQ(patch(path, root_admin, R"({"state":"active"})").status, 200u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 200u);
+}
+
+TEST_F(ApiServiceTest, AnAdministratorDoesNotUndoThemselves) {
+  serve();
+  const auto path = "/api/v1/users/" + dannan::identity::to_string(root.id);
+  for (const char* body : {R"({"admin":false})", R"({"state":"suspended"})"}) {
+    const auto answer = patch(path, root_admin, body);
+    EXPECT_EQ(answer.status, 422u) << body;
+    EXPECT_EQ(answer.code(), "invalid");
+  }
+  EXPECT_EQ(remove(path, root_admin).status, 422u);
+  EXPECT_EQ(patch(path, root_admin, R"({"admin":true,"state":"active","full_name":"Root"})").status, 200u);
+  EXPECT_EQ(get(path, root_admin).status, 200u);
+}
+
+TEST_F(ApiServiceTest, AUserIsDeletedOnceItOwnsNoRepository) {
+  serve();
+  const auto id = api_user("ada");
+  const auto hers = api_token(id, R"(["repo:write"])");
+  const auto path = "/api/v1/users/" + id;
+  const auto repo = api_repo(hers, "ada", "engine");
+
+  EXPECT_EQ(remove(path, hers).status, 403u);
+  auto answer = remove(path, root_admin);
+  EXPECT_EQ(answer.status, 409u);
+  EXPECT_EQ(answer.code(), "conflict");
+  EXPECT_EQ(get("/api/v1/user", hers).status, 200u);
+
+  ASSERT_EQ(remove(path_of(repo), hers).status, 204u);
+  // What she holds is not known whole until the index is.
+  indexed = false;
+  EXPECT_EQ(remove(path, root_admin).status, 503u);
+  indexed = true;
+  answer = remove(path, root_admin);
+  ASSERT_EQ(answer.status, 204u) << answer.body;
+  EXPECT_EQ(get(path, root_admin).status, 404u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 401u);
+  EXPECT_EQ(remove(path, root_admin).status, 404u);
+  EXPECT_FALSE(api_user("ada").empty()) << "her name is free";
+}
+
+TEST_F(ApiServiceTest, AUsersTokensAreListedWithoutTheirText) {
+  serve();
+  const auto id = api_user("ada");
+  const auto other = api_user("bob");
+  std::vector<std::string> made;
+  std::string hers;
+  for (int i = 0; i < 3; ++i) {
+    const auto answer = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"t","scopes":["repo:read"]})");
+    ASSERT_EQ(answer.status, 201u);
+    made.emplace_back(answer.value().at("id").as_string());
+    hers = std::string(answer.value().at("token").as_string());
+  }
+  std::sort(made.begin(), made.end());
+  const auto path = "/api/v1/users/" + id + "/tokens";
+  EXPECT_EQ(listed(path, "id", root_admin, 2), made);
+  EXPECT_EQ(listed(path, "id", "Bearer " + hers), made);
+  const auto answer = get(path, root_admin);
+  EXPECT_EQ(answer.body.find(hers), std::string::npos);
+  const auto shown = answer.value();
+  for (const auto& each : shown.as_array()) EXPECT_FALSE(each.as_object().contains("token"));
+
+  EXPECT_EQ(get("/api/v1/users/" + other + "/tokens", "Bearer " + hers).status, 404u);
+  EXPECT_EQ(get("/api/v1/users/" + std::string(32, '0') + "/tokens", root_admin).status, 404u);
+  EXPECT_EQ(get(path).status, 401u);
+  EXPECT_EQ(get(path + "?after=x", root_admin).status, 422u);
+  // A list that may leave a token out is not given.
+  indexed = false;
+  EXPECT_EQ(get(path, root_admin).status, 503u);
+  indexed = true;
+  ASSERT_EQ(remove(path + "/" + made[1], root_admin).status, 204u);
+  EXPECT_EQ(listed(path, "id", root_admin), (std::vector<std::string>{made[0], made[2]}));
 }
 
 TEST_F(ApiServiceTest, ANameAlreadyTakenChangesNothing) {
