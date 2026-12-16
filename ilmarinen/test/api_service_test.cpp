@@ -835,7 +835,7 @@ TEST_F(ApiServiceTest, AUsersRepositoriesAreListedByNameAsTheAskerMayReadThem) {
   make_repo(owner, "Anvil", Visibility::public_);
   make_repo(owner, "hidden", Visibility::private_);
   const auto shared = make_repo(owner, "shared", Visibility::private_);
-  write([&](auto executor, auto done) { names->set_access(shared.id, bob.id, directory::Access{AccessLevel::read}, deadline, executor, done); });
+  write([&](auto executor, auto done) { names->set_access(shared.id, bob.id, directory::Access{directory::AccessLevel::read}, deadline, executor, done); });
   const auto ada_reads = token_for(ada, {"repo:read"});
   const auto bob_reads = token_for(bob, {"repo:read"});
 
