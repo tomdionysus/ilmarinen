@@ -17,7 +17,7 @@ source management"; Ilmarinen is first in the scheduler on all four Pis).
 0.1.2 is repack (+ C, collection, if the same design gives it, else
 0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
 log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
-(e) of item 2, 4, then 6; then sanitizers once, check, LLMS.yaml, the tag.
+(e) of item 2, then 6; then sanitizers once, check, LLMS.yaml, the tag.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
 2. **The IoC check test and what it found** (Lir 12-14: written first,
@@ -89,16 +89,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
-4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
-   and lists every ref. Committed on `feature/ls-refs` (worktree
-   `build/wt-lsrefs`, local, develop merged in at b8a3271; its full suite
-   runs on venus since 16:01Z, claim "lsrefs" until 17:30Z,
-   `build/lsrefs-full.log`; green is merged): the bound is the request
-   reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`), the setting
-   `ls_refs.max_prefixes`, default 65536; a ref is matched by one search.
-   Red then green on neptune, 2026-12-16, filtered: 5 failed as they must,
-   then 34 passed; the prefix guard alone, 1 failed as it must, then 5
-   passed. Left: the full suite, merge.
+4. **ls-refs past its bound**: done, merged to develop in e403dc2 and
+   pushed 2026-12-16 (COMPLETED.md), 662 passed, 2 skipped, 0 failed.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -162,14 +154,18 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    After it, `red-cli2-src` alone gives the second step's red (jq in `api`,
    json_output, aliases, table, repo); what is mended in wt-cli is mended
    in both cli2 trees too. Newer still, in wt-cli alone (not in
-   the cli2 trees): what the rest of the group shares. `owner_of` moved from
-   auth to `cli/forge`; `cli/git` (git run with ilm's credential helper);
-   `confirm`, `ask_for` and `confirm_by_typing` in `cli/prompt`;
-   `known_remotes` and `default_remote` in `cli/repository`. `cli/repo.cpp`
-   still has its own `user_name`: it is to use `owner_of`. Next, tests
-   first: `repo create`, `edit`, `rename`, `delete`, `clone`,
-   `set-default` (reference: `gh-reference/pkg_cmd_repo_*`, all read; how
-   each is to behave is in the design), the README call on the server, then
+   the cli2 trees), never compiled: what the group shares (`owner_of` in
+   `cli/forge`; `cli/git`, git run with ilm's credential helper; `confirm`,
+   `ask_for`, `confirm_by_typing` in `cli/prompt`; `known_remotes`,
+   `default_remote`, `is_ssh_url` in `cli/repository`) and the whole rest of
+   the `repo` group in `cli/repo.cpp`: `create`, `edit`, `rename`,
+   `delete`, `clone`, `set-default`, with their tests
+   (`cli_repo_test.cpp`, `cli_git_test.cpp`, `cli_prompt_test.cpp`). Next:
+   when the saturn run ends, make red-cli3 and green-cli3 from wt-cli (the
+   red: red-cli2's stubs, `repo.cpp` with `list` and `view` stubbed and
+   none of the six, stubs of `cli/git`, the three prompts and
+   `default_remote`; it stands for red-cli2's own run too), run them, then
+   commit tests then code. Then the README call on the server, and
    the user, token and node commands. `--template`, its own Debian package `ilm` (linked without
    Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
