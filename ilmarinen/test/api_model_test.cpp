@@ -139,6 +139,26 @@ TEST(ApiModel, ARepositorysChangeHoldsOnlyWhatTheBodyNames) {
   EXPECT_EQ(problem_of(read_repo_change("[]")).code, code_malformed);
 }
 
+TEST(ApiModel, AUsersChangeHoldsOnlyWhatTheBodyNames) {
+  const auto none = read_user_change("{}");
+  ASSERT_TRUE(std::holds_alternative<UserChange>(none));
+  EXPECT_EQ(std::get<UserChange>(none), UserChange{});
+  const auto emptied = read_user_change(R"({"full_name":"","email":""})");
+  ASSERT_TRUE(std::holds_alternative<UserChange>(emptied));
+  EXPECT_EQ(std::get<UserChange>(emptied), (UserChange{std::nullopt, "", "", std::nullopt, std::nullopt}));
+  const auto all = read_user_change(R"({"name":"ada","full_name":"Ada","email":"ada@example.org","admin":false,"state":"suspended"})");
+  ASSERT_TRUE(std::holds_alternative<UserChange>(all));
+  EXPECT_EQ(std::get<UserChange>(all), (UserChange{"ada", "Ada", "ada@example.org", false, directory::UserState::suspended}));
+
+  EXPECT_EQ(problem_of(read_user_change(R"({"name":""})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_user_change(R"({"name":"-ada"})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_user_change(R"({"email":"nowhere"})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_user_change(R"({"admin":"yes"})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_user_change(R"({"state":"gone"})")).message, "state must be \"active\" or \"suspended\"");
+  EXPECT_EQ(problem_of(read_user_change(R"({"id":"x"})")).message, "unknown member id");
+  EXPECT_EQ(problem_of(read_user_change("[]")).code, code_malformed);
+}
+
 TEST(ApiModel, TimesAreRfc3339InUtcToTheSecondInOneSpelling) {
   EXPECT_EQ(parse_rfc3339("1970-01-01T00:00:00Z"), 0);
   EXPECT_EQ(parse_rfc3339("2026-12-02T10:00:00Z"), int64_t{1'796'205'600} * 1'000'000'000);
