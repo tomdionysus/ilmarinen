@@ -45,7 +45,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
 2b. **Spool sweep at start**: done on feature/spool-sweep (e3a2e67, pushed;
    red 4 of 4 on a stub, green 4 of 4). Merges to develop after one full
    suite of the branch's own committed tip, which develop is an ancestor
-   of; no result yet. NEXT, when cores are free.
+   of. Running from 2026-12-16 14:15Z at 1c84567 on saturn (2 cores, claim
+   "main"; log `build/sweep-suite.log` there): no result yet.
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
    0.8.6 at 4972353e; the hold is over. The pin is on
    feature/dagda-0.8.6 (81af833), not built. Before it, test first, the
@@ -62,8 +63,30 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    runs and refused once over, and stop() returns when none is left, so the
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps; `FakeHeads` in `test/node_caught_up_gate_test.cpp`
-   is where the red test goes. Then take develop into the pin branch after
+   red first, no sleeps. IN PROGRESS, uncommitted in this tree, nothing
+   compiled yet, to land as two commits:
+   (i) `AwaitShards` takes the `GateHeads` port, the directory's space and
+   a `Count` function in place of `dagda::Context&` and the directory, no
+   change of behaviour (`node/await_shards.*`, `tools/ilmarinend.cpp`,
+   `test/node_init_test.cpp`);
+   (ii) the fix: `node/stop_barrier.h` (written: run, close, wait) and
+   `test/node_stop_test.cpp` (written; both classes have a stub
+   `stop_waits()` returning false, so it shows red first). Then, in both
+   classes: every notice, timer and completion body goes through
+   `_barrier.run`; stop() is close, mark over and take the tokens under
+   `_mutex`, unwatch unlocked, wait; the completion that ends the wait
+   unwatches unlocked too; start() withdraws a watch placed when the wait
+   is already over (its token was recorded too late, so it leaked);
+   `stop_waits()` is `_barrier.waiting()`. Expected already green: late
+   timers (weak) after the drop.
+   And in the root: `Repositories::open`'s completion can run on an io
+   thread while on_stop resets git, the API and the gate. It goes through
+   a barrier of its own, closed and waited for first in on_stop; on_stop
+   takes the gate out under `serving.mutex` and stops it unlocked. Lir
+   wants that interleaving red first too: hold the completion while
+   on_stop runs, then release it; it must touch none of the three. The
+   root has no seam for it yet. Counts to Lir when the suite is in.
+   Then take develop into the pin branch after
    2b, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
    is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
