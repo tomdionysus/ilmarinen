@@ -24,12 +24,16 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    red on the findings, green as each is fixed). The check,
    `test/node_ioc_check_test.cpp` (Lugh's patterns, widened to file reads
    and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
-   exemptions; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
-   out of the tree (`build/scratch/ioc-check/`) and lands once green. (a) to (c) done (6a00c78); (d), the
-   spool through the Spool port, done (7b20e75; COMPLETED.md). Next after 2c: (e),
-   18 std::mutex and lock_guard lines in repo/pack_store.cpp,
-   repositories.cpp, serve.cpp and snapshot.cpp, to Dannan's Mutex and
-   annotated guards; then the check is committed.
+   exemptions), lands once green. (a) to (c) done (6a00c78); (d), the
+   spool through the Spool port, done (7b20e75; COMPLETED.md). (e) is
+   written on `feature/ioc-check` off develop (worktree `build/wt-ioc`,
+   uncommitted, not yet compiled): the bare mutexes of repo/pack_store.cpp,
+   repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
+   with annotated guards, what is fixed from the start is const outside the
+   lock, and the check is in `ilmarinen/test/`. Next: its red (the check on
+   develop's sources), its green, clang's thread-safety pass on those four
+   files (the release build is gcc, which ignores the annotations), the
+   full suite, merge.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -81,12 +85,12 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    is the request reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`),
    since its 65536 lines a request refused first; the setting
    `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
-   search, not against every prefix (`protocol/response.cpp`). Its red
-   (`build/scratch/red-lsrefs-src`), then its green, are building on
-   neptune since 15:20Z (a first try did not compile: a test's
-   `data(std::string)` found `std::data`; `build/lsrefs-red.log`, `build/lsrefs-green.log`
-   there); the new response test is a guard and passes in both. Then
-   commits (tests, code), develop merged in, the full suite.
+   search, not against every prefix (`protocol/response.cpp`). Red seen
+   (neptune, 2026-12-16, filtered): 5 failed as they must, 29 passed; the
+   green is building there (`build/lsrefs-green.log`). Then: the guard
+   `LsRefs.ARefIsListedWhenAnyPrefixBeginsItsName` passes in that red, so
+   it needs its own against a broken matcher; commits (tests, code),
+   develop merged in, the full suite, merge.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -108,12 +112,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
-   7a606f6. Its first green, 2026-12-16 on saturn: 133 passed, 0 failed
-   (its own tests, the purge's 10 among them; not the whole suite). The
-   red is seen for none of it yet: that of the purge and the routes runs
-   first in the build on saturn since 15:10Z (`build/routes-red.log`, then
-   `build/routes-green.log` there); the earlier parts' red, with stubs
-   (`build/scratch/ilm-red/` has b0daa77's), follows.
+   1b3add1. First green at 4739276 and the purge (saturn, filtered): 133
+   passed, 0 failed. The routes and the purge: red 16 failed as they must,
+   38 passed; green 54 passed, 0 failed. The earlier parts' red builds on
+   saturn since 15:31Z (`build/early-red.log` there; a test of those parts
+   that passes must be explained).
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
@@ -121,29 +124,20 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      four list routes over them (1619d69).
    - The directory's `named_repo`, `update_repo` (185da40); `delete_repo`,
      `deleted_repos`, `forget_deleted_repo`, `accesses`, `remove_accesses`
-     (4f157d6); `deleted_repo` (1c46b45). No route calls them yet.
+     (4f157d6); `deleted_repo` (1c46b45).
    - The shard's `SetHead`, `DeleteRepo`, `PurgeKeys` and
      `Repositories::live_keys` (f5eeb9e).
    - The purge, `repo/purge.{h,cpp}` (0f42675 tests, 7a606f6 code), a
      component of its own with no lease (mine, 2026-12-16: its commits are
      idempotent, and a repack of a deleted repository is refused).
-   - Uncommitted: PATCH and DELETE of `/repos/{id}` and
-     `/repos/{owner}/{repo}`, the purge in the root (`Serving::purge`,
-     started only after the API is given it; develop's stop fix moves that
-     opening: expect a merge), docs/api.md and openapi.json. Who may, and
-     the branch read first: Decisions, 2026-12-16.
-   Next, in order: (a) that build's red and green, then the routes'
-   commits (tests, code). (b) The earlier parts' red. (c) The same for users,
-   the token and key lists, a key's delete. Then the command line itself,
-   the scoped tokens, the package. A register commit has
-   no bound on its operations in Dagda 0.8.5 (read in its contract: the
-   bounds are per key, value and refs), so the purge's page of 1000 access
-   removals stands.
-   The routes' red (saturn, 15:17Z): 16 failed as they must (the 8 route
-   tests with 405, 8 of PurgeTest), 38 passed; the green is building there,
-   from the routes and (c)'s `directory/records` only. When it is green, the
-   tests are committed, then the code, with `api/service.cpp` as it was
-   built (`build/scratch/node-green`), without (c)'s `remove_token` line.
+   - PATCH and DELETE of `/repos/{id}` and `/repos/{owner}/{repo}`, the
+     purge in the root (195d9ce tests, 1b3add1 code). Develop's stop fix
+     moves that opening in the root: expect a merge there.
+   A register commit has no bound on its operations in Dagda 0.8.5 (read in
+   its contract: the bounds are per key, value and refs), so the purge's
+   page of 1000 access removals stands.
+   Next, in order: the earlier parts' red; (c) below; develop merged in;
+   then the command line itself, the scoped tokens, the package.
 
    (c) is written in `build/wt-ilm`, uncommitted, in two
    layers:
@@ -157,7 +151,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      their tests, the fuzz line, the walk in the root (started when the gate
      is ready, stopped with the purge, given to the API by `serve_owned`),
      docs/api.md and openapi.json.
-   Both build on venus since 15:30Z, red then green, from
+   Both build on venus since 15:31Z (the first try did not compile, in
+   either tree), red then green, from
    `build/scratch/red-users-src` and `green-users-src` (`build/users-red.log`,
    `users-green.log` there). Green: committed as the index (tests, code),
    then the user change (tests, code).
