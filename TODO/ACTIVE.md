@@ -59,8 +59,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    runs and refused once over, and stop() returns when none is left, so the
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps. IN PROGRESS: the red tree is building, the fix
-   is written and not compiled. Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
+   red first, no sleeps. RED SEEN on jupiter
+   2026-12-16, each test alone: 18 fail, each on what it names (gate 9,
+   await 6, opening 3), and the 4 expected pass (the barrier's own three,
+   `TheAnswerIsGiven`). The fix is building there since 14:59Z
+   (`build/stop-green.log`). Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
    function; (ii) `node/shard_opening.h` takes the spaces' opening out of
    the root (Lir, 2026-12-16: the order of opening and stop is behaviour,
    and each fix is seen red once). Uncommitted: the fix,
@@ -71,10 +74,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `ShardOpening::stop()` returns once no answer is being given and refuses
    the rest, and the root, which built the services, resets them itself
    after it (Lir: a component never stops what it was handed); on_stop
-   stops the gate unlocked. The red tree (the tests
-   on the code before the fix) is building on jupiter since 14:37Z
-   (`build/stop-red.log` there; each test alone, `stop-red-each.log`):
-   expect red, then build this tree. The IoC check and its CMake line stay out of the commit.
+   stops the gate unlocked. The IoC check and its CMake line stay out of the commit.
    Counts to Lir when the suite is in.
    Then take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
@@ -145,7 +145,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    answers on an io thread and on_stop runs on the main one (the stop fix
    of 2c moves that opening: expect a merge). (b) PATCH and DELETE of
    `/repos/{id}` and `/repos/{owner}/{repo}`, as the design's last section
-   says, the tests first in `api_service_test.cpp`. (c) The same for
+   says (who may, and the branch read first: Decisions, 2026-12-16), the tests first in `api_service_test.cpp`. (c) The same for
    users, the token and key lists, a key's delete. docs/api.md and
    openapi.json go with the routes. Then the command line itself, the
    scoped tokens, the package. Not checked: Dagda's bound on register
@@ -445,6 +445,14 @@ Nothing open; every question goes by AskUserQuestion.
   an older node of a rolling upgrade reads it. A PATCH writes the directory
   before the shard's HEAD, so a name already taken changes nothing, and the
   same PATCH again finishes one that failed between.
+- **2026-12-16: who changes and deletes a repository, and the branch is
+  read first.** As with making one: its owner, an owner of its
+  organisation, or a user it gives admin, with a repo:write token; or an
+  administrator's admin token. An administrator's repo:write token alone
+  does not: it makes no repository for another either. Who may read it and
+  not change it is told 403, anyone else 404 (401 anonymous). A PATCH
+  that names a branch reads it before any write, so a missing one is 422
+  with nothing changed; `SetHead` checks it again at the commit.
 - **2026-12-16: repository rename is built now, for `ilm`.** It waited for
   the Dannan and Dagda update (Tom, 2026-12-11), which is under way, and
   `ilm`, which Tom put in 0.1.2, needs it.
