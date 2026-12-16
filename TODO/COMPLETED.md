@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-16: too many ref-prefixes list every ref, merged to develop
+
+a067dee (tests), c7cd73f (code), merged in e403dc2. ls-refs refused a
+request past 256 ref-prefixes, where git ignores them past its bound and
+lists every ref. The bound is the request reader's
+(`RequestLimits::max_prefixes`), the setting `ls_refs.max_prefixes`, default
+65536 as git's. Red then green, filtered: 5 failed as they must, then 34
+passed; the prefix guard alone, 1 failed as it must, then 5 passed. The
+committed tree's full suite (b8a3271, `tools/ci.sh release`, -j2): 662
+passed, 2 skipped (the same two as below), 0 failed.
+
 ## 2026-12-16: stop() is a barrier, merged to develop
 
 57b0f9f (tests), 02622b9 (code), for Dagda 0.8.6, whose unwatch waits for a
