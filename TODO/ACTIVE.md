@@ -59,8 +59,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    runs and refused once over, and stop() returns when none is left, so the
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps. IN PROGRESS: the red tree is compiling,
-    the fix not yet. Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
+   red first, no sleeps. IN PROGRESS: the red tree is building, the fix
+   is written and not compiled. Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
    function; (ii) `node/shard_opening.h` takes the spaces' opening out of
    the root (Lir, 2026-12-16: the order of opening and stop is behaviour,
    and each fix is seen red once). Uncommitted: the fix,
@@ -119,30 +119,38 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Its own
-   tests build on saturn from 2026-12-16 about 14:55Z (`build/ilm-second.log`
-   there; the first compile stopped on two shadowed names in
-   api/service.cpp, fixed): no test has run and no red is seen yet.
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
+   4739276. No test of it has run and no red is seen yet: the second and
+   third builds stopped on compile errors in the tests (4e0d65a, 4739276
+   mend them). The fourth, 4739276 and the uncommitted purge, is building
+   on saturn since 2026-12-16 14:56Z (`build/ilm-fourth.log` there). The
+   red, with stubs (`build/scratch/ilm-red/` has b0daa77's), follows it.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
    - The directory's pages `users`, `repos`, `repos_of` (b0daa77), and the
      four list routes over them (1619d69).
-   - The directory's half of a repository's PATCH: `named_repo`,
-     `update_repo` (185da40), conditional on the record and the name as
-     they were read. No route calls it yet.
-   docs/api.md and openapi.json go with the routes. The red, with stubs
-   (`build/scratch/ilm-red/` has b0daa77's), follows that compile. Then: PATCH and DELETE of repositories and users, the token and
-   key lists, a key's delete. Changing and deleting a repository is designed
-   (Decisions; `2026-12-14-ilm.md`, last section). Written: the shard's
-   `SetHead`, `DeleteRepo`, `PurgeKeys` and `Repositories::live_keys`
-   (23ce514 tests, f5eeb9e code); the directory's `delete_repo`,
-   `deleted_repos`, `forget_deleted_repo`, `accesses` and
-   `remove_accesses` (d6e1bce tests, 4f157d6 code). Next: the purge,
-   `repo/purge.{h,cpp}`, a component of its own with no lease (mine,
-   2026-12-16: its commits are idempotent, and a repack of a deleted
-   repository is refused), as that section says, with its
-   tests listed (none written yet); then the routes.
+   - The directory's `named_repo`, `update_repo` (185da40); `delete_repo`,
+     `deleted_repos`, `forget_deleted_repo`, `accesses`, `remove_accesses`
+     (4f157d6); `deleted_repo` (1c46b45). No route calls them yet.
+   - The shard's `SetHead`, `DeleteRepo`, `PurgeKeys` and
+     `Repositories::live_keys` (f5eeb9e).
+   - Uncommitted until that build is read: the purge, `repo/purge.{h,cpp}`,
+     a component of its own with no lease (mine, 2026-12-16: its commits
+     are idempotent, and a repack of a deleted repository is refused), and
+     `test/repo_purge_test.cpp`, 10 tests. Tests first, then code.
+   Next, in order: (a) the root builds the purge where the shard spaces
+   open, gives the API its `ask`, and stops and resets it beside
+   maintenance; its holder goes under `Serving`'s mutex, since the opening
+   answers on an io thread and on_stop runs on the main one (the stop fix
+   of 2c moves that opening: expect a merge). (b) PATCH and DELETE of
+   `/repos/{id}` and `/repos/{owner}/{repo}`, as the design's last section
+   says, the tests first in `api_service_test.cpp`. (c) The same for
+   users, the token and key lists, a key's delete. docs/api.md and
+   openapi.json go with the routes. Then the command line itself, the
+   scoped tokens, the package. Not checked: Dagda's bound on register
+   operations in one commit, which the purge's page of 1000 access
+   removals meets.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
