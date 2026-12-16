@@ -72,6 +72,7 @@
 #include "ilmarinen/node/refusals_log.h"
 #include "ilmarinen/node/service_drain.h"
 #include "ilmarinen/node/settings.h"
+#include "ilmarinen/node/shard_opening.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/pack_store.h"
@@ -245,8 +246,11 @@ int main(int argc, char** argv) {
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
+  // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
+  std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
+  std::shared_ptr<node::ShardOpening> opening;
   std::shared_ptr<http::GitService> git;
   std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
@@ -264,7 +268,9 @@ int main(int argc, char** argv) {
     // still in flight on the executor that call named, the blocking pool's among them, so that
     // pool is still alive; then the pool joined, its threads ending on those answers rather than
     // waiting on a store that answers only once stopped (law 4); then the store gone.
+    // First of all the shard spaces' opening, whose answer reaches what is reset here.
     program.on_stop([&] {
+      if (opening) opening->stop();
       counters.reset();
       serving.stop_refill();
       if (listener) listener->stop();
@@ -275,10 +281,17 @@ int main(int argc, char** argv) {
       api_service.reset();
       if (awaiting) awaiting->stop();
       awaiting.reset();
+      awaiting_heads.reset();
+      // Stopped with no lock held: its stop waits for what it has running.
+      std::shared_ptr<node::CaughtUpGate> gate;
       {
         dannan::contract::Lock lock(serving.mutex);
-        if (serving.gate) serving.gate->stop();
-        serving.gate.reset();
+        gate = std::move(serving.gate);
+      }
+      if (gate) gate->stop();
+      gate.reset();
+      {
+        dannan::contract::Lock lock(serving.mutex);
         serving.gate_heads.reset();
         serving.refill.reset();
         if (serving.purge) serving.purge->stop();
@@ -287,6 +300,7 @@ int main(int argc, char** argv) {
         serving.index_walk.reset();
         serving.repositories.reset();
       }
+      opening.reset();
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
@@ -301,6 +315,14 @@ int main(int argc, char** argv) {
     std::error_code made;
     std::filesystem::create_directories(settings.spool, made);
     if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
+    // A push's or an LFS upload's spool left by a crash or a power loss goes before anything
+    // serves; no request is open yet.
+    const auto swept = repo::sweep_request_spools(spool, settings.spool);
+    if (!swept.finished)
+      log.warn(swept.why);
+    else if (swept.removed > 0 || swept.left > 0)
+      log.info("removed " + std::to_string(swept.removed) + " leftover request spool files from " + settings.spool.string() +
+               (swept.left > 0 ? "; " + std::to_string(swept.left) + " could not be removed" : ""));
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
@@ -327,6 +349,7 @@ int main(int argc, char** argv) {
     git_options.idle = settings.https.idle;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
+    git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
     if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
@@ -390,86 +413,95 @@ int main(int argc, char** argv) {
     });
     auto* program_ptr = &program;
     const std::weak_ptr<const dannan::http::Server> serving_server = server;
+    opening = std::make_shared<node::ShardOpening>(
+        [&, program_ptr](uint32_t shards, node::ShardOpening::Opened done) {
+          repo::Repositories::open(store->context(), shards, open_deadline, program_ptr->io().get_executor(), std::move(done));
+        },
+        [&, program_ptr, log, serving_server, requests_limit](uint32_t shards, std::shared_ptr<const repo::Repositories> repositories, std::string why) {
+          if (!repositories) {
+            log.error("the shard spaces did not open: " + why);
+            context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+            program_ptr->stop();
+            return;
+          }
+          if (git) git->serve_repositories(repositories);
+          auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
+                                                     program_ptr->logger("ilmarinen.purge"));
+          auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
+              [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
+                                  std::function<void(ilmarinen::directory::Indexed)> done) {
+                names->index_owned(what, std::move(after), index_page, open_deadline, std::move(executor), std::move(done));
+              },
+              [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+              program_ptr->io().get_executor(), program_ptr->logger("ilmarinen.index"));
+          if (api_service) {
+            api_service->serve_owned([walk] { return walk->done(); });
+            auto& objects = store->context().objects();
+            api_service->serve_repositories(
+                repositories,
+                std::make_shared<const repo::CopyCensus>(
+                    repositories, packs,
+                    [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                               std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }),
+                [purge](const ilmarinen::directory::RepoId& deleted) { purge->ask(deleted); });
+          }
+          // After the API is given it: a repository deleted until then left its marker, which this reads.
+          purge->start();
+          auto spaces = repositories->spaces();
+          spaces.push_back(directory->space());
+          std::vector<std::string> names;
+          for (uint32_t shard = 0; shard < shards; ++shard) names.push_back(repo::shard_name(shard));
+          names.push_back(ilmarinen::directory::space_name);
+          auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
+          if (api_service)
+            api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
+                                                steady_time, blocking->get_executor()));
+          context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
+          log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
+          dannan::contract::Lock lock(serving.mutex);
+          serving.repositories = std::move(repositories);
+          serving.refill = std::move(refill);
+          serving.purge = std::move(purge);
+          serving.index_walk = walk;
+          serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
+          try {
+            serving.gate = node::CaughtUpGate::start(
+                *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
+                [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+                [&context] { return context.time().now(); }, open_deadline, settings.gate_backoff_most, program_ptr->io().get_executor(),
+                [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                [log](node::CaughtUpGate::Level level, std::string what) {
+                  if (level == node::CaughtUpGate::Level::warn)
+                    log.warn("gate: " + what);
+                  else
+                    log.info("gate: " + what);
+                },
+                [&context, log, walk] {
+                  context.readiness().set(readiness_check, dannan::status::Health::ready);
+                  // Before this it could miss what the peers hold.
+                  walk->start();
+                  log.info("caught up with the peers in every space; ready");
+                });
+          } catch (const std::exception& error) {
+            log.error(std::string("the caught-up gate could not start: ") + error.what());
+            program_ptr->stop();
+          }
+        });
+    awaiting_heads = std::make_unique<node::DagdaGateHeads>(store->context());
     awaiting = node::AwaitShards::start(
-        store->context(), directory, open_deadline, program.io().get_executor(),
+        *awaiting_heads, directory->space(),
+        [directory](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                    std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
+          directory->shards(deadline, std::move(executor), std::move(done));
+        },
+        open_deadline, program.io().get_executor(),
         [&context, log](std::string why) {
           log.warn(why);
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
         },
-        [&, program_ptr, log, serving_server, requests_limit](uint32_t shards) {
+        [opened = opening, log](uint32_t shards) {
           log.info("the cluster has " + std::to_string(shards) + " shards; opening them");
-          repo::Repositories::open(
-              store->context(), shards, open_deadline, program_ptr->io().get_executor(),
-              [&, program_ptr, log, shards, serving_server, requests_limit](std::shared_ptr<const repo::Repositories> repositories, std::string why) {
-                if (!repositories) {
-                  log.error("the shard spaces did not open: " + why);
-                  context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
-                  program_ptr->stop();
-                  return;
-                }
-                if (git) git->serve_repositories(repositories);
-                auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
-                                                           program_ptr->logger("ilmarinen.purge"));
-                auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
-                    [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
-                                        std::function<void(ilmarinen::directory::Indexed)> done) {
-                      names->index_owned(what, std::move(after), index_page, open_deadline, std::move(executor), std::move(done));
-                    },
-                    [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
-                    program_ptr->io().get_executor(), program_ptr->logger("ilmarinen.index"));
-                if (api_service) {
-                  api_service->serve_owned([walk] { return walk->done(); });
-                  auto& objects = store->context().objects();
-                  api_service->serve_repositories(
-                      repositories,
-                      std::make_shared<const repo::CopyCensus>(
-                          repositories, packs,
-                          [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                                     std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }),
-                      [purge](const ilmarinen::directory::RepoId& deleted) { purge->ask(deleted); });
-                }
-                // After the API is given it: a repository deleted until then left its marker, which this reads.
-                purge->start();
-                auto spaces = repositories->spaces();
-                spaces.push_back(directory->space());
-                std::vector<std::string> names;
-                for (uint32_t shard = 0; shard < shards; ++shard) names.push_back(repo::shard_name(shard));
-                names.push_back(ilmarinen::directory::space_name);
-                auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
-                if (api_service)
-                  api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
-                                                      steady_time, blocking->get_executor()));
-                context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
-                log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
-                dannan::contract::Lock lock(serving.mutex);
-                serving.repositories = std::move(repositories);
-                serving.refill = std::move(refill);
-                serving.purge = std::move(purge);
-                serving.index_walk = walk;
-                serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
-                try {
-                  serving.gate = node::CaughtUpGate::start(
-                      *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
-                      [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
-                      [&context] { return context.time().now(); }, open_deadline, settings.gate_backoff_most, program_ptr->io().get_executor(),
-                      [log](std::string waiting) { log.info("not ready yet: " + waiting); },
-                      [log](node::CaughtUpGate::Level level, std::string what) {
-                        if (level == node::CaughtUpGate::Level::warn)
-                          log.warn("gate: " + what);
-                        else
-                          log.info("gate: " + what);
-                      },
-                      [&context, log, walk] {
-                        context.readiness().set(readiness_check, dannan::status::Health::ready);
-                        // Before this it could miss what the peers hold.
-                        walk->start();
-                        log.info("caught up with the peers in every space; ready");
-                      });
-                } catch (const std::exception& error) {
-                  log.error(std::string("the caught-up gate could not start: ") + error.what());
-                  program_ptr->stop();
-                }
-              });
+          opened->open(shards);
         });
   };
 

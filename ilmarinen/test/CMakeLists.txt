@@ -32,6 +32,7 @@ add_executable(ilmarinen_tests
   node_refusals_log_test.cpp
   node_service_drain_test.cpp
   node_settings_test.cpp
+  node_stop_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
   protocol_response_test.cpp
@@ -59,6 +60,7 @@ add_executable(ilmarinen_tests
   repo_reach_select_test.cpp
   repo_reach_view_test.cpp
   repo_ready_check_test.cpp
+  repo_spool_sweep_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
   repo_refill_test.cpp

@@ -31,7 +31,7 @@ void check(std::span<const uint8_t> data) {
   const auto format = (data[0] & 1) ? ilmarinen::git::ObjectFormat::sha256 : ilmarinen::git::ObjectFormat::sha1;
   const FetchLimits fetch_limits{.max_wants = 8, .max_haves = 8, .max_shallows = 8, .max_deepen_not = 4, .max_deepen = 100};
   PktLineReader packets;
-  RequestReader requests({.max_lines = 64, .max_bytes = 4096});
+  RequestReader requests({.max_lines = 64, .max_bytes = 4096, .max_prefixes = 4});
   try {
     packets.feed(data.subspan(1));
     while (auto packet = packets.next()) {
@@ -39,7 +39,7 @@ void check(std::span<const uint8_t> data) {
       if (!result || std::holds_alternative<EndOfSession>(*result)) continue;
       const auto& request = std::get<CommandRequest>(*result);
       if (request.command == "ls-refs") {
-        (void)parse_ls_refs(request.arguments, {.max_prefixes = 4});
+        (void)parse_ls_refs(request.arguments);
       } else if (request.command == "fetch") {
         const auto fetch = parse_fetch(format, request.arguments, fetch_limits);
         if (fetch.wants.size() > 8 || fetch.haves.size() > 8 || fetch.shallows.size() > 8) fail("a fetch past its limits");

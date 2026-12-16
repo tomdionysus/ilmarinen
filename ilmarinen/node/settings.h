@@ -48,6 +48,8 @@
 //   lfs.max_object_bytes: the longest Git LFS object taken (design 6.5), 1
 //     to 64 GiB, default 2 GiB; never past what lfs_pieces_max pieces of
 //     this node's extent size hold.
+//   ls_refs.max_prefixes: the ref-prefixes of one ls-refs past which every
+//     ref is listed, as git does; 1 to 1048576, default git's 65536.
 //   gate.backoff_most_ms: the longest a node coming into service waits
 //     before it asks afresh whether a space has caught up, after reads of
 //     its peers' heads fail in a row (node/caught_up_gate.h), 1000 to
@@ -99,6 +101,7 @@ struct NodeSettings {
   std::string init_admin = "admin";
   HttpsSettings https;
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  size_t ls_refs_max_prefixes = 65536;
   std::chrono::milliseconds gate_backoff_most{30000};
 };
 

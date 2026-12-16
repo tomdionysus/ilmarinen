@@ -81,6 +81,7 @@ add_library(ilmarinen STATIC
   repo/serve.cpp
   repo/shard.cpp
   repo/snapshot.cpp
+  repo/spool.cpp
   repo/spool_files.cpp
   repo/v0_fetch_command.cpp
   repo/walk.cpp
