@@ -283,9 +283,6 @@ TEST_F(DirectoryTest, AnOrganisationsCreatorIsItsOwner) {
 }
 
 TEST_F(DirectoryTest, MembersAreListedInPages) {
-  // Pending Dagda: under SimStore, Registers::list checks its deadline on another clock than
-  // it sets it on, and stops before the first key (reported 2026-11-30, confirmed by Dagda).
-  GTEST_SKIP() << "pending Dagda's fix to Registers::list's clock under injected time";
   const auto ada = user_named("ada");
   const auto bob = user_named("bob");
   const Org org{OrgId::random(), "forge", "Smiths", 0};
@@ -345,6 +342,135 @@ TEST_F(DirectoryTest, ARepositoryIsFoundByItsPath) {
             Written::Outcome::conflict);
   again.owner = Owner::of(bob.id);
   EXPECT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(again, deadline, executor, done); }).done());
+}
+
+// Every item of a listing, taken `limit` at a time from its start: each page
+// holds no more than `limit`, and goes on from the last one's `next`.
+template <class T, class Start>
+std::vector<T> every_page(World& world, size_t limit, Start&& start) {
+  std::vector<T> all;
+  std::optional<std::string> after;
+  for (int page = 0; page < 50; ++page) {
+    const auto got = call<Listed<T>>(world, [&](auto executor, auto done) { start(after, limit, executor, done); });
+    if (!got || !got->finished) {
+      ADD_FAILURE() << (got ? got->why : "never answered");
+      return all;
+    }
+    EXPECT_LE(got->items.size(), limit);
+    all.insert(all.end(), got->items.begin(), got->items.end());
+    if (got->complete) return all;
+    if (!got->next || got->next == after) {
+      ADD_FAILURE() << "a page that is not the last says where the next begins";
+      return all;
+    }
+    after = got->next;
+  }
+  ADD_FAILURE() << "the listing never ended";
+  return all;
+}
+
+TEST_F(DirectoryTest, UsersAreListedInPagesInOrderOfId) {
+  std::vector<User> made;
+  for (const auto* name : {"ada", "Bob", "cleo"}) {
+    made.push_back(user_named(name));
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(made.back(), deadline, executor, done); }).done());
+  }
+  // Organisations are owners, not users: none is listed.
+  const Org org{OrgId::random(), "forge", "Smiths", 0};
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_org(org, made[0].id, deadline, executor, done); }).done());
+  // One loses its name to another, as the fold of a split leaves it: it is listed all the same.
+  const auto taken = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::put(owner_name_key("bob"), encode(OwnerName{Owner::of(made[0].id)}))}, deadline,
+                                     executor, done);
+  });
+  ASSERT_TRUE(taken && taken->mutation.finished);
+
+  std::sort(made.begin(), made.end(), [](const User& a, const User& b) { return user_key(a.id) < user_key(b.id); });
+  for (const size_t limit : {1u, 2u, 3u, 100u}) {
+    const auto all = every_page<Named<User>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
+      at(0).users(after ? UserId::parse(*after) : std::nullopt, most, deadline, executor, done);
+    });
+    ASSERT_EQ(all.size(), made.size()) << "in pages of " << limit;
+    for (size_t i = 0; i < made.size(); ++i) {
+      EXPECT_EQ(all[i].entry.record, made[i]);
+      EXPECT_EQ(all[i].holds_name, made[i].name != "Bob");
+      EXPECT_EQ(all[i].name_version.has_value(), all[i].holds_name);
+    }
+  }
+}
+
+TEST_F(DirectoryTest, RepositoriesAreListedByIdAndAnOwnersByName) {
+  const auto ada = Owner::of(UserId::random());
+  const auto forge = Owner::of(OrgId::random());
+  std::vector<Repo> made;
+  const auto make = [&](const Owner& owner, std::string name) {
+    Repo repo;
+    repo.id = RepoId::random();
+    repo.owner = owner;
+    repo.name = std::move(name);
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+    made.push_back(repo);
+  };
+  for (const auto* name : {"zinc", "Anvil", "hammer"}) make(ada, name);
+  make(forge, "bellows");
+
+  for (const size_t limit : {1u, 2u, 100u}) {
+    const auto of_ada = every_page<Entry<Repo>>(
+        world, limit, [&](const auto& after, size_t most, auto executor, auto done) { at(0).repos_of(ada, after, most, deadline, executor, done); });
+    ASSERT_EQ(of_ada.size(), 3u) << "in pages of " << limit;
+    EXPECT_EQ(of_ada[0].record.name, "Anvil");
+    EXPECT_EQ(of_ada[1].record.name, "hammer");
+    EXPECT_EQ(of_ada[2].record.name, "zinc");
+    EXPECT_EQ(of_ada[1].record, made[2]);
+  }
+  const auto of_nobody = every_page<Entry<Repo>>(world, 100, [&](const auto& after, size_t most, auto executor, auto done) {
+    at(0).repos_of(Owner::of(UserId::random()), after, most, deadline, executor, done);
+  });
+  EXPECT_TRUE(of_nobody.empty());
+
+  std::sort(made.begin(), made.end(), [](const Repo& a, const Repo& b) { return repo_key(a.id) < repo_key(b.id); });
+  for (const size_t limit : {1u, 3u, 100u}) {
+    const auto all = every_page<Entry<Repo>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
+      at(0).repos(after ? RepoId::parse(*after) : std::nullopt, most, deadline, executor, done);
+    });
+    ASSERT_EQ(all.size(), made.size()) << "in pages of " << limit;
+    for (size_t i = 0; i < made.size(); ++i) EXPECT_EQ(all[i].record, made[i]);
+  }
+}
+
+TEST_F(DirectoryTest, ANameWhoseRepositoryIsGoneIsNotListed) {
+  const auto owner = Owner::of(UserId::random());
+  std::vector<Repo> made;
+  for (const auto* name : {"anvil", "bellows"}) {
+    Repo repo;
+    repo.id = RepoId::random();
+    repo.owner = owner;
+    repo.name = name;
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+    made.push_back(repo);
+  }
+  const auto gone = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::remove(repo_key(made[0].id))}, deadline, executor, done);
+  });
+  ASSERT_TRUE(gone && gone->mutation.finished);
+  // One at a time, the first page is empty and still leads to the second.
+  const auto all = every_page<Entry<Repo>>(
+      world, 1, [&](const auto& after, size_t most, auto executor, auto done) { at(0).repos_of(owner, after, most, deadline, executor, done); });
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].record, made[1]);
+}
+
+TEST_F(DirectoryTest, AListingWithARegisterThatIsNotItsKindsRecordFails) {
+  const auto id = UserId::random();
+  const auto wrong = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::put(user_key(id), encode(Org{OrgId::random(), "forge", "", 0}))}, deadline,
+                                     executor, done);
+  });
+  ASSERT_TRUE(wrong && wrong->mutation.finished);
+  const auto listed = call<Listed<Named<User>>>(world, [&](auto executor, auto done) { at(0).users(std::nullopt, 100, deadline, executor, done); });
+  ASSERT_TRUE(listed);
+  EXPECT_FALSE(listed->finished);
+  EXPECT_NE(listed->why.find(user_key(id)), std::string::npos) << listed->why;
 }
 
 TEST_F(DirectoryTest, AccessIsSetReadAndRemoved) {
