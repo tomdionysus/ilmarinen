@@ -235,6 +235,8 @@ int main(int argc, char** argv) {
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
+  // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
+  std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
   std::shared_ptr<http::GitService> git;
@@ -265,6 +267,7 @@ int main(int argc, char** argv) {
       api_service.reset();
       if (awaiting) awaiting->stop();
       awaiting.reset();
+      awaiting_heads.reset();
       {
         dannan::contract::Lock lock(serving.mutex);
         if (serving.gate) serving.gate->stop();
@@ -384,8 +387,14 @@ int main(int argc, char** argv) {
     });
     auto* program_ptr = &program;
     const std::weak_ptr<const dannan::http::Server> serving_server = server;
+    awaiting_heads = std::make_unique<node::DagdaGateHeads>(store->context());
     awaiting = node::AwaitShards::start(
-        store->context(), directory, open_deadline, program.io().get_executor(),
+        *awaiting_heads, directory->space(),
+        [directory](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                    std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
+          directory->shards(deadline, std::move(executor), std::move(done));
+        },
+        open_deadline, program.io().get_executor(),
         [&context, log](std::string why) {
           log.warn(why);
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
