@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-16: stop() is a barrier, merged to develop
+
+57b0f9f (tests), 02622b9 (code), for Dagda 0.8.6, whose unwatch waits for a
+notice in flight on another thread: the gate and the wait withdrew their
+watches under the lock every notice takes, and on_stop destroyed the heads
+port straight after `gate->stop()`. Every notice, timer and completion body
+now goes through `node/stop_barrier.h`; the root resets the services it
+built. Red: 18 failed, 4 passed as expected. Green: 35 passed, 0 failed.
+The committed tree's full suite (b30766c, `tools/ci.sh release`, -j2): 656
+passed, 2 skipped (the same two as below), 0 failed.
+
 ## 2026-12-16: the spool is swept at start, merged to develop
 
 feature/spool-sweep up to 1c84567, with the IoC findings (a) to (d)
