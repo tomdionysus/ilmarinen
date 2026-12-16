@@ -11,6 +11,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**Stopped, 2026-12-16 about 17:10Z**: Tom's "Stop everything", passed on by
+Lir. Nothing is started, pushed or merged until Tom says otherwise. My three
+jobs were killed, nothing of ours runs on the nodes, and no claim or wait is
+held. No full suite has passed on the tree to be pushed. Uncommitted work,
+whole on disk: `build/wt-ioc` and `build/wt-cli`. Local and unpushed:
+develop 1a8be56, feature/ilm abb24a3, and this plan's branch. On his word,
+in this order: the full suite of feature/ilm (item 6), the clang pass of the
+IoC check (item 2), `ilm`'s command line from its red (item 6).
+
 **P0, 0.1.2: repack, and no request's failure may reach the event loop**
 (the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
 source management"; Ilmarinen is first in the scheduler on all four Pis).
@@ -33,9 +42,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
    passed and the check alone failed; the green's one hit was
    `std::thread::id` in `node/stop_barrier.h`, now allowed (Decisions,
-   2026-12-16). Running on venus since 16:38Z (claim "ioc" until 18:08Z; `build/ioc-red.log`,
-   `ioc-green.log`, `ioc-clang.log`): all three. The pattern is narrowed and has two
-   assertions of its own, not run yet. Left: the check again, clang's thread-safety pass on those
+   2026-12-16). Run
+   again on venus 2026-12-16: red, the check alone failed, 73 passed; green
+   74 passed, 0 failed. Clang's build was stopped part way, no result. Left:
+   clang's thread-safety pass on those
    four files (the release build is gcc, which ignores the annotations), the
    full suite, merge. When `ilm` merges, `ilmarinen/cli/system.{h,cpp}`
    (adapters) and `tools/ilm.cpp` (a root) join its exemptions, and
@@ -100,10 +110,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    stopped, which 0.8.6 does not allow; both are now barriers
    (`node/stop_barrier.h`), and the root stops them with no lock held.
    6fcf29a (tests), abb24a3 (code): red 3 failed as they must, 41 passed;
-   green 44 passed, 0 failed. Running on jupiter since 17:05Z (claim "main"
-   until 17:45Z, then one core there is Tir ML's; `build/ilm-check.log`,
-   `build/ilm-full.log`): check, then the full suite at abb24a3, which also
-   lets the 0.8.6 pin out. Then: merge to develop, push, counts to Lir.
+   green 44 passed, 0 failed. At abb24a3 `tools/ci.sh
+   check` passed on jupiter; the full suite was stopped in its first minute,
+   so it has no count. Left: that suite, from its start, on the unpacked
+   0.8.6 (it also lets the pin out), then merge to develop, push, counts to
+   Lir.
    Its server parts are green (saturn, filtered, before the merge): 133
    passed at 4739276, then the routes and the purge, red 16 failed as they
    must, green 54 passed.
@@ -112,12 +123,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `api` with `--jq`, `auth`, `config`, aliases, `--json`, jq, tables, and
    the whole `repo` group, each with its tests (`cli/`, `test/cli_*`,
    `tools/ilm.cpp`). No green yet: its first did not compile. The run on
-   saturn takes `build/scratch/red-cli-src` (the first step's red)
-   then `green-cli2-src` (all of it), logs `build/cli-{red,green}.log`.
-   Next:
-   the saturn run (claim "cli" until 17:49Z) now ends with the green of all
-   of this (green-cli2-src was given green-cli3-src's files before that half
-   began); judge it, then run the red, red-cli3-src, made from wt-cli (the
+   saturn was stopped in its red (`red-cli-src`): 121 of the 125 cases begun
+   had failed as stubs do, and the last,
+   `CliStreamTerminal.EachStreamIsWrittenAsItIsGiven`, had hung for 24
+   minutes. Cause not looked at; a test that hangs on a stub needs its own
+   end before the red is run again. The green (green-cli2-src, the same as
+   wt-cli) never began. Next: that test, the green, then the red of all the
+   rest, red-cli3-src, made from wt-cli (the
    red: red-cli2's stubs, `repo.cpp` with `list` and `view` stubbed and
    none of the six, stubs of `cli/git`, the three prompts and
    `default_remote`; it stands for red-cli2's own run too), run them, then
