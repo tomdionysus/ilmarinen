@@ -108,6 +108,14 @@ TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
   EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
 }
 
+TEST(NodeSettings, TheBoundOnRefPrefixesIsGitsUnlessSet) {
+  EXPECT_EQ(node_settings(read({}), a_node()).ls_refs_max_prefixes, 65536u);
+  EXPECT_EQ(node_settings(read({"--ls-refs-max-prefixes", "1"}), a_node()).ls_refs_max_prefixes, 1u);
+  EXPECT_EQ(node_settings(read({"--ls-refs-max-prefixes", "1048576"}), a_node()).ls_refs_max_prefixes, 1048576u);
+  for (const char* bad : {"0", "1048577", "many"})
+    EXPECT_THROW((void)node_settings(read({"--ls-refs-max-prefixes", bad}), a_node()), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, AnLfsObjectsLengthIsBounded) {
   EXPECT_EQ(node_settings(read({}), a_node()).lfs_max_object_bytes, uint64_t{2} << 30);
   EXPECT_EQ(node_settings(read({"--lfs-max-object-bytes", "1"}), a_node()).lfs_max_object_bytes, 1u);
