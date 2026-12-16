@@ -168,6 +168,23 @@ json::value refill_json(const dannan::identity::NodeId& node, const std::vector<
 // The `expect` of a peer check's query: how many peers to compare with, 1 to
 // 1000 in decimal digits.
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query);
+
+// A list's page as its query asks for it: `per_page`, page_default unless
+// given and never more than page_max, and `after`, the cursor of the page
+// before. What a cursor says is the list's own.
+inline constexpr size_t page_default = 30;
+inline constexpr size_t page_max = 100;
+struct PageAsked {
+  size_t per_page = page_default;
+  std::optional<std::string> after;
+  bool operator==(const PageAsked&) const = default;
+};
+Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query);
+// The Link field (RFC 8288) to the page after `after` of the list at `path`,
+// absolute with a public URL. `path` and `after` are sent as they are: names
+// the directory holds and ids, which need no encoding.
+std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after);
+
 // {"error": {"code", "message"}}.
 json::value error_json(const Problem& problem);
 

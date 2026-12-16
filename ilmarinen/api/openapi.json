@@ -29,7 +29,38 @@
         }
       }
     },
+    "/api/v1/user/repos": {
+      "get": {
+        "summary": "The token's own user's repositories",
+        "description": "Any token; in order of name. A token without a repository scope is shown the public ones.",
+        "operationId": "listOwnRepos",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/users": {
+      "get": {
+        "summary": "Every user",
+        "description": "An administrator's admin token only; in order of id.",
+        "operationId": "listUsers",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/User"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
       "post": {
         "summary": "Make a user",
         "description": "An administrator's admin token only.",
@@ -95,6 +126,25 @@
           "204": {"description": "Revoked"},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/users/{name}/repos": {
+      "get": {
+        "summary": "An owner's repositories",
+        "description": "Those the caller may read, in order of name; anonymous is shown the public ones. An owner with none the caller may read is answered as one that is not there, 404, or 401 when anonymous, unless the caller is the owner, a member of the organisation or an administrator.",
+        "operationId": "listOwnersRepos",
+        "security": [{"token": []}, {}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "description": "The name of the user or organisation, in any case", "schema": {"type": "string"}},
+                       {"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
@@ -165,6 +215,23 @@
         }
       }
     },
+    "/api/v1/repositories": {
+      "get": {
+        "summary": "Every repository",
+        "description": "An administrator's admin token only; in order of id.",
+        "operationId": "listRepos",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/node/peers": {
       "get": {
         "summary": "Whether this node holds everything its peers hold",
@@ -230,10 +297,13 @@
       }
     },
     "parameters": {
-      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}}
+      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}},
+      "PerPage": {"name": "per_page", "in": "query", "description": "How many to a page; more than 100 is 100", "schema": {"type": "integer", "minimum": 1, "default": 30}},
+      "After": {"name": "after", "in": "query", "description": "The cursor of the page before, as its Link field gives it", "schema": {"type": "string"}}
     },
     "headers": {
-      "Location": {"description": "The path of what was made", "schema": {"type": "string"}}
+      "Location": {"description": "The path of what was made", "schema": {"type": "string"}},
+      "Link": {"description": "The next page's URL, rel=\"next\"; absent on the last page", "schema": {"type": "string"}}
     },
     "responses": {
       "Malformed": {"description": "The body is not one JSON object", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},

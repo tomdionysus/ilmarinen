@@ -454,6 +454,30 @@ Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& 
   return value;
 }
 
+Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) {
+  PageAsked out;
+  if (const auto given = query.count("per_page"); given != 0) {
+    const Problem wrong{std::string(code_invalid), "per_page must be given once: how many to a page, 1 to 100"};
+    const auto& text = query.find("per_page")->second;
+    if (given != 1 || text.empty() || !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; })) return wrong;
+    size_t value = 0;
+    // Digits past any integer are past the most there is.
+    if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc()) value = page_max;
+    if (value == 0) return wrong;
+    out.per_page = std::min(value, page_max);
+  }
+  if (const auto given = query.count("after"); given != 0) {
+    const auto& text = query.find("after")->second;
+    if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "after must be given once: a page's cursor, as its Link field gave it"};
+    out.after = text;
+  }
+  return out;
+}
+
+std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after) {
+  return "<" + public_url.value_or("") + std::string(path) + "?per_page=" + std::to_string(per_page) + "&after=" + std::string(after) + ">; rel=\"next\"";
+}
+
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }
 
 }  // namespace ilmarinen::api
