@@ -44,22 +44,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
 2b. **Spool sweep at start**: done, merged to develop 2026-12-16
    (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
-   0.8.6 at 4972353e; the hold is over. The pin is on
-   feature/dagda-0.8.6 (81af833), not built. Before it, the stop fix,
-   committed on feature/spool-sweep (57b0f9f tests, 02622b9 code, develop
-   merged in at b30766c), not pushed. 0.8.6's unwatch waits for a notice
-   in flight on another thread, and the gate and the wait withdrew their
-   watches under the lock every notice takes; on_stop also destroyed the
-   heads port straight after `gate->stop()`. Now every notice, timer and
-   completion body goes through `node/stop_barrier.h`, and stop() is a
-   barrier (Lir, 2026-12-16; not shared ownership of the port, which would
-   hide the order); the root resets the services it built itself.
-   Red on jupiter, 2026-12-16: 18 failed, 4 passed as expected; green
-   there: 35 passed, 0 failed (the stop, barrier and gate tests). The full
-   suite on b30766c has been running there since 15:10Z
-   (`build/stop-full.log`). Green: push, merge to develop, counts to Lir.
+   0.8.6 at 4972353e; the hold is over. The stop fix it needed is done and
+   merged to develop (COMPLETED.md, 2026-12-16). The pin is on
+   feature/dagda-0.8.6 (81af833), not built.
    The IoC check is kept in `build/scratch/ioc-check/` until (e).
-   Then take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
+   Next: take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
    is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
    Lir.
@@ -131,18 +120,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    - The purge, `repo/purge.{h,cpp}` (0f42675 tests, 7a606f6 code), a
      component of its own with no lease (mine, 2026-12-16: its commits are
      idempotent, and a repack of a deleted repository is refused).
-   - Uncommitted, in that build: PATCH and DELETE of
-     `/repos/{id}` and `/repos/{owner}/{repo}` (`api/service`, `api/model`
-     with `read_repo_change`, the api_body fuzz target), 7 tests in
-     `api_service_test.cpp` and one in `api_model_test.cpp`. For the red,
-     the stubs of service.{h,cpp} and model.cpp are in
-     `build/scratch/routes-red/`. Who may, and the branch read first:
-     Decisions, 2026-12-16.
-   - Uncommitted too: the purge in the root (`Serving::purge`,
-     made where the shard spaces open, started only after the API is given
-     it, so a deletion just before is read as a marker; the stop fix of 2c
-     moves that opening: expect a merge), docs/api.md and openapi.json for
-     those routes.
+   - Uncommitted: PATCH and DELETE of `/repos/{id}` and
+     `/repos/{owner}/{repo}`, the purge in the root (`Serving::purge`,
+     started only after the API is given it; develop's stop fix moves that
+     opening: expect a merge), docs/api.md and openapi.json. Who may, and
+     the branch read first: Decisions, 2026-12-16.
    Next, in order: (a) that build's red and green, then the routes'
    commits (tests, code). (b) The earlier parts' red. (c) The same for users,
    the token and key lists, a key's delete. Then the command line itself,
@@ -156,18 +138,19 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    tests are committed, then the code, with `api/service.cpp` as it was
    built (`build/scratch/node-green`), without (c)'s `remove_token` line.
 
-   (c), the index of a user's tokens and keys (Decisions), is written in
-   `build/wt-ilm`, uncommitted and never compiled: `directory/records`,
-   `directory/directory` (`keys_of`, `tokens_of`, `index_owned`, with
-   `key`, `remove_key` and `remove_token` changed), their tests, the fuzz
-   line, and `directory/index_walk` with its test. Next:
-   - the red, then the green: the red tree is `build/scratch/red-index-src`;
-   - the root: the walk made beside the purge, started when the gate is
-     ready (before that this node may lack its peers' tokens), stopped with
-     the purge;
-   - the routes: `GET /users/{id}/tokens` (never the text), 503 until the
-     walk is done; `PATCH` and `DELETE /users/{id}` (Decisions); openapi.json
-     and docs/api.md.
+   (c) is written in `build/wt-ilm`, uncommitted and never compiled, in two
+   layers:
+   - the index of a user's tokens and keys (Decisions): `directory/records`,
+     `directory/directory` (`keys_of`, `tokens_of`, `index_owned`),
+     `directory/index_walk`, their tests, the fuzz line. Red tree:
+     `build/scratch/red-index-src`;
+   - `Directory::change_user` (in place of `rename_user` and `update_user`)
+     and `delete_user`, `read_user_change`, and the routes
+     `PATCH` and `DELETE /users/{id}` and `GET /users/{id}/tokens`, with
+     their tests. Left: the fuzz line, the walk in the root (made beside
+     the purge, started when the gate is ready, stopped with the purge, and
+     given to the API by `serve_owned`), docs/api.md, openapi.json, the red
+     tree.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -466,13 +449,18 @@ Nothing open; every question goes by AskUserQuestion.
   has gone shows nothing.
 - **2026-12-16: changing and deleting a user** (mine). Administrators only:
   a token scoped for repositories must not change an account. `PATCH` takes
-  `name`, `full_name`, `email`, `admin` and `suspended`, in one commit, so
+  `name`, `full_name`, `email`, `admin` and `state` ("active" or
+  "suspended", as a user is shown: a flag beside it would give one fact two
+  names), in one commit, so
   the directory's rename and update become one `change_user`. An
   administrator may not delete, suspend or demote themselves, so a cluster
   is never left without one by a single call. `DELETE` is refused with 409
   while the user owns a repository (a repository is never deleted as a side
   effect), and otherwise removes the user, its name, its tokens, its keys
   and their index entries in one commit, 503 until the index's walk is done.
+  The directory itself looks for the repository, and removes each thing on
+  condition that it is as it was read, so a key another user has since
+  added is a conflict, not a wrong deletion.
   A token made beside the deletion is refused at sign-in, its user gone;
   grants and memberships left name a random id nobody is given again.
 - **2026-12-16: `ilm ssh-key` comes with SSH, in 0.2.0** (mine; told to Tom
