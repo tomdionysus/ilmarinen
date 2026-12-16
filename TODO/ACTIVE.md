@@ -121,9 +121,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Its first
-   compile, with its own tests, runs on saturn from 2026-12-16 14:45Z at
-   f5eeb9e (`build/ilm-first.log` there): no result yet, and no red seen.
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Its own
+   tests build on saturn from 2026-12-16 about 14:55Z (`build/ilm-second.log`
+   there; the first compile stopped on two shadowed names in
+   api/service.cpp, fixed): no test has run and no red is seen yet.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
@@ -135,10 +136,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    docs/api.md and openapi.json go with the routes. The red, with stubs
    (`build/scratch/ilm-red/` has b0daa77's), follows that compile. Then: PATCH and DELETE of repositories and users, the token and
    key lists, a key's delete. Changing and deleting a repository is designed
-   (Decisions; `2026-12-14-ilm.md`, last section); the shard's `SetHead`, `DeleteRepo`
-   and `PurgeKeys`, and `Repositories::live_keys`, are written (23ce514
-   tests, f5eeb9e code, not compiled). Next: the directory's delete and its
-   marker, the purge in maintenance, the routes.
+   (Decisions; `2026-12-14-ilm.md`, last section). Written: the shard's
+   `SetHead`, `DeleteRepo`, `PurgeKeys` and `Repositories::live_keys`
+   (23ce514 tests, f5eeb9e code); the directory's `delete_repo`,
+   `deleted_repos`, `forget_deleted_repo`, `accesses` and
+   `remove_accesses` (d6e1bce tests, 4f157d6 code). Next: the purge in
+   maintenance, then the routes. The purge first removes again a
+   `repo/<id>` whose marker stands: a change made across a split brings the
+   record back.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
