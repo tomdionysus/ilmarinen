@@ -477,6 +477,53 @@ TEST_F(ApiServiceTest, APrivateRepositoryIsHiddenAndAPublicOneIsReadByAnyone) {
   EXPECT_EQ(get("/api/v1/repos/" + open_id, bob_read).status, 200u);
 }
 
+TEST_F(ApiServiceTest, ARepositoryIsReadByItsOwnerAndNameAsByItsId) {
+  serve();
+  const auto ada = api_user("Ada");
+  const auto bob = api_user("bob");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto bob_read = api_token(bob, R"(["repo:read"])");
+  const auto closed = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"closed"})");
+  ASSERT_EQ(closed.status, 201u) << closed.body;
+  ASSERT_EQ(post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"Open","visibility":"public"})").status, 201u);
+
+  const auto read = get("/api/v1/repos/ada/closed", ada_write);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  EXPECT_EQ(read.body, get("/api/v1/repos/" + std::string(closed.value().at("id").as_string()), ada_write).body);
+  // A name is found in any case, and shown in its own.
+  const auto open = get("/api/v1/repos/ADA/oPEN");
+  ASSERT_EQ(open.status, 200u) << open.body;
+  EXPECT_EQ(open.value().at("full_name").as_string(), "Ada/Open");
+
+  // Hidden as it is by its id: what is private and what is absent answer alike.
+  const auto hidden = get("/api/v1/repos/ada/closed", bob_read);
+  const auto absent = get("/api/v1/repos/ada/absent", bob_read);
+  EXPECT_EQ(hidden.status, 404u);
+  EXPECT_EQ(absent.status, 404u);
+  EXPECT_EQ(hidden.body, absent.body);
+  EXPECT_EQ(get("/api/v1/repos/ada/closed").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/nobody/closed").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/nobody/closed", bob_read).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/ada/closed", root_admin).status, 200u);
+}
+
+TEST_F(ApiServiceTest, ARepositoryNamedCopiesIsReachedByItsName) {
+  // `/repos/{id}/copies` is the copy census: no name is lost to it, not even
+  // under an owner whose name has an id's shape.
+  serve();
+  const std::string shaped(32, 'a');
+  for (const std::string& owner : {std::string("ada"), shaped}) {
+    const auto write = api_token(api_user(owner), R"(["repo:write"])");
+    ASSERT_EQ(post("/api/v1/repos", write, R"({"owner":")" + owner + R"(","name":"copies","visibility":"public"})").status, 201u);
+    for (const std::string& asking : {write, root_admin}) {
+      const auto read = get("/api/v1/repos/" + owner + "/copies", asking);
+      ASSERT_EQ(read.status, 200u) << owner << ": " << read.body;
+      EXPECT_EQ(read.value().at("full_name").as_string(), owner + "/copies");
+    }
+    EXPECT_EQ(get("/api/v1/repos/" + owner + "/copies").status, 200u) << owner;
+  }
+}
+
 TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
   serve();
   const auto ada = api_user("ada");
