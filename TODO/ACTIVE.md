@@ -139,16 +139,23 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      a component of its own with no lease (mine, 2026-12-16: its commits
      are idempotent, and a repack of a deleted repository is refused), and
      `test/repo_purge_test.cpp`, 10 tests. Tests first, then code.
+   - Uncommitted too, not compiled, no red seen: PATCH and DELETE of
+     `/repos/{id}` and `/repos/{owner}/{repo}` (`api/service`, `api/model`
+     with `read_repo_change`, the api_body fuzz target), 7 tests in
+     `api_service_test.cpp` and one in `api_model_test.cpp`. For the red,
+     the stubs of service.{h,cpp} and model.cpp are in
+     `build/scratch/routes-red/`. Who may, and the branch read first:
+     Decisions, 2026-12-16.
    Next, in order: (a) the root builds the purge where the shard spaces
-   open, gives the API its `ask`, and stops and resets it beside
-   maintenance; its holder goes under `Serving`'s mutex, since the opening
-   answers on an io thread and on_stop runs on the main one (the stop fix
-   of 2c moves that opening: expect a merge). (b) PATCH and DELETE of
-   `/repos/{id}` and `/repos/{owner}/{repo}`, as the design's last section
-   says (who may, and the branch read first: Decisions, 2026-12-16), the tests first in `api_service_test.cpp`. (c) The same for
-   users, the token and key lists, a key's delete. docs/api.md and
-   openapi.json go with the routes. Then the command line itself, the
-   scoped tokens, the package. Not checked: Dagda's bound on register
+   open, gives the API its `ask` as `deleted`, starts it only after
+   `serve_repositories` (so a deletion just before is read as a marker),
+   and stops and resets it beside maintenance; its holder goes under
+   `Serving`'s mutex, since the opening answers on an io thread and
+   on_stop runs on the main one (the stop fix of 2c moves that opening:
+   expect a merge). (b) docs/api.md and openapi.json for those routes;
+   the red on saturn or jupiter, then the green. (c) The same for users,
+   the token and key lists, a key's delete. Then the command line itself,
+   the scoped tokens, the package. Not checked: Dagda's bound on register
    operations in one commit, which the purge's page of 1000 access
    removals meets.
    Open, mine, designed before its code:
