@@ -69,9 +69,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    tree, commit, merge to develop, push, counts to Lir.
    On jupiter (claim "main" until 17:45Z) the stop barrier's reds, which
    restore the good header at their end (`build/barrier-*.log` there):
-   `open` failed both its cases, as it must; `drops`
-   (`ShardOpeningTest.TheAnswerIsGiven`), `self` (hangs, exit 124) and
-   `good` are still to run. Results to Lir.
+   `open` failed both its cases and `drops` failed
+   `ShardOpeningTest.TheAnswerIsGiven`, as they must; `self` (hangs, exit
+   124) and `good` are still to run. Results to Lir.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -135,7 +135,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `cli/forge.{h,cpp}`, the URL and token for a host, the next page (on the
    same host only), errors from `error.message`; `cli/printing.{h,cpp}`,
    JSON indented as text; `cli/api.{h,cpp}`, `ilm api` but for `--jq`,
-   `--template` and `--cache`; the setting `api.max_body`, given with the
+   `--template`, `--cache` and a pager; the setting `api.max_body`, given with the
    deadline to each `Requester::send`. `cli/prompt.{h,cpp}`, a question at
    the terminal; `cli/config.{h,cpp}` and `cli/auth.{h,cpp}`, all of both
    groups; `--json`'s fields read in `cli/command`. Its first run, on
@@ -146,13 +146,18 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `cli/root` (`version`, the topics environment, exit-codes and
    reference), `cli/system` (the real side of each port), `tools/ilm.cpp`
    and `tools_ilm_test.cpp`, the real program run. `cli/jq.{h,cpp}` is
-   written, and so is `test/cli_jq_test.cpp`, from jq's manual. Next: the
-   run, then `--jq` in `api` (read before any request, applied to each
-   page) and in `--json`, tests first, then the topic formatting. Before each run copy build/wt-cli
-   over `build/scratch/{red,green}-cli-src` and stub what is new in the red
-   one; filter `Cli*:Ilm.*`. Then `--template`, the repo, user, token and
-   node commands, its own Debian package `ilm` (linked without Dagda's
-   library), fuzz targets, docs.
+   written, and so is `test/cli_jq_test.cpp`, from jq's manual. The
+   second run, red then green, is on saturn (claim "cli" until 17:49Z,
+   `build/cli-{red,green}.log`), filter `Cli*:Ilm.*`.
+   Written after that run's trees were made, so in build/wt-cli alone:
+   `cli/json_output.{h,cpp}` (`--json` and its `--jq`, in place of
+   `cli/command`'s fields; `auth status` uses it), `--jq` in `ilm api`,
+   the JSON FIELDS part of a command's help, the topic formatting, and
+   their tests (`cli_json_output_test.cpp` is new). They need a red of
+   their own: copy build/wt-cli over `build/scratch/{red,green}-cli-src`
+   and stub what is new in the red one. Then `--template`, the repo, user,
+   token and node commands, its own Debian package `ilm` (linked without
+   Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
    Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
    propose 0.17.0; not settled, so promised nowhere).
@@ -475,6 +480,13 @@ Nothing open; every question goes by AskUserQuestion.
   `foreach`, assignment, regular expressions, dates or environment. It
   prints a fraction as it is, where `gh` cuts one to two places, which
   loses data.
+- **2026-12-16: what `ilm api --jq` does not filter** (mine): an answer
+  over 299, which `gh` filters unless it is a server error, is printed as
+  it came with the failure told, since a filter written for the success
+  would hide the reason. An answer that is not JSON is refused. An escape
+  character that the filter brings out is refused as in a plain answer;
+  in `--json` elsewhere it is shown as `^[`, for names on the forge are
+  other people's text.
 - **2026-12-16: where `ilm auth` is not `gh auth`** (mine). `login` takes
   a token on standard input only: there is no browser, and no scopes to ask
   for. There is no `refresh`: a token's scopes are fixed when it is made. A
