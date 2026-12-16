@@ -181,6 +181,38 @@
           "404": {"$ref": "#/components/responses/NotFound"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
+      },
+      "patch": {
+        "summary": "Change a repository",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. Only the members the body names are changed. default_branch is what HEAD names, and must be a branch the repository has unless it has no refs yet. A change that answers 503 may have been made in part; the same change sent again finishes it.",
+        "operationId": "updateRepo",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RepoChange"}}}},
+        "responses": {
+          "200": {"description": "The repository as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The owner already has a repository of that name, or the repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a repository",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. It is gone at once and its name is free; what it stored is removed afterwards.",
+        "operationId": "deleteRepo",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
       }
     },
     "/api/v1/repos/{owner}/{repo}": {
@@ -197,6 +229,44 @@
           "200": {"description": "The repository", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "patch": {
+        "summary": "Change a repository, by its owner and name",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. Only the members the body names are changed. default_branch is what HEAD names, and must be a branch the repository has unless it has no refs yet. A change that answers 503 may have been made in part; the same change sent again finishes it.",
+        "operationId": "updateRepoByName",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RepoChange"}}}},
+        "responses": {
+          "200": {"description": "The repository as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The owner already has a repository of that name, or the repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a repository, by its owner and name",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. It is gone at once and its name is free; what it stored is removed afterwards.",
+        "operationId": "deleteRepoByName",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
@@ -398,6 +468,16 @@
           "description": {"type": "string", "maxLength": 1024},
           "default_branch": {"type": "string", "maxLength": 255, "default": "main"},
           "object_format": {"type": "string", "enum": ["sha1", "sha256"], "default": "sha1"}
+        }
+      },
+      "RepoChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "maxLength": 100},
+          "visibility": {"type": "string", "enum": ["private", "public"]},
+          "description": {"type": "string", "maxLength": 1024},
+          "default_branch": {"type": "string", "maxLength": 255}
         }
       },
       "Repo": {

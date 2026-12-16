@@ -45,6 +45,9 @@ std::optional<std::string_view> field(const dannan::http::Request& head, std::st
   return std::string_view(value.data(), value.size());
 }
 
+// The refs read at a time when a repository is looked over for any.
+constexpr size_t refs_page = 1000;
+
 // "application/json", in any case, with or without parameters.
 bool is_json(std::optional<std::string_view> type) {
   if (!type) return false;
@@ -103,6 +106,11 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     Headers headers;
     headers.set(bhttp::field::www_authenticate, "Bearer realm=\"Ilmarinen\"");
     problem(Status::unauthorized, code_unauthenticated, "a personal access token is required", std::move(headers));
+  }
+  void no_content() {
+    dannan::http::Response response;
+    response.status = Status::no_content;
+    exchange->respond(std::move(response));
   }
   void not_found(std::string what) { problem(Status::not_found, code_not_found, std::move(what) + " not found"); }
   void forbidden(std::string what) { problem(Status::forbidden, code_forbidden, std::move(what)); }
@@ -277,9 +285,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       self->names()->remove_token(token, self->options().write, self->strand, self->guard([self, token](directory::Written written) {
         if (!written.done()) return self->unavailable("the token could not be removed: " + written.why);
         self->log().info("token " + dannan::identity::to_string(token) + " revoked");
-        dannan::http::Response response;
-        response.status = Status::no_content;
-        self->exchange->respond(std::move(response));
+        self->no_content();
       }));
     }));
   }
@@ -362,11 +368,142 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void show_repo(const access::Resolved& resolved) {
     if (!resolved.finished) return unavailable(resolved.why);
     if (!resolved.repo || !resolved.level) return user ? not_found("repository") : unauthenticated();
-    const auto made = resolved.repo->record;
+    show(resolved.repo->record);
+  }
+  void show(const directory::Repo& made) {
     owner_name(made.owner, [self = shared_from_this(), made](std::optional<std::string> owner) {
       if (!owner) return self->not_found("repository");
       self->send(Status::ok, repo_json(made, *owner, self->options().public_url));
     });
+  }
+
+  using NamedRepo = directory::Named<directory::Repo>;
+
+  void change_repo() {
+    administered([self = shared_from_this()](NamedRepo read) {
+      self->body([self, read = std::move(read)](std::string text) {
+        auto given = read_repo_change(text);
+        RepoChange asked;
+        if (!self->take(given, asked)) return;
+        if (!asked.default_branch) return self->write_change(read, asked);
+        self->find_branch(read.entry.record.id, *asked.default_branch, [self, read, asked] { self->write_change(read, asked); });
+      });
+    });
+  }
+
+  void delete_repo() {
+    administered([self = shared_from_this()](NamedRepo read) {
+      self->names()->delete_repo(read, self->service->now_ns(), self->options().write, self->strand, self->guard([self, read](directory::Written written) {
+        if (written.outcome == directory::Written::Outcome::conflict) return self->changed_meanwhile();
+        if (!written.done()) return self->unavailable("the repository could not be deleted: " + written.why);
+        const auto& gone = read.entry.record;
+        self->log().info("repository " + dannan::identity::to_string(gone.id) + " (" + gone.name + ") deleted by " + self->user->name);
+        // Until the shard spaces are open there is none to tell: the purge reads every marker when it starts.
+        if (const auto deleted = self->service->deleted()) deleted(gone.id);
+        self->no_content();
+      }));
+    });
+  }
+
+  void changed_meanwhile() { problem(Status::conflict, code_conflict, "the repository was changed meanwhile; try again"); }
+
+  // The path's repository, by its id or its owner and name, for a user who
+  // may change and delete it: an administrator by an admin token, or one who
+  // administers the repository itself, by a repo:write token. Answered here
+  // for anyone else.
+  void administered(std::function<void(NamedRepo)> then) {
+    auto judge = guard([self = shared_from_this(), then = std::move(then)](access::Resolved seen) {
+      if (!seen.finished) return self->unavailable(seen.why);
+      if (!seen.repo || !seen.level) return self->not_found("repository");
+      const auto id = seen.repo->record.id;
+      if (self->administer) return self->read_named(id, then);
+      if (!self->scope || *self->scope < AccessLevel::write) return self->not_its_administrator();
+      // What the user holds on this repository: not as an administrator of the cluster, nor as the token caps it.
+      auto own = *self->user;
+      own.admin = false;
+      access::resolve(self->names(), id, own, AccessLevel::admin, self->options().lookup, self->strand, self->guard([self, id, then](access::Resolved held) {
+        if (!held.finished) return self->unavailable(held.why);
+        if (held.level != AccessLevel::admin) return self->not_its_administrator();
+        self->read_named(id, then);
+      }));
+    });
+    const auto& parameters = exchange->parameters();
+    if (const auto owner = parameters.find("owner"); owner != parameters.end())
+      return access::resolve(names(), owner->second, parameters.at("repo"), user, reads_at(), options().lookup, strand, std::move(judge));
+    const auto id = id_in_path<directory::RepoId>(parameters.at("id"));
+    if (!id) return not_found("repository");
+    access::resolve(names(), *id, user, reads_at(), options().lookup, strand, std::move(judge));
+  }
+  void not_its_administrator() {
+    forbidden("a repository is changed and deleted by those who administer it with a repo:write token, or by an administrator's admin token");
+  }
+
+  void read_named(const directory::RepoId& id, std::function<void(NamedRepo)> then) {
+    names()->named_repo(id, options().lookup, strand, guard([self = shared_from_this(), then = std::move(then)](directory::Found<NamedRepo> found) {
+                          if (!found.finished) return self->unavailable("the repository could not be read: " + found.why);
+                          if (!found.value) return self->not_found("repository");
+                          then(std::move(*found.value));
+                        }));
+  }
+
+  // `then`, when HEAD may name `branch`: it is there, or the repository has no
+  // refs yet. Answered here otherwise.
+  void find_branch(const directory::RepoId& id, const std::string& branch, std::function<void()> then) {
+    const auto repositories = service->repositories();
+    if (!repositories) return unavailable("the shard spaces are not open yet");
+    repositories->ref(id, "refs/heads/" + branch, std::nullopt, options().lookup, strand,
+                      guard([self = shared_from_this(), repositories, id, then = std::move(then)](repo::Found<repo::RefSlot> found) {
+                        if (!found.finished) return self->unavailable("the branch could not be read: " + found.why);
+                        if (found.value && !repo::deleted(*found.value)) return then();
+                        self->expect_no_refs(repositories, id, std::nullopt, found.at, then);
+                      }));
+  }
+  void expect_no_refs(std::shared_ptr<const repo::Repositories> repositories, const directory::RepoId& id, std::optional<std::string> from,
+                      const dagda::heads::HeadIdentity& at, std::function<void()> then) {
+    repositories->refs(
+        id, from, refs_page, at, options().lookup, strand,
+        guard([self = shared_from_this(), repositories, id, from, at, then = std::move(then)](repo::Listing<std::pair<std::string, repo::RefSlot>> listed) {
+          if (!listed.finished) return self->unavailable("the refs could not be read: " + listed.why);
+          for (const auto& [name, ref] : listed.items)
+            if (!repo::deleted(ref)) return self->no_such_branch();
+          if (listed.complete) return then();
+          if (!listed.next || listed.next == from) return self->unavailable("the refs could not be read to their end");
+          self->expect_no_refs(repositories, id, listed.next, at, then);
+        }));
+  }
+  void no_such_branch() { problem(Status::unprocessable_entity, code_invalid, "default_branch names no branch of the repository"); }
+
+  // The directory's record, then HEAD in the shard: a name already taken so
+  // changes nothing. HEAD is set whenever the branch is named, which finishes
+  // a change that failed between the two.
+  void write_change(const NamedRepo& read, const RepoChange& asked) {
+    auto made = read.entry.record;
+    if (asked.name) made.name = *asked.name;
+    if (asked.visibility) made.visibility = *asked.visibility;
+    if (asked.description) made.description = *asked.description;
+    if (asked.default_branch) made.default_branch = *asked.default_branch;
+    auto then = [self = shared_from_this(), made, head = asked.default_branch.has_value()] { head ? self->set_head(made) : self->show(made); };
+    if (made == read.entry.record) return then();
+    names()->update_repo(read, made, options().write, strand, guard([self = shared_from_this(), made, then](directory::Written written) {
+                           if (written.outcome == directory::Written::Outcome::conflict) {
+                             if (written.conflict == directory::repo_name_key(made.owner, made.name))
+                               return self->problem(Status::conflict, code_conflict, "the owner already has a repository named " + made.name);
+                             return self->changed_meanwhile();
+                           }
+                           if (!written.done()) return self->unavailable("the repository could not be changed: " + written.why);
+                           self->log().info("repository " + dannan::identity::to_string(made.id) + " (" + made.name + ") changed by " + self->user->name);
+                           then();
+                         }));
+  }
+  void set_head(const directory::Repo& made) {
+    const auto repositories = service->repositories();
+    if (!repositories) return unavailable("the shard spaces are not open yet");
+    repositories->commit({repo::SetHead{made.id, "refs/heads/" + made.default_branch}}, false, options().write, strand,
+                         guard([self = shared_from_this(), made](repo::Committed committed) {
+                           if (committed.done()) return self->show(made);
+                           if (!committed.outcomes.empty() && committed.outcomes.front() == repo::Outcome::no_ref) return self->no_such_branch();
+                           self->unavailable("HEAD could not be set: " + committed.why);
+                         }));
   }
 
   // A list's page being filled: what it shows, the last one's cursor, and
@@ -727,10 +864,16 @@ ApiService::ApiService(std::shared_ptr<const directory::Directory> directory, bo
                        dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall)
     : _directory(std::move(directory)), _executor(std::move(executor)), _options(std::move(options)), _log(std::move(log)), _faults(faults), _wall(wall) {}
 
-void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census) {
+void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census, Deleted deleted) {
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
   _census = std::move(census);
+  _deleted = std::move(deleted);
+}
+
+ApiService::Deleted ApiService::deleted() const {
+  dannan::contract::Lock lock(_mutex);
+  return _deleted;
 }
 
 void ApiService::serve_node(std::shared_ptr<const NodeChecks> checks) {
@@ -799,6 +942,10 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(true, &Call::get_copies), small);
   // After the route above, which hands on what it does not serve: the first that matches wins.
   router.add(dannan::http::Verb::get, "/api/v1/repos/{owner}/{repo}", handle(true, &Call::get_repo_by_name), small);
+  for (const char* path : {"/api/v1/repos/{id}", "/api/v1/repos/{owner}/{repo}"}) {
+    router.add(dannan::http::Verb::patch, path, handle(false, &Call::change_repo), small);
+    router.add(dannan::http::Verb::delete_, path, handle(false, &Call::delete_repo), small);
+  }
   router.add(dannan::http::Verb::get, "/api/v1/node/peers", handle(false, &Call::get_peers), small);
   router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);

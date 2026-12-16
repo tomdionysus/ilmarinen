@@ -21,7 +21,8 @@
 // signal reloads the listener's certificate. The drain (node/service_drain.h) says not ready, serves
 // on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
 // waiting for the exchanges in flight; a refill of the node's stores (repo/refill.h), which may run
-// for minutes, is ended first.
+// for minutes, is ended first. Once the shard spaces are open, the purge (repo/purge.h) removes what
+// deleted repositories held: those marked before the start, and each one the API deletes.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -72,6 +73,7 @@
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/purge.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/shard.h"
@@ -101,6 +103,8 @@ struct Serving {
   // The gate's port onto the store's heads; stopped, the gate asks it nothing more.
   std::unique_ptr<node::DagdaGateHeads> gate_heads DANNAN_GUARDED_BY(mutex);
   std::shared_ptr<repo::Refill> refill DANNAN_GUARDED_BY(mutex);
+  // Removes what deleted repositories held.
+  std::shared_ptr<repo::Purge> purge DANNAN_GUARDED_BY(mutex);
 
   // Ends a refill under way between two objects.
   void stop_refill() {
@@ -271,6 +275,8 @@ int main(int argc, char** argv) {
         serving.gate.reset();
         serving.gate_heads.reset();
         serving.refill.reset();
+        if (serving.purge) serving.purge->stop();
+        serving.purge.reset();
         serving.repositories.reset();
       }
       directory.reset();
@@ -394,6 +400,8 @@ int main(int argc, char** argv) {
                   return;
                 }
                 if (git) git->serve_repositories(repositories);
+                auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
+                                                           program_ptr->logger("ilmarinen.purge"));
                 if (api_service) {
                   auto& objects = store->context().objects();
                   api_service->serve_repositories(
@@ -401,8 +409,11 @@ int main(int argc, char** argv) {
                       std::make_shared<const repo::CopyCensus>(
                           repositories, packs,
                           [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                                     std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }));
+                                     std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }),
+                      [purge](const ilmarinen::directory::RepoId& deleted) { purge->ask(deleted); });
                 }
+                // After the API is given it: a repository deleted until then left its marker, which this reads.
+                purge->start();
                 auto spaces = repositories->spaces();
                 spaces.push_back(directory->space());
                 std::vector<std::string> names;
@@ -417,6 +428,7 @@ int main(int argc, char** argv) {
                 dannan::contract::Lock lock(serving.mutex);
                 serving.repositories = std::move(repositories);
                 serving.refill = std::move(refill);
+                serving.purge = std::move(purge);
                 serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
                 try {
                   serving.gate = node::CaughtUpGate::start(
