@@ -110,7 +110,21 @@ class SimRepositories : public ::testing::Test {
     gate->stop();
     (void)dagda::test::run_paced(world, [] { return true; });
     if (why) *why = *said;
-    return came;
+    if (!came) return false;
+    // Once the gate is open, Dagda's own answer agrees: every space reads
+    // caught up afresh (Dagda 0.8.5 left it false after a heal; 0.8.6 mends
+    // it). One that does not is Dagda's finding, said in `why`.
+    for (size_t shard = 0; shard < spaces.size(); ++shard) {
+      const auto answer = call<dagda::CaughtUp>(
+          world, [&](auto executor, auto done) { heads->caught_up(spaces[shard], dagda::heads::Freshness::fresh, deadline, executor, done); });
+      if (!answer || !answer->finished || !answer->caught_up) {
+        if (why)
+          *why = "the gate opened but " + shard_name(static_cast<uint32_t>(shard)) + " does not read caught up afresh" +
+                 (answer ? (answer->finished ? std::string() : ": " + answer->why) : std::string(": never answered"));
+        return false;
+      }
+    }
+    return true;
   }
 
   // Lets node `i` take its peers' heads of `repo`'s shard: a converged read.
