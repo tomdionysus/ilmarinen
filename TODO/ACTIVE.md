@@ -121,14 +121,21 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `config::Environment`); `cli/configuration.{h,cpp}`, the hosts, accounts
    and settings (`hosts.yml` in gh's shape); `cli/command.{h,cpp}`, the
    dispatch, help and exit codes; their tests and `test/cli_fakes.h`.
-   `cli/fields.{h,cpp}`, gh's field grammar; `cli/forge.{h,cpp}`, the URL
-   and token for a host, the next page resolved against the answer's URL,
-   plain http only to this machine, errors from `error.message`; the
-   setting `api.max_body` (64 MiB unless set), given with the deadline to
-   each `Requester::send`, so a broken configuration cannot stop `ilm
-   config set`. Next there, tests first:
-   - `api`, with an indented JSON printer for a terminal and `--timeout`
-     (10 minutes unless given); then `auth`, `config`, `help`, `version`;
+   `cli/fields.{h,cpp}`, gh's field grammar and placeholders;
+   `cli/forge.{h,cpp}`, the URL and token for a host, the next page (on the
+   same host only), errors from `error.message`; `cli/printing.{h,cpp}`,
+   JSON indented as text; `cli/api.{h,cpp}`, `ilm api` but for `--jq`,
+   `--template` and `--cache`; the setting `api.max_body`, given with the
+   deadline to each `Requester::send`. First compile on saturn since 15:51Z
+   (claim "cli" until 16:50Z; `build/scratch/red-cli-src`, every cli/*.cpp a
+   stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`): this one
+   stops at `cli_fields_test.cpp` (to_bytes answers bytes; mended in
+   build/wt-cli since with `json_text`). When it has: copy build/wt-cli over
+   both trees, stubs for api, printing and `fill_placeholders` added to the
+   red one, and run it again. Then, tests first:
+   - `cli/repository`: the repository worked in, from `--repo`, ILM_REPO or
+     git's remotes (`api` is handed its answer as a function);
+   - `auth`, `config`, `help`, `version`;
    - the jq subset, the adapters, `tools/ilm.cpp`.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Written, each with its tests in the commit before:
@@ -452,6 +459,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: `ilm` asks for a list's next page only on the host that
+  answered** (mine). With only `ILM_TOKEN` set its token goes to the host
+  named, so a `Link` naming another would let a forge choose who else is
+  sent it; `ilm` refuses, saying where the page was. It follows no redirect
+  for the same reason, and speaks plain HTTP only to this machine.
 - **2026-12-16: `ilm` sends `ILM_TOKEN` only to the default host**
   (`ILM_HOST`, else the only one signed in to), or to any when there is
   none, as `gh` keeps `GH_TOKEN` to github.com: a token in the environment
