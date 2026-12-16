@@ -137,10 +137,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    are written too; none of feature/ilm is compiled or run yet, and that
    is first when cores allow, the red stub before the code. Next:
    PATCH and DELETE of users and repositories, the token and key
-   lists, a key's delete. Read for it (2026-12-16), nothing written:
-   - Rename: the directory needs the repository with its name register's
-     version, as `Named<User>` has, so that a name lost in a split is not
-     taken from the repository that holds it; then as `rename_user`.
+   lists, a key's delete. The directory's half of
+   a repository's PATCH is written (`named_repo`, `update_repo`: 7e9024c,
+   185da40; not compiled). Read for the rest (2026-12-16):
    - The default branch is in two places, the directory's record and the
      shard's `Meta` (HEAD's target, set only by `CreateRepo`): PATCH needs
      a shard operation that moves HEAD.
