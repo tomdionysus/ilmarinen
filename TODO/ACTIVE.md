@@ -26,8 +26,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
    exemptions; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
    uncommitted and lands once green. (a) to (c) done (6a00c78); (d), the
-   spool through the Spool port, done (7b20e75; COMPLETED.md). Next after
-   2b: (e),
+   spool through the Spool port, done (7b20e75; COMPLETED.md). Next after 2c: (e),
    18 std::mutex and lock_guard lines in repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp, to Dannan's Mutex and
    annotated guards; then the check is committed.
@@ -60,8 +59,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    runs and refused once over, and stop() returns when none is left, so the
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps. IN PROGRESS, nothing compiled yet. Committed here, NOT pushed
-   until built: (i) `AwaitShards` takes the heads port and a count
+   red first, no sleeps. IN PROGRESS: the red tree is compiling,
+    the fix not yet. Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
    function; (ii) `node/shard_opening.h` takes the spaces' opening out of
    the root (Lir, 2026-12-16: the order of opening and stop is behaviour,
    and each fix is seen red once). Uncommitted: the fix,
@@ -77,8 +76,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    (`build/stop-red.log` there; each test alone, `stop-red-each.log`):
    expect red, then build this tree. The IoC check and its CMake line stay out of the commit.
    Counts to Lir when the suite is in.
-   Then take develop into the pin branch after
-   2b, sync Dagda with .git, one full suite. The fixture keeps
+   Then take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
    is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
    Lir.
@@ -143,7 +141,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `remove_accesses` (d6e1bce tests, 4f157d6 code). Next: the purge,
    `repo/purge.{h,cpp}`, a component of its own with no lease (mine,
    2026-12-16: its commits are idempotent, and a repack of a deleted
-   repository is refused), as that section says; then the routes.
+   repository is refused), as that section says, with its
+   tests listed (none written yet); then the routes.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
