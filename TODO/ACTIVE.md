@@ -120,8 +120,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    saturn since 15:31Z (`build/early-red.log` there; a test of those parts
    that passes must be explained); restarted 15:36Z, a test not compiling.
    The command line is begun on `feature/ilm-cli` off feature/ilm (worktree
-   `build/wt-cli`, uncommitted, not yet compiled nor in the CMakeLists):
-   `cli/flags.{h,cpp}`, the grammar as pflag's, and `test/cli_flags_test.cpp`.
+   `build/wt-cli`, uncommitted, in the CMakeLists, never compiled):
+   `cli/flags.{h,cpp}`, the grammar as pflag's; `cli/ports.h` (requests, files,
+   the terminal, programs run); `cli/configuration.{h,cpp}`, the hosts, accounts
+   and settings; their tests and `test/cli_fakes.h`. Not yet there: the
+   `api.max_body` setting. Next: the dispatch with `auth`, `api`, `config`,
+   `help` and `version`, then the jq subset, the adapters and `tools/ilm.cpp`.
+   gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Next there: `cli/ports.h` (requester over Dannan's `http::Client`, files,
    terminal, process runner; the environment is Dannan's
    `config::Environment`), the hosts and configuration files, then the
@@ -448,6 +453,10 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: `ilm` sends `ILM_TOKEN` only to the default host**
+  (`ILM_HOST`, else the only one signed in to), or to any when there is
+  none, as `gh` keeps `GH_TOKEN` to github.com: a token in the environment
+  names no host, and must not reach another cluster.
 - **Lir, 2026-12-16: the build nodes keep the installed libdagda 0.8.5**,
   which Tir ML's run 3 links and others pin exactly; Lir says when they
   move. So the 0.8.6 pin is gated against the released packages unpacked in
