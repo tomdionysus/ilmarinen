@@ -183,6 +183,15 @@ class PeerCheckTest : public repo::testing::SimRepositories {
     const auto created = commit(node, {repo::CreateRepo{repo, {git::ObjectFormat::sha1, "refs/heads/main"}}});
     ASSERT_TRUE(created.done()) << created.why;
   }
+  // The repository made is read from what this node holds.
+  void expect_repository(size_t node) {
+    repo::RepoId repo;
+    repo.bytes.fill(9);
+    const auto read =
+        call<repo::Found<repo::MetaSlot>>(world, [&](auto executor, auto done) { repositories.at(node)->meta(repo, std::nullopt, deadline, executor, done); });
+    ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
+    EXPECT_TRUE(read->value) << "passed without the repository its peers made";
+  }
 };
 
 TEST_F(PeerCheckTest, ANodeWithBothItsPeersPasses) {
@@ -199,21 +208,11 @@ TEST_F(PeerCheckTest, ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommit
   EXPECT_FALSE(check(2, 2).caught_up);
   nodes.network().heal();
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) << "the nodes never met again";
-  // Dagda's maintenance, which takes the peers' heads in a node that serves, is
-  // off in this fixture: the node hears its peers again and is behind them
-  // until the converged read below takes what they committed.
-  const auto behind = check(2, 2, std::chrono::seconds(2));
-  EXPECT_FALSE(behind.caught_up);
-  EXPECT_TRUE(std::any_of(behind.spaces.begin(), behind.spaces.end(), [](const auto& space) { return !space.answer.behind.empty(); })) << told(behind);
-  repo::RepoId repo;
-  repo.bytes.fill(9);
-  converge(2, repo);
+  // A pass means the peers' commits are readable here, which is what a restored
+  // node needs before it takes pushes. Nothing but the check has asked for them.
   const auto got = check(2, 2);
   EXPECT_TRUE(got.caught_up) << told(got);
-  const auto read =
-      call<repo::Found<repo::MetaSlot>>(world, [&](auto executor, auto done) { repositories[2]->meta(repo, std::nullopt, deadline, executor, done); });
-  ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
-  EXPECT_TRUE(read->value) << "passed without the repository its peers made";
+  expect_repository(2);
 }
 
 // The same with Dagda's maintenance on, as a node that serves has it.
@@ -235,6 +234,7 @@ TEST_F(PeerCheckMaintainedTest, ANodeBackFromAwayPassesWithNoOneAskingItToCatchU
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) << "the nodes never met again";
   const auto got = check(2, 2);
   EXPECT_TRUE(got.caught_up) << told(got);
+  expect_repository(2);
 }
 
 // One node and nothing else: the gate lets it serve, this does not pass it.
