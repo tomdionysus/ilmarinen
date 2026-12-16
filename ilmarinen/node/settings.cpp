@@ -93,6 +93,8 @@ void add_settings(config::Reader& reader) {
            setting("https.drain_grace_ms", Kind::value,
                    "how long a stopping node serves on after it says it is not ready, 0 to 600000, under node.drain_ms; default 15000"),
            setting("lfs.max_object_bytes", Kind::value, "the longest Git LFS object taken, 1 to 64 GiB; default 2 GiB"),
+           setting("ls_refs.max_prefixes", Kind::value,
+                   "the ref-prefixes one ls-refs may name before it is answered with every ref, as git does, 1 to 1048576; default 65536"),
            setting("gate.backoff_most_ms", Kind::value,
                    "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
        })
@@ -135,6 +137,7 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (out.https.drain_grace.count() >= static_cast<int64_t>(drain))
     throw settings.refuse("https.drain_grace_ms", "shorter than node.drain_ms (" + std::to_string(drain) + "), or the drain ends before the listener closes");
   if (const auto most = settings.number("lfs.max_object_bytes", 1, lfs_object_most)) out.lfs_max_object_bytes = static_cast<uint64_t>(*most);
+  if (const auto most = settings.number("ls_refs.max_prefixes", 1, 1 << 20)) out.ls_refs_max_prefixes = static_cast<size_t>(*most);
   if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
     out.gate_backoff_most = std::chrono::milliseconds(*most);
   return out;
