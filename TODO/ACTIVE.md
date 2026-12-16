@@ -64,15 +64,16 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
    red first, no sleeps. IN PROGRESS, uncommitted in this tree, nothing
-   compiled yet, to land as two commits:
+   compiled yet, to land as two commits. The tree before the fix, with the
+   tests, is parked on saturn at `/home/tom/ilmarinen/stop-red-src` to be
+   built for the red; the fix is written here on top of it:
    (i) `AwaitShards` takes the `GateHeads` port, the directory's space and
    a `Count` function in place of `dagda::Context&` and the directory, no
    change of behaviour (`node/await_shards.*`, `tools/ilmarinend.cpp`,
    `test/node_init_test.cpp`);
-   (ii) the fix: `node/stop_barrier.h` (written: run, close, wait) and
-   `test/node_stop_test.cpp` (written; both classes have a stub
-   `stop_waits()` returning false, so it shows red first). Then, in both
-   classes: every notice, timer and completion body goes through
+   (ii) the fix: `node/stop_barrier.h` (run, close, wait) and
+   `test/node_stop_test.cpp` (the parked tree has a stub `stop_waits()`
+   returning false). In both classes: every notice, timer and completion body goes through
    `_barrier.run`; stop() is close, mark over and take the tokens under
    `_mutex`, unwatch unlocked, wait; the completion that ends the wait
    unwatches unlocked too; start() withdraws a watch placed when the wait
