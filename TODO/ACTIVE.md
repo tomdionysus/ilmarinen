@@ -31,7 +31,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
    lock, and the check is in `ilmarinen/test/`. Next: its red (the check on
-   develop's sources), its green, clang's thread-safety pass on those four
+   develop's sources, `build/scratch/red-ioc-src`; on neptune after ls-refs), its green, clang's thread-safety pass on those four
    files (the release build is gcc, which ignores the annotations), the
    full suite, merge.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
@@ -89,7 +89,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    (neptune, 2026-12-16, filtered): 5 failed as they must, 29 passed; the
    green is building there (`build/lsrefs-green.log`). Then: the guard
    `LsRefs.ARefIsListedWhenAnyPrefixBeginsItsName` passes in that red, so
-   it needs its own against a broken matcher; commits (tests, code),
+   it needs its own: `build/scratch/red-lsguard-src` keeps a prefix that
+   begins with another, which the guard did not catch until it was given
+   `refs/heads/ac` (2026-12-16); then commits (tests, code),
    develop merged in, the full suite, merge.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
@@ -116,7 +118,15 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    passed, 0 failed. The routes and the purge: red 16 failed as they must,
    38 passed; green 54 passed, 0 failed. The earlier parts' red builds on
    saturn since 15:31Z (`build/early-red.log` there; a test of those parts
-   that passes must be explained).
+   that passes must be explained); restarted 15:36Z, a test not compiling.
+   The command line is begun on `feature/ilm-cli` off feature/ilm (worktree
+   `build/wt-cli`, uncommitted, not yet compiled nor in the CMakeLists):
+   `cli/flags.{h,cpp}`, the grammar as pflag's, and `test/cli_flags_test.cpp`.
+   Next there: `cli/ports.h` (requester over Dannan's `http::Client`, files,
+   terminal, process runner; the environment is Dannan's
+   `config::Environment`), the hosts and configuration files, then the
+   dispatch with `auth`, `api`, `config`, `help`. `hosts.yml` keeps gh's
+   shape, a host's users under it, so `auth switch` can follow.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
@@ -151,8 +161,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      their tests, the fuzz line, the walk in the root (started when the gate
      is ready, stopped with the purge, given to the API by `serve_owned`),
      docs/api.md and openapi.json.
-   Both build on venus since 15:31Z (the first try did not compile, in
-   either tree), red then green, from
+   Both build on venus since 15:36Z (the first two tries did not
+   compile), red then green, from
    `build/scratch/red-users-src` and `green-users-src` (`build/users-red.log`,
    `users-green.log` there). Green: committed as the index (tests, code),
    then the user change (tests, code).
