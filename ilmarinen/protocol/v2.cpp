@@ -8,12 +8,15 @@
 #include "ilmarinen/protocol/v2.h"
 
 #include <limits>
+#include <utility>
 
 #include "ilmarinen/git/ref_name.h"
 
 namespace ilmarinen::protocol {
 
 namespace {
+
+constexpr std::string_view ref_prefix = "ref-prefix ";
 
 // An argument's value after "<key> ", or nothing when the argument is not that key.
 std::optional<std::string_view> value_of(std::string_view argument, std::string_view key) {
@@ -132,6 +135,9 @@ std::optional<std::variant<CommandRequest, EndOfSession>> RequestReader::add(con
       _in_arguments = false;
       _lines = 0;
       _bytes = 0;
+      _prefixes = 0;
+      _prefix_bytes = 0;
+      _every_ref = false;
       return request;
     }
     case PacketKind::delim:
@@ -143,6 +149,10 @@ std::optional<std::variant<CommandRequest, EndOfSession>> RequestReader::add(con
       throw ProtocolError("a response-end packet from the client");
     case PacketKind::data:
       break;
+  }
+  if (_in_arguments && _request.command == "ls-refs" && packet.text().starts_with(ref_prefix)) {
+    add_prefix(std::string(packet.text()));
+    return std::nullopt;
   }
   ++_lines;
   _bytes += packet.payload.size();
@@ -168,7 +178,18 @@ std::optional<std::variant<CommandRequest, EndOfSession>> RequestReader::add(con
   return std::nullopt;
 }
 
-LsRefsArguments parse_ls_refs(const std::vector<std::string>& arguments, LsRefsLimits limits) {
+void RequestReader::add_prefix(std::string line) {
+  if (_every_ref) return;
+  _prefix_bytes += line.size();
+  if (++_prefixes < _limits.max_prefixes && _prefix_bytes <= _limits.max_bytes) {
+    _request.arguments.push_back(std::move(line));
+    return;
+  }
+  _every_ref = true;
+  std::erase_if(_request.arguments, [](const std::string& argument) { return argument.starts_with(ref_prefix); });
+}
+
+LsRefsArguments parse_ls_refs(const std::vector<std::string>& arguments) {
   LsRefsArguments out;
   for (const auto& argument : arguments) {
     if (argument == "symrefs") {
@@ -178,7 +199,6 @@ LsRefsArguments parse_ls_refs(const std::vector<std::string>& arguments, LsRefsL
     } else if (argument == "unborn") {
       out.unborn = true;
     } else if (const auto prefix = value_of(argument, "ref-prefix")) {
-      if (out.prefixes.size() >= limits.max_prefixes) throw ProtocolError("ls-refs: too many ref-prefix arguments");
       out.prefixes.emplace_back(*prefix);
     } else {
       throw ProtocolError("ls-refs: unexpected argument");
