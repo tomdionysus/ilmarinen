@@ -16,7 +16,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 source management"; Ilmarinen is first in the scheduler on all four Pis).
 0.1.2 is repack (+ C, collection, if the same design gives it, else
 0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
-log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
+log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
 (e) of item 2, 4, then 6; then sanitizers once, check, LLMS.yaml, the tag.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
@@ -42,11 +42,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    2026-12-14); the committed tree's suite is 630 passed, 2 skipped, 0
    failed, so the merge stands. Maintenance drains at Dannan's on_drain; stop() is the
    flag-only backstop; then store->stop(), pool joined, store gone.
-2b. **Spool sweep at start**: done on feature/spool-sweep (e3a2e67, pushed;
-   red 4 of 4 on a stub, green 4 of 4). Merges to develop after one full
-   suite of the branch's own committed tip, which develop is an ancestor
-   of. Running from 2026-12-16 14:15Z at 1c84567 on saturn (2 cores, claim
-   "main"; log `build/sweep-suite.log` there): no result yet.
+2b. **Spool sweep at start**: done, merged to develop 2026-12-16
+   (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
    0.8.6 at 4972353e; the hold is over. The pin is on
    feature/dagda-0.8.6 (81af833), not built. Before it, test first, the
@@ -76,9 +73,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    the rest, and the root, which built the services, resets them itself
    after it (Lir: a component never stops what it was handed); on_stop
    stops the gate unlocked. The red tree (the tests
-   on the code before the fix) is parked on saturn,
-   `/home/tom/ilmarinen/stop-red-src`: build it first, expect red, then
-   this tree. The IoC check and its CMake line stay out of the commit.
+   on the code before the fix) is building on jupiter since 14:37Z
+   (`build/stop-red.log` there; each test alone, `stop-red-each.log`):
+   expect red, then build this tree. The IoC check and its CMake line stay out of the commit.
    Counts to Lir when the suite is in.
    Then take develop into the pin branch after
    2b, sync Dagda with .git, one full suite. The fixture keeps
@@ -137,7 +134,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    the red, with stubs (`build/scratch/ilm-red/` has b0daa77's), then the
    code. Next: PATCH and DELETE of repositories and users, the token and
    key lists, a key's delete. Changing and deleting a repository is designed
-   (Decisions; `2026-12-14-ilm.md`, last section); the shard's `SetHead`, `DeleteRepo` and `PurgeKeys` come first.
+   (Decisions; `2026-12-14-ilm.md`, last section); the shard's `SetHead`, `DeleteRepo`
+   and `PurgeKeys`, and `Repositories::live_keys`, are written (23ce514
+   tests, f5eeb9e code, not compiled). Next: the directory's delete and its
+   marker, the purge in maintenance, the routes.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
