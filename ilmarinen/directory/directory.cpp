@@ -368,6 +368,34 @@ void Directory::update_repo(const Named<Repo>& read, const Repo& repo, Deadline 
   commit(std::move(ops), deadline, std::move(executor), std::move(done));
 }
 
+void Directory::delete_repo(const Named<Repo>& read, int64_t deleted_ns, Deadline deadline, Executor executor, Wrote done) const {
+  const auto& repo = read.entry.record;
+  std::vector<RegisterOp> ops{RegisterOp::remove(repo_key(repo.id), RegisterExpect::at(read.entry.version)),
+                              RegisterOp::put(deleted_repo_key(repo.id), encode(DeletedRepo{repo.id, deleted_ns}))};
+  if (read.holds_name) ops.push_back(RegisterOp::remove(repo_name_key(repo.owner, repo.name), RegisterExpect::at(*read.name_version)));
+  commit(std::move(ops), deadline, std::move(executor), std::move(done));
+}
+
+void Directory::deleted_repos(std::optional<RepoId> after, size_t limit, Deadline deadline, Executor executor, Page<Entry<DeletedRepo>> done) const {
+  const auto prefix = deleted_repo_prefix();
+  std::optional<std::string> from;
+  if (after) from = deleted_repo_key(*after);
+  _context.registers().list(_space, prefix, {std::move(from)}, limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+    auto out = page_of<Entry<DeletedRepo>>(list, prefix);
+    if (!list.finished) return done(std::move(out));
+    for (const auto& [key, held] : list.page.items) {
+      std::optional<DeletedRepo> marker;
+      if (!decoded<DeletedRepo>(key, held, decode_deleted_repo, marker, out.why)) return done(refused(std::move(out)));
+      out.items.push_back({*marker, held.version()});
+    }
+    done(std::move(out));
+  });
+}
+
+void Directory::forget_deleted_repo(const Entry<DeletedRepo>& read, Deadline deadline, Executor executor, Wrote done) const {
+  commit({RegisterOp::remove(deleted_repo_key(read.record.id), RegisterExpect::at(read.version))}, deadline, std::move(executor), std::move(done));
+}
+
 void Directory::repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   const auto key = repo_key(id);
   _context.registers().get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) { repo_from(key, read, done); });
@@ -493,6 +521,36 @@ void Directory::remove_access(const RepoId& repo, const UserId& user, Deadline d
 
 void Directory::access(const RepoId& repo, const UserId& user, Deadline deadline, Executor executor, Read<Access> done) const {
   read_one<Access>(_context, _space, access_key(repo, user), decode_access, deadline, std::move(executor), std::move(done));
+}
+
+void Directory::accesses(const RepoId& repo, std::optional<UserId> after, size_t limit, Deadline deadline, Executor executor,
+                         Page<std::pair<UserId, Access>> done) const {
+  const auto prefix = access_prefix(repo);
+  std::optional<std::string> from;
+  if (after) from = access_key(repo, *after);
+  _context.registers().list(_space, prefix, {std::move(from)}, limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+    auto out = page_of<std::pair<UserId, Access>>(list, prefix);
+    if (!list.finished) return done(std::move(out));
+    for (const auto& [key, held] : list.page.items) {
+      const auto user = UserId::parse(suffix_after(key, prefix));
+      if (!user) {
+        out.why = "the register " + key + " is not an access record's key";
+        return done(refused(std::move(out)));
+      }
+      std::optional<Access> access;
+      if (!decoded<Access>(key, held, decode_access, access, out.why)) return done(refused(std::move(out)));
+      out.items.emplace_back(*user, *access);
+    }
+    done(std::move(out));
+  });
+}
+
+void Directory::remove_accesses(const RepoId& repo, const std::vector<UserId>& users, Deadline deadline, Executor executor, Wrote done) const {
+  if (users.empty()) throw std::invalid_argument("remove_accesses: no users");
+  std::vector<RegisterOp> ops;
+  ops.reserve(users.size());
+  for (const auto& user : users) ops.push_back(RegisterOp::remove(access_key(repo, user)));
+  commit(std::move(ops), deadline, std::move(executor), std::move(done));
 }
 
 void Directory::add_key(const SshKey& key, Deadline deadline, Executor executor, Wrote done) const {

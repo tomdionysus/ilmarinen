@@ -169,6 +169,16 @@ class Directory {
   // the object format and the time it was made are kept: throws
   // std::invalid_argument when one differs, or for a name GitHub would refuse.
   void update_repo(const Named<Repo>& read, const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Removes the repository, on condition that it is as `read` found it, frees
+  // its name if it held it, and marks it deleted at `deleted_ns`: no read
+  // here finds it again. What it holds in its shard, and its access records,
+  // are left to the purge its marker asks for.
+  void delete_repo(const Named<Repo>& read, int64_t deleted_ns, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The markers of deleted repositories, in id order (`next` an id's text);
+  // and one's removal, on condition that it is as it was read.
+  void deleted_repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                     Page<Entry<DeletedRepo>> done) const;
+  void forget_deleted_repo(const Entry<DeletedRepo>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // `/<owner>/<name>`, both read at one head: none when either name is free.
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     Read<Entry<Repo>> done) const;
@@ -186,6 +196,14 @@ class Directory {
                   Wrote done) const;
   void remove_access(const RepoId& repo, const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void access(const RepoId& repo, const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Access> done) const;
+
+  // The users given access to a repository, in id order (`next` an id's text);
+  // and the removal of some of them in one commit: throws
+  // std::invalid_argument for none.
+  void accesses(const RepoId& repo, std::optional<UserId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                Page<std::pair<UserId, Access>> done) const;
+  void remove_accesses(const RepoId& repo, const std::vector<UserId>& users, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                       Wrote done) const;
 
   // SSH keys, each held once: adding a key another user holds is a conflict.
   void add_key(const SshKey& key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
