@@ -133,8 +133,12 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`). Before
    each run copy build/wt-cli over both trees and stub what is new in the
    red one. Not one of its tests has run yet. Then, tests first:
-   - `cli/repository`: the repository worked in, from `--repo`, ILM_REPO or
-     git's remotes (`api` is handed its answer as a function);
+   - `cli/repository.{h,cpp}` and its 7 tests are written (after the run
+     above was started, so it is not in those trees): the repository worked
+     in, from `--repo`, ILM_REPO or git's remotes; `api`'s `placeholder` is
+     to be made of it at the root;
+   - sign-in hints in `cli/forge.cpp` say `ilm auth login`: add
+     `--with-token`, as `auth` needs it;
    - `help`'s topics and `version`;
    - the jq subset, the adapters, `tools/ilm.cpp`.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
@@ -157,26 +161,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    A register commit has no bound on its operations in Dagda 0.8.5 (read in
    its contract: the bounds are per key, value and refs), so the purge's
    page of 1000 access removals stands.
-   Next, in order: (c) below; develop merged in;
+   Next, in order: develop merged in;
    then the command line itself, the scoped tokens, the package.
 
-   (c) is written in `build/wt-ilm`, uncommitted, in two
-   layers:
-   - the index of a user's tokens and keys (Decisions): `directory/records`,
-     `directory/directory` (`keys_of`, `tokens_of`, `index_owned`),
-     `directory/index_walk`, their tests, the fuzz line. Red tree:
-     `build/scratch/red-index-src`;
-   - `Directory::change_user` (in place of `rename_user` and `update_user`)
-     and `delete_user`, `read_user_change`, and the routes
-     `PATCH` and `DELETE /users/{id}` and `GET /users/{id}/tokens`, with
-     their tests, the fuzz line, the walk in the root (started when the gate
-     is ready, stopped with the purge, given to the API by `serve_owned`),
-     docs/api.md and openapi.json.
-   Both build on venus since 15:36Z (the first two tries did not
-   compile), red then green, from
-   `build/scratch/red-users-src` and `green-users-src` (`build/users-red.log`,
-   `users-green.log` there). Green: committed as the index (tests, code),
-   then the user change (tests, code).
+   (c) is committed on feature/ilm: the index, its walk, users changed and
+   deleted (e1706ae tests, 1daf0ba code); their routes (d487b29 tests,
+   12a1652 code). On venus, filtered: the users' five RED; the index's
+   16 RED, 35 passed; GREEN 100 and 51 passed. Its full suite is run once
+   develop is merged in.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
