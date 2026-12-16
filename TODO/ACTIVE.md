@@ -87,7 +87,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
    search, not against every prefix (`protocol/response.cpp`). Its red
    (`build/scratch/red-lsrefs-src`), then its green, are building on
-   neptune since 15:12Z (`build/lsrefs-red.log`, `build/lsrefs-green.log`
+   neptune since 15:20Z (a first try did not compile: a test's
+   `data(std::string)` found `std::data`; `build/lsrefs-red.log`, `build/lsrefs-green.log`
    there); the new response test is a guard and passes in both. Then
    commits (tests, code), develop merged in, the full suite.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
@@ -149,23 +150,25 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    no bound on its operations in Dagda 0.8.5 (read in its contract: the
    bounds are per key, value and refs), so the purge's page of 1000 access
    removals stands.
-   (c) is designed, no code yet (Decisions, 2026-12-16, the index of a
-   user's tokens and keys). To write, tests first:
-   - `directory/records`: `user-token/<user>/<token>` and
-     `user-key/<user>/<fingerprint>`, each a record of a new kind holding
-     only version and kind (the key says it all).
-   - `directory/directory`: the index written beside each record in
-     `add_token`, `add_key` and `create_user`'s token, and removed with it
-     (`remove_token` takes the token; `key` answers an `Entry` and
-     `remove_key` takes it, on condition that the key is as read, so a key
-     another user has added since stays); `tokens_of`, `keys_of`, read as
-     `repos_of` is, passing over an entry whose record is gone or another
-     user's; `index_owned`, one page of records, each missing entry written.
-   - A walk over `index_owned` at each start, a component of its own in the
-     directory's layer, retried with the gate's kind of back-off; the lists
-     answer 503 until this node's has finished.
-   - The routes: `GET /users/{id}/tokens` (never the text) and `/keys`,
-     `DELETE /users/{id}/keys/{key}`; `PATCH` and `DELETE /users/{id}`.
+   The routes' red (saturn, 15:17Z): 16 failed as they must (the 8 route
+   tests with 405, 8 of PurgeTest), 38 passed; the green is building there.
+
+   (c), the index of a user's tokens and keys (Decisions), is written in
+   `build/wt-ilm`, uncommitted and never compiled: `directory/records`,
+   `directory/directory` (`keys_of`, `tokens_of`, `index_owned`, with
+   `key`, `remove_key` and `remove_token` changed), their tests, the fuzz
+   line, and `directory/index_walk` with its test (which still needs its
+   logger: `ScopedLogger` over Dannan's `RecordingSink`, as
+   `repo_purge_test.cpp` has). Its files stay out of the routes' commits;
+   `api/service.cpp`'s `remove_token` line is (c)'s. Next:
+   - the red: a tree with `owned_by` answering nothing, `index_owned`
+     writing nothing and the walk never trying again;
+   - the root: the walk made beside the purge, started when the gate is
+     ready (before that this node may lack its peers' tokens), stopped with
+     the purge;
+   - the routes: `GET /users/{id}/tokens` (never the text) and `/keys`,
+     `DELETE /users/{id}/keys/{key}`, the lists 503 until the walk is done;
+     `PATCH` and `DELETE /users/{id}`; openapi.json and docs/api.md.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
