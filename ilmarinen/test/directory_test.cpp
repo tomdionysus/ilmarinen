@@ -310,6 +310,112 @@ TEST_F(DirectoryTest, MembersAreListedInPages) {
   EXPECT_EQ(paged.size(), 2u);
 }
 
+// The record changes under its id, and a new name frees the old one, in one commit.
+TEST_F(DirectoryTest, ARepositoryIsChangedAndRenamed) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo forge;
+  forge.id = RepoId::random();
+  forge.owner = Owner::of(ada.id);
+  forge.name = "forge";
+  auto other = forge;
+  other.id = RepoId::random();
+  other.name = "anvil";
+  for (const auto& repo : {forge, other})
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+  const auto read = [&] { return call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(forge.id, deadline, executor, done); }); };
+  const auto at_path = [&](const std::string& name) {
+    return call<Found<Entry<Repo>>>(world, [&](auto executor, auto done) { at(0).repo_at_path("ada", name, deadline, executor, done); });
+  };
+  const auto update = [&](const Named<Repo>& from, const Repo& to) {
+    return write(0, [&](const Directory& d, auto executor, auto done) { d.update_repo(from, to, deadline, executor, done); });
+  };
+
+  const auto first = read();
+  ASSERT_TRUE(first && first->value) << (first ? first->why : "never answered");
+  EXPECT_EQ(first->value->entry.record, forge);
+  EXPECT_TRUE(first->value->holds_name);
+  auto wanted = forge;
+  wanted.description = "Where it is made";
+  wanted.visibility = Visibility::public_;
+  ASSERT_TRUE(update(*first->value, wanted).done());
+  auto found = at_path("forge");
+  ASSERT_TRUE(found && found->value);
+  EXPECT_EQ(found->value->record, wanted);
+
+  // What was read is no longer so, whether or not the name would change.
+  EXPECT_EQ(update(*first->value, forge).outcome, Written::Outcome::conflict);
+
+  // A name another repository holds, in any case: nothing changes.
+  const auto second = read();
+  ASSERT_TRUE(second && second->value);
+  auto taken = wanted;
+  taken.name = "ANVIL";
+  taken.description = "lost";
+  EXPECT_EQ(update(*second->value, taken).outcome, Written::Outcome::conflict);
+  EXPECT_EQ(at_path("anvil")->value->record, other);
+  EXPECT_EQ(at_path("forge")->value->record, wanted);
+
+  wanted.name = "smithy";
+  ASSERT_TRUE(update(*second->value, wanted).done());
+  found = at_path("smithy");
+  ASSERT_TRUE(found && found->value);
+  EXPECT_EQ(found->value->record, wanted);
+  const auto old = at_path("forge");
+  ASSERT_TRUE(old && old->finished);
+  EXPECT_FALSE(old->value);
+
+  // A change of case keeps the one register.
+  const auto third = read();
+  ASSERT_TRUE(third && third->value);
+  wanted.name = "Smithy";
+  ASSERT_TRUE(update(*third->value, wanted).done());
+  const auto cased = read();
+  ASSERT_TRUE(cased && cased->value);
+  EXPECT_EQ(cased->value->entry.record, wanted);
+  EXPECT_TRUE(cased->value->holds_name);
+  EXPECT_EQ(at_path("smithy")->value->record, wanted);
+
+  // Its id, its owner, its object format and when it was made are what it is.
+  auto moved = wanted;
+  moved.id = RepoId::random();
+  EXPECT_THROW(at(0).update_repo(*cased->value, moved, deadline, world.io.get_executor(), [](Written) {}), std::invalid_argument);
+  auto nameless = wanted;
+  nameless.name = "a/b";
+  EXPECT_THROW(at(0).update_repo(*cased->value, nameless, deadline, world.io.get_executor(), [](Written) {}), std::invalid_argument);
+}
+
+// Two repositories made with one name on two sides of a split: one holds it,
+// and renaming the other leaves the name with its holder.
+TEST_F(DirectoryTest, ARepositoryThatLostItsNameIsRenamedAndTakesNoOthers) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo holder, loser;
+  for (auto* repo : {&holder, &loser}) {
+    repo->id = RepoId::random();
+    repo->owner = Owner::of(ada.id);
+    repo->name = "forge";
+  }
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(holder, deadline, executor, done); }).done());
+  // The loser's record as the fold leaves it: there, its name another's.
+  const auto left = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::put(repo_key(loser.id), encode(loser))}, deadline, executor, done);
+  });
+  ASSERT_TRUE(left && left->mutation.finished);
+
+  const auto read = call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(loser.id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value) << (read ? read->why : "never answered");
+  EXPECT_FALSE(read->value->holds_name);
+  auto wanted = loser;
+  wanted.name = "forge-2";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.update_repo(*read->value, wanted, deadline, executor, done); }).done());
+  for (const auto& repo : {holder, wanted}) {
+    const auto found = call<Found<Entry<Repo>>>(world, [&](auto executor, auto done) { at(0).repo_at_path("ada", repo.name, deadline, executor, done); });
+    ASSERT_TRUE(found && found->value) << repo.name;
+    EXPECT_EQ(found->value->record, repo);
+  }
+}
+
 TEST_F(DirectoryTest, ARepositoryIsFoundByItsPath) {
   const auto ada = user_named("ada");
   const auto bob = user_named("bob");
