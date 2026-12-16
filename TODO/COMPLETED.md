@@ -2,6 +2,34 @@
 
 The record, newest first.
 
+## 2026-12-16: stop() is a barrier, merged to develop
+
+57b0f9f (tests), 02622b9 (code), for Dagda 0.8.6, whose unwatch waits for a
+notice in flight on another thread: the gate and the wait withdrew their
+watches under the lock every notice takes, and on_stop destroyed the heads
+port straight after `gate->stop()`. Every notice, timer and completion body
+now goes through `node/stop_barrier.h`; the root resets the services it
+built. Red: 18 failed, 4 passed as expected. Green: 35 passed, 0 failed.
+The committed tree's full suite (b30766c, `tools/ci.sh release`, -j2): 656
+passed, 2 skipped (the same two as below), 0 failed.
+
+## 2026-12-16: the spool is swept at start, merged to develop
+
+feature/spool-sweep up to 1c84567, with the IoC findings (a) to (d)
+(6a00c78, 7b20e75). The sweep (e3a2e67) was red 4 of 4 on a stub, green 4
+of 4. The committed tree's full suite, `tools/ci.sh release` at -j2: 634
+passed, 2 skipped (DirectoryTest.MembersAreListedInPages and
+RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused),
+0 failed.
+
+## 2026-12-14: forge accounts, and ilm designed
+
+- On Tom's word here: two repo:write tokens for tomdionysus, Anghammarad's
+  and Fintan's (0600 files, never printed), and the private, empty
+  repository tomdionysus/fintan; Anghammarad pushed with its own.
+- `ilm`, the forge's gh-conformant command line, designed for 0.2.0
+  (`TODO/2026-12-14-ilm.md`); 2b's merged suite paused before any test.
+
 ## 2026-12-14: develop's repack merge confirmed
 
 d587b81 (feature/repack merged to develop), the committed tree only,
@@ -11,7 +39,8 @@ RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused),
 0 failed. The earlier 633/2/1 included the uncommitted IoC check file,
 whose failing test lands with (e). A first run of the same tree was lost to
 a node reboot at 173 passed; that was no result. feature/repack (tip
-214d9db) is deleted from both remotes.
+214d9db), merged in develop, is to be deleted from both remotes; that
+waits on Tom's leave, which the session's permissions ask for.
 
 ## 2026-12-14: repack merged to develop: durable roll-up, drain and stop order
 
