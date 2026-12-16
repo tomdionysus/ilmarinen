@@ -21,12 +21,11 @@ IndexWalk::IndexWalk(Page page, After after, boost::asio::any_io_executor execut
 }
 
 void IndexWalk::start() {
-  boost::asio::post(_strand, [self = shared_from_this()] { self->step(); });
+  boost::asio::post(_strand, [self = shared_from_this()] { self->_barrier.run([&] { self->step(); }); });
 }
 
 void IndexWalk::step() {
-  if (_stopped) return;
-  _page(_what, _after, _strand, [self = shared_from_this()](Indexed page) { self->stepped(std::move(page)); });
+  _page(_what, _after, _strand, [self = shared_from_this()](Indexed page) { self->_barrier.run([&] { self->stepped(std::move(page)); }); });
 }
 
 void IndexWalk::stepped(Indexed page) {
@@ -37,9 +36,10 @@ void IndexWalk::stepped(Indexed page) {
   }
   if (!page.finished) {
     _pause = _pause.count() == 0 ? _options.first : std::min(_pause * 2, _options.most);
-    if (_stopped) return;
     _log.warn("the index of users' keys and tokens is not whole yet: " + page.why + "; trying again in " + std::to_string(_pause.count()) + " ms");
-    return _later(_pause, [self = shared_from_this()] { self->start(); });
+    return _later(_pause, [weak = weak_from_this()] {
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->start(); });
+    });
   }
   _pause = std::chrono::milliseconds(0);
   _written += page.written;

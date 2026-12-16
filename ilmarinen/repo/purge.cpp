@@ -75,19 +75,18 @@ void Purge::ask(const RepoId& repo) {
 void Purge::arrive(std::function<void()> take) {
   ++_arriving;
   boost::asio::post(_strand, [self = shared_from_this(), take = std::move(take)] {
-    const bool resting = !self->_running;
-    self->_running = true;
-    --self->_arriving;
-    take();
-    if (resting) self->next();
+    const bool ran = self->_barrier.run([&] {
+      const bool resting = !self->_running;
+      self->_running = true;
+      --self->_arriving;
+      take();
+      if (resting) self->next();
+    });
+    if (!ran) --self->_arriving;
   });
 }
 
 void Purge::next() {
-  if (_stopped) {
-    _running = false;
-    return;
-  }
   if (!_order.empty()) {
     const auto repo = _order.front();
     _order.pop_front();
@@ -112,23 +111,25 @@ void Purge::read_markers() {
   const auto after = _after ? RepoId::parse(*_after) : std::nullopt;
   _directory->deleted_repos(after, _options.page, _options.step, _strand,
                             [self = shared_from_this()](directory::Listed<directory::Entry<directory::DeletedRepo>> page) {
-                              if (!page.finished) {
-                                self->_reading = false;
-                                self->fell_short("reading the repositories marked deleted", page.why);
-                                return self->next();
-                              }
-                              for (const auto& marker : page.items) self->_page.push_back(marker.record.id);
-                              if (page.complete) {
-                                self->_reading = false;
-                                return self->next();
-                              }
-                              auto after_this = onward(page, self->_after);
-                              if (!after_this || !RepoId::parse(*after_this)) {
-                                self->_reading = false;
-                                self->fell_short("reading the repositories marked deleted", no_way_on);
-                              }
-                              self->_after = std::move(after_this);
-                              self->next();
+                              self->go_on([&] {
+                                if (!page.finished) {
+                                  self->_reading = false;
+                                  self->fell_short("reading the repositories marked deleted", page.why);
+                                  return self->next();
+                                }
+                                for (const auto& marker : page.items) self->_page.push_back(marker.record.id);
+                                if (page.complete) {
+                                  self->_reading = false;
+                                  return self->next();
+                                }
+                                auto after_this = onward(page, self->_after);
+                                if (!after_this || !RepoId::parse(*after_this)) {
+                                  self->_reading = false;
+                                  self->fell_short("reading the repositories marked deleted", no_way_on);
+                                }
+                                self->_after = std::move(after_this);
+                                self->next();
+                              });
                             });
 }
 
@@ -136,11 +137,12 @@ void Purge::purge(const RepoId& repo) {
   auto one = std::make_shared<One>();
   one->repo = repo;
   _directory->deleted_repo(repo, _options.step, _strand, [self = shared_from_this(), one](directory::Found<directory::Entry<directory::DeletedRepo>> marker) {
-    if (self->_stopped) return self->next();
-    if (!marker.finished) return self->give_up(one, marker.why);
-    if (!marker.value) return self->next();
-    one->marker = std::move(marker.value);
-    self->converge(one);
+    self->go_on([&] {
+      if (!marker.finished) return self->give_up(one, marker.why);
+      if (!marker.value) return self->next();
+      one->marker = std::move(marker.value);
+      self->converge(one);
+    });
   });
 }
 
@@ -148,62 +150,68 @@ void Purge::purge(const RepoId& repo) {
 // not be here yet. Without it the rest still goes, and the purge is owed.
 void Purge::converge(Work one) {
   _repositories->converge(one->repo, _options.step, _strand, [self = shared_from_this(), one](Found<bool> taken) {
-    if (self->_stopped) return self->next();
-    if (!taken.finished) {
-      one->short_of = true;
-      self->fell_short("purging the repository " + to_string(one->repo), taken.why);
-    }
-    self->record(one);
+    self->go_on([&] {
+      if (!taken.finished) {
+        one->short_of = true;
+        self->fell_short("purging the repository " + to_string(one->repo), taken.why);
+      }
+      self->record(one);
+    });
   });
 }
 
 // The directory's record, if a split brought it back beside the marker.
 void Purge::record(Work one) {
   _directory->named_repo(one->repo, _options.step, _strand, [self = shared_from_this(), one](directory::Found<directory::Named<directory::Repo>> read) {
-    if (self->_stopped) return self->next();
-    if (!read.finished) return self->give_up(one, read.why);
-    if (!read.value) return self->meta(one);
-    one->found = true;
-    self->_directory->delete_repo(*read.value, one->marker->record.deleted_ns, self->_options.step, self->_strand, [self, one](directory::Written written) {
-      if (self->_stopped) return self->next();
-      if (!written.done()) return self->give_up(one, written.why.empty() ? "its record changed as it was read" : written.why);
-      self->meta(one);
+    self->go_on([&] {
+      if (!read.finished) return self->give_up(one, read.why);
+      if (!read.value) return self->meta(one);
+      one->found = true;
+      self->_directory->delete_repo(*read.value, one->marker->record.deleted_ns, self->_options.step, self->_strand, [self, one](directory::Written written) {
+        self->go_on([&] {
+          if (!written.done()) return self->give_up(one, written.why.empty() ? "its record changed as it was read" : written.why);
+          self->meta(one);
+        });
+      });
     });
   });
 }
 
 void Purge::meta(Work one) {
   _repositories->commit({DeleteRepo{one->repo}}, true, _options.step, _strand, [self = shared_from_this(), one](Committed committed) {
-    if (self->_stopped) return self->next();
-    if (committed.done())
-      one->found = true;
-    else if (committed.result != Committed::Result::refused || !all(committed, Outcome::missing))
-      return self->give_up(one, told(committed));
-    self->entries(one, std::nullopt);
+    self->go_on([&] {
+      if (committed.done())
+        one->found = true;
+      else if (committed.result != Committed::Result::refused || !all(committed, Outcome::missing))
+        return self->give_up(one, told(committed));
+      self->entries(one, std::nullopt);
+    });
   });
 }
 
 void Purge::entries(Work one, std::optional<std::string> from) {
   _repositories->live_keys(
       one->repo, from, _options.page, std::nullopt, _options.step, _strand, [self = shared_from_this(), one, from](Listing<std::string> page) {
-        if (self->_stopped) return self->next();
-        if (!page.finished) return self->give_up(one, page.why);
-        auto on = [self, one, complete = page.complete, then = onward(page, from)] {
-          if (complete) return self->accesses(one, std::nullopt);
-          if (!then) return self->give_up(one, no_way_on);
-          self->entries(one, then);
-        };
-        if (page.items.empty()) return on();
-        one->found = true;
-        self->_repositories->commit({PurgeKeys{one->repo, std::move(page.items)}}, true, self->_options.step, self->_strand,
-                                    [self, one, on = std::move(on)](Committed committed) {
-                                      if (self->_stopped) return self->next();
-                                      // Refused with nothing amiss, there was nothing to write:
-                                      // another node purged them since.
-                                      if (!committed.done() && (committed.result != Committed::Result::refused || !all(committed, Outcome::done)))
-                                        return self->give_up(one, told(committed));
-                                      on();
-                                    });
+        self->go_on([&] {
+          if (!page.finished) return self->give_up(one, page.why);
+          auto on = [self, one, complete = page.complete, then = onward(page, from)] {
+            if (complete) return self->accesses(one, std::nullopt);
+            if (!then) return self->give_up(one, no_way_on);
+            self->entries(one, then);
+          };
+          if (page.items.empty()) return on();
+          one->found = true;
+          self->_repositories->commit({PurgeKeys{one->repo, std::move(page.items)}}, true, self->_options.step, self->_strand,
+                                      [self, one, on = std::move(on)](Committed committed) {
+                                        self->go_on([&] {
+                                          // Refused with nothing amiss, there was nothing to write:
+                                          // another node purged them since.
+                                          if (!committed.done() && (committed.result != Committed::Result::refused || !all(committed, Outcome::done)))
+                                            return self->give_up(one, told(committed));
+                                          on();
+                                        });
+                                      });
+        });
       });
 }
 
@@ -212,23 +220,25 @@ void Purge::accesses(Work one, std::optional<std::string> from) {
   if (from && !after) return give_up(one, no_way_on);
   _directory->accesses(one->repo, after, _options.page, _options.step, _strand,
                        [self = shared_from_this(), one, from](directory::Listed<std::pair<directory::UserId, directory::Access>> page) {
-                         if (self->_stopped) return self->next();
-                         if (!page.finished) return self->give_up(one, page.why);
-                         auto on = [self, one, complete = page.complete, then = onward(page, from)] {
-                           if (complete) return self->forget(one);
-                           if (!then) return self->give_up(one, no_way_on);
-                           self->accesses(one, then);
-                         };
-                         if (page.items.empty()) return on();
-                         one->found = true;
-                         std::vector<directory::UserId> users;
-                         for (const auto& [user, access] : page.items) users.push_back(user);
-                         self->_directory->remove_accesses(one->repo, users, self->_options.step, self->_strand,
-                                                           [self, one, on = std::move(on)](directory::Written written) {
-                                                             if (self->_stopped) return self->next();
-                                                             if (!written.done()) return self->give_up(one, written.why);
-                                                             on();
-                                                           });
+                         self->go_on([&] {
+                           if (!page.finished) return self->give_up(one, page.why);
+                           auto on = [self, one, complete = page.complete, then = onward(page, from)] {
+                             if (complete) return self->forget(one);
+                             if (!then) return self->give_up(one, no_way_on);
+                             self->accesses(one, then);
+                           };
+                           if (page.items.empty()) return on();
+                           one->found = true;
+                           std::vector<directory::UserId> users;
+                           for (const auto& [user, access] : page.items) users.push_back(user);
+                           self->_directory->remove_accesses(one->repo, users, self->_options.step, self->_strand,
+                                                             [self, one, on = std::move(on)](directory::Written written) {
+                                                               self->go_on([&] {
+                                                                 if (!written.done()) return self->give_up(one, written.why);
+                                                                 on();
+                                                               });
+                                                             });
+                         });
                        });
 }
 
@@ -239,14 +249,15 @@ void Purge::forget(Work one) {
     return next();
   }
   _directory->forget_deleted_repo(*one->marker, _options.step, _strand, [self = shared_from_this(), one](directory::Written written) {
-    // A conflict is another node's doing: it is forgotten, or marked anew.
-    if (written.outcome == directory::Written::Outcome::failed && !self->_stopped) return self->give_up(one, written.why);
-    self->next();
+    self->go_on([&] {
+      // A conflict is another node's doing: it is forgotten, or marked anew.
+      if (written.outcome == directory::Written::Outcome::failed) return self->give_up(one, written.why);
+      self->next();
+    });
   });
 }
 
 void Purge::fell_short(const std::string& what, const std::string& why) {
-  if (_stopped) return;
   _short = true;
   _log.warn(what + ": " + why + "; every deleted repository is looked at again at the next deletion or start");
 }
