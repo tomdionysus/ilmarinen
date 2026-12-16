@@ -190,6 +190,14 @@ struct DeletedRepo {
   bool operator==(const DeletedRepo&) const = default;
 };
 
+// `user-token/<user id>/<token id>` and `user-key/<user id>/<fingerprint>`:
+// the index of what a user owns, written beside each token and key. The key
+// says it all; the token's or key's own record is the truth, and an entry
+// without one, or whose record is another user's, stands for nothing.
+struct OwnedEntry {
+  bool operator==(const OwnedEntry&) const = default;
+};
+
 // `settings/shards`: the count of the repositories' shard spaces, chosen at
 // `ilmarinend init` and fixed after (design, section 4.2).
 inline constexpr uint32_t shards_max = 1024;
@@ -209,7 +217,13 @@ std::string repo_prefix();
 std::string access_key(const RepoId& repo, const UserId& user);
 std::string access_prefix(const RepoId& repo);
 std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint);
+std::string ssh_key_prefix();
+std::string user_ssh_key_key(const UserId& user, const std::array<uint8_t, 32>& fingerprint);
+std::string user_ssh_key_prefix(const UserId& user);
 std::string token_key(const TokenId& id);
+std::string token_prefix();
+std::string user_token_key(const UserId& user, const TokenId& id);
+std::string user_token_prefix(const UserId& user);
 std::string owner_name_key(std::string_view name);
 std::string repo_name_key(const Owner& owner, std::string_view name);
 std::string repo_name_prefix(const Owner& owner);
@@ -232,6 +246,7 @@ Bytes encode(const OwnerName& record);
 Bytes encode(const RepoName& record);
 Bytes encode(const Shards& record);
 Bytes encode(const DeletedRepo& record);
+Bytes encode(const OwnedEntry& record);
 User decode_user(std::span<const uint8_t> bytes);
 Org decode_org(std::span<const uint8_t> bytes);
 Member decode_member(std::span<const uint8_t> bytes);
@@ -243,5 +258,6 @@ OwnerName decode_owner_name(std::span<const uint8_t> bytes);
 RepoName decode_repo_name(std::span<const uint8_t> bytes);
 Shards decode_shards(std::span<const uint8_t> bytes);
 DeletedRepo decode_deleted_repo(std::span<const uint8_t> bytes);
+OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes);
 
 }  // namespace ilmarinen::directory

@@ -164,6 +164,61 @@ void read_each(dagda::Context& context, const dagda::heads::SpaceId& space, cons
   }
 }
 
+// A page of what `user` owns by its index under `index`: each record, under
+// `records`, at the head the page was read at, passing over an entry whose
+// record is gone or another user's.
+template <class T, class Decode>
+void owned_by(dagda::Context& context, const dagda::heads::SpaceId& space, const UserId& user, std::string index, std::string records, Decode decode,
+              std::optional<std::string> after, size_t limit, Deadline deadline, Executor executor, std::function<void(Listed<Entry<T>>)> done) {
+  std::optional<std::string> from;
+  if (after) from = index + *after;
+  context.registers().list(space, index, {std::move(from)}, limit, deadline, executor,
+                           [&context, space, user, index, records, decode, deadline, executor, done = std::move(done)](dagda::RegisterList list) {
+                             auto out = std::make_shared<Listed<Entry<T>>>(page_of<Entry<T>>(list, index));
+                             if (!list.finished) return done(std::move(*out));
+                             std::vector<std::string> keys;
+                             for (const auto& [key, held] : list.page.items) {
+                               std::optional<OwnedEntry> entry;
+                               if (!decoded<OwnedEntry>(key, held, decode_owned_entry, entry, out->why)) return done(refused(std::move(*out)));
+                               keys.push_back(records + std::string(suffix_after(key, index)));
+                             }
+                             auto rows = std::make_shared<std::vector<std::optional<Entry<T>>>>(keys.size());
+                             read_each(
+                                 context, space, list.at, keys, deadline, executor,
+                                 [rows, keys, user, decode](size_t i, const RegisterRead& read) -> std::string {
+                                   std::string why;
+                                   std::optional<T> record;
+                                   if (read.value && decoded<T>(keys[i], *read.value, decode, record, why) && record->user == user)
+                                     (*rows)[i] = Entry<T>{std::move(*record), read.value->version()};
+                                   return why;
+                                 },
+                                 [out, rows, done](std::string why) {
+                                   for (auto& row : *rows)
+                                     if (row) out->items.push_back(std::move(*row));
+                                   done(settled(std::move(*out), std::move(why)));
+                                 });
+                           });
+}
+
+// Gives each item of a listing to `each`, page by page from `from`, until it
+// answers false or the listing ends; then `done`, with why it could not be
+// read on, empty when it was.
+template <class T>
+void read_through(std::function<void(std::optional<std::string>, std::function<void(Listed<T>)>)> read, std::function<bool(const T&)> each,
+                  std::function<void(std::string)> done, std::optional<std::string> from = std::nullopt) {
+  read(from, [read, each, done, from](Listed<T> page) {
+    if (!page.finished) return done(page.why.empty() ? "a list could not be read" : page.why);
+    for (const auto& item : page.items)
+      if (!each(item)) return done({});
+    if (page.complete) return done({});
+    if (!page.next || page.next == from) return done("a list could not be read on in the time allowed");
+    read_through<T>(read, each, done, page.next);
+  });
+}
+
+// The registers a page of read_through's reads.
+constexpr size_t through_page = 256;
+
 }  // namespace
 
 void Directory::open(dagda::Context& context, Deadline deadline, Executor executor, Opened done) {
@@ -224,7 +279,8 @@ void Directory::create_user(const User& user, const Token& token, Deadline deadl
   if (token.user != user.id) throw std::invalid_argument("create_user: the token is not the user's");
   commit({RegisterOp::put(owner_name_key(user.name), encode(OwnerName{Owner::of(user.id)}), {}, {}, RegisterExpect::absent()),
           RegisterOp::put(user_key(user.id), encode(user), {}, {}, RegisterExpect::absent()),
-          RegisterOp::put(token_key(token.id), encode(token), {}, {}, RegisterExpect::absent())},
+          RegisterOp::put(token_key(token.id), encode(token), {}, {}, RegisterExpect::absent()),
+          RegisterOp::put(user_token_key(token.user, token.id), encode(OwnedEntry{}))},
          deadline, std::move(executor), std::move(done));
 }
 
@@ -232,27 +288,77 @@ void Directory::user(const UserId& id, Deadline deadline, Executor executor, Rea
   named<User>(user_key(id), deadline, std::move(executor), std::move(done));
 }
 
-void Directory::rename_user(const Named<User>& read, std::string name, Deadline deadline, Executor executor, Wrote done) const {
-  if (!valid_owner_name(name)) throw std::invalid_argument("rename_user: a user name GitHub would refuse");
-  auto user = read.entry.record;
-  const auto old_key = owner_name_key(user.name);
-  const auto new_key = owner_name_key(name);
-  user.name = std::move(name);
+void Directory::change_user(const Named<User>& read, const User& user, Deadline deadline, Executor executor, Wrote done) const {
+  const auto& was = read.entry.record;
+  if (user.id != was.id || user.created_ns != was.created_ns) throw std::invalid_argument("change_user: the id and time made are kept");
+  if (!valid_owner_name(user.name)) throw std::invalid_argument("change_user: a user name GitHub would refuse");
   std::vector<RegisterOp> ops{RegisterOp::put(user_key(user.id), encode(user), {}, {}, RegisterExpect::at(read.entry.version))};
-  const auto holder = encode(OwnerName{Owner::of(user.id)});
-  if (new_key == old_key) {
-    // Only the name's case changes: the register is the same one.
-    ops.push_back(RegisterOp::put(new_key, holder, {}, {}, read.holds_name ? RegisterExpect::at(*read.name_version) : RegisterExpect::absent()));
-  } else {
-    ops.push_back(RegisterOp::put(new_key, holder, {}, {}, RegisterExpect::absent()));
+  const auto old_key = owner_name_key(was.name);
+  const auto new_key = owner_name_key(user.name);
+  // A change of case leaves a name's register that is held as it is; one that
+  // is not is claimed only when the name is given anew.
+  if (new_key != old_key || (user.name != was.name && !read.holds_name)) {
+    ops.push_back(RegisterOp::put(new_key, encode(OwnerName{Owner::of(user.id)}), {}, {}, RegisterExpect::absent()));
     if (read.holds_name) ops.push_back(RegisterOp::remove(old_key, RegisterExpect::at(*read.name_version)));
   }
   commit(std::move(ops), deadline, std::move(executor), std::move(done));
 }
 
-void Directory::update_user(const Entry<User>& read, const User& user, Deadline deadline, Executor executor, Wrote done) const {
-  if (user.id != read.record.id || user.name != read.record.name) throw std::invalid_argument("update_user: the id and name are kept; rename_user renames");
-  commit({RegisterOp::put(user_key(user.id), encode(user), {}, {}, RegisterExpect::at(read.version))}, deadline, std::move(executor), std::move(done));
+void Directory::delete_user(const Named<User>& read, Deadline deadline, Executor executor, Wrote done) const {
+  struct Removal {
+    UserId user;
+    std::vector<RegisterOp> ops;
+    std::optional<std::string> owned;
+    Wrote done;
+  };
+  const auto& user = read.entry.record;
+  auto removal =
+      std::make_shared<Removal>(Removal{user.id, {RegisterOp::remove(user_key(user.id), RegisterExpect::at(read.entry.version))}, {}, std::move(done)});
+  if (read.holds_name) removal->ops.push_back(RegisterOp::remove(owner_name_key(user.name), RegisterExpect::at(*read.name_version)));
+
+  // `then` on a listing read through, the write failed on one that was not.
+  const auto next = [removal](std::function<void()> then) {
+    return [removal, then = std::move(then)](std::string why) {
+      if (!why.empty()) return removal->done({Written::Outcome::failed, {}, std::move(why)});
+      then();
+    };
+  };
+  const Directory self = *this;
+  auto commit_all = [self, removal, deadline, executor] { self.commit(std::move(removal->ops), deadline, executor, removal->done); };
+  auto take_keys = [self, removal, deadline, executor, next, commit_all] {
+    read_through<Entry<SshKey>>(
+        [self, removal, deadline, executor](std::optional<std::string> after, std::function<void(Listed<Entry<SshKey>>)> page) {
+          self.keys_of(removal->user, std::move(after), through_page, deadline, executor, std::move(page));
+        },
+        [removal](const Entry<SshKey>& key) {
+          removal->ops.push_back(RegisterOp::remove(ssh_key_key(key.record.fingerprint), RegisterExpect::at(key.version)));
+          removal->ops.push_back(RegisterOp::remove(user_ssh_key_key(removal->user, key.record.fingerprint)));
+          return true;
+        },
+        next(commit_all));
+  };
+  auto take_tokens = [self, removal, deadline, executor, next, take_keys] {
+    if (removal->owned) return removal->done({Written::Outcome::conflict, *removal->owned, "the user owns a repository"});
+    read_through<Entry<Token>>(
+        [self, removal, deadline, executor](std::optional<std::string> after, std::function<void(Listed<Entry<Token>>)> page) {
+          self.tokens_of(removal->user, after ? TokenId::parse(*after) : std::nullopt, through_page, deadline, executor, std::move(page));
+        },
+        [removal](const Entry<Token>& token) {
+          removal->ops.push_back(RegisterOp::remove(token_key(token.record.id), RegisterExpect::at(token.version)));
+          removal->ops.push_back(RegisterOp::remove(user_token_key(removal->user, token.record.id)));
+          return true;
+        },
+        next(take_keys));
+  };
+  read_through<Entry<Repo>>(
+      [self, removal, deadline, executor](std::optional<std::string> after, std::function<void(Listed<Entry<Repo>>)> page) {
+        self.repos_of(Owner::of(removal->user), std::move(after), through_page, deadline, executor, std::move(page));
+      },
+      [removal](const Entry<Repo>& repo) {
+        removal->owned = repo_name_key(repo.record.owner, repo.record.name);
+        return false;
+      },
+      next(take_tokens));
 }
 
 void Directory::owner(std::string_view name, Deadline deadline, Executor executor, Read<Owner> done) const {
@@ -566,27 +672,98 @@ void Directory::remove_accesses(const RepoId& repo, const std::vector<UserId>& u
 }
 
 void Directory::add_key(const SshKey& key, Deadline deadline, Executor executor, Wrote done) const {
-  commit({RegisterOp::put(ssh_key_key(key.fingerprint), encode(key), {}, {}, RegisterExpect::absent())}, deadline, std::move(executor), std::move(done));
+  commit({RegisterOp::put(ssh_key_key(key.fingerprint), encode(key), {}, {}, RegisterExpect::absent()),
+          RegisterOp::put(user_ssh_key_key(key.user, key.fingerprint), encode(OwnedEntry{}))},
+         deadline, std::move(executor), std::move(done));
 }
 
-void Directory::key(const std::array<uint8_t, 32>& fingerprint, Deadline deadline, Executor executor, Read<SshKey> done) const {
-  read_one<SshKey>(_context, _space, ssh_key_key(fingerprint), decode_ssh_key, deadline, std::move(executor), std::move(done));
+void Directory::key(const std::array<uint8_t, 32>& fingerprint, Deadline deadline, Executor executor, Read<Entry<SshKey>> done) const {
+  const auto key = ssh_key_key(fingerprint);
+  _context.registers().get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
+    if (!read.finished) return done(failed<Entry<SshKey>>(read.why));
+    if (!read.value) return done(found<Entry<SshKey>>(std::nullopt));
+    std::optional<SshKey> record;
+    std::string why;
+    if (!decoded<SshKey>(key, *read.value, decode_ssh_key, record, why)) return done(failed<Entry<SshKey>>(why));
+    done(found<Entry<SshKey>>(Entry<SshKey>{std::move(*record), read.value->version()}));
+  });
 }
 
-void Directory::remove_key(const std::array<uint8_t, 32>& fingerprint, Deadline deadline, Executor executor, Wrote done) const {
-  commit({RegisterOp::remove(ssh_key_key(fingerprint))}, deadline, std::move(executor), std::move(done));
+void Directory::remove_key(const Entry<SshKey>& read, Deadline deadline, Executor executor, Wrote done) const {
+  commit({RegisterOp::remove(ssh_key_key(read.record.fingerprint), RegisterExpect::at(read.version)),
+          RegisterOp::remove(user_ssh_key_key(read.record.user, read.record.fingerprint))},
+         deadline, std::move(executor), std::move(done));
+}
+
+void Directory::keys_of(const UserId& user, std::optional<std::string> after, size_t limit, Deadline deadline, Executor executor,
+                        Page<Entry<SshKey>> done) const {
+  owned_by<SshKey>(_context, _space, user, user_ssh_key_prefix(user), ssh_key_prefix(), decode_ssh_key, std::move(after), limit, deadline, std::move(executor),
+                   std::move(done));
 }
 
 void Directory::add_token(const Token& token, Deadline deadline, Executor executor, Wrote done) const {
-  commit({RegisterOp::put(token_key(token.id), encode(token), {}, {}, RegisterExpect::absent())}, deadline, std::move(executor), std::move(done));
+  commit({RegisterOp::put(token_key(token.id), encode(token), {}, {}, RegisterExpect::absent()),
+          RegisterOp::put(user_token_key(token.user, token.id), encode(OwnedEntry{}))},
+         deadline, std::move(executor), std::move(done));
 }
 
 void Directory::token(const TokenId& id, Deadline deadline, Executor executor, Read<Token> done) const {
   read_one<Token>(_context, _space, token_key(id), decode_token, deadline, std::move(executor), std::move(done));
 }
 
-void Directory::remove_token(const TokenId& id, Deadline deadline, Executor executor, Wrote done) const {
-  commit({RegisterOp::remove(token_key(id))}, deadline, std::move(executor), std::move(done));
+void Directory::remove_token(const Token& token, Deadline deadline, Executor executor, Wrote done) const {
+  commit({RegisterOp::remove(token_key(token.id)), RegisterOp::remove(user_token_key(token.user, token.id))}, deadline, std::move(executor), std::move(done));
+}
+
+void Directory::tokens_of(const UserId& user, std::optional<TokenId> after, size_t limit, Deadline deadline, Executor executor, Page<Entry<Token>> done) const {
+  std::optional<std::string> from;
+  if (after) from = dannan::identity::to_string(*after);
+  owned_by<Token>(_context, _space, user, user_token_prefix(user), token_prefix(), decode_token, std::move(from), limit, deadline, std::move(executor),
+                  std::move(done));
+}
+
+void Directory::index_owned(Owned what, std::optional<std::string> after, size_t limit, Deadline deadline, Executor executor,
+                            std::function<void(Indexed)> done) const {
+  const auto prefix = what == Owned::ssh_key ? ssh_key_prefix() : token_prefix();
+  std::optional<std::string> from;
+  if (after) from = prefix + *after;
+  // A copy, so the Directory need not outlive its work.
+  _context.registers().list(_space, prefix, {std::move(from)}, limit, deadline, executor,
+                            [self = *this, what, prefix, deadline, executor, done = std::move(done)](dagda::RegisterList list) {
+                              auto page = page_of<std::string>(list, prefix);
+                              auto out = std::make_shared<Indexed>(Indexed{page.finished, 0, page.complete, std::move(page.next), std::move(page.why)});
+                              if (!out->finished) return done(std::move(*out));
+                              const auto fail = [done](std::string why) { done(Indexed{false, 0, false, std::nullopt, std::move(why)}); };
+                              std::vector<std::string> entries;
+                              for (const auto& [key, held] : list.page.items) {
+                                std::string why;
+                                if (what == Owned::ssh_key) {
+                                  std::optional<SshKey> record;
+                                  if (!decoded<SshKey>(key, held, decode_ssh_key, record, why)) return fail(std::move(why));
+                                  entries.push_back(user_ssh_key_key(record->user, record->fingerprint));
+                                } else {
+                                  std::optional<Token> record;
+                                  if (!decoded<Token>(key, held, decode_token, record, why)) return fail(std::move(why));
+                                  entries.push_back(user_token_key(record->user, record->id));
+                                }
+                              }
+                              auto missing = std::make_shared<std::vector<RegisterOp>>();
+                              read_each(
+                                  self._context, self._space, list.at, entries, deadline, executor,
+                                  [missing, entries](size_t i, const RegisterRead& read) -> std::string {
+                                    if (!read.value) missing->push_back(RegisterOp::put(entries[i], encode(OwnedEntry{})));
+                                    return {};
+                                  },
+                                  [self, missing, out, fail, done, deadline, executor](std::string why) {
+                                    if (!why.empty()) return fail(std::move(why));
+                                    out->written = missing->size();
+                                    if (missing->empty()) return done(std::move(*out));
+                                    self.commit(std::move(*missing), deadline, executor, [out, fail, done](Written written) {
+                                      if (!written.done()) return fail("the index could not be written: " + written.why);
+                                      done(std::move(*out));
+                                    });
+                                  });
+                            });
 }
 
 void Directory::set_shards(const Shards& shards, Deadline deadline, Executor executor, Wrote done) const {
