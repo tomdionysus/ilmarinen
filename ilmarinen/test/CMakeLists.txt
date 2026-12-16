@@ -31,6 +31,7 @@ add_executable(ilmarinen_tests
   node_refusals_log_test.cpp
   node_service_drain_test.cpp
   node_settings_test.cpp
+  node_stop_test.cpp
   protocol_pkt_line_test.cpp
   protocol_receive_pack_test.cpp
   protocol_response_test.cpp

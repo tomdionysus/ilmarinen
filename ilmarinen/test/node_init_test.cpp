@@ -162,9 +162,10 @@ TEST_F(NodeInitTest, ANodeStartedBeforeInitWaitsAndFindsTheCountOnceItRuns) {
   ASSERT_TRUE(directory);
   auto found = std::make_shared<std::optional<uint32_t>>();
   auto waits = std::make_shared<std::vector<std::string>>();
+  DagdaGateHeads heads(stores.api(2));
   const auto awaiting = AwaitShards::start(
-      stores.api(2), directory, deadline, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
-      [found](uint32_t count) { *found = count; });
+      heads, directory->space(), [directory](auto within, auto executor, auto done) { directory->shards(within, std::move(executor), std::move(done)); },
+      deadline, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); }, [found](uint32_t count) { *found = count; });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits->empty(); })) << "the waiting node never said why it waits";
   EXPECT_FALSE(found->has_value());
 
