@@ -157,18 +157,15 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `build/wt-ilm`, uncommitted and never compiled: `directory/records`,
    `directory/directory` (`keys_of`, `tokens_of`, `index_owned`, with
    `key`, `remove_key` and `remove_token` changed), their tests, the fuzz
-   line, and `directory/index_walk` with its test (which still needs its
-   logger: `ScopedLogger` over Dannan's `RecordingSink`, as
-   `repo_purge_test.cpp` has). Its files stay out of the routes' commits;
+   line, and `directory/index_walk` with its test . Its files stay out of the routes' commits;
    `api/service.cpp`'s `remove_token` line is (c)'s. Next:
-   - the red: a tree with `owned_by` answering nothing, `index_owned`
-     writing nothing and the walk never trying again;
+   - the red, then the green: the red tree is `build/scratch/red-index-src`;
    - the root: the walk made beside the purge, started when the gate is
      ready (before that this node may lack its peers' tokens), stopped with
      the purge;
-   - the routes: `GET /users/{id}/tokens` (never the text) and `/keys`,
-     `DELETE /users/{id}/keys/{key}`, the lists 503 until the walk is done;
-     `PATCH` and `DELETE /users/{id}`; openapi.json and docs/api.md.
+   - the routes: `GET /users/{id}/tokens` (never the text), 503 until the
+     walk is done; `PATCH` and `DELETE /users/{id}`; openapi.json and
+     docs/api.md.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -461,7 +458,15 @@ Nothing open; every question goes by AskUserQuestion.
   entry without one is passed over, so a stale index never shows a token.
   An unscoped token keeps its version 1 record and only a
   repository-scoped one is written as version 2, which 0.1.1 refuses: the
-  safe side during a roll.
+  safe side during a roll. The walk starts when the node is ready to serve,
+  not when its stores open, because before that it may lack its peers'
+  tokens; an entry is written without a condition, because one whose record
+  has gone shows nothing.
+- **2026-12-16: `ilm ssh-key` comes with SSH, in 0.2.0** (mine; told to Tom
+  with the question on `release`, `pr`, `issue` and `workflow`). The routes
+  that add, read and remove a key, and the key parser, are on feature/ssh;
+  0.1.2 serves no SSH, so a key added there would do nothing. The directory's
+  index of keys lands now, so `GET /users/{id}/keys` is added there.
 - **2026-12-16: a repository is deleted in the directory first, and purged
   from its shard with deletions that are candidates** (design:
   `2026-12-14-ilm.md`, last section). Reason: erased keys would be brought
