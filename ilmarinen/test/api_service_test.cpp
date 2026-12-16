@@ -347,6 +347,21 @@ TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsReposi
   EXPECT_EQ(read.value().at("default_branch").as_string(), "trunk");
 }
 
+TEST_F(ApiServiceTest, ATokenReadsItsOwnUserAndIsToldItsScopes) {
+  // As GitHub's `GET /user` and its X-OAuth-Scopes field, which `ilm auth
+  // status` reads.
+  serve();
+  const auto ada = api_user("Ada");
+  const auto both = api_token(ada, R"(["repo:read","repo:write"])");
+  const auto read = get("/api/v1/user", both);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  EXPECT_EQ(read.body, get("/api/v1/users/" + ada, both).body);
+  EXPECT_EQ(read.value().at("name").as_string(), "Ada");
+  EXPECT_EQ(read.header("X-OAuth-Scopes"), "repo:read, repo:write");
+  EXPECT_EQ(get("/api/v1/user", root_admin).header("X-OAuth-Scopes"), "admin");
+  EXPECT_EQ(get("/api/v1/user").status, 401u);
+}
+
 TEST_F(ApiServiceTest, OnlyAnAdministratorsAdminTokenMakesUsersAndTokens) {
   serve();
   const auto plain = make_user("plain");
