@@ -111,9 +111,49 @@ TEST(ProtocolV2LsRefs, ParsesEveryArgument) {
   EXPECT_EQ(parsed.prefixes, (std::vector<std::string>{"refs/heads/", "refs/tags/"}));
 }
 
-TEST(ProtocolV2LsRefs, RefusesWhatItDoesNotKnowAndTooManyPrefixes) {
-  EXPECT_THROW(parse_ls_refs({"peel", "sort"}), ProtocolError);
-  EXPECT_THROW(parse_ls_refs({"ref-prefix a", "ref-prefix b"}, {.max_prefixes = 1}), ProtocolError);
+TEST(ProtocolV2LsRefs, RefusesWhatItDoesNotKnow) { EXPECT_THROW(parse_ls_refs({"peel", "sort"}), ProtocolError); }
+
+// The arguments of an ls-refs with `prefixes` ref-prefix lines between "peel" and "symrefs".
+std::vector<std::string> ls_refs_arguments(RequestLimits limits, size_t prefixes) {
+  RequestReader reader(limits);
+  reader.add(data("command=ls-refs\n"));
+  reader.add(delim());
+  reader.add(data("peel\n"));
+  for (size_t i = 0; i < prefixes; ++i) {
+    const auto line = "ref-prefix refs/heads/" + std::to_string(i) + "\n";
+    reader.add(data(std::string_view(line)));
+  }
+  reader.add(data("symrefs\n"));
+  return std::get<CommandRequest>(*reader.add(flush())).arguments;
+}
+
+// git's upload-pack (ls-refs.c, TOO_MANY_PREFIXES): at its bound it forgets
+// the prefixes and lists every ref, which the client narrows for itself.
+TEST(ProtocolV2LsRefs, AtTheBoundOnPrefixesEveryRefIsAskedFor) {
+  const std::vector<std::string> every{"peel", "symrefs"};
+  EXPECT_EQ(ls_refs_arguments({.max_prefixes = 3}, 2), (std::vector<std::string>{"peel", "ref-prefix refs/heads/0", "ref-prefix refs/heads/1", "symrefs"}));
+  EXPECT_EQ(ls_refs_arguments({.max_prefixes = 3}, 3), every);
+  EXPECT_EQ(ls_refs_arguments({.max_prefixes = 3}, 50), every);
+}
+
+TEST(ProtocolV2LsRefs, TheNextRequestCountsItsPrefixesAfresh) {
+  RequestReader reader({.max_prefixes = 2});
+  for (const size_t prefixes : {size_t{2}, size_t{1}}) {
+    reader.add(data("command=ls-refs\n"));
+    reader.add(delim());
+    for (size_t i = 0; i < prefixes; ++i) reader.add(data("ref-prefix refs/tags/\n"));
+    EXPECT_EQ(std::get<CommandRequest>(*reader.add(flush())).arguments.size(), prefixes == 2 ? 0u : 1u);
+  }
+}
+
+TEST(ProtocolV2LsRefs, GitsOwnBoundIsTheDefault) {
+  EXPECT_EQ(ls_refs_arguments({}, 65535).size(), 65537u);
+  EXPECT_EQ(ls_refs_arguments({}, 65536).size(), 2u);
+}
+
+TEST(ProtocolV2LsRefs, PrefixesNeverRefuseARequestByItsLinesOrBytes) {
+  EXPECT_EQ(ls_refs_arguments({.max_lines = 3}, 10).size(), 12u);
+  EXPECT_EQ(ls_refs_arguments({.max_bytes = 100}, 50).size(), 2u);
 }
 
 TEST(ProtocolV2Fetch, ParsesEveryArgument) {
