@@ -82,7 +82,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
 4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
    and lists every ref. Committed on `feature/ls-refs` (worktree
-   `build/wt-lsrefs`, local, off develop): the bound is the request
+   `build/wt-lsrefs`, local, develop merged in at b8a3271; its full suite
+   runs on venus since 16:01Z, claim "lsrefs" until 17:30Z,
+   `build/lsrefs-full.log`; green is merged): the bound is the request
    reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`), the setting
    `ls_refs.max_prefixes`, default 65536; a ref is matched by one search.
    Red then green on neptune, 2026-12-16, filtered: 5 failed as they must,
@@ -133,14 +135,16 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`). Before
    each run copy build/wt-cli over both trees and stub what is new in the
    red one. Not one of its tests has run yet. Then, tests first:
-   - `cli/repository.{h,cpp}` and its 7 tests are written (after the run
-     above was started, so it is not in those trees): the repository worked
-     in, from `--repo`, ILM_REPO or git's remotes; `api`'s `placeholder` is
-     to be made of it at the root;
-   - sign-in hints in `cli/forge.cpp` say `ilm auth login`: add
-     `--with-token`, as `auth` needs it;
-   - `help`'s topics and `version`;
-   - the jq subset, the adapters, `tools/ilm.cpp`.
+   - written after that run was started, so not in its trees and never
+     compiled: `cli/repository.{h,cpp}` (the repository worked in, from
+     `--repo`, ILM_REPO or git's remotes; `api`'s `placeholder` is to be
+     made of it at the root); `cli/root.{h,cpp}` (`version`, the help topics
+     environment, exit-codes and reference; formatting waits for jq); the
+     sign-in hints now name `--with-token`. Each with its tests;
+   - the adapters, `cli/system.{h,cpp}` (`Requester` on Dannan's
+     `http::Client` and `dns::Resolver`, `Files` on `durable_replace_file`,
+     the terminal, programs run without a shell), and `tools/ilm.cpp`;
+   - the jq subset.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
