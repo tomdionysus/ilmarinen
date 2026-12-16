@@ -125,15 +125,18 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    it"; `TODO/2026-12-14-ilm.md`): the forge's command line as `gh` is
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
-   tomdionysus's repositories today). In the design's order, test first;
-   no code yet. The directory has no list of users, repositories, tokens or
-   keys, and no repository update or delete: those come with it.
-   Started 2026-12-16 on `feature/ilm` off develop (local, worktree
-   `build/wt-ilm`). First `GET /repos/{owner}/{repo}`, tests first; the
-   handlers to follow are `ilmarinen/api/service.cpp` `get_repo` and
-   `access::resolve`, which take an id. To settle there: the route overlaps
-   `/repos/{id}/copies`, so a repository named `copies` could not be
-   reached by name; read the precedence of Dannan's router first.
+   tomdionysus's repositories today). In the design's order, test first.
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`), nothing
+   compiled or run yet: `GET /repos/{owner}/{repo}` (410b843, 1b0f324) and
+   `GET /user` with `X-OAuth-Scopes` (4891644, dcde0c8), docs/api.md and
+   openapi.json with them. Next, as Decisions has it: the directory's
+   pages (`users`, `repos`, `repos_of`) and the four list routes; then
+   PATCH and DELETE of users and repositories, the token and key lists, a
+   key's delete. `DirectoryTest.MembersAreListedInPages` is unskipped with
+   the pages: Dagda's list clock fix is in the pin. Open, mine: a user's
+   tokens and keys have no index by user (`token/<id>`,
+   `key/<fingerprint>`); an index register written in the same commit,
+   with a backfill, or a scan; settled with the scoped token's record.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -409,8 +412,6 @@ they should, now"):
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).
-- **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
-  `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
 ## Waiting on Tom
 
@@ -423,6 +424,19 @@ Nothing open; every question goes by AskUserQuestion.
   (`node/shard_opening.h`); its stop() only refuses and waits, and the root
   resets the services it built. Reason: behaviour in main() cannot be seen
   red, and a component never stops what it was handed.
+- **2026-12-16: the API's lists.** Users and the cluster-wide repositories
+  are in order of id, as GitHub's are, not of name: a user who lost their
+  name in a split has no name register and must still be listed. An owner's
+  repositories are in order of name. A page is filled on the server with
+  what the asker may see, and its cursor is the last item shown, so no
+  hidden repository's name or number leaks; an owner with nothing visible
+  answers as an unknown owner does. `per_page` over 100 is 100; not a
+  number, or 0, is 422 (`2026-12-14-ilm.md`).
+- **2026-12-16: `/repos/{id}/copies` and a repository named `copies`.**
+  Dannan's router takes the first route that matches, so the copies route
+  falls through to the read by name when its first segment is no id, names
+  nothing, or the asker does not administer: no repository name is
+  reserved, which git hosts do not do either.
 - **Tom, 2026-12-16: `ilm` is in 0.1.2**, completed there, not 0.2.0
   ("Put ilm in 0.1.2 and complete it"). This overrides the next entry's
   release.
