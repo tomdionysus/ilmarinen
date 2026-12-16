@@ -117,6 +117,28 @@ TEST(ApiModel, ANewRepoIsReadWithItsDefaultsAndItsChoices) {
   EXPECT_EQ(problem_of(read_new_repo(R"({"name":"x"})")).message, "owner is required");
 }
 
+TEST(ApiModel, ARepositorysChangeHoldsOnlyWhatTheBodyNames) {
+  const auto none = read_repo_change("{}");
+  ASSERT_TRUE(std::holds_alternative<RepoChange>(none));
+  EXPECT_EQ(std::get<RepoChange>(none), RepoChange{});
+  const auto emptied = read_repo_change(R"({"description":""})");
+  ASSERT_TRUE(std::holds_alternative<RepoChange>(emptied));
+  EXPECT_EQ(std::get<RepoChange>(emptied), (RepoChange{std::nullopt, std::nullopt, "", std::nullopt}));
+  const auto all = read_repo_change(R"({"name":"engine.rs","visibility":"public","description":"d","default_branch":"trunk"})");
+  ASSERT_TRUE(std::holds_alternative<RepoChange>(all));
+  EXPECT_EQ(std::get<RepoChange>(all), (RepoChange{"engine.rs", directory::Visibility::public_, "d", "trunk"}));
+
+  EXPECT_EQ(problem_of(read_repo_change(R"({"name":""})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_repo_change(R"({"name":"x.git"})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_repo_change(R"({"name":null})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_repo_change(R"({"default_branch":"a..b"})")).code, code_invalid);
+  EXPECT_EQ(problem_of(read_repo_change(R"({"visibility":"internal"})")).message, "visibility must be \"private\" or \"public\"");
+  // What a repository keeps for good is no member of a change.
+  EXPECT_EQ(problem_of(read_repo_change(R"({"object_format":"sha256"})")).message, "unknown member object_format");
+  EXPECT_EQ(problem_of(read_repo_change(R"({"owner":"bob"})")).message, "unknown member owner");
+  EXPECT_EQ(problem_of(read_repo_change("[]")).code, code_malformed);
+}
+
 TEST(ApiModel, TimesAreRfc3339InUtcToTheSecondInOneSpelling) {
   EXPECT_EQ(parse_rfc3339("1970-01-01T00:00:00Z"), 0);
   EXPECT_EQ(parse_rfc3339("2026-12-02T10:00:00Z"), int64_t{1'796'205'600} * 1'000'000'000);
