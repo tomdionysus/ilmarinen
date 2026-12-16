@@ -25,7 +25,10 @@
 // converging first if either asked to.
 //
 // Contract. Every callback is posted to `executor`, never called inline.
-// stop() withdraws the watch; after it nothing more is told. Thread-safe.
+// stop() withdraws the watches and is a barrier (node/stop_barrier.h), as the
+// caught-up gate's is (node/caught_up_gate.h): after it nothing more is told
+// and nothing the wait was handed is called. Called from one of the wait's own
+// callbacks it waits for nothing. Thread-safe.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -38,6 +41,7 @@
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/caught_up_gate.h"
+#include "ilmarinen/node/stop_barrier.h"
 
 namespace ilmarinen::node {
 
@@ -58,6 +62,8 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
                                             boost::asio::any_io_executor executor, Waiting waiting, Found found);
 
   void stop();
+  // Whether stop() is waiting for a body of the wait's now.
+  bool stop_waits() const { return _barrier.waiting(); }
 
   // Use start().
   AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
@@ -66,7 +72,11 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
  private:
   void read(bool converge);
   void count();
-  void unwatch() DANNAN_REQUIRES(_mutex);
+  void counted(const directory::Found<directory::Shards>& got);
+  // Marks the wait over; whether its watches were placed and are now the
+  // caller's to withdraw, with no lock held.
+  bool end() DANNAN_REQUIRES(_mutex);
+  void unwatch(uint64_t moved, uint64_t caught_up) DANNAN_EXCLUDES(_mutex);
 
   GateHeads& _heads;
   const dagda::heads::SpaceId _space;
@@ -76,6 +86,8 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
   const Waiting _waiting;
   const Found _found;
 
+  // Every body something else calls runs through it.
+  StopBarrier _barrier;
   dannan::contract::Mutex _mutex;
   bool _watching DANNAN_GUARDED_BY(_mutex) = false;
   uint64_t _token DANNAN_GUARDED_BY(_mutex) = 0;

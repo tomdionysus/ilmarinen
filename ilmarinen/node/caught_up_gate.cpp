@@ -94,27 +94,21 @@ std::shared_ptr<CaughtUpGate> CaughtUpGate::start(GateHeads& heads, std::vector<
   const std::weak_ptr<CaughtUpGate> weak = self;
   for (size_t at = 0; at < self->_ids.size(); ++at) {
     const auto moved = heads.watch(self->_ids[at], self->_executor, [weak, at](dagda::heads::HeadMoved) {
-      if (const auto held = weak.lock()) held->read(at);
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->read(at); });
     });
     if (!moved.watching) {
       self->stop();
       throw std::runtime_error("a space's change notice could not be watched: " + moved.why);
     }
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      self->_spaces[at].moved_watched = true;
-      self->_spaces[at].moved_token = moved.token;
-    }
+    self->keep({at, false, moved.token});
     const auto caught_up = heads.watch_caught_up(self->_ids[at], self->_executor, [weak, at](dagda::CaughtUp answer) {
-      if (const auto held = weak.lock()) held->noticed(at, answer);
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->noticed(at, answer); });
     });
     if (!caught_up.watching) {
       self->stop();
       throw std::runtime_error("a space's caught-up notice could not be watched: " + caught_up.why);
     }
-    dannan::contract::Lock lock(self->_mutex);
-    self->_spaces[at].caught_up_watched = true;
-    self->_spaces[at].caught_up_token = caught_up.token;
+    self->keep({at, true, caught_up.token});
   }
   self->arm_report();
   return self;
@@ -126,7 +120,7 @@ void CaughtUpGate::arm_report() {
   const std::weak_ptr<CaughtUpGate> weak = weak_from_this();
   _after(_report, [weak, executor = _executor] {
     boost::asio::post(executor, [weak] {
-      if (const auto held = weak.lock()) held->report();
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->report(); });
     });
   });
 }
@@ -173,19 +167,50 @@ void CaughtUpGate::report() {
 }
 
 void CaughtUpGate::stop() {
-  dannan::contract::Lock lock(_mutex);
-  _over = true;
-  unwatch();
+  _barrier.close();
+  std::vector<Watch> watches;
+  {
+    dannan::contract::Lock lock(_mutex);
+    _over = true;
+    watches = take_watches();
+  }
+  unwatch(watches);
+  _barrier.wait();
 }
 
-void CaughtUpGate::unwatch() {
+std::vector<CaughtUpGate::Watch> CaughtUpGate::take_watches() {
+  std::vector<Watch> watches;
   for (size_t at = 0; at < _spaces.size(); ++at) {
     auto& space = _spaces[at];
-    if (space.moved_watched) _heads.unwatch(_ids[at], space.moved_token);
-    if (space.caught_up_watched) _heads.unwatch_caught_up(_ids[at], space.caught_up_token);
+    if (space.moved_watched) watches.push_back({at, false, space.moved_token});
+    if (space.caught_up_watched) watches.push_back({at, true, space.caught_up_token});
     space.moved_watched = false;
     space.caught_up_watched = false;
   }
+  return watches;
+}
+
+void CaughtUpGate::unwatch(const std::vector<Watch>& watches) {
+  for (const auto& watch : watches) {
+    if (watch.caught_up)
+      _heads.unwatch_caught_up(_ids[watch.at], watch.token);
+    else
+      _heads.unwatch(_ids[watch.at], watch.token);
+  }
+}
+
+void CaughtUpGate::keep(const Watch& watch) {
+  {
+    dannan::contract::Lock lock(_mutex);
+    if (!_over) {
+      auto& space = _spaces[watch.at];
+      (watch.caught_up ? space.caught_up_watched : space.moved_watched) = true;
+      (watch.caught_up ? space.caught_up_token : space.moved_token) = watch.token;
+      return;
+    }
+  }
+  // Ready before its last watch was placed: nothing else will withdraw it.
+  unwatch({watch});
 }
 
 void CaughtUpGate::noticed(size_t at, const dagda::CaughtUp& answer) {
@@ -233,58 +258,64 @@ void CaughtUpGate::read(size_t at) {
   const auto began = _now();
   // The peers' heads taken and decoded here: what a fetch reads next.
   _heads.read(_ids[at], dagda::HeadRead::converged, _deadline, _executor, [self = shared_from_this(), at, counts, began](dagda::HeadReadEvidence got) {
-    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(self->_now() - began);
-    bool ready = false;
-    bool again = false;
-    bool ask = false;
-    uint64_t failures = 0;
-    std::chrono::milliseconds wait{0};
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      auto& space = self->_spaces[at];
-      space.reading = false;
-      space.read_why = got.finished ? std::string() : got.why;
-      if (got.finished) {
-        space.failures = 0;
-        space.pause = std::chrono::milliseconds(0);
-      } else {
-        failures = ++space.failures;
+    self->_barrier.run([&] { self->read_done(at, counts, began, got); });
+  });
+}
+
+void CaughtUpGate::read_done(size_t at, bool counts, dannan::contract::TimePoint began, const dagda::HeadReadEvidence& got) {
+  const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(_now() - began);
+  bool ready = false;
+  std::vector<Watch> watches;
+  bool again = false;
+  bool ask = false;
+  uint64_t failures = 0;
+  std::chrono::milliseconds wait{0};
+  {
+    dannan::contract::Lock lock(_mutex);
+    auto& space = _spaces[at];
+    space.reading = false;
+    space.read_why = got.finished ? std::string() : got.why;
+    if (got.finished) {
+      space.failures = 0;
+      space.pause = std::chrono::milliseconds(0);
+    } else {
+      failures = ++space.failures;
+    }
+    if (_over) return;
+    if (got.finished && counts) {
+      space.counted = true;
+      if (++_counted == _spaces.size()) {
+        ready = true;
+        _over = true;
+        watches = take_watches();
       }
-      if (self->_over) return;
-      if (got.finished && counts) {
-        space.counted = true;
-        if (++self->_counted == self->_spaces.size()) {
-          ready = true;
-          self->_over = true;
-          self->unwatch();
-        }
-      } else {
-        again = space.again;
-        // After a notice that counts, nothing else may come to try again:
-        // ask afresh (the header). One that does not count is followed by
-        // the notice of its flip.
-        ask = counts && !again && !got.finished && !space.asking;
-        if (ask) {
-          // One round trip, then doubling, never past the most (the header).
-          space.pause = failures == 1 || space.pause.count() == 0 ? std::max(took, std::chrono::milliseconds(1)) : space.pause * 2;
-          space.pause = std::min(std::max(space.pause, std::chrono::milliseconds(1)), self->_backoff_most);
-          wait = space.pause;
-          space.asking = true;
-        }
+    } else {
+      again = space.again;
+      // After a notice that counts, nothing else may come to try again:
+      // ask afresh (the header). One that does not count is followed by
+      // the notice of its flip.
+      ask = counts && !again && !got.finished && !space.asking;
+      if (ask) {
+        // One round trip, then doubling, never past the most (the header).
+        space.pause = failures == 1 || space.pause.count() == 0 ? std::max(took, std::chrono::milliseconds(1)) : space.pause * 2;
+        space.pause = std::min(std::max(space.pause, std::chrono::milliseconds(1)), _backoff_most);
+        wait = space.pause;
+        space.asking = true;
       }
     }
-    std::string line = self->_names[at] + " converged read: " + (got.finished ? "finished" : "not finished: " + got.why);
-    if (got.finished)
-      line += counts ? " (counts)" : "";
-    else
-      line += " (" + std::string(counts ? "counts, " : "") + std::to_string(failures) + " in a row)";
-    if (ask) line += "; asking afresh in " + std::to_string(wait.count()) + " ms";
-    self->_note(!got.finished && failures >= 3 ? Level::warn : Level::info, line);
-    if (ready) return self->_ready();
-    if (!got.finished) self->_waiting("space " + std::to_string(at) + " could not take its peers' heads: " + got.why);
-    if (again) self->read(at);
-    if (ask) self->arm_ask(at, wait);
-  });
+  }
+  unwatch(watches);
+  std::string line = _names[at] + " converged read: " + (got.finished ? "finished" : "not finished: " + got.why);
+  if (got.finished)
+    line += counts ? " (counts)" : "";
+  else
+    line += " (" + std::string(counts ? "counts, " : "") + std::to_string(failures) + " in a row)";
+  if (ask) line += "; asking afresh in " + std::to_string(wait.count()) + " ms";
+  _note(!got.finished && failures >= 3 ? Level::warn : Level::info, line);
+  if (ready) return _ready();
+  if (!got.finished) _waiting("space " + std::to_string(at) + " could not take its peers' heads: " + got.why);
+  if (again) read(at);
+  if (ask) arm_ask(at, wait);
 }
 
 void CaughtUpGate::arm_ask(size_t at, std::chrono::milliseconds wait) {
@@ -292,7 +323,7 @@ void CaughtUpGate::arm_ask(size_t at, std::chrono::milliseconds wait) {
   const std::weak_ptr<CaughtUpGate> weak = weak_from_this();
   _after(wait, [weak, executor = _executor, at] {
     boost::asio::post(executor, [weak, at] {
-      if (const auto held = weak.lock()) held->ask(at);
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->ask(at); });
     });
   });
 }
@@ -305,18 +336,21 @@ void CaughtUpGate::ask(size_t at) {
       return;
     }
   }
-  _heads.caught_up(_ids[at], dagda::heads::Freshness::fresh, _deadline, _executor, [self = shared_from_this(), at](dagda::CaughtUp answer) {
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      self->_spaces[at].asking = false;
-      if (self->_over || self->_spaces[at].counted) return;
-    }
-    // An answer is taken as a notice, which reads after; none ends the asking
-    // until the space's next notice or moved head.
-    if (answer.finished) return self->noticed(at, answer);
-    self->_note(Level::info, self->_names[at] + " fresh query: " + describe(answer));
-    self->_waiting("space " + std::to_string(at) + " could not be asked afresh: " + answer.why);
-  });
+  _heads.caught_up(_ids[at], dagda::heads::Freshness::fresh, _deadline, _executor,
+                   [self = shared_from_this(), at](dagda::CaughtUp answer) { self->_barrier.run([&] { self->asked(at, answer); }); });
+}
+
+void CaughtUpGate::asked(size_t at, const dagda::CaughtUp& answer) {
+  {
+    dannan::contract::Lock lock(_mutex);
+    _spaces[at].asking = false;
+    if (_over || _spaces[at].counted) return;
+  }
+  // An answer is taken as a notice, which reads after; none ends the asking
+  // until the space's next notice or moved head.
+  if (answer.finished) return noticed(at, answer);
+  _note(Level::info, _names[at] + " fresh query: " + describe(answer));
+  _waiting("space " + std::to_string(at) + " could not be asked afresh: " + answer.why);
 }
 
 }  // namespace ilmarinen::node

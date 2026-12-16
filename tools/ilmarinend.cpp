@@ -258,7 +258,9 @@ int main(int argc, char** argv) {
     // still in flight on the executor that call named, the blocking pool's among them, so that
     // pool is still alive; then the pool joined, its threads ending on those answers rather than
     // waiting on a store that answers only once stopped (law 4); then the store gone.
+    // First of all the shard spaces' opening, whose answer reaches what is reset here.
     program.on_stop([&] {
+      if (opening) opening->stop();
       counters.reset();
       serving.stop_refill();
       if (listener) listener->stop();
@@ -270,10 +272,16 @@ int main(int argc, char** argv) {
       if (awaiting) awaiting->stop();
       awaiting.reset();
       awaiting_heads.reset();
+      // Stopped with no lock held: its stop waits for what it has running.
+      std::shared_ptr<node::CaughtUpGate> gate;
       {
         dannan::contract::Lock lock(serving.mutex);
-        if (serving.gate) serving.gate->stop();
-        serving.gate.reset();
+        gate = std::move(serving.gate);
+      }
+      if (gate) gate->stop();
+      gate.reset();
+      {
+        dannan::contract::Lock lock(serving.mutex);
         serving.gate_heads.reset();
         serving.refill.reset();
         serving.repositories.reset();
