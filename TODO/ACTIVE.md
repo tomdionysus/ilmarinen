@@ -151,21 +151,23 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    bounds are per key, value and refs), so the purge's page of 1000 access
    removals stands.
    The routes' red (saturn, 15:17Z): 16 failed as they must (the 8 route
-   tests with 405, 8 of PurgeTest), 38 passed; the green is building there.
+   tests with 405, 8 of PurgeTest), 38 passed; the green is building there,
+   from the routes and (c)'s `directory/records` only. When it is green, the
+   tests are committed, then the code, with `api/service.cpp` as it was
+   built (`build/scratch/node-green`), without (c)'s `remove_token` line.
 
    (c), the index of a user's tokens and keys (Decisions), is written in
    `build/wt-ilm`, uncommitted and never compiled: `directory/records`,
    `directory/directory` (`keys_of`, `tokens_of`, `index_owned`, with
    `key`, `remove_key` and `remove_token` changed), their tests, the fuzz
-   line, and `directory/index_walk` with its test . Its files stay out of the routes' commits;
-   `api/service.cpp`'s `remove_token` line is (c)'s. Next:
+   line, and `directory/index_walk` with its test. Next:
    - the red, then the green: the red tree is `build/scratch/red-index-src`;
    - the root: the walk made beside the purge, started when the gate is
      ready (before that this node may lack its peers' tokens), stopped with
      the purge;
    - the routes: `GET /users/{id}/tokens` (never the text), 503 until the
-     walk is done; `PATCH` and `DELETE /users/{id}`; openapi.json and
-     docs/api.md.
+     walk is done; `PATCH` and `DELETE /users/{id}` (Decisions); openapi.json
+     and docs/api.md.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -462,6 +464,17 @@ Nothing open; every question goes by AskUserQuestion.
   not when its stores open, because before that it may lack its peers'
   tokens; an entry is written without a condition, because one whose record
   has gone shows nothing.
+- **2026-12-16: changing and deleting a user** (mine). Administrators only:
+  a token scoped for repositories must not change an account. `PATCH` takes
+  `name`, `full_name`, `email`, `admin` and `suspended`, in one commit, so
+  the directory's rename and update become one `change_user`. An
+  administrator may not delete, suspend or demote themselves, so a cluster
+  is never left without one by a single call. `DELETE` is refused with 409
+  while the user owns a repository (a repository is never deleted as a side
+  effect), and otherwise removes the user, its name, its tokens, its keys
+  and their index entries in one commit, 503 until the index's walk is done.
+  A token made beside the deletion is refused at sign-in, its user gone;
+  grants and memberships left name a random id nobody is given again.
 - **2026-12-16: `ilm ssh-key` comes with SSH, in 0.2.0** (mine; told to Tom
   with the question on `release`, `pr`, `issue` and `workflow`). The routes
   that add, read and remove a key, and the key parser, are on feature/ssh;
