@@ -413,6 +413,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **Lir, 2026-12-16: the order of start and stop is tested, so it is not
+  in the root.** The shard spaces' opening is a class of its own
+  (`node/shard_opening.h`); its stop() only refuses and waits, and the root
+  resets the services it built. Reason: behaviour in main() cannot be seen
+  red, and a component never stops what it was handed.
 - **Tom, 2026-12-16: `ilm` is in 0.1.2**, completed there, not 0.2.0
   ("Put ilm in 0.1.2 and complete it"). This overrides the next entry's
   release.
