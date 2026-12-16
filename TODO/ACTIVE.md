@@ -142,9 +142,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    Next, in order: (a) that build's red and green, then the routes'
    commits (tests, code). (b) The earlier parts' red. (c) The same for users,
    the token and key lists, a key's delete. Then the command line itself,
-   the scoped tokens, the package. Not checked: Dagda's bound on register
-   operations in one commit, which the purge's page of 1000 access
-   removals meets.
+   the scoped tokens, the package. A register commit has
+   no bound on its operations in Dagda 0.8.5 (read in its contract: the
+   bounds are per key, value and refs), so the purge's page of 1000 access
+   removals stands.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
