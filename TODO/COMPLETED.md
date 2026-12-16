@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-16: the pin moves to Dagda 0.8.6, merged to develop
+
+Merged in 1a8be56 (local until feature/ilm's suite passes on it). Against
+the released packages unpacked in Ilmarinen's own directory on the node, the
+full suite: 655 passed, 2 skipped, 1 failed,
+`PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommitted`.
+0.8.6 has the caught-up question fetch the heads it learns a peer has (Dagda
+681858d58), where 0.8.5 left a healed node behind with maintenance off,
+which the test's middle step held. The test now says what is needed, that a
+pass means the peers' commits are readable there: on 0.8.5 red as it must
+be, 7 passed, that one failed; on 0.8.6, `PeerCheck*`, 8 passed, 0 failed.
+The suite was not run again whole. The stop barrier's reds on 0.8.6: each of
+three broken headers failed as it must, the real one passed 7 of 7.
+
 ## 2026-12-16: too many ref-prefixes list every ref, merged to develop
 
 a067dee (tests), c7cd73f (code), merged in e403dc2. ls-refs refused a

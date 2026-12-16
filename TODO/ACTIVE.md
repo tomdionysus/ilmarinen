@@ -53,25 +53,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    flag-only backstop; then store->stop(), pool joined, store gone.
 2b. **Spool sweep at start**: done, merged to develop 2026-12-16
    (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
-2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
-   0.8.6 at 4972353e; the hold is over. The stop fix it needed is done and
-   merged to develop (COMPLETED.md, 2026-12-16). The pin is on
-   feature/dagda-0.8.6 (worktree `build/wt-pin`, 27ac1de, develop merged in,
-   local). Its full suite on jupiter, 2026-12-16, against the released
-   packages unpacked in our own directory: 655 passed, 2 skipped, 1 failed,
-   `PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommitted`.
-   The cause is proved: 0.8.6 has the caught-up question fetch the heads it
-   learns a peer has (Dagda 681858d58), where 0.8.5 left a healed node
-   behind with maintenance off, which the test's middle step held. The
-   test now says what we need, that a pass means the peers' commits are
-   readable there (build/wt-pin, uncommitted; its first half unchanged, as
-   Lir asked). Red on 0.8.5 (neptune): 7 passed, that one failed, behind 2,
-   the repository not read. Running on jupiter since 16:37Z (claim "main", `build/peer-green.log`):
-   `PeerCheck*` green on the 0.8.6
-   tree, commit, merge to develop, push, counts to Lir.
-   The stop barrier's reds are done there (2026-12-16, told to Lir): each
-   of the three broken headers failed as it must (`self` by hanging to its
-   limit), the real one passed 7 of 7 and is restored.
+2c. **Dagda 0.8.6**: done, merged to develop in 1a8be56 (COMPLETED.md),
+   local: it is pushed once feature/ilm's full suite, which is built on it,
+   has passed. The nodes' installed packages stay 0.8.5 until Lir says.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -110,67 +94,27 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   **On feature/ilm (build/wt-ilm), before its full suite**: develop is
-   merged in (cff8cbd, local, never compiled). `repo::Purge::stop()` and
-   `directory::IndexWalk::stop()` only set a flag, so a body in flight could
-   still call the store as it stopped, which 0.8.6 does not allow; both are
-   now barriers (`node/stop_barrier.h`) and the root stops them with no lock
-   held. Written, uncommitted, never compiled. The red is
-   `build/scratch/red-stops-src` (old stops, `stop_waits()` stubbed), the
-   green is wt-ilm, filter `IndexWalk*:Purge*:*Stop*`. The red must fail
-   `StopWaitsForAPageBeingAsked`, `StopWaitsForAPagesAnswer` and
-   `StopWaitsForAStepInFlight`, and nothing else. It runs on the first node
-   tree that frees, then: commit, full suite, merge.
-   On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
-   1b3add1. First green at 4739276 and the purge (saturn, filtered): 133
-   passed, 0 failed. The routes and the purge: red 16 failed as they must,
-   38 passed; green 54 passed, 0 failed. The earlier parts'
-   red (saturn, 12-16, filtered): 35 failed, and none of the parts' new
-   tests passed against the stubs; green was 4739276's and the routes'.
-   The command line is begun on `feature/ilm-cli` off feature/ilm (worktree
-   `build/wt-cli`, uncommitted, in the CMakeLists; its first compile waits for cores):
-   `cli/flags.{h,cpp}`, the grammar as pflag's; `cli/ports.h` (requests,
-   files, the terminal, programs run; the environment is Dannan's
-   `config::Environment`); `cli/configuration.{h,cpp}`, the hosts, accounts
-   and settings (`hosts.yml` in gh's shape); `cli/command.{h,cpp}`, the
-   dispatch, help and exit codes; their tests and `test/cli_fakes.h`.
-   `cli/fields.{h,cpp}`, gh's field grammar and placeholders;
-   `cli/forge.{h,cpp}`, the URL and token for a host, the next page (on the
-   same host only), errors from `error.message`; `cli/printing.{h,cpp}`,
-   JSON indented as text; `cli/api.{h,cpp}`, `ilm api` but for `--jq`,
-   `--template`, `--cache` and a pager; the setting `api.max_body`, given with the
-   deadline to each `Requester::send`. `cli/prompt.{h,cpp}`, a question at
-   the terminal; `cli/config.{h,cpp}` and `cli/auth.{h,cpp}`, all of both
-   groups; `--json`'s fields read in `cli/command`. Its first run, on
-   saturn 2026-12-16: the red failed 89 as it must; the green did not
-   compile (`cli/config.cpp`: a local named `list` against
-   `Flag::Kind::list`; renamed since). So no green yet.
-   Written since, never compiled, each with its tests: `cli/repository`,
-   `cli/root` (`version`, the topics environment, exit-codes and
-   reference), `cli/system` (the real side of each port), `tools/ilm.cpp`
-   and `tools_ilm_test.cpp`, the real program run. `cli/jq.{h,cpp}` is
-   written, and so is `test/cli_jq_test.cpp`, from jq's manual. The
-   second run, red then green, is on saturn (claim "cli" until 17:49Z,
-   `build/cli-{red,green}.log`), filter `Cli*:Ilm.*`.
-   Written after that run's trees were made, so in build/wt-cli alone:
-   `cli/json_output.{h,cpp}` (`--json` and its `--jq`, in place of
-   `cli/command`'s fields; `auth status` uses it), `--jq` in `ilm api`,
-   the JSON FIELDS part of a command's help, the topic formatting, and
-   their tests (`cli_json_output_test.cpp` is new). Then, also
-   written and never compiled: `cli/table` (lists, "about 2 days ago"),
-   command aliases, `cli/repo` with `repo list` and `repo view`. The run on
+   **On feature/ilm** (build/wt-ilm): develop is merged in, with the 0.8.6
+   pin (local). `repo::Purge::stop()` and `directory::IndexWalk::stop()`
+   only set a flag, so a body in flight could still call the store as it
+   stopped, which 0.8.6 does not allow; both are now barriers
+   (`node/stop_barrier.h`), and the root stops them with no lock held.
+   Uncommitted. Running on jupiter (claim "main" until 17:45Z, then one core
+   there is Tir ML's; `build/stops-{red,green}.log`): the red,
+   `build/scratch/red-stops-src`, must fail `StopWaitsForAPageBeingAsked`,
+   `StopWaitsForAPagesAnswer` and `StopWaitsForAStepInFlight` and nothing
+   else; then the green. Then: commit, full suite, merge, push.
+   Its server parts are green (saturn, filtered, before the merge): 133
+   passed at 4739276, then the routes and the purge, red 16 failed as they
+   must, green 54 passed.
+   **The command line** is on `feature/ilm-cli` off feature/ilm 1b3add1
+   (build/wt-cli, all uncommitted): the grammar, configuration, dispatch,
+   `api` with `--jq`, `auth`, `config`, aliases, `--json`, jq, tables, and
+   the whole `repo` group, each with its tests (`cli/`, `test/cli_*`,
+   `tools/ilm.cpp`). No green yet: its first did not compile. The run on
    saturn takes `build/scratch/red-cli-src` (the first step's red)
    then `green-cli2-src` (all of it), logs `build/cli-{red,green}.log`.
-   After it, `red-cli2-src` alone gives the second step's red (jq in `api`,
-   json_output, aliases, table, repo); what is mended in wt-cli is mended
-   in both cli2 trees too. Newer still, in wt-cli alone (not in
-   the cli2 trees), never compiled: what the group shares (`owner_of` in
-   `cli/forge`; `cli/git`, git run with ilm's credential helper; `confirm`,
-   `ask_for`, `confirm_by_typing` in `cli/prompt`; `known_remotes`,
-   `default_remote`, `is_ssh_url` in `cli/repository`) and the whole rest of
-   the `repo` group in `cli/repo.cpp`: `create`, `edit`, `rename`,
-   `delete`, `clone`, `set-default`, with their tests
-   (`cli_repo_test.cpp`, `cli_git_test.cpp`, `cli_prompt_test.cpp`). Next:
+   Next:
    the saturn run (claim "cli" until 17:49Z) now ends with the green of all
    of this (green-cli2-src was given green-cli3-src's files before that half
    began); judge it, then run the red, red-cli3-src, made from wt-cli (the
@@ -493,6 +437,15 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: `ilm repo`, where gh's way does not fit** (mine). With
+  `git_protocol` ssh, `create --clone` and `--source` refuse before anything
+  is made, since 0.1.2 serves no SSH; plain `create` works. `set-default`
+  asks the forge that the repository exists before it keeps the choice.
+  `rename` answers 0 with a warning when only the remote's address could not
+  be changed: the rename itself is done. `--view` with `--unset` is refused.
+- **2026-12-16: develop's 0.8.6 merge is pushed with feature/ilm's suite**
+  (mine), not before: one full suite proves the pin, ls-refs and ilm's
+  server together, where each has only been proved alone.
 - **2026-12-16: the IoC check allows `std::thread::id`** (mine), and no
   other use of std::thread. An id is a value that says which thread this
   is; nothing is started or waited on, so there is nothing to inject. The
