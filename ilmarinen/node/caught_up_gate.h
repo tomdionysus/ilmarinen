@@ -47,7 +47,12 @@
 // control (law 1): a node kept out of service says why, by its report time.
 //
 // Contract. Every callback is posted to `executor`, never called inline.
-// stop() withdraws the watches; after it nothing more is told. Thread-safe.
+// stop() withdraws the watches and is a barrier (node/stop_barrier.h): it waits
+// for a notice, timer or completion of the gate's running on another thread,
+// none of which waits itself, and after it nothing more is told and nothing
+// the gate was handed is called, so `heads` may be destroyed. Called from one
+// of the gate's own callbacks it waits for nothing. Watches are withdrawn with
+// no lock held: Dagda's withdrawal waits for a notice in flight. Thread-safe.
 // Waits: each read as Heads::read with HeadRead::converged does, and each
 // fresh query as Heads::caught_up does, bounded by `deadline`.
 
@@ -62,6 +67,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/work.h"
+#include "ilmarinen/node/stop_barrier.h"
 
 namespace ilmarinen::node {
 
@@ -129,6 +135,8 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
                                              Ready ready);
 
   void stop();
+  // Whether stop() is waiting for a body of the gate's now.
+  bool stop_waits() const { return _barrier.waiting(); }
 
   // Use start().
   CaughtUpGate(GateHeads& heads, std::vector<dagda::heads::SpaceId> spaces, std::vector<std::string> names, std::chrono::milliseconds deadline, After after,
@@ -171,7 +179,19 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
   void read(size_t at);
   void arm_ask(size_t at, std::chrono::milliseconds wait);
   void ask(size_t at);
-  void unwatch() DANNAN_REQUIRES(_mutex);
+  // The completions of a read and of a fresh ask.
+  void read_done(size_t at, bool counts, dannan::contract::TimePoint began, const dagda::HeadReadEvidence& got);
+  void asked(size_t at, const dagda::CaughtUp& answer);
+  // The watches placed, taken from the gate's keeping to be withdrawn.
+  struct Watch {
+    size_t at = 0;
+    bool caught_up = false;
+    uint64_t token = 0;
+  };
+  std::vector<Watch> take_watches() DANNAN_REQUIRES(_mutex);
+  void unwatch(const std::vector<Watch>& watches) DANNAN_EXCLUDES(_mutex);
+  // Keeps a watch just placed, or withdraws it when the gate is over already.
+  void keep(const Watch& watch) DANNAN_EXCLUDES(_mutex);
   void arm_report();
   void report();
 
@@ -188,6 +208,8 @@ class CaughtUpGate : public std::enable_shared_from_this<CaughtUpGate> {
   const Note _note;
   const Ready _ready;
 
+  // Every body something else calls runs through it.
+  StopBarrier _barrier;
   dannan::contract::Mutex _mutex;
   std::vector<Space> _spaces DANNAN_GUARDED_BY(_mutex);
   size_t _counted DANNAN_GUARDED_BY(_mutex) = 0;

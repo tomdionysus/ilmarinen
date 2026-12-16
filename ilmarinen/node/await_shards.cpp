@@ -29,40 +29,60 @@ std::shared_ptr<AwaitShards> AwaitShards::start(GateHeads& heads, dagda::heads::
   // still posted finds nothing.
   const std::weak_ptr<AwaitShards> weak = self;
   const auto moved = heads.watch(space, self->_executor, [weak](dagda::heads::HeadMoved) {
-    if (const auto held = weak.lock()) held->read(false);
+    if (const auto held = weak.lock()) held->_barrier.run([&] { held->read(false); });
   });
   if (!moved.watching) throw std::runtime_error("the directory's change notice could not be watched: " + moved.why);
   // Either way: behind, the peers' heads are taken; caught up again, the
   // head taken may be this node's first, which moves no head it had.
   const auto behind = heads.watch_caught_up(space, self->_executor, [weak](dagda::CaughtUp answer) {
     if (!answer.finished) return;
-    if (const auto held = weak.lock()) held->read(true);
+    if (const auto held = weak.lock()) held->_barrier.run([&] { held->read(true); });
   });
   if (!behind.watching) {
     heads.unwatch(space, moved.token);
+    // A notice may have begun a read already: nothing of it outlives the throw.
+    self->stop();
     throw std::runtime_error("the directory's caught-up notice could not be watched: " + behind.why);
   }
+  bool over = false;
   {
     dannan::contract::Lock lock(self->_mutex);
-    self->_watching = true;
+    over = self->_over;
+    self->_watching = !over;
     self->_token = moved.token;
     self->_caught_up_token = behind.token;
   }
-  self->read(false);
+  // Found before its watches were kept: nothing else will withdraw them.
+  if (over)
+    self->unwatch(moved.token, behind.token);
+  else
+    self->read(false);
   return self;
 }
 
 void AwaitShards::stop() {
-  dannan::contract::Lock lock(_mutex);
-  _over = true;
-  unwatch();
+  _barrier.close();
+  bool placed = false;
+  uint64_t moved = 0;
+  uint64_t caught_up = 0;
+  {
+    dannan::contract::Lock lock(_mutex);
+    placed = end();
+    moved = _token;
+    caught_up = _caught_up_token;
+  }
+  if (placed) unwatch(moved, caught_up);
+  _barrier.wait();
 }
 
-void AwaitShards::unwatch() {
-  if (!_watching) return;
-  _watching = false;
-  _heads.unwatch(_space, _token);
-  _heads.unwatch_caught_up(_space, _caught_up_token);
+bool AwaitShards::end() {
+  _over = true;
+  return std::exchange(_watching, false);
+}
+
+void AwaitShards::unwatch(uint64_t moved, uint64_t caught_up) {
+  _heads.unwatch(_space, moved);
+  _heads.unwatch_caught_up(_space, caught_up);
 }
 
 void AwaitShards::read(bool converge) {
@@ -80,29 +100,38 @@ void AwaitShards::read(bool converge) {
   }
   if (!converge) return count();
   // The peers' heads taken first; whatever it found, the count is read after.
-  _heads.read(_space, dagda::HeadRead::converged, _deadline, _executor, [self = shared_from_this()](dagda::HeadReadEvidence) { self->count(); });
+  _heads.read(_space, dagda::HeadRead::converged, _deadline, _executor,
+              [self = shared_from_this()](dagda::HeadReadEvidence) { self->_barrier.run([&] { self->count(); }); });
 }
 
 void AwaitShards::count() {
-  _count(_deadline, _executor, [self = shared_from_this()](directory::Found<directory::Shards> got) {
-    bool again = false;
-    bool again_converge = false;
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      self->_reading = false;
-      if (self->_over) return;
-      if (got.finished && got.value) {
-        self->_over = true;
-        self->unwatch();
-      } else {
-        again = self->_again;
-        again_converge = self->_again_converge;
-      }
+  _count(_deadline, _executor, [self = shared_from_this()](directory::Found<directory::Shards> got) { self->_barrier.run([&] { self->counted(got); }); });
+}
+
+void AwaitShards::counted(const directory::Found<directory::Shards>& got) {
+  const bool found = got.finished && got.value;
+  bool placed = false;
+  uint64_t moved = 0;
+  uint64_t caught_up = 0;
+  bool again = false;
+  bool again_converge = false;
+  {
+    dannan::contract::Lock lock(_mutex);
+    _reading = false;
+    if (_over) return;
+    if (found) {
+      placed = end();
+      moved = _token;
+      caught_up = _caught_up_token;
+    } else {
+      again = _again;
+      again_converge = _again_converge;
     }
-    if (got.finished && got.value) return self->_found(got.value->count);
-    self->_waiting(got.finished ? "the cluster is not initialised: run `ilmarinend init` on one node" : "the shard count could not be read: " + got.why);
-    if (again) self->read(again_converge);
-  });
+  }
+  if (placed) unwatch(moved, caught_up);
+  if (found) return _found(got.value->count);
+  _waiting(got.finished ? "the cluster is not initialised: run `ilmarinend init` on one node" : "the shard count could not be read: " + got.why);
+  if (again) read(again_converge);
 }
 
 }  // namespace ilmarinen::node
