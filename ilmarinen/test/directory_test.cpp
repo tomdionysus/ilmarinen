@@ -150,6 +150,74 @@ class DirectoryTest : public ::testing::Test {
     return call<Found<Named<User>>>(world, [&](auto executor, auto done) { at(i).user(id, deadline, executor, done); });
   }
 
+  // Registers as another build, or the fold of a split, leaves them.
+  void put_raw(std::vector<dagda::heads::RegisterOp> ops) {
+    const auto wrote = call<dagda::RegisterEvidence>(
+        world, [&](auto executor, auto done) { stores.api(0).registers().commit(at(0).space(), std::move(ops), deadline, executor, done); });
+    ASSERT_TRUE(wrote && wrote->mutation.finished);
+  }
+
+  // What was read, under another name.
+  static User renamed_to(const Named<User>& read, std::string name) {
+    auto out = read.entry.record;
+    out.name = std::move(name);
+    return out;
+  }
+
+  static Token token_of(const UserId& user, std::string name) {
+    Token token;
+    token.id = TokenId::random();
+    token.user = user;
+    token.name = std::move(name);
+    token.secret_hash.fill(0x11);
+    token.scopes = {"repo"};
+    return token;
+  }
+
+  static SshKey key_of(const UserId& user, uint8_t seed) {
+    SshKey key;
+    key.blob = {0, 0, 0, 11, 's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9', seed};
+    key.fingerprint = dannan::identity::sha256(key.blob).bytes;
+    key.user = user;
+    key.algorithm = "ssh-ed25519";
+    return key;
+  }
+
+  std::vector<Token> tokens_of(const UserId& user, size_t limit) {
+    std::vector<Token> out;
+    for (auto& entry : every_page<Entry<Token>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
+           at(0).tokens_of(user, after ? TokenId::parse(*after) : std::nullopt, most, deadline, executor, done);
+         }))
+      out.push_back(std::move(entry.record));
+    return out;
+  }
+
+  std::vector<SshKey> keys_of(const UserId& user, size_t limit) {
+    std::vector<SshKey> out;
+    for (auto& entry : every_page<Entry<SshKey>>(
+             world, limit, [&](const auto& after, size_t most, auto executor, auto done) { at(0).keys_of(user, after, most, deadline, executor, done); }))
+      out.push_back(std::move(entry.record));
+    return out;
+  }
+
+  // Every page of the walk over `what`: how many entries it wrote.
+  size_t walk(Owned what, size_t limit) {
+    size_t written = 0;
+    std::optional<std::string> after;
+    for (int page = 0; page < 100; ++page) {
+      const auto got = call<Indexed>(world, [&](auto executor, auto done) { at(0).index_owned(what, after, limit, deadline, executor, done); });
+      if (!got || !got->finished) {
+        ADD_FAILURE() << "the walk stopped: " << (got ? got->why : "never answered");
+        return written;
+      }
+      written += got->written;
+      if (got->complete) return written;
+      after = got->next;
+    }
+    ADD_FAILURE() << "the walk never ended";
+    return written;
+  }
+
   World world;
   SimNodes nodes;
   dagda::test::SimStore stores;
@@ -246,7 +314,8 @@ TEST_F(DirectoryTest, ANameGivenTwiceAcrossASplitIsHeldByOneAfterTheFold) {
 
   // The one that lost is renamed, and then holds its new name.
   const auto& loser = a->value->holds_name ? *b->value : *a->value;
-  const auto renamed = write(2, [&](const Directory& d, auto executor, auto done) { d.rename_user(loser, "grace-2", deadline, executor, done); });
+  const auto renamed =
+      write(2, [&](const Directory& d, auto executor, auto done) { d.change_user(loser, renamed_to(loser, "grace-2"), deadline, executor, done); });
   ASSERT_TRUE(renamed.done()) << renamed.why;
   const auto after = read_user(2, loser.entry.record.id);
   ASSERT_TRUE(after && after->value);
@@ -254,12 +323,113 @@ TEST_F(DirectoryTest, ANameGivenTwiceAcrossASplitIsHeldByOneAfterTheFold) {
   EXPECT_TRUE(after->value->holds_name);
 }
 
+TEST_F(DirectoryTest, AUsersWholeRecordChangesInOneCommit) {
+  const auto ada = user_named("ada");
+  const auto bob = user_named("bob");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(bob, deadline, executor, done); }).done());
+  const auto read = read_user(0, ada.id);
+  ASSERT_TRUE(read && read->value);
+
+  // A taken name refuses the rest with it.
+  auto changed = read->value->entry.record;
+  changed.name = "bob";
+  changed.email = "ada@example.org";
+  const auto taken = write(0, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, changed, deadline, executor, done); });
+  EXPECT_EQ(taken.outcome, Written::Outcome::conflict);
+  auto now = read_user(0, ada.id);
+  ASSERT_TRUE(now && now->value);
+  EXPECT_EQ(now->value->entry.record, read->value->entry.record);
+
+  changed.name = "lovelace";
+  changed.admin = true;
+  changed.state = UserState::suspended;
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, changed, deadline, executor, done); }).done());
+  now = read_user(0, ada.id);
+  ASSERT_TRUE(now && now->value);
+  EXPECT_EQ(now->value->entry.record, changed);
+  EXPECT_TRUE(now->value->holds_name);
+
+  auto another = changed;
+  another.id = UserId::random();
+  EXPECT_THROW(at(0).change_user(*now->value, another, deadline, world.io.get_executor(), [](Written) {}), std::invalid_argument);
+  another = changed;
+  another.name = "not a name";
+  EXPECT_THROW(at(0).change_user(*now->value, another, deadline, world.io.get_executor(), [](Written) {}), std::invalid_argument);
+}
+
+TEST_F(DirectoryTest, ADeletedUserTakesItsNameTokensAndKeysWithIt) {
+  const auto ada = user_named("ada");
+  const auto bob = user_named("bob");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(bob, deadline, executor, done); }).done());
+  const auto token = token_of(ada.id, "one"), another = token_of(ada.id, "two"), bobs = token_of(bob.id, "his");
+  const auto key = key_of(ada.id, 1), bobs_key = key_of(bob.id, 2);
+  for (const auto& each : {token, another, bobs})
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(each, deadline, executor, done); }).done());
+  for (const auto& each : {key, bobs_key})
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_key(each, deadline, executor, done); }).done());
+  const auto read = read_user(0, ada.id);
+  ASSERT_TRUE(read && read->value);
+
+  // From a stale read nothing goes.
+  auto changed = read->value->entry.record;
+  changed.email = "ada@example.org";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, changed, deadline, executor, done); }).done());
+  EXPECT_EQ(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_user(*read->value, deadline, executor, done); }).outcome,
+            Written::Outcome::conflict);
+  EXPECT_EQ(tokens_of(ada.id, 100).size(), 2u);
+
+  const auto now = read_user(0, ada.id);
+  ASSERT_TRUE(now && now->value);
+  const auto deleted = write(0, [&](const Directory& d, auto executor, auto done) { d.delete_user(*now->value, deadline, executor, done); });
+  ASSERT_TRUE(deleted.done()) << deleted.why << deleted.conflict;
+  const auto gone = read_user(0, ada.id);
+  ASSERT_TRUE(gone && gone->finished);
+  EXPECT_FALSE(gone->value);
+  for (const auto& each : {token, another}) {
+    const auto held = call<Found<Token>>(world, [&](auto executor, auto done) { at(0).token(each.id, deadline, executor, done); });
+    ASSERT_TRUE(held && held->finished);
+    EXPECT_FALSE(held->value);
+  }
+  const auto held = call<Found<Entry<SshKey>>>(world, [&](auto executor, auto done) { at(0).key(key.fingerprint, deadline, executor, done); });
+  ASSERT_TRUE(held && held->finished);
+  EXPECT_FALSE(held->value);
+  EXPECT_EQ(tokens_of(bob.id, 100).size(), 1u);
+  EXPECT_EQ(keys_of(bob.id, 100).size(), 1u);
+  // Nothing was left under its index: what is there names records that are gone.
+  EXPECT_TRUE(tokens_of(ada.id, 100).empty());
+  EXPECT_TRUE(keys_of(ada.id, 100).empty());
+  // Its name is free.
+  EXPECT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(user_named("ada"), deadline, executor, done); }).done());
+}
+
+TEST_F(DirectoryTest, AUserWhoOwnsARepositoryIsNotDeleted) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo repo;
+  repo.id = RepoId::random();
+  repo.owner = Owner::of(ada.id);
+  repo.name = "engine";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+  const auto read = read_user(0, ada.id);
+  ASSERT_TRUE(read && read->value);
+  const auto refused = write(0, [&](const Directory& d, auto executor, auto done) { d.delete_user(*read->value, deadline, executor, done); });
+  EXPECT_EQ(refused.outcome, Written::Outcome::conflict);
+  EXPECT_EQ(refused.conflict, repo_name_key(repo.owner, repo.name));
+  const auto now = read_user(0, ada.id);
+  ASSERT_TRUE(now && now->value);
+  EXPECT_TRUE(now->value->holds_name);
+}
+
 TEST_F(DirectoryTest, ARenameFreesTheOldName) {
   const auto ada = user_named("ada");
   ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
   const auto read = read_user(0, ada.id);
   ASSERT_TRUE(read && read->value);
-  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.rename_user(*read->value, "lovelace", deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) {
+                d.change_user(*read->value, renamed_to(*read->value, "lovelace"), deadline, executor, done);
+              }).done());
 
   const auto old_name = call<Found<Owner>>(world, [&](auto executor, auto done) { at(0).owner("ada", deadline, executor, done); });
   ASSERT_TRUE(old_name && old_name->finished);
@@ -269,13 +439,16 @@ TEST_F(DirectoryTest, ARenameFreesTheOldName) {
   EXPECT_EQ(*new_name->value, Owner::of(ada.id));
 
   // A rename from a stale read is refused: the user has moved on since.
-  const auto stale = write(0, [&](const Directory& d, auto executor, auto done) { d.rename_user(*read->value, "countess", deadline, executor, done); });
+  const auto stale = write(
+      0, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, renamed_to(*read->value, "countess"), deadline, executor, done); });
   EXPECT_EQ(stale.outcome, Written::Outcome::conflict);
 
   // A change of case keeps the one register.
   const auto now = read_user(0, ada.id);
   ASSERT_TRUE(now && now->value);
-  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.rename_user(*now->value, "Lovelace", deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) {
+                d.change_user(*now->value, renamed_to(*now->value, "Lovelace"), deadline, executor, done);
+              }).done());
   const auto cased = read_user(0, ada.id);
   ASSERT_TRUE(cased && cased->value);
   EXPECT_EQ(cased->value->entry.record.name, "Lovelace");
@@ -772,11 +945,105 @@ TEST_F(DirectoryTest, AKeyIsHeldByOneUser) {
   EXPECT_EQ(refused.outcome, Written::Outcome::conflict);
   EXPECT_EQ(refused.conflict, ssh_key_key(key.fingerprint));
 
-  const auto read = call<Found<SshKey>>(world, [&](auto executor, auto done) { at(0).key(key.fingerprint, deadline, executor, done); });
+  const auto read = call<Found<Entry<SshKey>>>(world, [&](auto executor, auto done) { at(0).key(key.fingerprint, deadline, executor, done); });
   ASSERT_TRUE(read && read->value);
-  EXPECT_EQ(read->value->user, key.user);
-  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_key(key.fingerprint, deadline, executor, done); }).done());
+  EXPECT_EQ(read->value->record.user, key.user);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_key(*read->value, deadline, executor, done); }).done());
   EXPECT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_key(stolen, deadline, executor, done); }).done());
+
+  // A removal goes by what was read: the key is another user's now, and stays.
+  const auto late = write(0, [&](const Directory& d, auto executor, auto done) { d.remove_key(*read->value, deadline, executor, done); });
+  EXPECT_EQ(late.outcome, Written::Outcome::conflict);
+  EXPECT_EQ(late.conflict, ssh_key_key(key.fingerprint));
+  EXPECT_TRUE(keys_of(key.user, 100).empty());
+  EXPECT_EQ(keys_of(stolen.user, 100), std::vector<SshKey>{stolen});
+}
+
+TEST_F(DirectoryTest, AUsersKeysAreListedInPages) {
+  const auto user = UserId::random();
+  std::vector<SshKey> mine;
+  for (uint8_t i = 0; i < 3; ++i) {
+    mine.push_back(key_of(user, i));
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_key(mine.back(), deadline, executor, done); }).done());
+  }
+  const auto other = key_of(UserId::random(), 9);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_key(other, deadline, executor, done); }).done());
+  std::sort(mine.begin(), mine.end(), [](const SshKey& a, const SshKey& b) { return a.fingerprint < b.fingerprint; });
+  for (const size_t limit : {1u, 2u, 100u}) EXPECT_EQ(keys_of(user, limit), mine) << "in pages of " << limit;
+  EXPECT_EQ(keys_of(other.user, 100), std::vector<SshKey>{other});
+  EXPECT_TRUE(keys_of(UserId::random(), 100).empty());
+}
+
+TEST_F(DirectoryTest, AUsersTokensAreListedInPages) {
+  const auto ada = user_named("ada");
+  std::vector<Token> mine{token_of(ada.id, "first")};
+  // The first is made with its user, the others after.
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, mine[0], deadline, executor, done); }).done());
+  for (const auto* name : {"ci", "laptop"}) {
+    mine.push_back(token_of(ada.id, name));
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(mine.back(), deadline, executor, done); }).done());
+  }
+  const auto other = token_of(UserId::random(), "other");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(other, deadline, executor, done); }).done());
+  std::sort(mine.begin(), mine.end(), [](const Token& a, const Token& b) { return a.id.bytes < b.id.bytes; });
+  for (const size_t limit : {1u, 2u, 100u}) EXPECT_EQ(tokens_of(ada.id, limit), mine) << "in pages of " << limit;
+  EXPECT_EQ(tokens_of(other.user, 100), std::vector<Token>{other});
+
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_token(mine[1], deadline, executor, done); }).done());
+  mine.erase(mine.begin() + 1);
+  EXPECT_EQ(tokens_of(ada.id, 100), mine);
+}
+
+// The record is the truth: an entry left without its token, or for a key that
+// is another user's, stands for nothing.
+TEST_F(DirectoryTest, AnIndexEntryWithoutItsRecordIsPassedOver) {
+  const auto user = UserId::random();
+  const auto token = token_of(user, "ci");
+  const auto key = key_of(UserId::random(), 1);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(token, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_key(key, deadline, executor, done); }).done());
+  put_raw({dagda::heads::RegisterOp::put(user_token_key(user, TokenId::random()), encode(OwnedEntry{})),
+           dagda::heads::RegisterOp::put(user_ssh_key_key(user, key.fingerprint), encode(OwnedEntry{}))});
+  EXPECT_EQ(tokens_of(user, 100), std::vector<Token>{token});
+  EXPECT_TRUE(keys_of(user, 100).empty());
+}
+
+// A node of 0.1.1 writes no index: the walk gives its tokens and keys theirs,
+// in pages, writes nothing that is there, and answers how many it wrote.
+TEST_F(DirectoryTest, TheWalkIndexesWhatHasNoEntry) {
+  const auto user = UserId::random();
+  const auto indexed = token_of(user, "new");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(indexed, deadline, executor, done); }).done());
+  std::vector<Token> tokens{indexed};
+  std::vector<SshKey> keys;
+  std::vector<dagda::heads::RegisterOp> old;
+  for (uint8_t i = 0; i < 3; ++i) {
+    tokens.push_back(token_of(user, "old"));
+    old.push_back(dagda::heads::RegisterOp::put(token_key(tokens.back().id), encode(tokens.back())));
+    keys.push_back(key_of(user, i));
+    old.push_back(dagda::heads::RegisterOp::put(ssh_key_key(keys.back().fingerprint), encode(keys.back())));
+  }
+  put_raw(std::move(old));
+  EXPECT_EQ(tokens_of(user, 100), std::vector<Token>{indexed});
+  EXPECT_TRUE(keys_of(user, 100).empty());
+
+  EXPECT_EQ(walk(Owned::token, 2), 3u);
+  EXPECT_EQ(walk(Owned::ssh_key, 2), 3u);
+  std::sort(tokens.begin(), tokens.end(), [](const Token& a, const Token& b) { return a.id.bytes < b.id.bytes; });
+  std::sort(keys.begin(), keys.end(), [](const SshKey& a, const SshKey& b) { return a.fingerprint < b.fingerprint; });
+  EXPECT_EQ(tokens_of(user, 100), tokens);
+  EXPECT_EQ(keys_of(user, 100), keys);
+  EXPECT_EQ(walk(Owned::token, 100), 0u);
+  EXPECT_EQ(walk(Owned::ssh_key, 100), 0u);
+}
+
+TEST_F(DirectoryTest, TheWalkNamesARegisterThatIsNotItsKindsRecord) {
+  const auto id = TokenId::random();
+  put_raw({dagda::heads::RegisterOp::put(token_key(id), encode(Org{OrgId::random(), "forge", "", 0}))});
+  const auto page = call<Indexed>(world, [&](auto executor, auto done) { at(0).index_owned(Owned::token, std::nullopt, 100, deadline, executor, done); });
+  ASSERT_TRUE(page);
+  EXPECT_FALSE(page->finished);
+  EXPECT_NE(page->why.find(token_key(id)), std::string::npos) << page->why;
 }
 
 TEST_F(DirectoryTest, ATokenIsAddedReadAndRemoved) {
@@ -790,7 +1057,7 @@ TEST_F(DirectoryTest, ATokenIsAddedReadAndRemoved) {
   const auto read = call<Found<Token>>(world, [&](auto executor, auto done) { at(0).token(token.id, deadline, executor, done); });
   ASSERT_TRUE(read && read->value);
   EXPECT_EQ(*read->value, token);
-  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_token(token.id, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.remove_token(token, deadline, executor, done); }).done());
   const auto gone = call<Found<Token>>(world, [&](auto executor, auto done) { at(0).token(token.id, deadline, executor, done); });
   ASSERT_TRUE(gone && gone->finished);
   EXPECT_FALSE(gone->value);
