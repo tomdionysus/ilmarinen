@@ -446,6 +446,9 @@ Nothing open; every question goes by AskUserQuestion.
 - **2026-12-16: develop's 0.8.6 merge is pushed with feature/ilm's suite**
   (mine), not before: one full suite proves the pin, ls-refs and ilm's
   server together, where each has only been proved alone.
+  Lir, the same day: a full suite passes on the merged tree before it lands;
+  ilm's counts, as its tree is develop whole plus ilm, and what is pushed is
+  that tree. If the pin must go out first, develop's own suite runs first.
 - **2026-12-16: the IoC check allows `std::thread::id`** (mine), and no
   other use of std::thread. An id is a value that says which thread this
   is; nothing is started or waited on, so there is nothing to inject. The
