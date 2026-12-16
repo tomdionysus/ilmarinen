@@ -132,11 +132,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    openapi.json with them; and the directory's pages, `users`, `repos` and
    `repos_of` (5e609f6, b0daa77), `MembersAreListedInPages` unskipped.
    Their red is `build/scratch/ilm-red/` (a stub directory.cpp over
-   b0daa77). Next, as Decisions has it: in `api/`, `read_page` and the
-   `Link` field (model, tests first), then the four list routes, which fill
-   a page through `access::level` and, where that gives none, the user's
-   grant; an owner's name and an organisation's membership are read once.
-   Then PATCH and DELETE of users and repositories, the token and key
+   b0daa77). The four
+   list routes with `read_page`, `next_link`, docs/api.md and openapi.json
+   are written too; none of feature/ilm is compiled or run yet, and that
+   is first when cores allow, the red stub before the code. Next:
+   PATCH and DELETE of users and repositories, the token and key
    lists, a key's delete. Open, mine: a user's
    tokens and keys have no index by user (`token/<id>`,
    `key/<fingerprint>`); an index register written in the same commit,
