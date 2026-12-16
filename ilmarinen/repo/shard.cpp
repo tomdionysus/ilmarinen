@@ -466,14 +466,34 @@ class ShardMutation final : public dagda::heads::Mutation {
     _delta.upsert[key] = Entry{write<T>(parent, std::move(value), _dot, _now_ns)};
   }
 
+  // The repository's meta; none for one never made, or deleted.
   std::optional<Meta> meta(const RepoId& repo, const dagda::heads::MutationContext& context) {
     const auto slot = slot_of<MetaSlot>(working(meta_key(repo), context));
-    if (!slot) return std::nullopt;
+    if (!slot || deleted(*slot)) return std::nullopt;
     return slot->candidates.front().value;
   }
 
+  // Whether the repository has a ref as this commit stands, read up to the
+  // first one found.
+  bool has_refs(const RepoId& repo, const dagda::heads::MutationContext& context) {
+    const auto prefix = ref_prefix(repo);
+    for (auto at = _delta.upsert.lower_bound(prefix); at != _delta.upsert.end() && at->first.starts_with(prefix); ++at)
+      if (live(at->second)) return true;
+    if (!_parent.root) return false;
+    bool found = false;
+    _tree->scan(*_parent.root, context.reader, prefix, [&](const std::string& key, const Entry& entry) {
+      using Step = dagda::heads::TreeScanStep;
+      if (!key.starts_with(prefix)) return Step::stop();
+      if (_delta.upsert.contains(key) || !live(entry)) return Step::next();
+      found = true;
+      return Step::stop();
+    });
+    return found;
+  }
+
   Outcome apply_op(const CreateRepo& op, const dagda::heads::MutationContext& context) {
-    if (meta(op.repo, context)) return Outcome::exists;
+    // One deleted is not made again: an id is never given twice.
+    if (working(meta_key(op.repo), context)) return Outcome::exists;
     put<Meta>(meta_key(op.repo), op.meta, context);
     return Outcome::done;
   }
@@ -524,6 +544,49 @@ class ShardMutation final : public dagda::heads::Mutation {
     return Outcome::done;
   }
 
+  Outcome apply_op(const SetHead& op, const dagda::heads::MutationContext& context) {
+    auto held = meta(op.repo, context);
+    if (!held) return Outcome::missing;
+    const auto target = working(ref_key(op.repo, op.head), context);
+    if (!(target && live(*target)) && has_refs(op.repo, context)) return Outcome::no_ref;
+    held->head = op.head;
+    put<Meta>(meta_key(op.repo), std::move(*held), context);
+    return Outcome::done;
+  }
+
+  Outcome apply_op(const DeleteRepo& op, const dagda::heads::MutationContext& context) {
+    auto held = meta(op.repo, context);
+    if (!held) return Outcome::missing;
+    held->head = deleted_head;
+    put<Meta>(meta_key(op.repo), std::move(*held), context);
+    return Outcome::done;
+  }
+
+  Outcome apply_op(const PurgeKeys& op, const dagda::heads::MutationContext& context) {
+    if (meta(op.repo, context)) return Outcome::exists;
+    for (const auto& key : op.keys) {
+      const auto held = working(key, context);
+      if (!held || !live(*held)) continue;
+      std::visit(
+          [&](const auto& slot) {
+            using S = std::decay_t<decltype(slot)>;
+            if constexpr (std::is_same_v<S, RefSlot>) {
+              put<RefValue>(key, std::nullopt, context);
+            } else if constexpr (std::is_same_v<S, PackSlot>) {
+              put<PackValue>(key, false, context);
+            } else if constexpr (std::is_same_v<S, MidxSlot>) {
+              put<PackId>(key, PackId{}, context);
+            } else if constexpr (std::is_same_v<S, ReachSlot>) {
+              put<ReachValue>(key, ReachValue{}, context);
+            } else if constexpr (std::is_same_v<S, LfsSlot>) {
+              put<LfsValue>(key, deleted_lfs(), context);
+            }
+          },
+          held->slot);
+    }
+    return Outcome::done;
+  }
+
   static dagda::store::ObjectId object_of(const git::PackName& name) {
     dagda::store::ObjectId out{};
     out.bytes = name;
@@ -545,12 +608,16 @@ class ShardMutation final : public dagda::heads::Mutation {
   ShardDelta _delta;
 };
 
+void check_head(const std::string& head) {
+  if (!valid_ref(head) || head == deleted_head) throw std::invalid_argument("repository commit: a HEAD that is not a valid ref name");
+}
+
 void check_operation(const Operation& operation) {
   std::visit(
       [](const auto& op) {
         using O = std::decay_t<decltype(op)>;
         if constexpr (std::is_same_v<O, CreateRepo>) {
-          if (!valid_ref(op.meta.head)) throw std::invalid_argument("repository commit: a HEAD that is not a valid ref name");
+          check_head(op.meta.head);
         } else if constexpr (std::is_same_v<O, UpdateRef>) {
           (void)ref_key(op.repo, op.name);
           if (op.old.format() != op.now.format()) throw std::invalid_argument("repository commit: a ref update across object formats");
@@ -558,6 +625,16 @@ void check_operation(const Operation& operation) {
           if (op.extents.size() > 65536) throw std::invalid_argument("repository commit: a pack of more extents than the bound");
         } else if constexpr (std::is_same_v<O, AddLfsObject>) {
           if (!whole(op.bytes)) throw std::invalid_argument("repository commit: an LFS object whose pieces are not what its length takes");
+        } else if constexpr (std::is_same_v<O, SetMultiPackIndex> || std::is_same_v<O, SetReachIndex>) {
+          if (op.index == PackId{}) throw std::invalid_argument("repository commit: an index under the zero id");
+        } else if constexpr (std::is_same_v<O, SetHead>) {
+          check_head(op.head);
+        } else if constexpr (std::is_same_v<O, PurgeKeys>) {
+          if (op.keys.empty() || op.keys.size() > operations_max) throw std::invalid_argument("repository commit: a purge of no keys, or more than the bound");
+          const auto prefix = repo_prefix(op.repo);
+          const auto meta = meta_key(op.repo);
+          for (const auto& key : op.keys)
+            if (!key.starts_with(prefix) || key == meta) throw std::invalid_argument("repository commit: a purge of a key not the repository's, or its meta");
         }
       },
       operation);

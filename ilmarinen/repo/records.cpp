@@ -392,6 +392,41 @@ bool deleted(const RefSlot& ref) noexcept {
   return std::none_of(ref.candidates.begin(), ref.candidates.end(), [](const auto& candidate) { return candidate.value.has_value(); });
 }
 
+bool deleted(const MetaSlot& meta) noexcept {
+  return std::any_of(meta.candidates.begin(), meta.candidates.end(), [](const auto& candidate) { return candidate.value.head == deleted_head; });
+}
+
+LfsValue deleted_lfs() {
+  LfsValue out;
+  out.length = 1;
+  out.piece_bytes = 1;
+  out.pieces.emplace_back();
+  return out;
+}
+
+namespace {
+
+bool holds_value(const RefValue& value) noexcept { return value.has_value(); }
+bool holds_value(const PackValue& value) noexcept { return value; }
+bool holds_value(const PackId& value) noexcept { return value != PackId{}; }
+bool holds_value(const ReachValue& value) noexcept { return value.index != PackId{}; }
+// The zero object id names a deletion's piece and no other's.
+bool holds_value(const LfsValue& value) noexcept { return value.pieces.size() != 1 || value.pieces.front() != git::PackName{}; }
+
+}  // namespace
+
+bool live(const Entry& entry) noexcept {
+  return std::visit(
+      [](const auto& slot) {
+        if constexpr (std::is_same_v<std::decay_t<decltype(slot)>, MetaSlot>) {
+          return !deleted(slot);
+        } else {
+          return std::any_of(slot.candidates.begin(), slot.candidates.end(), [](const auto& candidate) { return holds_value(candidate.value); });
+        }
+      },
+      entry.slot);
+}
+
 bool expects(const std::optional<RefSlot>& ref, const git::ObjectId& old) noexcept {
   if (!ref) return old.is_null();
   return std::any_of(ref->candidates.begin(), ref->candidates.end(),
@@ -403,10 +438,8 @@ bool present(const PackSlot& pack) noexcept {
 }
 
 bool lapsed(const Entry& entry, int64_t now_ns) noexcept {
-  const auto old = [&](int64_t stamp_ns) { return now_ns - stamp_ns > deletion_window_ns; };
-  if (const auto* ref = std::get_if<RefSlot>(&entry.slot)) return deleted(*ref) && old(ref->candidates.front().stamp_ns);
-  if (const auto* pack = std::get_if<PackSlot>(&entry.slot)) return !present(*pack) && old(pack->candidates.front().stamp_ns);
-  return false;
+  if (live(entry)) return false;
+  return std::visit([&](const auto& slot) { return now_ns - slot.candidates.front().stamp_ns > deletion_window_ns; }, entry.slot);
 }
 
 bool whole(const LfsValue& bytes) noexcept {

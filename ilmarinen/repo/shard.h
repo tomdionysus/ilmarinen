@@ -19,7 +19,8 @@
 // (H8). The mutation applies a list of operations, each checked against the
 // parent this node commits on: a repository's creation, a ref's update with
 // git's compare-and-swap, a pack's addition or removal, a repack's
-// multi-pack index, a Git LFS object's addition. A push's compare and
+// multi-pack index, a Git LFS object's addition, HEAD's move, a repository's
+// deletion and the purge of what it held. A push's compare and
 // swap refuses a stale push on this node's side of a split; one made on the
 // other side folds into a conflicted ref (section 4.3).
 //
@@ -111,15 +112,39 @@ struct AddLfsObject {
   LfsValue bytes;
 };
 
-using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, SetReachIndex, AddLfsObject>;
+// Points HEAD at `head`, a full ref name: a ref that exists, or any while the
+// repository has none.
+struct SetHead {
+  RepoId repo;
+  std::string head;
+};
+
+// Deletes a repository: its meta says so, and every other operation finds no
+// repository. What it held stays until PurgeKeys.
+struct DeleteRepo {
+  RepoId repo;
+};
+
+// Deletes the entries of a deleted repository under `keys`, its meta not
+// among them: 1 to operations_max, the next purge's listing naming more. A
+// key that holds nothing is left as it is. A deletion is a candidate, as a
+// ref's is, so a commit made beside it does not bring the entry back, and is
+// dropped past the deletion window.
+struct PurgeKeys {
+  RepoId repo;
+  std::vector<std::string> keys;
+};
+
+using Operation = std::variant<CreateRepo, UpdateRef, AddPack, RemovePack, SetMultiPackIndex, SetReachIndex, AddLfsObject, SetHead, DeleteRepo, PurgeKeys>;
 
 // What became of one operation on the parent it was checked against.
 enum class Outcome : uint8_t {
   done = 1,     // written
   stale = 2,    // a ref's old value is none of its candidates
-  missing = 3,  // the repository has no meta
-  exists = 4,   // the repository already has a meta
+  missing = 3,  // the repository has no meta, or is deleted
+  exists = 4,   // the repository already has a meta, or is not deleted
   format = 5,   // an id of another object format than the repository's
+  no_ref = 6,   // HEAD's target does not exist, in a repository that has refs
 };
 
 // Each operation's outcome, in the order given, as the attempt that
