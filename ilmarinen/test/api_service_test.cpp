@@ -272,6 +272,45 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return made.status == 201 ? "Bearer " + std::string(made.value().at("token").as_string()) : std::string();
   }
 
+  // A repository named in the directory alone, which is all a list reads.
+  directory::Repo make_repo(const directory::Owner& owner, const std::string& name, directory::Visibility visibility) {
+    directory::Repo repo;
+    repo.id = directory::RepoId::random();
+    repo.owner = owner;
+    repo.name = name;
+    repo.visibility = visibility;
+    write([&](auto executor, auto done) { names->create_repo(repo, deadline, executor, done); });
+    return repo;
+  }
+  // Each item's `member`, through every page from `target` on by its Link field.
+  std::vector<std::string> listed(std::string target, const std::string& member, std::optional<std::string> authorization, size_t per_page = 100) {
+    std::vector<std::string> out;
+    target += "?per_page=" + std::to_string(per_page);
+    for (int page = 0; page < 20; ++page) {
+      const auto answer = get(target, authorization);
+      EXPECT_EQ(answer.status, 200u) << target << ": " << answer.body;
+      if (answer.status != 200) return out;
+      const auto value = answer.value();
+      if (!value.is_array()) {
+        ADD_FAILURE() << target << " is no list: " << answer.body;
+        return out;
+      }
+      EXPECT_LE(value.as_array().size(), per_page);
+      for (const auto& item : value.as_array()) out.emplace_back(item.at(member).as_string());
+      const auto link = answer.header("Link");
+      if (link.empty()) return out;
+      EXPECT_EQ(value.as_array().size(), per_page) << "only the last page is short";
+      const std::string start = "<https://git.example.org", rest = ">; rel=\"next\"";
+      if (link.rfind(start, 0) != 0 || link.size() < start.size() + rest.size() || link.substr(link.size() - rest.size()) != rest) {
+        ADD_FAILURE() << "not a Link to the next page: " << link;
+        return out;
+      }
+      target = link.substr(start.size(), link.size() - start.size() - rest.size());
+    }
+    ADD_FAILURE() << "the list never ended";
+    return out;
+  }
+
   FixedWall wall;
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
@@ -783,6 +822,115 @@ TEST_F(ApiServiceTest, AHandlerThatThrowsEndsItsRequestAloneOnAFault) {
   EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "GET /api/v1/throws ended on a fault: a handler's own defect"), 1u) << log_sink->text();
   EXPECT_EQ(get("/api/v1/openapi.json").status, 200u);
   EXPECT_EQ(faults.load(), 1u);
+}
+
+// Lists (TODO/2026-12-14-ilm.md, "The server's new calls").
+TEST_F(ApiServiceTest, AUsersRepositoriesAreListedByNameAsTheAskerMayReadThem) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("Ada");
+  const auto bob = make_user("bob");
+  const auto owner = directory::Owner::of(ada.id);
+  make_repo(owner, "zinc", Visibility::public_);
+  make_repo(owner, "Anvil", Visibility::public_);
+  make_repo(owner, "hidden", Visibility::private_);
+  const auto shared = make_repo(owner, "shared", Visibility::private_);
+  write([&](auto executor, auto done) { names->set_access(shared.id, bob.id, directory::Access{AccessLevel::read}, deadline, executor, done); });
+  const auto ada_reads = token_for(ada, {"repo:read"});
+  const auto bob_reads = token_for(bob, {"repo:read"});
+
+  const std::vector<std::string> all{"Anvil", "hidden", "shared", "zinc"}, open{"Anvil", "zinc"}, given{"Anvil", "shared", "zinc"};
+  for (const size_t per_page : {1u, 2u, 3u, 100u}) {
+    EXPECT_EQ(listed("/api/v1/user/repos", "name", ada_reads, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", ada_reads, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ADA/repos", "name", root_admin, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", bob_reads, per_page), given) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", std::nullopt, per_page), open) << per_page;
+  }
+  // Each as the repository itself is read.
+  EXPECT_EQ(get("/api/v1/users/ada/repos").value().at(0), get("/api/v1/repos/ada/anvil").value());
+  EXPECT_EQ(listed("/api/v1/user/repos", "name", bob_reads), std::vector<std::string>{}) << "bob owns none";
+  EXPECT_EQ(get("/api/v1/user/repos").status, 401u);
+}
+
+// What the asker may not read leaves no trace: no short page, no link to one
+// it would be the only item of, no name of an owner with nothing to show.
+TEST_F(ApiServiceTest, AListShowsNothingOfWhatItHides) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("ada");
+  const auto eve = make_user("eve");
+  const auto bob = token_for(make_user("bob"), {"repo:write"});
+  make_repo(directory::Owner::of(ada.id), "anvil", Visibility::public_);
+  make_repo(directory::Owner::of(ada.id), "bellows", Visibility::private_);
+  make_repo(directory::Owner::of(eve.id), "secret", Visibility::private_);
+
+  const auto page = get("/api/v1/users/ada/repos?per_page=1", bob);
+  ASSERT_EQ(page.status, 200u) << page.body;
+  EXPECT_EQ(page.value().as_array().size(), 1u);
+  EXPECT_EQ(page.header("Link"), "") << "the only other repository is not bob's to see";
+
+  const auto hidden = get("/api/v1/users/eve/repos", bob);
+  const auto unknown = get("/api/v1/users/nobody/repos", bob);
+  EXPECT_EQ(hidden.status, 404u);
+  EXPECT_EQ(hidden.body, unknown.body);
+  const auto hidden_to_all = get("/api/v1/users/eve/repos");
+  EXPECT_EQ(hidden_to_all.status, 401u);
+  EXPECT_EQ(hidden_to_all.body, get("/api/v1/users/nobody/repos").body);
+  EXPECT_EQ(listed("/api/v1/users/eve/repos", "name", token_for(eve, {"repo:read"})), std::vector<std::string>{"secret"});
+}
+
+TEST_F(ApiServiceTest, AnOrganisationsRepositoriesAreListedToItsMembers) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("ada");
+  const auto bob = make_user("bob");
+  const auto cleo = make_user("cleo");
+  const directory::Org org{directory::OrgId::random(), "forge", "Smiths", 0};
+  write([&](auto executor, auto done) { names->create_org(org, ada.id, deadline, executor, done); });
+  write([&](auto executor, auto done) { names->set_member(org.id, bob.id, directory::Member{}, deadline, executor, done); });
+  make_repo(directory::Owner::of(org.id), "anvil", Visibility::private_);
+
+  for (const auto& member : {ada, bob})
+    EXPECT_EQ(listed("/api/v1/users/forge/repos", "name", token_for(member, {"repo:read"})), std::vector<std::string>{"anvil"}) << member.name;
+  EXPECT_EQ(get("/api/v1/users/forge/repos", token_for(cleo, {"repo:read"})).status, 404u);
+}
+
+TEST_F(ApiServiceTest, EveryUserAndRepositoryIsListedToAnAdministratorOnly) {
+  serve();
+  const auto ada = make_user("ada");
+  const auto bob = make_user("bob");
+  std::vector<std::string> users, repos;
+  for (const auto& user : {root, ada, bob}) users.push_back(dannan::identity::to_string(user.id));
+  repos.push_back(dannan::identity::to_string(make_repo(directory::Owner::of(ada.id), "anvil", directory::Visibility::private_).id));
+  repos.push_back(dannan::identity::to_string(make_repo(directory::Owner::of(bob.id), "anvil", directory::Visibility::public_).id));
+  std::sort(users.begin(), users.end());
+  std::sort(repos.begin(), repos.end());
+  for (const size_t per_page : {1u, 2u, 100u}) {
+    EXPECT_EQ(listed("/api/v1/users", "id", root_admin, per_page), users) << per_page;
+    EXPECT_EQ(listed("/api/v1/repositories", "id", root_admin, per_page), repos) << per_page;
+  }
+  // Each under its own owner's name.
+  auto full_names = listed("/api/v1/repositories", "full_name", root_admin);
+  std::sort(full_names.begin(), full_names.end());
+  EXPECT_EQ(full_names, (std::vector<std::string>{"ada/anvil", "bob/anvil"}));
+  const auto ada_writes = token_for(ada, {"repo:write"});
+  for (const auto* target : {"/api/v1/users", "/api/v1/repositories"}) {
+    EXPECT_EQ(get(target, ada_writes).status, 403u) << target;
+    EXPECT_EQ(get(target, root_write).status, 403u) << target << ": an administrator's token without admin";
+    EXPECT_EQ(get(target).status, 401u) << target;
+  }
+}
+
+TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {
+  serve();
+  for (const auto* target : {"/api/v1/users", "/api/v1/repositories", "/api/v1/user/repos", "/api/v1/users/root/repos"}) {
+    for (const auto* query : {"?per_page=0", "?per_page=x", "?after=", "?after=a%2Fb"}) {
+      const auto refused = get(std::string(target) + query, root_admin);
+      EXPECT_EQ(refused.status, 422u) << target << query;
+      EXPECT_EQ(refused.code(), "invalid") << target << query;
+    }
+  }
 }
 
 }  // namespace
