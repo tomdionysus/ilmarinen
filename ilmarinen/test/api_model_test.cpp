@@ -15,8 +15,11 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
+#include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "ilmarinen/api/model.h"
 
@@ -212,6 +215,41 @@ TEST(ApiModel, ARefillNamesEveryMissingObjectAndIsCompleteOnlyWhenEverySpaceIsWh
   EXPECT_FALSE(shown.at("complete").as_bool());
   EXPECT_EQ(shown.at("unlisted").to_number<int64_t>(), 1);
   EXPECT_EQ(shown.at("spaces").as_array().front().at("unlisted_packs").as_array().front().as_string(), dagda::store::to_string(object(7)));
+}
+
+// A list's query, as GitHub's: 30 to a page unless asked, never more than 100.
+TEST(ApiModel, AListsPageIsReadFromItsQuery) {
+  using Query = std::multimap<std::string, std::string>;
+  const auto page = [](const Query& query) {
+    auto read = read_page(query);
+    EXPECT_TRUE(std::holds_alternative<PageAsked>(read));
+    return std::holds_alternative<PageAsked>(read) ? std::get<PageAsked>(read) : PageAsked{0, std::nullopt};
+  };
+  EXPECT_EQ(page({}), (PageAsked{30, std::nullopt}));
+  EXPECT_EQ(page({{"per_page", "1"}}), (PageAsked{1, std::nullopt}));
+  EXPECT_EQ(page({{"per_page", "100"}, {"after", "forge"}}), (PageAsked{100, "forge"}));
+  EXPECT_EQ(page({{"per_page", "101"}}).per_page, 100u);
+  EXPECT_EQ(page({{"per_page", "99999999999999999999999"}}).per_page, 100u) << "past any integer is still past 100";
+  EXPECT_EQ(page({{"sort", "updated"}}), (PageAsked{30, std::nullopt})) << "what a list does not know is left alone";
+
+  for (const Query& wrong : std::vector<Query>{{{"per_page", "0"}},
+                                               {{"per_page", ""}},
+                                               {{"per_page", "-1"}},
+                                               {{"per_page", "ten"}},
+                                               {{"per_page", "5x"}},
+                                               {{"per_page", "5"}, {"per_page", "6"}},
+                                               {{"after", "a"}, {"after", "b"}},
+                                               {{"after", ""}}}) {
+    const auto read = read_page(wrong);
+    ASSERT_TRUE(std::holds_alternative<Problem>(read)) << wrong.begin()->first << "=" << wrong.begin()->second;
+    EXPECT_EQ(std::get<Problem>(read).code, code_invalid);
+  }
+}
+
+TEST(ApiModel, APageLinksToTheNext) {
+  EXPECT_EQ(next_link("https://git.example.org", "/api/v1/user/repos", 30, "forge"),
+            "<https://git.example.org/api/v1/user/repos?per_page=30&after=forge>; rel=\"next\"");
+  EXPECT_EQ(next_link(std::nullopt, "/api/v1/users", 1, "ab"), "</api/v1/users?per_page=1&after=ab>; rel=\"next\"") << "relative when the node has no URL";
 }
 
 }  // namespace
