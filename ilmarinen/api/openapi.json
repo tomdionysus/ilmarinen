@@ -91,9 +91,58 @@
           "404": {"$ref": "#/components/responses/NotFound"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
+      },
+      "patch": {
+        "summary": "Change a user",
+        "description": "An administrator's admin token only. Only the members the body names are changed. An administrator cannot demote or suspend themselves.",
+        "operationId": "updateUser",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserChange"}}}},
+        "responses": {
+          "200": {"description": "The user as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The name is taken, or the user was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a user",
+        "description": "An administrator's admin token only, and not for themselves. Its tokens and keys go with it, and its name is free.",
+        "operationId": "deleteUser",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The user owns repositories, or was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
       }
     },
     "/api/v1/users/{id}/tokens": {
+      "get": {
+        "summary": "A user's personal access tokens",
+        "description": "The user itself, or an administrator's admin token; anyone else is told 404. In order of id, without their text.",
+        "operationId": "listTokens",
+        "parameters": [{"$ref": "#/components/parameters/UserId"},
+                       {"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Token"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
       "post": {
         "summary": "Make a personal access token",
         "description": "An administrator's admin token only. The answer carries the token's text, once; it is kept nowhere.",
@@ -412,6 +461,17 @@
           "full_name": {"type": "string", "maxLength": 255},
           "email": {"type": "string", "maxLength": 254},
           "admin": {"type": "boolean", "default": false}
+        }
+      },
+      "UserChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/components/schemas/OwnerName"},
+          "full_name": {"type": "string", "maxLength": 255},
+          "email": {"type": "string", "maxLength": 254},
+          "admin": {"type": "boolean"},
+          "state": {"type": "string", "enum": ["active", "suspended"]}
         }
       },
       "User": {

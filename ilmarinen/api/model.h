@@ -72,6 +72,16 @@ struct NewUser {
   bool operator==(const NewUser&) const = default;
 };
 
+// PATCH /api/v1/users/{id}: what it names is replaced, the rest kept.
+struct UserChange {
+  std::optional<std::string> name;
+  std::optional<std::string> full_name;
+  std::optional<std::string> email;
+  std::optional<bool> admin;
+  std::optional<directory::UserState> state;
+  bool operator==(const UserChange&) const = default;
+};
+
 // POST /api/v1/users/{id}/tokens.
 struct NewToken {
   std::string name;
@@ -107,6 +117,9 @@ using Read = std::variant<T, Problem>;
 
 // The bodies: `name` (required), `full_name`, `email`, `admin`.
 Read<NewUser> read_new_user(std::string_view body);
+// `name`, `full_name`, `email` and `admin`, each as read_new_user takes it,
+// and `state` ("active" or "suspended"), none required.
+Read<UserChange> read_user_change(std::string_view body);
 // `name` (required), `scopes` (required, at least one, each known and once),
 // `expires_at` (a time, or null).
 Read<NewToken> read_new_token(std::string_view body);
