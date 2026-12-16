@@ -33,7 +33,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
    passed and the check alone failed; the green's one hit was
    `std::thread::id` in `node/stop_barrier.h`, now allowed (Decisions,
-   2026-12-16). The pattern is narrowed and has two
+   2026-12-16). Running on venus since 16:38Z (claim "ioc" until 18:08Z; `build/ioc-red.log`,
+   `ioc-green.log`, `ioc-clang.log`): all three. The pattern is narrowed and has two
    assertions of its own, not run yet. Left: the check again, clang's thread-safety pass on those
    four files (the release build is gcc, which ignores the annotations), the
    full suite, merge. When `ilm` merges, `ilmarinen/cli/system.{h,cpp}`
@@ -65,14 +66,12 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    test now says what we need, that a pass means the peers' commits are
    readable there (build/wt-pin, uncommitted; its first half unchanged, as
    Lir asked). Red on 0.8.5 (neptune): 7 passed, that one failed, behind 2,
-   the repository not read. Next: `PeerCheck*` green on jupiter's 0.8.6
+   the repository not read. Running on jupiter since 16:37Z (claim "main", `build/peer-green.log`):
+   `PeerCheck*` green on the 0.8.6
    tree, commit, merge to develop, push, counts to Lir.
-   On jupiter (claim "main" until 17:45Z) the stop barrier's reds, which
-   restore the good header at their end (`build/barrier-*.log` there):
-   `open` failed both its cases and `drops` failed
-   `ShardOpeningTest.TheAnswerIsGiven`, and `self` hung until
-   its limit (exit 124), all as they must; `good`, which must pass, is
-   still to run. Results to Lir.
+   The stop barrier's reds are done there (2026-12-16, told to Lir): each
+   of the three broken headers failed as it must (`self` by hanging to its
+   limit), the real one passed 7 of 7 and is restored.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -111,6 +110,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
+   **Owed on feature/ilm before its full suite**: `repo::Purge::stop()` and
+   `directory::IndexWalk::stop()` only set a flag, so a body in flight may
+   still call the store as it stops, which 0.8.6 does not allow; both need
+   the barrier every other stop has (`node/stop_barrier.h`), red first. The
+   merge of develop is made there (local, not compiled).
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
    1b3add1. First green at 4739276 and the purge (saturn, filtered): 133
    passed, 0 failed. The routes and the purge: red 16 failed as they must,
@@ -161,7 +165,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    the `repo` group in `cli/repo.cpp`: `create`, `edit`, `rename`,
    `delete`, `clone`, `set-default`, with their tests
    (`cli_repo_test.cpp`, `cli_git_test.cpp`, `cli_prompt_test.cpp`). Next:
-   when the saturn run ends, make red-cli3 and green-cli3 from wt-cli (the
+   the saturn run (claim "cli" until 17:49Z) now ends with the green of all
+   of this (green-cli2-src was given green-cli3-src's files before that half
+   began); judge it, then run the red, red-cli3-src, made from wt-cli (the
    red: red-cli2's stubs, `repo.cpp` with `list` and `view` stubbed and
    none of the six, stubs of `cli/git`, the three prompts and
    `default_remote`; it stands for red-cli2's own run too), run them, then
