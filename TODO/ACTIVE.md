@@ -93,10 +93,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
 3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
    d587b81 (COMPLETED.md, 2026-12-14): the (b) roll-up, durability
    (replicated pieces, the index to a majority of the agreed roster), the
-   drain. Develop's committed suite is confirming on venus (Lir's check:
-   633 passed, 2 skipped, 0 failed expected); if it is not green the merge
-   is reverted by a revert commit. Then feature/repack is deleted from
-   both remotes (tip 214d9db). Waiting tests: the cut-index seam test
+   drain. The merge stands (2a's suite). feature/repack (tip 214d9db) is
+   deleted from both remotes on Tom's leave. Waiting tests: the cut-index seam test
    (Dagda 0.9.0's bounded offer), 9b's refusal (Dagda E9), test 4
    (Dannan 0.16.0's hold).
  C: Dagda 0.9.0 carries space reachability; when declared,
@@ -126,31 +124,28 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   On `feature/ilm` off develop (local, worktree `build/wt-ilm`), nothing
-   compiled or run yet: `GET /repos/{owner}/{repo}` (410b843, 1b0f324) and
-   `GET /user` with `X-OAuth-Scopes` (4891644, dcde0c8), docs/api.md and
-   openapi.json with them; and the directory's pages, `users`, `repos` and
-   `repos_of` (5e609f6, b0daa77), `MembersAreListedInPages` unskipped.
-   Their red is `build/scratch/ilm-red/` (a stub directory.cpp over
-   b0daa77). The four
-   list routes with `read_page`, `next_link`, docs/api.md and openapi.json
-   are written too; none of feature/ilm is compiled or run yet, and that
-   is first when cores allow, the red stub before the code. Next:
-   PATCH and DELETE of users and repositories, the token and key
-   lists, a key's delete. The directory's half of
-   a repository's PATCH is written (`named_repo`, `update_repo`: 7e9024c,
-   185da40; not compiled). Read for the rest (2026-12-16):
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`). Written,
+   NOTHING compiled or run yet, each with its tests in the commit before:
+   - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
+     `X-OAuth-Scopes` (dcde0c8).
+   - The directory's pages `users`, `repos`, `repos_of` (b0daa77), and the
+     four list routes over them (1619d69).
+   - The directory's half of a repository's PATCH: `named_repo`,
+     `update_repo` (185da40), conditional on the record and the name as
+     they were read. No route calls it yet.
+   docs/api.md and openapi.json go with the routes. First when cores allow:
+   the red, with stubs (`build/scratch/ilm-red/` has b0daa77's), then the
+   code. Next: PATCH and DELETE of repositories and users, the token and
+   key lists, a key's delete. Open, mine, designed before their code:
    - The default branch is in two places, the directory's record and the
      shard's `Meta` (HEAD's target, set only by `CreateRepo`): PATCH needs
      a shard operation that moves HEAD.
    - DELETE needs a shard operation that removes a repository's keys, and
-     no `Operation` does; its size against `operations_max`, and a push
-     under way, are to be designed before any code. No disk space comes
-     back on Dagda 0.8.x (Decisions).
-   Open, mine: a user's
-   tokens and keys have no index by user (`token/<id>`,
-   `key/<fingerprint>`); an index register written in the same commit,
-   with a backfill, or a scan; settled with the scoped token's record.
+     no `Operation` does: its size against `operations_max`, and a push
+     under way. No disk space comes back on Dagda 0.8.x (Decisions).
+   - A user's tokens and keys have no index by user (`token/<id>`,
+     `key/<fingerprint>`): an index register written in the same commit,
+     with a backfill, or a scan; settled with the scoped token's record.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
