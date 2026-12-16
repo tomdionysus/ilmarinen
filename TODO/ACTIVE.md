@@ -31,7 +31,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
    lock, and the check is in `ilmarinen/test/`. Next: its red (the check on
-   develop's sources, `build/scratch/red-ioc-src`; on neptune after ls-refs), its green, clang's thread-safety pass on those four
+   develop's sources, `build/scratch/red-ioc-src`; on the first free node tree), its green, clang's thread-safety pass on those four
    files (the release build is gcc, which ignores the annotations), the
    full suite, merge.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
@@ -80,19 +80,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
 4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
-   and lists every ref. Written on `feature/ls-refs` off develop (worktree
-   `build/wt-lsrefs`, uncommitted): the bound
-   is the request reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`),
-   since its 65536 lines a request refused first; the setting
-   `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
-   search, not against every prefix (`protocol/response.cpp`). Red seen
-   (neptune, 2026-12-16, filtered): 5 failed as they must, 29 passed;
-   green the same day: 34 passed, 0 failed. Left: the guard
-   `LsRefs.ARefIsListedWhenAnyPrefixBeginsItsName` passes in that red, so
-   it needs its own: `build/scratch/red-lsguard-src` keeps a prefix that
-   begins with another, which the guard did not catch until it was given
-   `refs/heads/ac` (2026-12-16); then commits (tests, code),
-   develop merged in, the full suite, merge.
+   and lists every ref. Committed on `feature/ls-refs` (worktree
+   `build/wt-lsrefs`, local, off develop): the bound is the request
+   reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`), the setting
+   `ls_refs.max_prefixes`, default 65536; a ref is matched by one search.
+   Red then green on neptune, 2026-12-16, filtered: 5 failed as they must,
+   then 34 passed; the prefix guard alone, 1 failed as it must, then 5
+   passed. Left: develop merged in, the full suite, merge.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -121,17 +115,22 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    that passes must be explained); restarted 15:36Z, a test not compiling.
    The command line is begun on `feature/ilm-cli` off feature/ilm (worktree
    `build/wt-cli`, uncommitted, in the CMakeLists, never compiled):
-   `cli/flags.{h,cpp}`, the grammar as pflag's; `cli/ports.h` (requests, files,
-   the terminal, programs run); `cli/configuration.{h,cpp}`, the hosts, accounts
-   and settings; their tests and `test/cli_fakes.h`. Not yet there: the
-   `api.max_body` setting. Next: the dispatch with `auth`, `api`, `config`,
-   `help` and `version`, then the jq subset, the adapters and `tools/ilm.cpp`.
+   `cli/flags.{h,cpp}`, the grammar as pflag's; `cli/ports.h` (requests,
+   files, the terminal, programs run; the environment is Dannan's
+   `config::Environment`); `cli/configuration.{h,cpp}`, the hosts, accounts
+   and settings (`hosts.yml` in gh's shape); `cli/command.{h,cpp}`, the
+   dispatch, help and exit codes; their tests and `test/cli_fakes.h`.
+   Next there, tests first:
+   - `Requester::send` takes the deadline and the answer limit, so a broken
+     configuration cannot stop `ilm config set`; the setting `api.max_body`
+     (64 MiB unless set) and `--timeout` (10 minutes unless given);
+   - `cli/forge`: the URL and token for a host, the next page resolved
+     against the answer's URL (the `Link` is relative with no public URL),
+     errors from `error.message`; plain http only to localhost;
+   - `cli/fields` (gh's field grammar), then `api`, `auth`, `config`,
+     `help` and `version`; an indented JSON printer for a terminal;
+   - the jq subset, the adapters, `tools/ilm.cpp`.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
-   Next there: `cli/ports.h` (requester over Dannan's `http::Client`, files,
-   terminal, process runner; the environment is Dannan's
-   `config::Environment`), the hosts and configuration files, then the
-   dispatch with `auth`, `api`, `config`, `help`. `hosts.yml` keeps gh's
-   shape, a host's users under it, so `auth switch` can follow.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
