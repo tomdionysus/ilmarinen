@@ -8,7 +8,10 @@
 #include "ilmarinen/protocol/response.h"
 
 #include <algorithm>
+#include <iterator>
 #include <stdexcept>
+#include <string_view>
+#include <vector>
 
 namespace ilmarinen::protocol {
 
@@ -23,13 +26,36 @@ std::string encode_v2_advertisement(const V2Capabilities& capabilities) {
   return out;
 }
 
+namespace {
+
+// Whether a name begins with one of `prefixes`: one search a name, however
+// many there are. Kept sorted and with none that begins with another, so only
+// the greatest not past a name can begin it.
+class Prefixes {
+ public:
+  explicit Prefixes(const std::vector<std::string>& prefixes) {
+    std::vector<std::string_view> sorted(prefixes.begin(), prefixes.end());
+    std::sort(sorted.begin(), sorted.end());
+    for (const auto prefix : sorted)
+      if (_kept.empty() || !prefix.starts_with(_kept.back())) _kept.push_back(prefix);
+  }
+
+  bool begin(std::string_view name) const {
+    const auto past = std::upper_bound(_kept.begin(), _kept.end(), name);
+    return past != _kept.begin() && name.starts_with(*std::prev(past));
+  }
+
+ private:
+  std::vector<std::string_view> _kept;
+};
+
+}  // namespace
+
 std::string encode_ls_refs(const std::vector<LsRefsEntry>& entries, const LsRefsArguments& arguments) {
   std::string out;
+  const Prefixes prefixes(arguments.prefixes);
   for (const auto& entry : entries) {
-    if (!arguments.prefixes.empty() &&
-        std::none_of(arguments.prefixes.begin(), arguments.prefixes.end(), [&entry](const std::string& prefix) { return entry.name.starts_with(prefix); })) {
-      continue;
-    }
+    if (!arguments.prefixes.empty() && !prefixes.begin(entry.name)) continue;
     std::string line;
     if (entry.id) {
       line = entry.id->hex() + " " + entry.name;
