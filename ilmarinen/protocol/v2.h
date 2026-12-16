@@ -64,10 +64,16 @@ struct CommandRequest {
 struct EndOfSession {};
 
 struct RequestLimits {
-  // Capability and argument lines in one request: a fetch's wants and haves are its lines.
+  // Capability and argument lines in one request: a fetch's wants and haves
+  // are its lines. An ls-refs' prefixes are not counted here.
   size_t max_lines = 65536;
   // Every line's payload added up.
   size_t max_bytes = 16u << 20;
+  // An ls-refs' ref-prefix lines, git's own bound (ls-refs.c,
+  // TOO_MANY_PREFIXES). With this many, or more bytes of them than
+  // max_bytes, none is kept: the answer is every ref, as git's is, and the
+  // client narrows it.
+  size_t max_prefixes = 65536;
 };
 
 class RequestReader {
@@ -87,6 +93,12 @@ class RequestReader {
   bool _in_arguments = false;
   size_t _lines = 0;
   size_t _bytes = 0;
+  // The ref-prefix lines kept, and their bytes; none is once there were too many.
+  size_t _prefixes = 0;
+  size_t _prefix_bytes = 0;
+  bool _every_ref = false;
+
+  void add_prefix(std::string line);
 };
 
 struct LsRefsArguments {
@@ -96,11 +108,7 @@ struct LsRefsArguments {
   std::vector<std::string> prefixes;
 };
 
-struct LsRefsLimits {
-  size_t max_prefixes = 256;
-};
-
-LsRefsArguments parse_ls_refs(const std::vector<std::string>& arguments, LsRefsLimits limits = {});
+LsRefsArguments parse_ls_refs(const std::vector<std::string>& arguments);
 
 // One filter of a partial clone.
 struct Filter {

@@ -64,6 +64,9 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      API's clone URLs and Git LFS's action URLs begin with it.
    - `lfs.max_object_bytes`: the longest Git LFS object taken, 2 GiB unless
      set.
+   - `ls_refs.max_prefixes`: how many ref prefixes a client may name in one
+     listing before it is sent every ref, as git does; git's 65536 unless
+     set.
    - `gate.backoff_most_ms`: the longest a starting node waits before it
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read

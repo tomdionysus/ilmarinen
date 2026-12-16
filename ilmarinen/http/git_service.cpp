@@ -358,7 +358,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       if (const auto format = request.capability("object-format"); format && *format != git::format_name(target.format))
         throw protocol::ProtocolError("the repository's object format is " + std::string(git::format_name(target.format)));
       if (request.command == "ls-refs") {
-        auto arguments = protocol::parse_ls_refs(request.arguments, options().ls_refs_limits);
+        auto arguments = protocol::parse_ls_refs(request.arguments);
         return load([self = shared_from_this(), arguments = std::move(arguments)] { self->ls_refs(arguments); });
       }
       if (request.command == "fetch") {
