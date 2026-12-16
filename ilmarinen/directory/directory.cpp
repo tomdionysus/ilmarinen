@@ -322,6 +322,52 @@ void Directory::create_repo(const Repo& repo, Deadline deadline, Executor execut
          deadline, std::move(executor), std::move(done));
 }
 
+void Directory::named_repo(const RepoId& id, Deadline deadline, Executor executor, Read<Named<Repo>> done) const {
+  const auto key = repo_key(id);
+  auto* context = &_context;
+  const auto space = _space;
+  _context.registers().get(space, key, deadline, executor, [context, space, key, deadline, executor, done = std::move(done)](RegisterRead read) {
+    if (!read.finished) return done(failed<Named<Repo>>(read.why));
+    if (!read.value) return done(found<Named<Repo>>(std::nullopt));
+    std::optional<Repo> repo;
+    std::string why;
+    if (!decoded<Repo>(key, *read.value, decode_repo, repo, why)) return done(failed<Named<Repo>>(why));
+    Named<Repo> named{{std::move(*repo), read.value->version()}, false, std::nullopt};
+    // The name's register, at the head the record was read at.
+    const auto name_key = repo_name_key(named.entry.record.owner, named.entry.record.name);
+    context->registers().get_at(space, read.at, name_key, deadline, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
+      if (!name.finished) return done(failed<Named<Repo>>(name.why));
+      if (name.value) {
+        std::optional<RepoName> holder;
+        std::string name_why;
+        if (!decoded<RepoName>(name_key, *name.value, decode_repo_name, holder, name_why)) return done(failed<Named<Repo>>(name_why));
+        if (holder->repo == named.entry.record.id) {
+          named.holds_name = true;
+          named.name_version = name.value->version();
+        }
+      }
+      done(found<Named<Repo>>(std::move(named)));
+    });
+  });
+}
+
+void Directory::update_repo(const Named<Repo>& read, const Repo& repo, Deadline deadline, Executor executor, Wrote done) const {
+  const auto& was = read.entry.record;
+  if (repo.id != was.id || repo.owner != was.owner || repo.format != was.format || repo.created_ns != was.created_ns)
+    throw std::invalid_argument("update_repo: the id, owner, object format and time made are kept");
+  if (!valid_repo_name(repo.name)) throw std::invalid_argument("update_repo: a repository name GitHub would refuse");
+  std::vector<RegisterOp> ops{RegisterOp::put(repo_key(repo.id), encode(repo), {}, {}, RegisterExpect::at(read.entry.version))};
+  const auto old_key = repo_name_key(was.owner, was.name);
+  const auto new_key = repo_name_key(repo.owner, repo.name);
+  // A change of case leaves a name's register that is held as it is; one that
+  // is not is claimed only when the name is given anew.
+  if (new_key != old_key || (repo.name != was.name && !read.holds_name)) {
+    ops.push_back(RegisterOp::put(new_key, encode(RepoName{repo.id}), {}, {}, RegisterExpect::absent()));
+    if (read.holds_name) ops.push_back(RegisterOp::remove(old_key, RegisterExpect::at(*read.name_version)));
+  }
+  commit(std::move(ops), deadline, std::move(executor), std::move(done));
+}
+
 void Directory::repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   const auto key = repo_key(id);
   _context.registers().get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) { repo_from(key, read, done); });

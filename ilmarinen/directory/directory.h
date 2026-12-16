@@ -60,7 +60,7 @@ struct Entry {
   dagda::heads::RegisterVersion version;
 };
 
-// A user or organisation, and whether its name's register still names it.
+// A user, organisation or repository, and whether its name's register still names it.
 template <class T>
 struct Named {
   Entry<T> entry;
@@ -161,6 +161,14 @@ class Directory {
   // under its owner.
   void create_repo(const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Entry<Repo>> done) const;
+  // The repository, and whether its name under its owner is still its own.
+  void named_repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<Repo>> done) const;
+  // Replaces the repository's record, on condition that it is as `read` found
+  // it. Another name is claimed, and the old one released if it was held: a
+  // conflict when another repository of the owner has it. The id, the owner,
+  // the object format and the time it was made are kept: throws
+  // std::invalid_argument when one differs, or for a name GitHub would refuse.
+  void update_repo(const Named<Repo>& read, const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // `/<owner>/<name>`, both read at one head: none when either name is free.
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     Read<Entry<Repo>> done) const;
