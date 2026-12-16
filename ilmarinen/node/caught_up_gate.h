@@ -65,7 +65,8 @@
 
 namespace ilmarinen::node {
 
-// What the gate asks of Dagda's heads (dagda::Context::Heads), as a port so a
+// What the gate, and the wait for the shard count (node/await_shards.h), ask
+// of Dagda's heads (dagda::Context::Heads), as a port so a
 // test can stand in a store whose read fails and whose notice does not come
 // again. Each operation carries the contract of the Heads member it names.
 class GateHeads {

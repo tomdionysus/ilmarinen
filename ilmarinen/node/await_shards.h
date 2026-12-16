@@ -34,10 +34,10 @@
 #include <memory>
 #include <string>
 
-#include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/caught_up_gate.h"
 
 namespace ilmarinen::node {
 
@@ -47,26 +47,30 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
 
   using Found = std::function<void(uint32_t shards)>;
   using Waiting = std::function<void(std::string why)>;
+  // Reads the shard count from the directory (directory::Directory::shards).
+  using Count = std::function<void(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                                   std::function<void(directory::Found<directory::Shards>)> done)>;
 
-  // Starts the wait; each read is bounded by `deadline`. `context` and
-  // `directory` outlive it, and `executor` outlives the watch. Throws
+  // Starts the wait; `space` is the directory's, and each read is
+  // bounded by `deadline`. `heads` outlives it, and `executor` outlives the watch. Throws
   // std::runtime_error when Dagda refuses the watch.
-  static std::shared_ptr<AwaitShards> start(dagda::Context& context, std::shared_ptr<const directory::Directory> directory, std::chrono::milliseconds deadline,
+  static std::shared_ptr<AwaitShards> start(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline,
                                             boost::asio::any_io_executor executor, Waiting waiting, Found found);
 
   void stop();
 
   // Use start().
-  AwaitShards(dagda::Context& context, std::shared_ptr<const directory::Directory> directory, std::chrono::milliseconds deadline,
-              boost::asio::any_io_executor executor, Waiting waiting, Found found);
+  AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              Waiting waiting, Found found);
 
  private:
   void read(bool converge);
   void count();
   void unwatch() DANNAN_REQUIRES(_mutex);
 
-  dagda::Context& _context;
-  const std::shared_ptr<const directory::Directory> _directory;
+  GateHeads& _heads;
+  const dagda::heads::SpaceId _space;
+  const Count _count;
   const std::chrono::milliseconds _deadline;
   const boost::asio::any_io_executor _executor;
   const Waiting _waiting;
