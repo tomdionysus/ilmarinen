@@ -45,6 +45,7 @@ void check(std::span<const uint8_t> data) {
   round_trip(data, "repo name", decode_repo_name);
   round_trip(data, "shards", decode_shards);
   round_trip(data, "deleted repo", decode_deleted_repo);
+  round_trip(data, "owned entry", decode_owned_entry);
 }
 
 const dannan::fuzz::Registration registration("directory_record", check, [] {

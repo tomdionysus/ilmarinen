@@ -22,7 +22,8 @@
 // on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
 // waiting for the exchanges in flight; a refill of the node's stores (repo/refill.h), which may run
 // for minutes, is ended first. Once the shard spaces are open, the purge (repo/purge.h) removes what
-// deleted repositories held: those marked before the start, and each one the API deletes.
+// deleted repositories held: those marked before the start, and each one the API deletes. Once the
+// node is ready, the index walk (directory/index_walk.h) indexes the tokens and keys of older builds.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -60,6 +61,7 @@
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/directory/index_walk.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/caught_up_gate.h"
@@ -88,6 +90,8 @@ using namespace ilmarinen;
 // the peers.
 constexpr std::chrono::milliseconds open_deadline{60000};
 constexpr std::chrono::milliseconds init_deadline{120000};
+// The registers the index walk (directory/index_walk.h) reads at a time.
+constexpr size_t index_page = 256;
 constexpr const char* readiness_check = "ilmarinen.repos";
 // The node's counters line (node/counters.h), once a minute.
 constexpr std::chrono::milliseconds counters_period{60000};
@@ -105,6 +109,8 @@ struct Serving {
   std::shared_ptr<repo::Refill> refill DANNAN_GUARDED_BY(mutex);
   // Removes what deleted repositories held.
   std::shared_ptr<repo::Purge> purge DANNAN_GUARDED_BY(mutex);
+  // Indexes the tokens and keys a build before 0.1.2 wrote.
+  std::shared_ptr<ilmarinen::directory::IndexWalk> index_walk DANNAN_GUARDED_BY(mutex);
 
   // Ends a refill under way between two objects.
   void stop_refill() {
@@ -277,6 +283,8 @@ int main(int argc, char** argv) {
         serving.refill.reset();
         if (serving.purge) serving.purge->stop();
         serving.purge.reset();
+        if (serving.index_walk) serving.index_walk->stop();
+        serving.index_walk.reset();
         serving.repositories.reset();
       }
       directory.reset();
@@ -402,7 +410,15 @@ int main(int argc, char** argv) {
                 if (git) git->serve_repositories(repositories);
                 auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
                                                            program_ptr->logger("ilmarinen.purge"));
+                auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
+                    [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
+                                        std::function<void(ilmarinen::directory::Indexed)> done) {
+                      names->index_owned(what, std::move(after), index_page, open_deadline, std::move(executor), std::move(done));
+                    },
+                    [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+                    program_ptr->io().get_executor(), program_ptr->logger("ilmarinen.index"));
                 if (api_service) {
+                  api_service->serve_owned([walk] { return walk->done(); });
                   auto& objects = store->context().objects();
                   api_service->serve_repositories(
                       repositories,
@@ -429,6 +445,7 @@ int main(int argc, char** argv) {
                 serving.repositories = std::move(repositories);
                 serving.refill = std::move(refill);
                 serving.purge = std::move(purge);
+                serving.index_walk = walk;
                 serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
                 try {
                   serving.gate = node::CaughtUpGate::start(
@@ -442,8 +459,10 @@ int main(int argc, char** argv) {
                         else
                           log.info("gate: " + what);
                       },
-                      [&context, log] {
+                      [&context, log, walk] {
                         context.readiness().set(readiness_check, dannan::status::Health::ready);
+                        // Before this it could miss what the peers hold.
+                        walk->start();
                         log.info("caught up with the peers in every space; ready");
                       });
                 } catch (const std::exception& error) {

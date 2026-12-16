@@ -91,6 +91,19 @@ struct Listed {
   std::string why;
 };
 
+// What users own that is found through an index of theirs.
+enum class Owned : uint8_t { ssh_key, token };
+
+// A page of the walk that writes the index: how many entries it wrote, and as
+// a listing, whether it reached the end and where to go on from.
+struct Indexed {
+  bool finished = false;
+  size_t written = 0;
+  bool complete = false;
+  std::optional<std::string> next;
+  std::string why;
+};
+
 // What a write came to.
 struct Written {
   enum class Outcome : uint8_t {
@@ -119,18 +132,26 @@ class Directory {
   // directory, or none and why not. `context` outlives the directory.
   static void open(dagda::Context& context, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
 
-  // Users. create_user writes the user and claims its name; rename_user
-  // moves it to a new name, on condition that the user is as `read` found
-  // it, and releases the old name if the user held it.
+  // Users. create_user writes the user and claims its name.
   void create_user(const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // The user and its first token, in one commit: neither stands without the
   // other. Throws std::invalid_argument for a token of another user.
   void create_user(const User& user, const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void user(const UserId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<User>> done) const;
-  void rename_user(const Named<User>& read, std::string name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
-  // Replaces the user's record, keeping its id and name, on condition that
-  // it is as `read` found it.
-  void update_user(const Entry<User>& read, const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Replaces the user's record, on condition that it is as `read` found it.
+  // Another name is claimed, and the old one released if it was held: a
+  // conflict when someone has it. The id and the time it was made are kept:
+  // throws std::invalid_argument when one differs, or for a name GitHub would
+  // refuse.
+  void change_user(const Named<User>& read, const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Removes the user, its name if it held it, and every token and key its
+  // index names, in one commit, on condition that each is as it was read: the
+  // index must be whole (index_owned). A conflict naming a repository's name
+  // register when the user owns one. `deadline` bounds each page read and the
+  // commit. What is made for the user on another node meanwhile outlives it
+  // and signs no one in; its memberships and access records name an id no one
+  // has again.
+  void delete_user(const Named<User>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
 
   // Listings. Each is one page: at most `limit` registers after `after`, read
   // at one head, an item's other registers with it. A page may hold fewer
@@ -208,15 +229,31 @@ class Directory {
   void remove_accesses(const RepoId& repo, const std::vector<UserId>& users, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                        Wrote done) const;
 
-  // SSH keys, each held once: adding a key another user holds is a conflict.
+  // SSH keys, each held once: adding a key another user holds is a conflict,
+  // and so is removing one that is not as it was read. A user's, in
+  // fingerprint order (`after` and `next` a fingerprint's hex digits).
   void add_key(const SshKey& key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
-  void key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<SshKey> done) const;
-  void remove_key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+           Read<Entry<SshKey>> done) const;
+  void remove_key(const Entry<SshKey>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void keys_of(const UserId& user, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+               Page<Entry<SshKey>> done) const;
 
-  // Personal access tokens.
+  // Personal access tokens; a user's, in id order (`next` an id's text).
   void add_token(const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Token> done) const;
-  void remove_token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void remove_token(const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+
+  void tokens_of(const UserId& user, std::optional<TokenId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 Page<Entry<Token>> done) const;
+
+  // The index keys_of and tokens_of read is written with each key and token,
+  // but not by a build before 0.1.2. This reads a page of every user's and
+  // writes each entry that is missing; what is there is not written again.
+  // Until a walk of every page, those lists may leave out what such a build
+  // wrote. An entry whose key or token is gone stands for nothing.
+  void index_owned(Owned what, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                   std::function<void(Indexed)> done) const;
 
   // The cluster's shard count, written once: a conflict on shards_key()
   // when it was already set, whatever to.

@@ -36,7 +36,8 @@ enum class Kind : uint8_t {
   owner_name = 8,
   repo_name = 9,
   shards = 10,
-  deleted_repo = 11
+  deleted_repo = 11,
+  owned_entry = 12
 };
 
 bool alnum(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
@@ -204,7 +205,13 @@ std::string repo_prefix() { return "repo/"; }
 std::string access_key(const RepoId& repo, const UserId& user) { return ids_key("access", repo.bytes, user.bytes); }
 std::string access_prefix(const RepoId& repo) { return ids_key("access", repo.bytes) + "/"; }
 std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint) { return ids_key("key", fingerprint); }
+std::string ssh_key_prefix() { return "key/"; }
+std::string user_ssh_key_key(const UserId& user, const std::array<uint8_t, 32>& fingerprint) { return ids_key("user-key", user.bytes, fingerprint); }
+std::string user_ssh_key_prefix(const UserId& user) { return ids_key("user-key", user.bytes) + "/"; }
 std::string token_key(const TokenId& id) { return ids_key("token", id.bytes); }
+std::string token_prefix() { return "token/"; }
+std::string user_token_key(const UserId& user, const TokenId& id) { return ids_key("user-token", user.bytes, id.bytes); }
+std::string user_token_prefix(const UserId& user) { return ids_key("user-token", user.bytes) + "/"; }
 std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_name(name); }
 std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
 std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
@@ -476,6 +483,14 @@ DeletedRepo decode_deleted_repo(std::span<const uint8_t> bytes) {
   out.deleted_ns = reader.i64();
   reader.finish();
   return out;
+}
+
+Bytes encode(const OwnedEntry&) { return start(Kind::owned_entry).take(); }
+
+OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::owned_entry);
+  reader.finish();
+  return {};
 }
 
 }  // namespace ilmarinen::directory
