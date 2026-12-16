@@ -26,14 +26,18 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 |---|---|---|
 | `GET /api/v1/openapi.json` | anyone | the OpenAPI document |
 | `GET /api/v1/user` | any token | the token's own user; the `X-OAuth-Scopes` field names the token's scopes |
+| `GET /api/v1/user/repos` | any token | lists the token's user's repositories, by name |
+| `GET /api/v1/users` | an administrator's `admin` token | lists every user, by id |
 | `POST /api/v1/users` | an administrator's `admin` token | makes a user |
 | `GET /api/v1/users/{id}` | the user, an administrator | a user |
 | `POST /api/v1/users/{id}/tokens` | an administrator's `admin` token | makes a token; the answer's `token` is its text, shown once |
 | `DELETE /api/v1/users/{id}/tokens/{token}` | the token's user, an administrator | revokes a token |
+| `GET /api/v1/users/{name}/repos` | anyone | lists the repositories of a user or organisation that the caller may read, by name |
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
 | `GET /api/v1/repos/{owner}/{repo}` | the same | the same repository, by its owner and name in any case |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
+| `GET /api/v1/repositories` | an administrator's `admin` token | lists every repository, by id |
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
@@ -82,6 +86,18 @@ anything between must wait that long.
 repository is made in its shard space before its name is given, so a name
 always leads to a repository that is there.
 
+## Lists
+
+A list is a JSON array, one page at a time. `per_page` is how many to a page,
+30 unless given; more than 100 is 100. When more follow, the `Link` field
+holds the next page's URL, `<...>; rel="next"`; a page without one is the last. The
+`after` in that URL is the list's cursor: send it as it was given.
+
+A page holds only what the caller may read and is short only when it is the
+last, so a list does not tell of what it leaves out. An owner with nothing
+the caller may read is answered as an owner that is not there, unless the
+caller is that owner, a member of the organisation or an administrator.
+
 ## Bodies and answers
 
 Bodies are JSON, sent as `application/json`, at most 64 KiB. A body's members
@@ -101,7 +117,7 @@ Every error is `{"error": {"code": "...", "message": "..."}}`:
 | 404 | `not_found` | it is not there, or not the caller's to see |
 | 409 | `conflict` | the name is taken |
 | 415 | `unsupported_media_type` | the body is not `application/json` |
-| 422 | `invalid` | a member is wrong, unknown or missing |
+| 422 | `invalid` | a member is wrong, unknown or missing, or a list's query is wrong |
 | 503 | `unavailable` | the node cannot answer now; `Retry-After` says when to try again |
 
 A body past 64 KiB is refused 413 by the HTTP server before it is read.
