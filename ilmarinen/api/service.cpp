@@ -319,30 +319,43 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void get_repo() {
     const auto id = id_in_path<directory::RepoId>(exchange->parameters().at("id"));
     if (!id) return user ? not_found("repository") : unauthenticated();
-    // An administrator's admin token sees every repository here; through git it reaches none.
-    access::resolve(names(), *id, user, administer ? std::optional<AccessLevel>(AccessLevel::admin) : scope, options().lookup, strand,
-                    guard([self = shared_from_this()](access::Resolved resolved) {
-                      if (!resolved.finished) return self->unavailable(resolved.why);
-                      if (!resolved.repo || !resolved.level) return self->user ? self->not_found("repository") : self->unauthenticated();
-                      const auto made = resolved.repo->record;
-                      self->owner_name(made.owner, [self, made](std::optional<std::string> owner) {
-                        if (!owner) return self->not_found("repository");
-                        self->send(Status::ok, repo_json(made, *owner, self->options().public_url));
-                      });
-                    }));
+    access::resolve(names(), *id, user, reads_at(), options().lookup, strand,
+                    guard([self = shared_from_this()](access::Resolved resolved) { self->show_repo(resolved); }));
   }
 
-  // Administrators only: anyone else is told the repository is not there.
+  void get_repo_by_name() { show_named(exchange->parameters().at("owner"), exchange->parameters().at("repo")); }
+
+  void show_named(const std::string& owner, const std::string& name) {
+    access::resolve(names(), owner, name, user, reads_at(), options().lookup, strand,
+                    guard([self = shared_from_this()](access::Resolved resolved) { self->show_repo(resolved); }));
+  }
+
+  // An administrator's admin token sees every repository here; through git it reaches none.
+  std::optional<AccessLevel> reads_at() const { return administer ? std::optional<AccessLevel>(AccessLevel::admin) : scope; }
+
+  void show_repo(const access::Resolved& resolved) {
+    if (!resolved.finished) return unavailable(resolved.why);
+    if (!resolved.repo || !resolved.level) return user ? not_found("repository") : unauthenticated();
+    const auto made = resolved.repo->record;
+    owner_name(made.owner, [self = shared_from_this(), made](std::optional<std::string> owner) {
+      if (!owner) return self->not_found("repository");
+      self->send(Status::ok, repo_json(made, *owner, self->options().public_url));
+    });
+  }
+
+  // Administrators only: anyone else is told the repository is not there. A
+  // path that names no repository by its id is an owner's repository named
+  // `copies`, which this route would otherwise hide.
   void get_copies() {
-    const auto id = id_in_path<directory::RepoId>(exchange->parameters().at("id"));
-    if (!user) return unauthenticated();
-    if (!id || !administer) return not_found("repository");
+    const auto& asked = exchange->parameters().at("id");
+    const auto id = id_in_path<directory::RepoId>(asked);
+    if (!id || !administer) return show_named(asked, "copies");
     auto census = service->census();
     if (!census) return unavailable("the shard spaces are not open yet");
     access::resolve(names(), *id, user, AccessLevel::admin, options().lookup, strand,
-                    guard([self = shared_from_this(), id = *id, census = std::move(census)](access::Resolved resolved) {
+                    guard([self = shared_from_this(), id = *id, asked, census = std::move(census)](access::Resolved resolved) {
                       if (!resolved.finished) return self->unavailable(resolved.why);
-                      if (!resolved.repo || !resolved.level) return self->not_found("repository");
+                      if (!resolved.repo || !resolved.level) return self->show_named(asked, "copies");
                       census->count(id, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
                         if (!counted.finished) return self->unavailable("the copy census did not finish: " + counted.why);
                         self->send(Status::ok, copies_json(id, counted));
@@ -517,7 +530,9 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::delete_, "/api/v1/users/{id}/tokens/{token}", handle(false, &Call::delete_token), small);
   router.add(dannan::http::Verb::post, "/api/v1/repos", handle(false, &Call::create_repo), small);
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}", handle(true, &Call::get_repo), small);
-  router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(false, &Call::get_copies), small);
+  router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(true, &Call::get_copies), small);
+  // After the route above, which hands on what it does not serve: the first that matches wins.
+  router.add(dannan::http::Verb::get, "/api/v1/repos/{owner}/{repo}", handle(true, &Call::get_repo_by_name), small);
   router.add(dannan::http::Verb::get, "/api/v1/node/peers", handle(false, &Call::get_peers), small);
   router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
