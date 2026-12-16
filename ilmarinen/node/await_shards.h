@@ -25,7 +25,10 @@
 // converging first if either asked to.
 //
 // Contract. Every callback is posted to `executor`, never called inline.
-// stop() withdraws the watch; after it nothing more is told. Thread-safe.
+// stop() withdraws the watches and is a barrier (node/stop_barrier.h), as the
+// caught-up gate's is (node/caught_up_gate.h): after it nothing more is told
+// and nothing the wait was handed is called. Called from one of the wait's own
+// callbacks it waits for nothing. Thread-safe.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -34,10 +37,11 @@
 #include <memory>
 #include <string>
 
-#include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/caught_up_gate.h"
+#include "ilmarinen/node/stop_barrier.h"
 
 namespace ilmarinen::node {
 
@@ -47,31 +51,43 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
 
   using Found = std::function<void(uint32_t shards)>;
   using Waiting = std::function<void(std::string why)>;
+  // Reads the shard count from the directory (directory::Directory::shards).
+  using Count = std::function<void(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                                   std::function<void(directory::Found<directory::Shards>)> done)>;
 
-  // Starts the wait; each read is bounded by `deadline`. `context` and
-  // `directory` outlive it, and `executor` outlives the watch. Throws
+  // Starts the wait; `space` is the directory's, and each read is
+  // bounded by `deadline`. `heads` outlives it, and `executor` outlives the watch. Throws
   // std::runtime_error when Dagda refuses the watch.
-  static std::shared_ptr<AwaitShards> start(dagda::Context& context, std::shared_ptr<const directory::Directory> directory, std::chrono::milliseconds deadline,
+  static std::shared_ptr<AwaitShards> start(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline,
                                             boost::asio::any_io_executor executor, Waiting waiting, Found found);
 
   void stop();
+  // Whether stop() is waiting for a body of the wait's now.
+  bool stop_waits() const { return _barrier.waiting(); }
 
   // Use start().
-  AwaitShards(dagda::Context& context, std::shared_ptr<const directory::Directory> directory, std::chrono::milliseconds deadline,
-              boost::asio::any_io_executor executor, Waiting waiting, Found found);
+  AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              Waiting waiting, Found found);
 
  private:
   void read(bool converge);
   void count();
-  void unwatch() DANNAN_REQUIRES(_mutex);
+  void counted(const directory::Found<directory::Shards>& got);
+  // Marks the wait over; whether its watches were placed and are now the
+  // caller's to withdraw, with no lock held.
+  bool end() DANNAN_REQUIRES(_mutex);
+  void unwatch(uint64_t moved, uint64_t caught_up) DANNAN_EXCLUDES(_mutex);
 
-  dagda::Context& _context;
-  const std::shared_ptr<const directory::Directory> _directory;
+  GateHeads& _heads;
+  const dagda::heads::SpaceId _space;
+  const Count _count;
   const std::chrono::milliseconds _deadline;
   const boost::asio::any_io_executor _executor;
   const Waiting _waiting;
   const Found _found;
 
+  // Every body something else calls runs through it.
+  StopBarrier _barrier;
   dannan::contract::Mutex _mutex;
   bool _watching DANNAN_GUARDED_BY(_mutex) = false;
   uint64_t _token DANNAN_GUARDED_BY(_mutex) = 0;
