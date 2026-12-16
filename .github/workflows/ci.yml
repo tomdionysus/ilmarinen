@@ -49,7 +49,7 @@ jobs:
           # otherwise take the newest of those, and each -dev package needs its own version.
           apt-get install -y --no-install-recommends \
             g++ clang clang-format cmake ninja-build git openssl lcov binutils gnupg \
-            libdannan-dev=0.14.2 libdannan0.14=0.14.2 libdagda-dev=0.8.5 libdagda0.8.5=0.8.5 \
+            libdannan-dev=0.14.2 libdannan0.14=0.14.2 libdagda-dev=0.8.6 libdagda0.8.6=0.8.6 \
             libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
 
       - uses: actions/checkout@v7
