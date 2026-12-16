@@ -137,7 +137,18 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    are written too; none of feature/ilm is compiled or run yet, and that
    is first when cores allow, the red stub before the code. Next:
    PATCH and DELETE of users and repositories, the token and key
-   lists, a key's delete. Open, mine: a user's
+   lists, a key's delete. Read for it (2026-12-16), nothing written:
+   - Rename: the directory needs the repository with its name register's
+     version, as `Named<User>` has, so that a name lost in a split is not
+     taken from the repository that holds it; then as `rename_user`.
+   - The default branch is in two places, the directory's record and the
+     shard's `Meta` (HEAD's target, set only by `CreateRepo`): PATCH needs
+     a shard operation that moves HEAD.
+   - DELETE needs a shard operation that removes a repository's keys, and
+     no `Operation` does; its size against `operations_max`, and a push
+     under way, are to be designed before any code. No disk space comes
+     back on Dagda 0.8.x (Decisions).
+   Open, mine: a user's
    tokens and keys have no index by user (`token/<id>`,
    `key/<fingerprint>`); an index register written in the same commit,
    with a backfill, or a scan; settled with the scoped token's record.
