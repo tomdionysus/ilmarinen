@@ -110,11 +110,17 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   **Owed on feature/ilm before its full suite**: `repo::Purge::stop()` and
-   `directory::IndexWalk::stop()` only set a flag, so a body in flight may
-   still call the store as it stops, which 0.8.6 does not allow; both need
-   the barrier every other stop has (`node/stop_barrier.h`), red first. The
-   merge of develop is made there (local, not compiled).
+   **On feature/ilm (build/wt-ilm), before its full suite**: develop is
+   merged in (cff8cbd, local, never compiled). `repo::Purge::stop()` and
+   `directory::IndexWalk::stop()` only set a flag, so a body in flight could
+   still call the store as it stopped, which 0.8.6 does not allow; both are
+   now barriers (`node/stop_barrier.h`) and the root stops them with no lock
+   held. Written, uncommitted, never compiled. The red is
+   `build/scratch/red-stops-src` (old stops, `stop_waits()` stubbed), the
+   green is wt-ilm, filter `IndexWalk*:Purge*:*Stop*`. The red must fail
+   `StopWaitsForAPageBeingAsked`, `StopWaitsForAPagesAnswer` and
+   `StopWaitsForAStepInFlight`, and nothing else. It runs on the first node
+   tree that frees, then: commit, full suite, merge.
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
    1b3add1. First green at 4739276 and the purge (saturn, filtered): 133
    passed, 0 failed. The routes and the purge: red 16 failed as they must,
