@@ -30,13 +30,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    uncommitted): the bare mutexes of repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
-   lock, and the check is in `ilmarinen/test/`. Its red ran on neptune 2026-12-16: the check alone failed as it
-   must, 102 passed (filtered); its green is building there
-   (`build/ioc-green.log`, claim "ioc" until 17:14Z). Then
-   clang's thread-safety pass on those four files (the release build is
-   gcc, which ignores the annotations), the full suite, merge. When `ilm`
-   merges, `ilmarinen/cli/system.{h,cpp}` (adapters) and `tools/ilm.cpp` (a
-   root) join its list of exemptions.
+   lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
+   passed and the check alone failed; the green's one hit was
+   `std::thread::id` in `node/stop_barrier.h`, now allowed (Decisions,
+   2026-12-16). Left: the check again, clang's thread-safety pass on those
+   four files (the release build is gcc, which ignores the annotations), the
+   full suite, merge. When `ilm` merges, `ilmarinen/cli/system.{h,cpp}`
+   (adapters) and `tools/ilm.cpp` (a root) join its exemptions, and
+   `strip_comments` must know a character literal (`'"'`, in `cli/jq.cpp`).
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -57,23 +58,19 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    local). Its full suite on jupiter, 2026-12-16, against the released
    packages unpacked in our own directory: 655 passed, 2 skipped, 1 failed,
    `PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommitted`.
-   The cause is read in Dagda's changelog, not yet proved by a run: 0.8.6
-   has the caught-up question fetch the heads it learns a peer has
-   (681858d58), so a healed node passes where 0.8.5 left it behind with
-   maintenance off, and the test's middle step held that old fault. To
-   mend: that step asserts the pass and then, before `converge`, that the
-   repository its peers made is read there; a pass without it is a Dagda
-   finding. Written in build/wt-pin, uncommitted. Lir's conditions
-   (2026-12-16): the first half stays (a node cut off does not pass), and
-   the mended test is seen red on 0.8.5, which proves the cause: copy it
-   into neptune's 0.8.5 tree once the IoC green ends, run `PeerCheck*`;
-   then green on jupiter's 0.8.6 tree; then commit and merge.
-   Running on jupiter (claim "main" until 17:45Z): the stop barrier's reds,
-   which restore the good header at their end (`build/barrier-*.log` there):
-   `open` fails two StopBarrier cases, `drops` fails
-   `ShardOpeningTest.TheAnswerIsGiven`, `self` hangs to its timeout (exit
-   124), `good` passes. Results and counts to Lir; then merge to develop and
-   push.
+   The cause is proved: 0.8.6 has the caught-up question fetch the heads it
+   learns a peer has (Dagda 681858d58), where 0.8.5 left a healed node
+   behind with maintenance off, which the test's middle step held. The
+   test now says what we need, that a pass means the peers' commits are
+   readable there (build/wt-pin, uncommitted; its first half unchanged, as
+   Lir asked). Red on 0.8.5 (neptune): 7 passed, that one failed, behind 2,
+   the repository not read. Next: `PeerCheck*` green on jupiter's 0.8.6
+   tree, commit, merge to develop, push, counts to Lir.
+   On jupiter (claim "main" until 17:45Z) the stop barrier's reds, which
+   restore the good header at their end (`build/barrier-*.log` there):
+   `open` failed both its cases, as it must; `drops`
+   (`ShardOpeningTest.TheAnswerIsGiven`), `self` (hangs, exit 124) and
+   `good` are still to run. Results to Lir.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -140,19 +137,20 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `--template` and `--cache`; the setting `api.max_body`, given with the
    deadline to each `Requester::send`. `cli/prompt.{h,cpp}`, a question at
    the terminal; `cli/config.{h,cpp}` and `cli/auth.{h,cpp}`, all of both
-   groups; `--json`'s fields read in `cli/command`. Compiling on saturn
-   (claim "cli" until 16:50Z; `build/scratch/red-cli-src`, every cli/*.cpp a
-   stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`). Before
-   each run copy build/wt-cli over both trees and stub what is new in the
-   red one. Not one of its tests has run yet.
-   Written since, so not in those trees and never compiled, each with its
-   tests: `cli/repository` (the repository worked in); `cli/root`
-   (`version`, the topics environment, exit-codes and reference);
-   `cli/system` (the real side of each port); `tools/ilm.cpp`, the root,
-   and `tools_ilm_test.cpp`, the real program run. Next, tests first: the
-   jq subset, then the topic formatting, `--template`, the repo, user,
-   token and node commands, its own Debian package `ilm` (it is linked
-   without Dagda's library), docs.
+   groups; `--json`'s fields read in `cli/command`. Its first run, on
+   saturn 2026-12-16: the red failed 89 as it must; the green did not
+   compile (`cli/config.cpp`: a local named `list` against
+   `Flag::Kind::list`). So no green yet.
+   Written since, never compiled, each with its tests: `cli/repository`,
+   `cli/root` (`version`, the topics environment, exit-codes and
+   reference), `cli/system` (the real side of each port), `tools/ilm.cpp`
+   and `tools_ilm_test.cpp`, the real program run. `cli/jq.{h,cpp}` is
+   written and has no tests yet: they come next, then `--jq` in `api` and
+   in `--json`, then the topic formatting. Before each run copy build/wt-cli
+   over `build/scratch/{red,green}-cli-src` and stub what is new in the red
+   one; filter `Cli*:Ilm.*`. Then `--template`, the repo, user, token and
+   node commands, its own Debian package `ilm` (linked without Dagda's
+   library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
    Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
    propose 0.17.0; not settled, so promised nowhere).
@@ -466,6 +464,15 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: the IoC check allows `std::thread::id`** (mine), and no
+  other use of std::thread. An id is a value that says which thread this
+  is; nothing is started or waited on, so there is nothing to inject. The
+  stop barrier needs it to let a body stop its own component.
+- **2026-12-16: `ilm --jq` is a part of jq, refusing the rest by name**
+  (mine, until Tom rules on all of jq): no definitions, `reduce`,
+  `foreach`, assignment, regular expressions, dates or environment. It
+  prints a fraction as it is, where `gh` cuts one to two places, which
+  loses data.
 - **2026-12-16: where `ilm auth` is not `gh auth`** (mine). `login` takes
   a token on standard input only: there is no browser, and no scopes to ask
   for. There is no `refresh`: a token's scopes are fixed when it is made. A
