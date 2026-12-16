@@ -146,14 +146,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      the stubs of service.{h,cpp} and model.cpp are in
      `build/scratch/routes-red/`. Who may, and the branch read first:
      Decisions, 2026-12-16.
-   Next, in order: (a) the root builds the purge where the shard spaces
-   open, gives the API its `ask` as `deleted`, starts it only after
-   `serve_repositories` (so a deletion just before is read as a marker),
-   and stops and resets it beside maintenance; its holder goes under
-   `Serving`'s mutex, since the opening answers on an io thread and
-   on_stop runs on the main one (the stop fix of 2c moves that opening:
-   expect a merge). (b) docs/api.md and openapi.json for those routes;
-   the red on saturn or jupiter, then the green. (c) The same for users,
+   - Uncommitted too, not compiled: the purge in the root (`Serving::purge`,
+     made where the shard spaces open, started only after the API is given
+     it, so a deletion just before is read as a marker; the stop fix of 2c
+     moves that opening: expect a merge), docs/api.md and openapi.json for
+     those routes.
+   Next, in order: (a) the purge's result, then its commits (tests, code).
+   (b) The routes' red with the stubs, then their green and commits. (c) The same for users,
    the token and key lists, a key's delete. Then the command line itself,
    the scoped tokens, the package. Not checked: Dagda's bound on register
    operations in one commit, which the purge's page of 1000 access
