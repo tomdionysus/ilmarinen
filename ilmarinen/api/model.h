@@ -93,6 +93,15 @@ struct NewRepo {
   bool operator==(const NewRepo&) const = default;
 };
 
+// PATCH /api/v1/repos/{id}: what it names is replaced, the rest kept.
+struct RepoChange {
+  std::optional<std::string> name;
+  std::optional<directory::Visibility> visibility;
+  std::optional<std::string> description;
+  std::optional<std::string> default_branch;
+  bool operator==(const RepoChange&) const = default;
+};
+
 template <class T>
 using Read = std::variant<T, Problem>;
 
@@ -104,6 +113,9 @@ Read<NewToken> read_new_token(std::string_view body);
 // `owner` and `name` (required), `visibility` ("private" or "public"),
 // `description`, `default_branch`, `object_format` ("sha1" or "sha256").
 Read<NewRepo> read_new_repo(std::string_view body);
+// `name`, `visibility`, `description` and `default_branch`, each as
+// read_new_repo takes it, none required.
+Read<RepoChange> read_repo_change(std::string_view body);
 
 // A time as RFC 3339 in UTC to the second; nanoseconds past it are dropped.
 std::string rfc3339(int64_t ns);

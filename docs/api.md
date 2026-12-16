@@ -36,12 +36,21 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
 | `GET /api/v1/repos/{owner}/{repo}` | the same | the same repository, by its owner and name in any case |
+| `PATCH /api/v1/repos/{id}`, `PATCH /api/v1/repos/{owner}/{repo}` | who administers the repository, with `repo:write`; an administrator's `admin` token | changes the name, visibility, description or default branch, those the body names |
+| `DELETE /api/v1/repos/{id}`, `DELETE /api/v1/repos/{owner}/{repo}` | the same | deletes the repository |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
 | `GET /api/v1/repositories` | an administrator's `admin` token | lists every repository, by id |
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
 | `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
+
+A repository's default branch is what its HEAD names. It must be a branch the
+repository has, unless it has no refs yet. A change that answers `503` may
+have been made in part: the same change sent again finishes it.
+
+A deleted repository is gone as soon as the answer is given, and its name is
+free. What it stored is removed afterwards.
 
 The census counts the packs' pieces only. The pack indexes, the multi-pack
 index and the reachability index are the store's CONTROL objects, which it

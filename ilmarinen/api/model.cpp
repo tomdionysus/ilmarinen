@@ -157,6 +157,10 @@ class Members {
   std::optional<Problem> _problem;
 };
 
+const std::map<std::string, directory::Visibility> visibilities{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}};
+constexpr const char* repo_name_rule = "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git";
+constexpr const char* branch_rule = "default_branch must be a branch name git takes";
+
 bool email_like(std::string_view email) { return email.empty() || (email.find('@') != std::string_view::npos && email.find(' ') == std::string_view::npos); }
 
 std::string id_text(const std::array<uint8_t, 16>& bytes) {
@@ -206,16 +210,36 @@ Read<NewRepo> read_new_repo(std::string_view body) {
   NewRepo out;
   members.text("owner", directory::owner_name_max, true, false, out.owner);
   members.text("name", directory::repo_name_max, true, false, out.name);
-  members.choice("visibility",
-                 std::map<std::string, directory::Visibility>{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}},
-                 out.visibility);
+  members.choice("visibility", visibilities, out.visibility);
   members.text("description", directory::description_max, false, true, out.description);
   members.text("default_branch", directory::branch_max, false, false, out.default_branch);
   members.choice("object_format", std::map<std::string, git::ObjectFormat>{{"sha1", git::ObjectFormat::sha1}, {"sha256", git::ObjectFormat::sha256}},
                  out.format);
   members.check(directory::valid_owner_name(out.owner), "owner must be a user's or an organisation's name");
-  members.check(directory::valid_repo_name(out.name), "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git");
-  members.check(directory::valid_branch_name(out.default_branch), "default_branch must be a branch name git takes");
+  members.check(directory::valid_repo_name(out.name), repo_name_rule);
+  members.check(directory::valid_branch_name(out.default_branch), branch_rule);
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<RepoChange> read_repo_change(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  const auto& given = std::get<json::object>(object);
+  Members members(given);
+  std::string name, description, default_branch;
+  auto visibility = directory::Visibility::private_;
+  members.text("name", directory::repo_name_max, false, false, name);
+  members.choice("visibility", visibilities, visibility);
+  members.text("description", directory::description_max, false, true, description);
+  members.text("default_branch", directory::branch_max, false, false, default_branch);
+  RepoChange out;
+  if (given.contains("name")) out.name = std::move(name);
+  if (given.contains("visibility")) out.visibility = visibility;
+  if (given.contains("description")) out.description = std::move(description);
+  if (given.contains("default_branch")) out.default_branch = std::move(default_branch);
+  members.check(!out.name || directory::valid_repo_name(*out.name), repo_name_rule);
+  members.check(!out.default_branch || directory::valid_branch_name(*out.default_branch), branch_rule);
   if (auto problem = members.finish()) return *problem;
   return out;
 }

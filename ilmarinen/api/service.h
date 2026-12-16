@@ -18,6 +18,8 @@
 //   DELETE /api/v1/users/{id}/tokens/{token}     revoke a token (its user, administrators)
 //   POST   /api/v1/repos                         make a repository (its owner, administrators)
 //   GET    /api/v1/repos/{id}                    a repository (whoever may read it)
+//   PATCH  /api/v1/repos/{id}                    change it: its name, visibility, description, default branch (those who administer it)
+//   DELETE /api/v1/repos/{id}                    delete it (the same)
 //   GET    /api/v1/repos/{id}/copies             its stored objects' copy counts (administrators)
 //   GET    /api/v1/node/peers?expect=N           whether this node holds all N peers hold (administrators)
 //   GET    /api/v1/node/claims                   the CONTROL objects this node holds no claim on (administrators)
@@ -120,8 +122,10 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   static std::shared_ptr<ApiService> make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
                                           dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
 
-  // The shard spaces, once open, and the copy census over them.
-  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census);
+  // The shard spaces, once open, the copy census over them, and what is told
+  // of each repository deleted here (repo/purge.h); it returns at once.
+  using Deleted = std::function<void(const directory::RepoId&)>;
+  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census, Deleted deleted);
   // The checks of this node, once the shard spaces are open.
   void serve_node(std::shared_ptr<const NodeChecks> checks);
   // Adds the API's routes to `router`, each through guard().
@@ -139,6 +143,7 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   std::shared_ptr<const repo::Repositories> repositories() const;
   std::shared_ptr<const repo::CopyCensus> census() const;
   std::shared_ptr<const NodeChecks> node_checks() const;
+  Deleted deleted() const;
   int64_t now_ns() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
@@ -151,6 +156,7 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const repo::CopyCensus> _census DANNAN_GUARDED_BY(_mutex);
+  Deleted _deleted DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const NodeChecks> _node_checks DANNAN_GUARDED_BY(_mutex);
 };
 
