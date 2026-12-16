@@ -30,11 +30,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    uncommitted): the bare mutexes of repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
-   lock, and the check is in `ilmarinen/test/`. Its red (the check on
-   develop's sources, `build/scratch/red-ioc-src`) then its green build on
-   neptune since 15:42Z (`build/ioc-red.log`, `ioc-green.log` there). Then
+   lock, and the check is in `ilmarinen/test/`. Its red ran on neptune 2026-12-16: the check alone failed as it
+   must, 102 passed (filtered); its green is building there
+   (`build/ioc-green.log`, claim "ioc" until 17:14Z). Then
    clang's thread-safety pass on those four files (the release build is
-   gcc, which ignores the annotations), the full suite, merge.
+   gcc, which ignores the annotations), the full suite, merge. When `ilm`
+   merges, `ilmarinen/cli/system.{h,cpp}` (adapters) and `tools/ilm.cpp` (a
+   root) join its list of exemptions.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -52,18 +54,22 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    0.8.6 at 4972353e; the hold is over. The stop fix it needed is done and
    merged to develop (COMPLETED.md, 2026-12-16). The pin is on
    feature/dagda-0.8.6 (worktree `build/wt-pin`, 27ac1de, develop merged in,
-   local). Its full suite is building on jupiter since 15:15Z
-   (`build/pin-full.log` there), against the released 0.8.6 packages
-   unpacked in our own directory (Decisions, 2026-12-16). Then, under the
-   same claim, the stop barrier's reds, never seen because the stub tree
-   kept the real barrier: `build/scratch/barrier-red/` `open.h` (red:
-   `AClosedBarrierRunsNoBody`, `WaitReturnsOnlyOnceABodyOnAnotherThreadHas`),
-   `drops.h` (red: `ShardOpeningTest.TheAnswerIsGiven`) and `self.h`
-   (`ABodyMayStopItsOwnComponent` hangs, run under `timeout`); results to
-   Lir. Green: merge to develop and push. The IoC check is kept in
-   `build/scratch/ioc-check/` until (e). The fixture keeps CaughtUpGate;
-   each post-heal repack test also asserts heads().caught_up is true when
-   the gate opens. Red on 0.8.6 is a Dagda finding, sent to Lir.
+   local). Its full suite on jupiter, 2026-12-16, against the released
+   packages unpacked in our own directory: 655 passed, 2 skipped, 1 failed,
+   `PeerCheckTest.ANodeCutOffDoesNotPassAndPassesOnceItHasWhatItsPeersCommitted`.
+   The cause is read in Dagda's changelog, not yet proved by a run: 0.8.6
+   has the caught-up question fetch the heads it learns a peer has
+   (681858d58), so a healed node passes where 0.8.5 left it behind with
+   maintenance off, and the test's middle step held that old fault. To
+   mend: that step asserts the pass and then, before `converge`, that the
+   repository its peers made is read there; a pass without it is a Dagda
+   finding. Then the two PeerCheck cases run and merge.
+   Running on jupiter (claim "main" until 17:45Z): the stop barrier's reds,
+   which restore the good header at their end (`build/barrier-*.log` there):
+   `open` fails two StopBarrier cases, `drops` fails
+   `ShardOpeningTest.TheAnswerIsGiven`, `self` hangs to its timeout (exit
+   124), `good` passes. Results and counts to Lir; then merge to develop and
+   push.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -89,7 +95,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `ls_refs.max_prefixes`, default 65536; a ref is matched by one search.
    Red then green on neptune, 2026-12-16, filtered: 5 failed as they must,
    then 34 passed; the prefix guard alone, 1 failed as it must, then 5
-   passed. Left: develop merged in, the full suite, merge.
+   passed. Left: the full suite, merge.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -134,17 +140,18 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    (claim "cli" until 16:50Z; `build/scratch/red-cli-src`, every cli/*.cpp a
    stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`). Before
    each run copy build/wt-cli over both trees and stub what is new in the
-   red one. Not one of its tests has run yet. Then, tests first:
-   - written after that run was started, so not in its trees and never
-     compiled: `cli/repository.{h,cpp}` (the repository worked in, from
-     `--repo`, ILM_REPO or git's remotes; `api`'s `placeholder` is to be
-     made of it at the root); `cli/root.{h,cpp}` (`version`, the help topics
-     environment, exit-codes and reference; formatting waits for jq); the
-     sign-in hints now name `--with-token`. Each with its tests;
-   - the adapters, `cli/system.{h,cpp}` (`Requester` on Dannan's
-     `http::Client` and `dns::Resolver`, `Files` on `durable_replace_file`,
-     the terminal, programs run without a shell), and `tools/ilm.cpp`;
-   - the jq subset.
+   red one. Not one of its tests has run yet.
+   Written since, so not in those trees and never compiled, each with its
+   tests: `cli/repository` (the repository worked in); `cli/root`
+   (`version`, the topics environment, exit-codes and reference);
+   `cli/system` (the real side of each port); `tools/ilm.cpp`, the root,
+   and `tools_ilm_test.cpp`, the real program run. Next, tests first: the
+   jq subset, then the topic formatting, `--template`, the repo, user,
+   token and node commands, its own Debian package `ilm` (it is linked
+   without Dagda's library), docs.
+   For its notes: a host named only in /etc/hosts is not reached, as
+   Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
+   propose 0.17.0; not settled, so promised nowhere).
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
