@@ -63,6 +63,7 @@ add_library(ilmarinen STATIC
   repo/pack_sender.cpp
   repo/pack_store.cpp
   repo/progress.cpp
+  repo/purge.cpp
   repo/push.cpp
   repo/push_command.cpp
   repo/reach_builder.cpp
