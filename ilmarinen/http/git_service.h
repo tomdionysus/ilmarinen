@@ -129,7 +129,6 @@ struct GitServiceOptions {
   std::chrono::seconds retry_after{1};
   protocol::RequestLimits v2_request;
   protocol::FetchLimits fetch_limits;
-  protocol::LsRefsLimits ls_refs_limits;
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
   repo::PushOptions push_options;

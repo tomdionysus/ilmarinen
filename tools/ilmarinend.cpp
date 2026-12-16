@@ -321,6 +321,7 @@ int main(int argc, char** argv) {
     git_options.idle = settings.https.idle;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
+    git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
     if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
