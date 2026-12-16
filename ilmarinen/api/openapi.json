@@ -16,6 +16,19 @@
         "responses": {"200": {"description": "The OpenAPI document", "content": {"application/json": {}}}}
       }
     },
+    "/api/v1/user": {
+      "get": {
+        "summary": "The token's own user",
+        "description": "Any token.",
+        "operationId": "getSelf",
+        "responses": {
+          "200": {"description": "The user", "headers": {"X-OAuth-Scopes": {"description": "The token's scopes, separated by a comma and a space", "schema": {"type": "string"}}},
+                  "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/users": {
       "post": {
         "summary": "Make a user",
