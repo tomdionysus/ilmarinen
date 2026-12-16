@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-14. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-16. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -14,9 +14,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 **P0, 0.1.2: repack, and no request's failure may reach the event loop**
 (the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
 source management"; Ilmarinen is first in the scheduler on all four Pis).
-0.1.2 is one patch: repack (+ C, collection, if the same design gives
-it, else 0.2.0), A, the ls-refs fix, the request-path sweep, and the
-gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
+0.1.2 is repack (+ C, collection, if the same design gives it, else
+0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
+log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
+(e) of item 2, 4, then 6; then sanitizers once, check, LLMS.yaml, the tag.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
 2. **The IoC check test and what it found** (Lir 12-14: written first,
@@ -41,33 +42,37 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    2026-12-14); the committed tree's suite is 630 passed, 2 skipped, 0
    failed, so the merge stands. Maintenance drains at Dannan's on_drain; stop() is the
    flag-only backstop; then store->stop(), pool joined, store gone.
-2b. **Spool sweep at start**: done on feature/spool-sweep, e3a2e67,
-   pushed. `repo::sweep_request_spools` (repo/spool.h) removes every
-   push- and lfs- file in the spool directory (an LFS upload leaves its
-   file the same way a push does); the root calls it before the git
-   service exists. Red 4 of 4 on a stub, green 4 of 4. Merges to develop
-   after one full suite of the branch merged with develop. Paused
-   2026-12-14 while compiling, before any test ran (no result): run it
-   again first. develop is an ancestor, so the tree under test is the
-   branch's own tip, committed only.
-2c. **Dagda 0.8.6** (tagged 942ad182, the caught_up-after-heal fix that
-   the rehearsal's rerun waits on): committed on feature/dagda-0.8.6
-   (81af833, pushed; the local feature/dagda-086 is a superseded copy),
-   not yet built. HELD (Lir, 2026-12-14): Dagda 0.8.6's candidate
-   3b4be36d holds the code behind a heap corruption seen once in Dagda's
-   CI (HeadsCaughtUp.AFreshAnswerCoversWhatAPeerAcceptedBeforeTheCall);
-   the branch stays where it is until Lir sends 0.8.6's final id.
-   FIRST ON RESUME (Lir, 2026-12-14), read only: 0.8.6 makes unwatch()
-   on heads().watch and watch_caught_up wait for a notice in flight on
-   another thread (0.8.5, live, could deliver one after unwatch returned:
-   a use after free). Check every watch of heads and caught_up
-   (node/caught_up_gate.cpp, node/await_shards.cpp, and any other): (i)
-   is the sink destroyed right after unwatch (exposed on 0.8.5)? (ii) is
-   unwatch called under a lock the notice takes (deadlocks on 0.8.6)?
-   Report both to Lir before any fix. Then:
-   take develop into it after 2b lands, then after 2b lands, its own full suite. The fixture keeps CaughtUpGate; each post-heal repack test also
-   asserts heads().caught_up is true when the gate opens. Red on 0.8.6 is
-   a Dagda finding, sent to Lir.
+2b. **Spool sweep at start**: done on feature/spool-sweep (e3a2e67, pushed;
+   red 4 of 4 on a stub, green 4 of 4). Merges to develop after one full
+   suite of the branch's own committed tip, which develop is an ancestor
+   of; no result yet. NEXT, when cores are free.
+2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
+   0.8.6 at 4972353e; the hold is over. The pin is on
+   feature/dagda-0.8.6 (81af833), not built. Before it, test first, the
+   unwatch fix. 0.8.6's unwatch waits for a notice in flight on another
+   thread. `CaughtUpGate` (stop, and the read that comes ready) and
+   `AwaitShards` (stop, and the count that is found) unwatch holding
+   `_mutex`, which every notice takes, and Dannan 0.14.2 runs on_stop on
+   the main thread beside the io threads: a deadlock at shutdown on 0.8.6,
+   read in the code, not reproduced. Second, today: the gate calls its
+   heads port after releasing `_mutex`, and on_stop destroys that port
+   straight after `gate->stop()`. Fix (Lir agreed, 2026-12-16): take the
+   tokens under `_mutex`, release it, then unwatch; and stop() of both is a
+   barrier: each notice, timer and completion body is counted while it
+   runs and refused once over, and stop() returns when none is left, so the
+   root may destroy the port after it. Not shared ownership of the port,
+   which would hide the order. One test per interleaving, held by a seam,
+   red first, no sleeps; `FakeHeads` in `test/node_caught_up_gate_test.cpp`
+   is where the red test goes. Then take develop into the pin branch after
+   2b, sync Dagda with .git, one full suite. The fixture keeps
+   CaughtUpGate; each post-heal repack test also asserts heads().caught_up
+   is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
+   Lir.
+   Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
+   lost if its node goes for good soon after; Context calls during or after
+   Node::stop() may crash; a node restored from an older copy may lose
+   acknowledged writes. A peer under load may answer storage_busy after
+   120 s.
 3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
    d587b81 (COMPLETED.md, 2026-12-14): the (b) roll-up, durability
    (replicated pieces, the index to a majority of the agreed roster), the
@@ -99,10 +104,14 @@ gate's per-space log. Its rolling upgrade waits on Dagda's caught-up fix.
    65536 shallows, 64 x 4096 options, `protocol/receive_pack.h:76`) and
    `ref_name_max` 1024 (`repo/records.h:78`) are gaps; commands past one
    repository commit need a push committed in more than one.
-6. 0.2.0, `ilm` (Tom, 2026-12-14; `TODO/2026-12-14-ilm.md`): the forge's
-   command line as `gh` is GitHub's, with the API calls it needs added to
-   the server, and repository-scoped tokens (every session's forge token
-   reaches all of tomdionysus's repositories today). After 0.1.2.
+6. **`ilm`, in 0.1.2** (Tom, 2026-12-16: "Put ilm in 0.1.2 and complete
+   it"; `TODO/2026-12-14-ilm.md`): the forge's command line as `gh` is
+   GitHub's, with the API calls it needs added to the server, and
+   repository-scoped tokens (every session's forge token reaches all of
+   tomdionysus's repositories today). In the design's order, test first;
+   nothing written yet. First: the server's repositories by owner and name.
+   The directory has no list of users, repositories, tokens or keys, and no
+   repository update or delete: those come with it.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -201,7 +210,9 @@ releases: the token scheme, the Lugh plugin and the plugin's step 5
 (Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
 (Dannan 0.16.0), the staged hold (Dagda's release with it).
 
-**Open questions.** None with Tom. (CLAUDE.md took the capability
+**Open questions.** For Tom, when `ilm`'s first four steps are done:
+whether `release`, `pr`, `issue` and `workflow`, each a forge feature with
+no design yet, are in 0.1.2 too; and the jq subset or all of jq. (CLAUDE.md took the capability
 principle on Tom's yes, 2026-12-13.)
 
 **After the rehearsal** (Lir, 2026-12-13): audit the plan, designs and
@@ -385,6 +396,9 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **Tom, 2026-12-16: `ilm` is in 0.1.2**, completed there, not 0.2.0
+  ("Put ilm in 0.1.2 and complete it"). This overrides the next entry's
+  release.
 - **Tom, 2026-12-14: `ilm`.** A `gh`-conformant command line for the
   forge, `tools/ilm.cpp` in this repository, packaged with ilmarinend;
   the missing API calls added to the server; every group (auth, api, repo,
