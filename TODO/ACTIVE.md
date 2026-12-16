@@ -140,10 +140,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `SetHead`, `DeleteRepo`, `PurgeKeys` and `Repositories::live_keys`
    (23ce514 tests, f5eeb9e code); the directory's `delete_repo`,
    `deleted_repos`, `forget_deleted_repo`, `accesses` and
-   `remove_accesses` (d6e1bce tests, 4f157d6 code). Next: the purge in
-   maintenance, then the routes. The purge first removes again a
-   `repo/<id>` whose marker stands: a change made across a split brings the
-   record back.
+   `remove_accesses` (d6e1bce tests, 4f157d6 code). Next: the purge,
+   `repo/purge.{h,cpp}`, a component of its own with no lease (mine,
+   2026-12-16: its commits are idempotent, and a repack of a deleted
+   repository is refused), as that section says; then the routes.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
