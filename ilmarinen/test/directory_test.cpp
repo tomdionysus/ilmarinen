@@ -68,6 +68,31 @@ User user_named(std::string name) {
   return user;
 }
 
+// Every item of a listing, taken `limit` at a time from its start: each page
+// holds no more than `limit`, and goes on from the last one's `next`.
+template <class T, class Start>
+std::vector<T> every_page(World& world, size_t limit, Start&& start) {
+  std::vector<T> all;
+  std::optional<std::string> after;
+  for (int page = 0; page < 50; ++page) {
+    const auto got = call<Listed<T>>(world, [&](auto executor, auto done) { start(after, limit, executor, done); });
+    if (!got || !got->finished) {
+      ADD_FAILURE() << (got ? got->why : "never answered");
+      return all;
+    }
+    EXPECT_LE(got->items.size(), limit);
+    all.insert(all.end(), got->items.begin(), got->items.end());
+    if (got->complete) return all;
+    if (!got->next || got->next == after) {
+      ADD_FAILURE() << "a page that is not the last says where the next begins";
+      return all;
+    }
+    after = got->next;
+  }
+  ADD_FAILURE() << "the listing never ended";
+  return all;
+}
+
 class DirectoryTest : public ::testing::Test {
  protected:
   explicit DirectoryTest(size_t size = 3) : world(11), nodes(world, size, faults(), 0, 0, false), stores(nodes) {
@@ -614,31 +639,6 @@ TEST_F(DirectoryTest, ARepositoryIsFoundByItsPath) {
             Written::Outcome::conflict);
   again.owner = Owner::of(bob.id);
   EXPECT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(again, deadline, executor, done); }).done());
-}
-
-// Every item of a listing, taken `limit` at a time from its start: each page
-// holds no more than `limit`, and goes on from the last one's `next`.
-template <class T, class Start>
-std::vector<T> every_page(World& world, size_t limit, Start&& start) {
-  std::vector<T> all;
-  std::optional<std::string> after;
-  for (int page = 0; page < 50; ++page) {
-    const auto got = call<Listed<T>>(world, [&](auto executor, auto done) { start(after, limit, executor, done); });
-    if (!got || !got->finished) {
-      ADD_FAILURE() << (got ? got->why : "never answered");
-      return all;
-    }
-    EXPECT_LE(got->items.size(), limit);
-    all.insert(all.end(), got->items.begin(), got->items.end());
-    if (got->complete) return all;
-    if (!got->next || got->next == after) {
-      ADD_FAILURE() << "a page that is not the last says where the next begins";
-      return all;
-    }
-    after = got->next;
-  }
-  ADD_FAILURE() << "the listing never ended";
-  return all;
 }
 
 TEST_F(DirectoryTest, UsersAreListedInPagesInOrderOfId) {
