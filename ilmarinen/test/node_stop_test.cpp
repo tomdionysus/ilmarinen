@@ -38,9 +38,12 @@
 #include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/shard_opening.h"
 #include "ilmarinen/node/stop_barrier.h"
+#include "ilmarinen/test/fixtures/held.h"
 
 namespace ilmarinen::node {
 namespace {
+
+using ilmarinen::testing::Held;
 
 constexpr std::chrono::milliseconds deadline{10000};
 constexpr std::chrono::milliseconds backoff_most{20};
@@ -129,45 +132,6 @@ class FencedHeads final : public GateHeads {
   std::function<void(dagda::heads::HeadMoved)> _moved;
   std::function<void(dagda::CaughtUp)> _caught_up;
   std::vector<std::future<void>> _notices;
-};
-
-// Holds the first body to reach it until stop() has returned, which is the
-// fault, or is seen waiting for that body.
-class Held {
- public:
-  explicit Held(std::function<bool()> stop_waits) : _stop_waits(std::move(stop_waits)) {}
-
-  void hold() {
-    if (_entered.exchange(true)) return;
-    _entered.notify_all();
-    while (!_stopped && !_stop_waits()) std::this_thread::yield();
-    _outlived = _stopped.load();
-  }
-
-  // Runs `io` on another thread until a body is held, then `stop` on this one.
-  ::testing::AssertionResult stop_is_a_barrier(boost::asio::io_context& io, const std::function<void()>& stop) {
-    std::atomic<bool> missed{false};
-    io.restart();
-    std::thread runner([&] {
-      io.run();
-      if (_entered.exchange(true)) return;
-      missed = true;
-      _entered.notify_all();
-    });
-    _entered.wait(false);
-    stop();
-    _stopped = true;
-    runner.join();
-    if (missed) return ::testing::AssertionFailure() << "no body reached the seam";
-    if (_outlived) return ::testing::AssertionFailure() << "stop() returned while a body still ran";
-    return ::testing::AssertionSuccess();
-  }
-
- private:
-  const std::function<bool()> _stop_waits;
-  std::atomic<bool> _entered{false};
-  std::atomic<bool> _stopped{false};
-  std::atomic<bool> _outlived{false};
 };
 
 class StopTest : public ::testing::Test {

@@ -8,12 +8,14 @@
 // The walk that indexes users' keys and tokens (directory/index_walk.h): every
 // page of both, in order; a page that fails tried again from where it was,
 // after a wait that doubles to its most; done only at the end; nothing begun
-// once stopped.
+// once stopped, and a stop that is a barrier: what the walk was given may be
+// destroyed after it.
 
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -22,6 +24,7 @@
 
 #include "dannan/test/fixtures/recording_sink.h"
 #include "ilmarinen/directory/index_walk.h"
+#include "ilmarinen/test/fixtures/held.h"
 
 namespace ilmarinen::directory {
 namespace {
@@ -40,6 +43,7 @@ class IndexWalkTest : public ::testing::Test {
     return std::make_shared<IndexWalk>(
         [this](Owned what, std::optional<std::string> after, boost::asio::any_io_executor, std::function<void(Indexed)> done) {
           asked.emplace_back(what, std::move(after));
+          on_page();
           if (answers.empty()) {
             held = std::move(done);
             return;
@@ -50,6 +54,7 @@ class IndexWalkTest : public ::testing::Test {
         },
         [this](milliseconds delay, std::function<void()> fn) {
           waits.push_back(delay);
+          on_wait();
           timer = std::move(fn);
         },
         io.get_executor(), dannan::status::ScopedLogger(sink, "index"), options);
@@ -74,6 +79,8 @@ class IndexWalkTest : public ::testing::Test {
   std::vector<milliseconds> waits;
   std::function<void()> timer;
   std::function<void(Indexed)> held;
+  std::function<void()> on_page = [] {};
+  std::function<void()> on_wait = [] {};
 };
 
 TEST_F(IndexWalkTest, EveryPageOfKeysThenOfTokensIsWalked) {
@@ -141,6 +148,24 @@ TEST_F(IndexWalkTest, NothingIsBegunOnceStopped) {
   waiting->stop();
   due();
   EXPECT_EQ(asked.size(), 2u);
+}
+
+TEST_F(IndexWalkTest, StopWaitsForAPageBeingAsked) {
+  const auto walk = make();
+  ilmarinen::testing::Held seam([&] { return walk->stop_waits(); });
+  on_page = [&] { seam.hold(); };
+  walk->start();
+  EXPECT_TRUE(seam.stop_is_a_barrier(io, [&] { walk->stop(); }));
+}
+
+TEST_F(IndexWalkTest, StopWaitsForAPagesAnswer) {
+  const auto walk = make();
+  walk->start();
+  run();
+  ASSERT_TRUE(held);
+  ilmarinen::testing::Held seam([&] { return walk->stop_waits(); });
+  on_wait = [&] { seam.hold(); };
+  EXPECT_TRUE(seam.stop_is_a_barrier([&] { held(failed()); }, [&] { walk->stop(); }));
 }
 
 TEST_F(IndexWalkTest, WaitsOutOfOrderAreRefused) {
