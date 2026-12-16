@@ -33,8 +33,8 @@
 // nothing grows (discipline 5). A purge that fails is logged and passed over,
 // and the next ask reads every marker again.
 //
-// Contract. start(), ask() and stop() return at once; each step has the
-// deadline `step`. Everything runs on one strand of the executor given, where
+// Contract. start() and ask() return at once, and stop() is a barrier; each
+// step has the deadline `step`. Everything runs on one strand of the executor given, where
 // all its state is, so it takes no lock; what it was given outlives its work.
 // Thread-safe; kept alive by the work it starts.
 
@@ -49,11 +49,13 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/work.h"
 #include "dannan/status/log.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/stop_barrier.h"
 #include "ilmarinen/repo/repositories.h"
 
 namespace ilmarinen::repo {
@@ -81,9 +83,16 @@ class Purge : public std::enable_shared_from_this<Purge> {
   void start();
   // Purges `repo`, if it is marked deleted.
   void ask(const RepoId& repo);
-  // Before the store under it stops: nothing more is begun, and a later ask
-  // does nothing. Waits on nothing; the step in flight ends as it will.
-  void stop() noexcept { _stopped = true; }
+  // Before the store under it stops; a later ask does nothing.
+  // A barrier (node/stop_barrier.h): nothing more is begun once it returns, and what it was
+  // given may be destroyed. Waits for a body in flight on another thread, which
+  // waits on nothing; called with no lock held that a body takes.
+  void stop() {
+    _barrier.close();
+    _barrier.wait();
+  }
+  // Whether stop() is waiting for a body now: a test's seam.
+  bool stop_waits() const { return _barrier.waiting(); }
   // Whether nothing asked for is left to do.
   bool idle() const noexcept { return _arriving == 0 && !_running; }
 
@@ -99,6 +108,11 @@ class Purge : public std::enable_shared_from_this<Purge> {
   };
   using Work = std::shared_ptr<One>;
 
+  // Runs `body`, a step's answer taken; stopped, the work ends there instead.
+  template <class Body>
+  void go_on(Body&& body) {
+    if (!_barrier.run(std::forward<Body>(body))) _running = false;
+  }
   // Runs `take` on the strand, then goes on if at rest.
   void arrive(std::function<void()> take);
   void next();
@@ -121,7 +135,7 @@ class Purge : public std::enable_shared_from_this<Purge> {
   const dannan::status::ScopedLogger _log;
   const PurgeOptions _options;
 
-  std::atomic<bool> _stopped = false;
+  node::StopBarrier _barrier;
   // Asks not yet on the strand, and whether it is at work: set before an ask
   // is counted off, so idle() never misses one.
   std::atomic<size_t> _arriving = 0;

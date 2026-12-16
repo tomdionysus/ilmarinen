@@ -282,22 +282,27 @@ int main(int argc, char** argv) {
       if (awaiting) awaiting->stop();
       awaiting.reset();
       awaiting_heads.reset();
-      // Stopped with no lock held: its stop waits for what it has running.
+      // Stopped with no lock held: each stop waits for what it has running.
       std::shared_ptr<node::CaughtUpGate> gate;
+      std::shared_ptr<repo::Purge> purge;
+      std::shared_ptr<ilmarinen::directory::IndexWalk> walk;
       {
         dannan::contract::Lock lock(serving.mutex);
         gate = std::move(serving.gate);
+        purge = std::move(serving.purge);
+        walk = std::move(serving.index_walk);
       }
       if (gate) gate->stop();
       gate.reset();
+      // After the gate, which starts the walk.
+      if (purge) purge->stop();
+      purge.reset();
+      if (walk) walk->stop();
+      walk.reset();
       {
         dannan::contract::Lock lock(serving.mutex);
         serving.gate_heads.reset();
         serving.refill.reset();
-        if (serving.purge) serving.purge->stop();
-        serving.purge.reset();
-        if (serving.index_walk) serving.index_walk->stop();
-        serving.index_walk.reset();
         serving.repositories.reset();
       }
       opening.reset();
