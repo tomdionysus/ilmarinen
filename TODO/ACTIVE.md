@@ -96,9 +96,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
-4. ls-refs refuses past 256 ref-prefixes (`protocol/v2.cpp:181`); git
-   past its bound ignores them and lists every ref: that behaviour, a
-   setting defaulting to 65536.
+4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
+   and lists every ref. Written on `feature/ls-refs` off develop (worktree
+   `build/wt-lsrefs`, uncommitted, never compiled, no red seen): the bound
+   is the request reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`),
+   since its 65536 lines a request refused first; the setting
+   `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
+   search, not against every prefix (`protocol/response.cpp`). Next: red
+   (the tests on develop's code with the setting and field stubbed), green.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
