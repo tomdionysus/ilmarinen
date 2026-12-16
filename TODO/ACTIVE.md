@@ -125,11 +125,12 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
-   4739276. No test of it has run and no red is seen yet: the second and
-   third builds stopped on compile errors in the tests (4e0d65a, 4739276
-   mend them). The fourth, 4739276 and the uncommitted purge, is building
-   on saturn since 2026-12-16 14:56Z (`build/ilm-fourth.log` there). The
-   red, with stubs (`build/scratch/ilm-red/` has b0daa77's), follows it.
+   7a606f6. Its first green, 2026-12-16 on saturn: 133 passed, 0 failed
+   (its own tests, the purge's 10 among them; not the whole suite). The
+   red is seen for none of it yet: that of the purge and the routes runs
+   first in the build on saturn since 15:10Z (`build/routes-red.log`, then
+   `build/routes-green.log` there); the earlier parts' red, with stubs
+   (`build/scratch/ilm-red/` has b0daa77's), follows.
    Written, each with its tests in the commit before:
    - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
      `X-OAuth-Scopes` (dcde0c8).
@@ -140,24 +141,23 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
      (4f157d6); `deleted_repo` (1c46b45). No route calls them yet.
    - The shard's `SetHead`, `DeleteRepo`, `PurgeKeys` and
      `Repositories::live_keys` (f5eeb9e).
-   - Uncommitted until that build is read: the purge, `repo/purge.{h,cpp}`,
-     a component of its own with no lease (mine, 2026-12-16: its commits
-     are idempotent, and a repack of a deleted repository is refused), and
-     `test/repo_purge_test.cpp`, 10 tests. Tests first, then code.
-   - Uncommitted too, not compiled, no red seen: PATCH and DELETE of
+   - The purge, `repo/purge.{h,cpp}` (0f42675 tests, 7a606f6 code), a
+     component of its own with no lease (mine, 2026-12-16: its commits are
+     idempotent, and a repack of a deleted repository is refused).
+   - Uncommitted, in that build: PATCH and DELETE of
      `/repos/{id}` and `/repos/{owner}/{repo}` (`api/service`, `api/model`
      with `read_repo_change`, the api_body fuzz target), 7 tests in
      `api_service_test.cpp` and one in `api_model_test.cpp`. For the red,
      the stubs of service.{h,cpp} and model.cpp are in
      `build/scratch/routes-red/`. Who may, and the branch read first:
      Decisions, 2026-12-16.
-   - Uncommitted too, not compiled: the purge in the root (`Serving::purge`,
+   - Uncommitted too: the purge in the root (`Serving::purge`,
      made where the shard spaces open, started only after the API is given
      it, so a deletion just before is read as a marker; the stop fix of 2c
      moves that opening: expect a merge), docs/api.md and openapi.json for
      those routes.
-   Next, in order: (a) the purge's result, then its commits (tests, code).
-   (b) The routes' red with the stubs, then their green and commits. (c) The same for users,
+   Next, in order: (a) that build's red and green, then the routes'
+   commits (tests, code). (b) The earlier parts' red. (c) The same for users,
    the token and key lists, a key's delete. Then the command line itself,
    the scoped tokens, the package. Not checked: Dagda's bound on register
    operations in one commit, which the purge's page of 1000 access
