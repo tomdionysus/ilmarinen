@@ -136,13 +136,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    docs/api.md and openapi.json go with the routes. First when cores allow:
    the red, with stubs (`build/scratch/ilm-red/` has b0daa77's), then the
    code. Next: PATCH and DELETE of repositories and users, the token and
-   key lists, a key's delete. Open, mine, designed before their code:
-   - The default branch is in two places, the directory's record and the
-     shard's `Meta` (HEAD's target, set only by `CreateRepo`): PATCH needs
-     a shard operation that moves HEAD.
-   - DELETE needs a shard operation that removes a repository's keys, and
-     no `Operation` does: its size against `operations_max`, and a push
-     under way. No disk space comes back on Dagda 0.8.x (Decisions).
+   key lists, a key's delete. Changing and deleting a repository is designed
+   (`2026-12-14-ilm.md`, last section: the directory first, deletions as
+   candidates in the shard, a marker for the window, no stored-format
+   change); the shard's `SetHead`, `DeleteRepo` and `PurgeKeys` come first.
+   Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
      with a backfill, or a scan; settled with the scoped token's record.
