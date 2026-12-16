@@ -126,16 +126,16 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    same host only), errors from `error.message`; `cli/printing.{h,cpp}`,
    JSON indented as text; `cli/api.{h,cpp}`, `ilm api` but for `--jq`,
    `--template` and `--cache`; the setting `api.max_body`, given with the
-   deadline to each `Requester::send`. First compile on saturn since 15:51Z
+   deadline to each `Requester::send`. `cli/prompt.{h,cpp}`, a question at
+   the terminal; `cli/config.{h,cpp}` and `cli/auth.{h,cpp}`, all of both
+   groups; `--json`'s fields read in `cli/command`. Compiling on saturn
    (claim "cli" until 16:50Z; `build/scratch/red-cli-src`, every cli/*.cpp a
-   stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`): this one
-   stops at `cli_fields_test.cpp` (to_bytes answers bytes; mended in
-   build/wt-cli since with `json_text`). When it has: copy build/wt-cli over
-   both trees, stubs for api, printing and `fill_placeholders` added to the
-   red one, and run it again. Then, tests first:
+   stub, then `green-cli-src`, filter `Cli*`, `build/cli-red.log`). Before
+   each run copy build/wt-cli over both trees and stub what is new in the
+   red one. Not one of its tests has run yet. Then, tests first:
    - `cli/repository`: the repository worked in, from `--repo`, ILM_REPO or
      git's remotes (`api` is handed its answer as a function);
-   - `auth`, `config`, `help`, `version`;
+   - `help`'s topics and `version`;
    - the jq subset, the adapters, `tools/ilm.cpp`.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Written, each with its tests in the commit before:
@@ -459,6 +459,11 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: where `ilm auth` is not `gh auth`** (mine). `login` takes
+  a token on standard input only: there is no browser, and no scopes to ask
+  for. There is no `refresh`: a token's scopes are fixed when it is made. A
+  forge that cannot be reached is shown as an error, not as an invalid
+  token. A signed-in account has no tick before it (plain text only).
 - **2026-12-16: `ilm` asks for a list's next page only on the host that
   answered** (mine). With only `ILM_TOKEN` set its token goes to the host
   named, so a `Link` naming another would let a forge choose who else is
