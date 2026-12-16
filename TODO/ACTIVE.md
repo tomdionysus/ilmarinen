@@ -63,30 +63,23 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    runs and refused once over, and stop() returns when none is left, so the
    root may destroy the port after it. Not shared ownership of the port,
    which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps. IN PROGRESS, uncommitted in this tree, nothing
-   compiled yet, to land as two commits. The tree before the fix, with the
-   tests, is parked on saturn at `/home/tom/ilmarinen/stop-red-src` to be
-   built for the red; the fix is written here on top of it:
-   (i) `AwaitShards` takes the `GateHeads` port, the directory's space and
-   a `Count` function in place of `dagda::Context&` and the directory, no
-   change of behaviour (`node/await_shards.*`, `tools/ilmarinend.cpp`,
-   `test/node_init_test.cpp`);
-   (ii) the fix: `node/stop_barrier.h` (run, close, wait) and
-   `test/node_stop_test.cpp` (the parked tree has a stub `stop_waits()`
-   returning false). In both classes: every notice, timer and completion body goes through
-   `_barrier.run`; stop() is close, mark over and take the tokens under
-   `_mutex`, unwatch unlocked, wait; the completion that ends the wait
-   unwatches unlocked too; start() withdraws a watch placed when the wait
-   is already over (its token was recorded too late, so it leaked);
-   `stop_waits()` is `_barrier.waiting()`. Expected already green: late
-   timers (weak) after the drop.
-   And in the root: `Repositories::open`'s completion can run on an io
-   thread while on_stop resets git, the API and the gate. It goes through
-   a barrier of its own, closed and waited for first in on_stop; on_stop
-   takes the gate out under `serving.mutex` and stops it unlocked. Lir
-   wants that interleaving red first too: hold the completion while
-   on_stop runs, then release it; it must touch none of the three. The
-   root has no seam for it yet. Counts to Lir when the suite is in.
+   red first, no sleeps. IN PROGRESS, nothing compiled yet. Committed here, NOT pushed
+   until built: (i) `AwaitShards` takes the heads port and a count
+   function; (ii) `node/shard_opening.h` takes the spaces' opening out of
+   the root (Lir, 2026-12-16: the order of opening and stop is behaviour,
+   and each fix is seen red once). Uncommitted: the fix,
+   `node/stop_barrier.h` and `test/node_stop_test.cpp`: every notice, timer
+   and completion body runs through the barrier; stop() closes it, takes
+   the watches under the lock, withdraws them unlocked, and waits; a watch
+   placed after the wait is over is withdrawn at once (it leaked);
+   `ShardOpening::stop()` returns once no answer is being given and refuses
+   the rest, and the root, which built the services, resets them itself
+   after it (Lir: a component never stops what it was handed); on_stop
+   stops the gate unlocked. The red tree (the tests
+   on the code before the fix) is parked on saturn,
+   `/home/tom/ilmarinen/stop-red-src`: build it first, expect red, then
+   this tree. The IoC check and its CMake line stay out of the commit.
+   Counts to Lir when the suite is in.
    Then take develop into the pin branch after
    2b, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
