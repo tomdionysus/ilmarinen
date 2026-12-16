@@ -137,9 +137,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    the red, with stubs (`build/scratch/ilm-red/` has b0daa77's), then the
    code. Next: PATCH and DELETE of repositories and users, the token and
    key lists, a key's delete. Changing and deleting a repository is designed
-   (`2026-12-14-ilm.md`, last section: the directory first, deletions as
-   candidates in the shard, a marker for the window, no stored-format
-   change); the shard's `SetHead`, `DeleteRepo` and `PurgeKeys` come first.
+   (Decisions; `2026-12-14-ilm.md`, last section); the shard's `SetHead`, `DeleteRepo` and `PurgeKeys` come first.
    Open, mine, designed before its code:
    - A user's tokens and keys have no index by user (`token/<id>`,
      `key/<fingerprint>`): an index register written in the same commit,
@@ -426,6 +424,17 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: a repository is deleted in the directory first, and purged
+  from its shard with deletions that are candidates** (design:
+  `2026-12-14-ilm.md`, last section). Reason: erased keys would be brought
+  back by the merge with any commit made alongside, and each kind of entry
+  already has a value that names nothing, so no stored format changes and
+  an older node of a rolling upgrade reads it. A PATCH writes the directory
+  before the shard's HEAD, so a name already taken changes nothing, and the
+  same PATCH again finishes one that failed between.
+- **2026-12-16: repository rename is built now, for `ilm`.** It waited for
+  the Dannan and Dagda update (Tom, 2026-12-11), which is under way, and
+  `ilm`, which Tom put in 0.1.2, needs it.
 - **Lir, 2026-12-16: the order of start and stop is tested, so it is not
   in the root.** The shard spaces' opening is a class of its own
   (`node/shard_opening.h`); its stop() only refuses and waits, and the root
