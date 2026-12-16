@@ -56,7 +56,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    hide the order); the root resets the services it built itself.
    Red on jupiter, 2026-12-16: 18 failed, 4 passed as expected; green
    there: 35 passed, 0 failed (the stop, barrier and gate tests). The full
-   suite on b30766c has been running there since 15:11Z
+   suite on b30766c has been running there since 15:10Z
    (`build/stop-full.log`). Green: push, merge to develop, counts to Lir.
    The IoC check is kept in `build/scratch/ioc-check/` until (e).
    Then take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
@@ -81,12 +81,15 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
 4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
    and lists every ref. Written on `feature/ls-refs` off develop (worktree
-   `build/wt-lsrefs`, uncommitted, never compiled, no red seen): the bound
+   `build/wt-lsrefs`, uncommitted): the bound
    is the request reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`),
    since its 65536 lines a request refused first; the setting
    `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
-   search, not against every prefix (`protocol/response.cpp`). Next: red
-   (the tests on develop's code with the setting and field stubbed), green.
+   search, not against every prefix (`protocol/response.cpp`). Its red
+   (`build/scratch/red-lsrefs-src`), then its green, are building on
+   neptune since 15:12Z (`build/lsrefs-red.log`, `build/lsrefs-green.log`
+   there); the new response test is a guard and passes in both. Then
+   commits (tests, code), develop merged in, the full suite.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -146,10 +149,23 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    no bound on its operations in Dagda 0.8.5 (read in its contract: the
    bounds are per key, value and refs), so the purge's page of 1000 access
    removals stands.
-   Open, mine, designed before its code:
-   - A user's tokens and keys have no index by user (`token/<id>`,
-     `key/<fingerprint>`): an index register written in the same commit,
-     with a backfill, or a scan; settled with the scoped token's record.
+   (c) is designed, no code yet (Decisions, 2026-12-16, the index of a
+   user's tokens and keys). To write, tests first:
+   - `directory/records`: `user-token/<user>/<token>` and
+     `user-key/<user>/<fingerprint>`, each a record of a new kind holding
+     only version and kind (the key says it all).
+   - `directory/directory`: the index written beside each record in
+     `add_token`, `add_key` and `create_user`'s token, and removed with it
+     (`remove_token` takes the token; `key` answers an `Entry` and
+     `remove_key` takes it, on condition that the key is as read, so a key
+     another user has added since stays); `tokens_of`, `keys_of`, read as
+     `repos_of` is, passing over an entry whose record is gone or another
+     user's; `index_owned`, one page of records, each missing entry written.
+   - A walk over `index_owned` at each start, a component of its own in the
+     directory's layer, retried with the gate's kind of back-off; the lists
+     answer 503 until this node's has finished.
+   - The routes: `GET /users/{id}/tokens` (never the text) and `/keys`,
+     `DELETE /users/{id}/keys/{key}`; `PATCH` and `DELETE /users/{id}`.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -432,6 +448,17 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: a user's tokens and keys are found by an index**, a
+  register per token and key written in the record's own commit, not by a
+  scan (mine). A scan costs every token of the cluster for one user's list.
+  Those made by 0.1.1, which writes no index, get theirs from a walk each
+  node makes at its start; the node that comes to 0.1.2 last walks after
+  the last 0.1.1 has stopped, so a list may leave out a token made during
+  the roll until then (for 0.1.2's notes). The record stays the truth: an
+  entry without one is passed over, so a stale index never shows a token.
+  An unscoped token keeps its version 1 record and only a
+  repository-scoped one is written as version 2, which 0.1.1 refuses: the
+  safe side during a roll.
 - **2026-12-16: a repository is deleted in the directory first, and purged
   from its shard with deletions that are candidates** (design:
   `2026-12-14-ilm.md`, last section). Reason: erased keys would be brought
