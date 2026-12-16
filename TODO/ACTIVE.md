@@ -99,11 +99,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    only set a flag, so a body in flight could still call the store as it
    stopped, which 0.8.6 does not allow; both are now barriers
    (`node/stop_barrier.h`), and the root stops them with no lock held.
-   Uncommitted. Running on jupiter (claim "main" until 17:45Z, then one core
-   there is Tir ML's; `build/stops-{red,green}.log`): the red,
-   `build/scratch/red-stops-src`, must fail `StopWaitsForAPageBeingAsked`,
-   `StopWaitsForAPagesAnswer` and `StopWaitsForAStepInFlight` and nothing
-   else; then the green. Then: commit, full suite, merge, push.
+   6fcf29a (tests), abb24a3 (code): red 3 failed as they must, 41 passed;
+   green 44 passed, 0 failed. Running on jupiter since 17:05Z (claim "main"
+   until 17:45Z, then one core there is Tir ML's; `build/ilm-check.log`,
+   `build/ilm-full.log`): check, then the full suite at abb24a3, which also
+   lets the 0.8.6 pin out. Then: merge to develop, push, counts to Lir.
    Its server parts are green (saturn, filtered, before the merge): 133
    passed at 4739276, then the routes and the purge, red 16 failed as they
    must, green 54 passed.
