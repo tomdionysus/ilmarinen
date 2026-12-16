@@ -191,16 +191,19 @@ struct Shards {
 
 // The keys, each `<kind>/<ids...>`, ids in lower-case hex.
 std::string user_key(const UserId& id);
+std::string user_prefix();
 std::string org_key(const OrgId& id);
 std::string member_key(const OrgId& org, const UserId& user);
 std::string member_prefix(const OrgId& org);
 std::string repo_key(const RepoId& id);
+std::string repo_prefix();
 std::string access_key(const RepoId& repo, const UserId& user);
 std::string access_prefix(const RepoId& repo);
 std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint);
 std::string token_key(const TokenId& id);
 std::string owner_name_key(std::string_view name);
 std::string repo_name_key(const Owner& owner, std::string_view name);
+std::string repo_name_prefix(const Owner& owner);
 std::string shards_key();
 
 // Each record to its register's bytes, and back. encode throws

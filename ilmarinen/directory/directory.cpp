@@ -7,6 +7,7 @@
 
 #include "ilmarinen/directory/directory.h"
 
+#include <boost/asio/strand.hpp>
 #include <stdexcept>
 
 namespace ilmarinen::directory {
@@ -89,6 +90,80 @@ void repo_from(const std::string& key, const RegisterRead& read, const std::func
 
 std::string_view suffix_after(std::string_view key, std::string_view prefix) { return key.substr(prefix.size()); }
 
+// Marks `named` as holding its name when the name's register, `held` at
+// `key`, names it; false with `why` when the register is not a name's.
+template <class T>
+bool holder_of(const std::string& key, const dagda::heads::Register& held, Named<T>& named, std::string& why) {
+  std::optional<OwnerName> holder;
+  if (!decoded<OwnerName>(key, held, decode_owner_name, holder, why)) return false;
+  if (holder->owner == Kind<T>::owner(named.entry.record)) {
+    named.holds_name = true;
+    named.name_version = held.version();
+  }
+  return true;
+}
+
+// Where `list` stopped, as the page of its items to be filled in: its `next`
+// is the key's part after `prefix`.
+template <class T>
+Listed<T> page_of(const dagda::RegisterList& list, std::string_view prefix) {
+  Listed<T> out;
+  if (!list.finished) {
+    out.why = list.why;
+    return out;
+  }
+  out.finished = true;
+  out.stopped = list.page.stopped;
+  out.complete = list.page.stopped == dannan::sched::Stop::end;
+  if (!out.complete && list.page.next.after) out.next = std::string(suffix_after(*list.page.next.after, prefix));
+  return out;
+}
+
+// The page as a read that could not happen, with the `why` it holds.
+template <class T>
+Listed<T> refused(Listed<T> page) {
+  Listed<T> out;
+  out.why = std::move(page.why);
+  return out;
+}
+
+// The page, or with a `why`, the read that could not happen.
+template <class T>
+Listed<T> settled(Listed<T> page, std::string why) {
+  if (why.empty()) return page;
+  page.why = std::move(why);
+  return refused(std::move(page));
+}
+
+// Reads every key at the head `at`, together, and gives each to `each`, which
+// answers why the read cannot stand, empty if it can; then `done`, once, the
+// first such reason or empty. Called on `executor`, where everything completes.
+void read_each(dagda::Context& context, const dagda::heads::SpaceId& space, const dagda::heads::HeadIdentity& at, const std::vector<std::string>& keys,
+               Deadline deadline, const Executor& executor, std::function<std::string(size_t, const RegisterRead&)> each,
+               std::function<void(std::string)> done) {
+  if (keys.empty()) return done({});
+  struct Reads {
+    size_t left;
+    std::string why;
+    std::function<std::string(size_t, const RegisterRead&)> each;
+    std::function<void(std::string)> done;
+  };
+  // Every completion runs on the strand, so the count needs no lock.
+  const Executor strand = boost::asio::make_strand(executor);
+  auto reads = std::make_shared<Reads>(Reads{keys.size(), {}, std::move(each), std::move(done)});
+  for (size_t i = 0; i < keys.size(); ++i) {
+    context.registers().get_at(space, at, keys[i], deadline, strand, [reads, i, key = keys[i]](RegisterRead read) {
+      if (reads->why.empty()) {
+        if (read.finished)
+          reads->why = reads->each(i, read);
+        else
+          reads->why = read.why.empty() ? "the register " + key + " could not be read" : read.why;
+      }
+      if (--reads->left == 0) reads->done(std::move(reads->why));
+    });
+  }
+}
+
 }  // namespace
 
 void Directory::open(dagda::Context& context, Deadline deadline, Executor executor, Opened done) {
@@ -131,13 +206,8 @@ void Directory::named(std::string key, Deadline deadline, Executor executor, Rea
     context->registers().get_at(space, read.at, name_key, deadline, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
       if (!name.finished) return done(failed<Named<T>>(name.why));
       if (name.value) {
-        std::optional<OwnerName> holder;
         std::string name_why;
-        if (!decoded<OwnerName>(name_key, *name.value, decode_owner_name, holder, name_why)) return done(failed<Named<T>>(name_why));
-        if (holder->owner == Kind<T>::owner(named.entry.record)) {
-          named.holds_name = true;
-          named.name_version = name.value->version();
-        }
+        if (!holder_of(name_key, *name.value, named, name_why)) return done(failed<Named<T>>(name_why));
       }
       done(found<Named<T>>(std::move(named)));
     });
@@ -284,6 +354,87 @@ void Directory::repo_at_path(std::string_view owner_name, std::string_view name,
                              context->registers().get_at(space, at, name_key, deadline, executor,
                                                          [at, name_key, by_name](RegisterRead name_read) { by_name(at, name_key, std::move(name_read)); });
                            });
+}
+
+void Directory::users(std::optional<UserId> after, size_t limit, Deadline deadline, Executor executor, Page<Named<User>> done) const {
+  const auto prefix = user_prefix();
+  std::optional<std::string> from;
+  if (after) from = user_key(*after);
+  auto* context = &_context;
+  const auto space = _space;
+  _context.registers().list(space, prefix, {std::move(from)}, limit, deadline, executor,
+                            [context, space, prefix, deadline, executor, done = std::move(done)](dagda::RegisterList list) {
+                              auto out = std::make_shared<Listed<Named<User>>>(page_of<Named<User>>(list, prefix));
+                              if (!list.finished) return done(std::move(*out));
+                              // Each name's register, at the head the page was read at.
+                              std::vector<std::string> names;
+                              for (const auto& [key, held] : list.page.items) {
+                                std::optional<User> user;
+                                if (!decoded<User>(key, held, decode_user, user, out->why)) return done(refused(std::move(*out)));
+                                names.push_back(owner_name_key(user->name));
+                                out->items.push_back({{std::move(*user), held.version()}, false, std::nullopt});
+                              }
+                              read_each(
+                                  *context, space, list.at, names, deadline, executor,
+                                  [out, names](size_t i, const RegisterRead& name) -> std::string {
+                                    std::string why;
+                                    if (name.value) (void)holder_of(names[i], *name.value, out->items[i], why);
+                                    return why;
+                                  },
+                                  [out, done](std::string why) { done(settled(std::move(*out), std::move(why))); });
+                            });
+}
+
+void Directory::repos(std::optional<RepoId> after, size_t limit, Deadline deadline, Executor executor, Page<Entry<Repo>> done) const {
+  const auto prefix = repo_prefix();
+  std::optional<std::string> from;
+  if (after) from = repo_key(*after);
+  _context.registers().list(_space, prefix, {std::move(from)}, limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+    auto out = page_of<Entry<Repo>>(list, prefix);
+    if (!list.finished) return done(std::move(out));
+    for (const auto& [key, held] : list.page.items) {
+      std::optional<Repo> repo;
+      if (!decoded<Repo>(key, held, decode_repo, repo, out.why)) return done(refused(std::move(out)));
+      out.items.push_back({std::move(*repo), held.version()});
+    }
+    done(std::move(out));
+  });
+}
+
+void Directory::repos_of(const Owner& owner, std::optional<std::string> after, size_t limit, Deadline deadline, Executor executor,
+                         Page<Entry<Repo>> done) const {
+  const auto prefix = repo_name_prefix(owner);
+  std::optional<std::string> from;
+  if (after) from = repo_name_key(owner, *after);
+  auto* context = &_context;
+  const auto space = _space;
+  _context.registers().list(space, prefix, {std::move(from)}, limit, deadline, executor,
+                            [context, space, prefix, deadline, executor, done = std::move(done)](dagda::RegisterList list) {
+                              auto out = std::make_shared<Listed<Entry<Repo>>>(page_of<Entry<Repo>>(list, prefix));
+                              if (!list.finished) return done(std::move(*out));
+                              // Each repository, at the head its name was read at.
+                              std::vector<std::string> keys;
+                              for (const auto& [key, held] : list.page.items) {
+                                std::optional<RepoName> name;
+                                if (!decoded<RepoName>(key, held, decode_repo_name, name, out->why)) return done(refused(std::move(*out)));
+                                keys.push_back(repo_key(name->repo));
+                              }
+                              auto rows = std::make_shared<std::vector<std::optional<Entry<Repo>>>>(keys.size());
+                              read_each(
+                                  *context, space, list.at, keys, deadline, executor,
+                                  [rows, keys](size_t i, const RegisterRead& read) -> std::string {
+                                    std::string why;
+                                    std::optional<Repo> repo;
+                                    if (read.value && decoded<Repo>(keys[i], *read.value, decode_repo, repo, why))
+                                      (*rows)[i] = Entry<Repo>{std::move(*repo), read.value->version()};
+                                    return why;
+                                  },
+                                  [out, rows, done](std::string why) {
+                                    for (auto& row : *rows)
+                                      if (row) out->items.push_back(std::move(*row));
+                                    done(settled(std::move(*out), std::move(why)));
+                                  });
+                            });
 }
 
 void Directory::set_access(const RepoId& repo, const UserId& user, Access access, Deadline deadline, Executor executor, Wrote done) const {

@@ -132,6 +132,16 @@ class Directory {
   // it is as `read` found it.
   void update_user(const Entry<User>& read, const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
 
+  // Listings. Each is one page: at most `limit` registers after `after`, read
+  // at one head, an item's other registers with it. A page may hold fewer
+  // items than `limit` and still not be the last (`complete`): a removed
+  // register is visited and not listed. `next` is what to give as `after`.
+  //
+  // The users in id order (their `next` an id's text), whether or not each
+  // still holds its name.
+  void users(std::optional<UserId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             Page<Named<User>> done) const;
+
   // Who holds an owner name: none when no one does.
   void owner(std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Owner> done) const;
 
@@ -154,6 +164,14 @@ class Directory {
   // `/<owner>/<name>`, both read at one head: none when either name is free.
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     Read<Entry<Repo>> done) const;
+
+  // Every repository in id order (`next` an id's text), and an owner's in
+  // order of folded name (`next` a folded name). A name whose repository is
+  // gone is not listed.
+  void repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             Page<Entry<Repo>> done) const;
+  void repos_of(const Owner& owner, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                Page<Entry<Repo>> done) const;
 
   // Access a user is given to a repository.
   void set_access(const RepoId& repo, const UserId& user, Access access, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,

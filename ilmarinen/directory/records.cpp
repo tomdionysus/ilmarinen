@@ -183,16 +183,19 @@ std::string fold_name(std::string_view name) {
 }
 
 std::string user_key(const UserId& id) { return ids_key("user", id.bytes); }
+std::string user_prefix() { return "user/"; }
 std::string org_key(const OrgId& id) { return ids_key("org", id.bytes); }
 std::string member_key(const OrgId& org, const UserId& user) { return ids_key("member", org.bytes, user.bytes); }
 std::string member_prefix(const OrgId& org) { return ids_key("member", org.bytes) + "/"; }
 std::string repo_key(const RepoId& id) { return ids_key("repo", id.bytes); }
+std::string repo_prefix() { return "repo/"; }
 std::string access_key(const RepoId& repo, const UserId& user) { return ids_key("access", repo.bytes, user.bytes); }
 std::string access_prefix(const RepoId& repo) { return ids_key("access", repo.bytes) + "/"; }
 std::string ssh_key_key(const std::array<uint8_t, 32>& fingerprint) { return ids_key("key", fingerprint); }
 std::string token_key(const TokenId& id) { return ids_key("token", id.bytes); }
 std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_name(name); }
-std::string repo_name_key(const Owner& owner, std::string_view name) { return ids_key("repo-name", owner.id) + "/" + fold_name(name); }
+std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
+std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
 std::string shards_key() { return "settings/shards"; }
 
 Bytes encode(const User& record) {
