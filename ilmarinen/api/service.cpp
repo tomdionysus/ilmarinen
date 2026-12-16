@@ -452,7 +452,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     list->show = [](std::vector<User> users, auto then) {
       std::vector<Shown> shown;
       shown.reserve(users.size());
-      for (const auto& user : users) shown.push_back({dannan::identity::to_string(user.entry.record.id), user_json(user.entry.record, user.holds_name)});
+      for (const auto& each : users) shown.push_back({dannan::identity::to_string(each.entry.record.id), user_json(each.entry.record, each.holds_name)});
       then(std::move(shown), std::nullopt);
     };
     list->done = [this](std::shared_ptr<Page> filled, bool more) { send_page(filled, more); };
@@ -531,15 +531,15 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                      if (!found.finished) return self->unavailable("the owner could not be read: " + found.why);
                      if (!found.value) return self->no_owner();
                      const auto owner = *found.value;
-                     self->owner_name(owner, [self, page, owner](std::optional<std::string> name) {
-                       if (!name) return self->no_owner();
-                       if (!self->user || owner.kind == directory::OwnerKind::user) return self->list_repos_of(page, owner, *name, std::nullopt);
+                     self->owner_name(owner, [self, page, owner](std::optional<std::string> held) {
+                       if (!held) return self->no_owner();
+                       if (!self->user || owner.kind == directory::OwnerKind::user) return self->list_repos_of(page, owner, *held, std::nullopt);
                        directory::OrgId org;
                        org.bytes = owner.id;
                        self->names()->member(org, self->user->id, self->options().lookup, self->strand,
-                                             self->guard([self, page, owner, name = *name](directory::Found<directory::Member> member) {
+                                             self->guard([self, page, owner, owned_by = *held](directory::Found<directory::Member> member) {
                                                if (!member.finished) return self->unavailable("the membership could not be read: " + member.why);
-                                               self->list_repos_of(page, owner, name, member.value);
+                                               self->list_repos_of(page, owner, owned_by, member.value);
                                              }));
                      });
                    }));
