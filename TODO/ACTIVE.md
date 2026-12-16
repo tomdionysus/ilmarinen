@@ -70,8 +70,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    On jupiter (claim "main" until 17:45Z) the stop barrier's reds, which
    restore the good header at their end (`build/barrier-*.log` there):
    `open` failed both its cases and `drops` failed
-   `ShardOpeningTest.TheAnswerIsGiven`, as they must; `self` (hangs, exit
-   124) and `good` are still to run. Results to Lir.
+   `ShardOpeningTest.TheAnswerIsGiven`, and `self` hung until
+   its limit (exit 124), all as they must; `good`, which must pass, is
+   still to run. Results to Lir.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -160,10 +161,16 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    then `green-cli2-src` (all of it), logs `build/cli-{red,green}.log`.
    After it, `red-cli2-src` alone gives the second step's red (jq in `api`,
    json_output, aliases, table, repo); what is mended in wt-cli is mended
-   in both cli2 trees too. Next in the group: `repo create`, `edit`,
-   `rename`, `delete`, `clone`, `set-default` (reference:
-   `gh-reference/pkg_cmd_repo_*`), the README call on the server, then the
-   user, token and node commands. `--template`, its own Debian package `ilm` (linked without
+   in both cli2 trees too. Newer still, in wt-cli alone (not in
+   the cli2 trees): what the rest of the group shares. `owner_of` moved from
+   auth to `cli/forge`; `cli/git` (git run with ilm's credential helper);
+   `confirm`, `ask_for` and `confirm_by_typing` in `cli/prompt`;
+   `known_remotes` and `default_remote` in `cli/repository`. `cli/repo.cpp`
+   still has its own `user_name`: it is to use `owner_of`. Next, tests
+   first: `repo create`, `edit`, `rename`, `delete`, `clone`,
+   `set-default` (reference: `gh-reference/pkg_cmd_repo_*`, all read; how
+   each is to behave is in the design), the README call on the server, then
+   the user, token and node commands. `--template`, its own Debian package `ilm` (linked without
    Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
    Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
