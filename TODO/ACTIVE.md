@@ -25,7 +25,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    `test/node_ioc_check_test.cpp` (Lugh's patterns, widened to file reads
    and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
    exemptions; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
-   uncommitted and lands once green. (a) to (c) done (6a00c78); (d), the
+   out of the tree (`build/scratch/ioc-check/`) and lands once green. (a) to (c) done (6a00c78); (d), the
    spool through the Spool port, done (7b20e75; COMPLETED.md). Next after 2c: (e),
    18 std::mutex and lock_guard lines in repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp, to Dannan's Mutex and
@@ -45,37 +45,20 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
    0.8.6 at 4972353e; the hold is over. The pin is on
-   feature/dagda-0.8.6 (81af833), not built. Before it, test first, the
-   unwatch fix. 0.8.6's unwatch waits for a notice in flight on another
-   thread. `CaughtUpGate` (stop, and the read that comes ready) and
-   `AwaitShards` (stop, and the count that is found) unwatch holding
-   `_mutex`, which every notice takes, and Dannan 0.14.2 runs on_stop on
-   the main thread beside the io threads: a deadlock at shutdown on 0.8.6,
-   read in the code, not reproduced. Second, today: the gate calls its
-   heads port after releasing `_mutex`, and on_stop destroys that port
-   straight after `gate->stop()`. Fix (Lir agreed, 2026-12-16): take the
-   tokens under `_mutex`, release it, then unwatch; and stop() of both is a
-   barrier: each notice, timer and completion body is counted while it
-   runs and refused once over, and stop() returns when none is left, so the
-   root may destroy the port after it. Not shared ownership of the port,
-   which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps. RED SEEN on jupiter
-   2026-12-16, each test alone: 18 fail, each on what it names (gate 9,
-   await 6, opening 3), and the 4 expected pass (the barrier's own three,
-   `TheAnswerIsGiven`). The fix is building there since 14:59Z
-   (`build/stop-green.log`). Committed here, NOT pushed until built: (i) `AwaitShards` takes the heads port and a count
-   function; (ii) `node/shard_opening.h` takes the spaces' opening out of
-   the root (Lir, 2026-12-16: the order of opening and stop is behaviour,
-   and each fix is seen red once). Uncommitted: the fix,
-   `node/stop_barrier.h` and `test/node_stop_test.cpp`: every notice, timer
-   and completion body runs through the barrier; stop() closes it, takes
-   the watches under the lock, withdraws them unlocked, and waits; a watch
-   placed after the wait is over is withdrawn at once (it leaked);
-   `ShardOpening::stop()` returns once no answer is being given and refuses
-   the rest, and the root, which built the services, resets them itself
-   after it (Lir: a component never stops what it was handed); on_stop
-   stops the gate unlocked. The IoC check and its CMake line stay out of the commit.
-   Counts to Lir when the suite is in.
+   feature/dagda-0.8.6 (81af833), not built. Before it, the stop fix,
+   committed on feature/spool-sweep (57b0f9f tests, 02622b9 code, develop
+   merged in at b30766c), not pushed. 0.8.6's unwatch waits for a notice
+   in flight on another thread, and the gate and the wait withdrew their
+   watches under the lock every notice takes; on_stop also destroyed the
+   heads port straight after `gate->stop()`. Now every notice, timer and
+   completion body goes through `node/stop_barrier.h`, and stop() is a
+   barrier (Lir, 2026-12-16; not shared ownership of the port, which would
+   hide the order); the root resets the services it built itself.
+   Red on jupiter, 2026-12-16: 18 failed, 4 passed as expected; green
+   there: 35 passed, 0 failed (the stop, barrier and gate tests). The full
+   suite on b30766c has been running there since 15:11Z
+   (`build/stop-full.log`). Green: push, merge to develop, counts to Lir.
+   The IoC check is kept in `build/scratch/ioc-check/` until (e).
    Then take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
    is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
