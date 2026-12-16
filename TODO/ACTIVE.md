@@ -126,9 +126,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first;
-   nothing written yet. First: the server's repositories by owner and name.
-   The directory has no list of users, repositories, tokens or keys, and no
-   repository update or delete: those come with it.
+   no code yet. The directory has no list of users, repositories, tokens or
+   keys, and no repository update or delete: those come with it.
+   Started 2026-12-16 on `feature/ilm` off develop (local, worktree
+   `build/wt-ilm`). First `GET /repos/{owner}/{repo}`, tests first; the
+   handlers to follow are `ilmarinen/api/service.cpp` `get_repo` and
+   `access::resolve`, which take an id. To settle there: the route overlaps
+   `/repos/{id}/copies`, so a repository named `copies` could not be
+   reached by name; read the precedence of Dannan's router first.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
