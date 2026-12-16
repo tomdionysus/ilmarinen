@@ -27,13 +27,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    exemptions), lands once green. (a) to (c) done (6a00c78); (d), the
    spool through the Spool port, done (7b20e75; COMPLETED.md). (e) is
    written on `feature/ioc-check` off develop (worktree `build/wt-ioc`,
-   uncommitted, not yet compiled): the bare mutexes of repo/pack_store.cpp,
+   uncommitted): the bare mutexes of repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
-   lock, and the check is in `ilmarinen/test/`. Next: its red (the check on
-   develop's sources, `build/scratch/red-ioc-src`; on the first free node tree), its green, clang's thread-safety pass on those four
-   files (the release build is gcc, which ignores the annotations), the
-   full suite, merge.
+   lock, and the check is in `ilmarinen/test/`. Its red (the check on
+   develop's sources, `build/scratch/red-ioc-src`) then its green build on
+   neptune since 15:42Z (`build/ioc-red.log`, `ioc-green.log` there). Then
+   clang's thread-safety pass on those four files (the release build is
+   gcc, which ignores the annotations), the full suite, merge.
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -110,25 +111,24 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
    1b3add1. First green at 4739276 and the purge (saturn, filtered): 133
    passed, 0 failed. The routes and the purge: red 16 failed as they must,
-   38 passed; green 54 passed, 0 failed. The earlier parts' red builds on
-   saturn since 15:31Z (`build/early-red.log` there; a test of those parts
-   that passes must be explained); restarted 15:36Z, a test not compiling.
+   38 passed; green 54 passed, 0 failed. The earlier parts'
+   red (saturn, 12-16, filtered): 35 failed, and none of the parts' new
+   tests passed against the stubs; green was 4739276's and the routes'.
    The command line is begun on `feature/ilm-cli` off feature/ilm (worktree
-   `build/wt-cli`, uncommitted, in the CMakeLists, never compiled):
+   `build/wt-cli`, uncommitted, in the CMakeLists; its first compile waits for cores):
    `cli/flags.{h,cpp}`, the grammar as pflag's; `cli/ports.h` (requests,
    files, the terminal, programs run; the environment is Dannan's
    `config::Environment`); `cli/configuration.{h,cpp}`, the hosts, accounts
    and settings (`hosts.yml` in gh's shape); `cli/command.{h,cpp}`, the
    dispatch, help and exit codes; their tests and `test/cli_fakes.h`.
-   Next there, tests first:
-   - `Requester::send` takes the deadline and the answer limit, so a broken
-     configuration cannot stop `ilm config set`; the setting `api.max_body`
-     (64 MiB unless set) and `--timeout` (10 minutes unless given);
-   - `cli/forge`: the URL and token for a host, the next page resolved
-     against the answer's URL (the `Link` is relative with no public URL),
-     errors from `error.message`; plain http only to localhost;
-   - `cli/fields` (gh's field grammar), then `api`, `auth`, `config`,
-     `help` and `version`; an indented JSON printer for a terminal;
+   `cli/fields.{h,cpp}`, gh's field grammar; `cli/forge.{h,cpp}`, the URL
+   and token for a host, the next page resolved against the answer's URL,
+   plain http only to this machine, errors from `error.message`; the
+   setting `api.max_body` (64 MiB unless set), given with the deadline to
+   each `Requester::send`, so a broken configuration cannot stop `ilm
+   config set`. Next there, tests first:
+   - `api`, with an indented JSON printer for a terminal and `--timeout`
+     (10 minutes unless given); then `auth`, `config`, `help`, `version`;
    - the jq subset, the adapters, `tools/ilm.cpp`.
    gh's own source, the reference, is in `build/scratch/gh-reference/`.
    Written, each with its tests in the commit before:
@@ -150,7 +150,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    A register commit has no bound on its operations in Dagda 0.8.5 (read in
    its contract: the bounds are per key, value and refs), so the purge's
    page of 1000 access removals stands.
-   Next, in order: the earlier parts' red; (c) below; develop merged in;
+   Next, in order: (c) below; develop merged in;
    then the command line itself, the scoped tokens, the package.
 
    (c) is written in `build/wt-ilm`, uncommitted, in two
