@@ -79,4 +79,23 @@ class Spool {
   virtual uint64_t space(const std::filesystem::path& directory) = 0;
 };
 
+// What a sweep of leftover request spools did.
+struct SpoolSwept {
+  // False when the directory could not be listed; `why` names it.
+  bool finished = false;
+  std::string why;
+  // The leftover files gone, and those still there after their removal.
+  size_t removed = 0;
+  size_t left = 0;
+};
+
+// Removes every push and LFS upload spool file (the names those requests
+// draw: push-, lfs-) left in `directory` by a node that stopped, crashed or
+// lost power while one was open, when no destructor ran to remove it. The
+// composition root calls it once at start, before anything serves, so no
+// request's file is open; a repack's files are maintenance's own sweep's, and
+// nothing else in the directory is touched. Runs on the calling thread and
+// may wait on the disk.
+SpoolSwept sweep_request_spools(Spool& files, const std::filesystem::path& directory);
+
 }  // namespace ilmarinen::repo

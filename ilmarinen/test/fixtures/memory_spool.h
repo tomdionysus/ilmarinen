@@ -50,6 +50,7 @@ class MemorySpool final : public Spool {
     Told told;
     {
       dannan::contract::Lock lock(_mutex);
+      if (_refuse_removes) return;
       if (_files.erase(path)) told = _on_remove;
     }
     if (told) told(path);
@@ -57,6 +58,7 @@ class MemorySpool final : public Spool {
 
   std::vector<std::string> names(const std::filesystem::path& directory) override {
     dannan::contract::Lock lock(_mutex);
+    if (_fail_names) throw std::runtime_error("the spool directory " + directory.string() + " could not be read");
     std::vector<std::string> out;
     for (const auto& [path, bytes] : _files)
       if (path.parent_path() == directory) out.push_back(path.filename().string());
@@ -89,6 +91,16 @@ class MemorySpool final : public Spool {
   void fail_create() {
     dannan::contract::Lock lock(_mutex);
     _fail_create = true;
+  }
+  // Every listing throws, naming the directory.
+  void fail_names() {
+    dannan::contract::Lock lock(_mutex);
+    _fail_names = true;
+  }
+  // Every remove leaves the file as it is, as a disk that refuses it does.
+  void refuse_removes() {
+    dannan::contract::Lock lock(_mutex);
+    _refuse_removes = true;
   }
   // Every write throws once a file holds `bytes`.
   void fail_writes_past(uint64_t bytes) {
@@ -174,6 +186,8 @@ class MemorySpool final : public Spool {
   std::map<std::filesystem::path, std::vector<uint8_t>> _files DANNAN_GUARDED_BY(_mutex);
   uint64_t _free DANNAN_GUARDED_BY(_mutex) = uint64_t{1} << 40;
   bool _fail_create DANNAN_GUARDED_BY(_mutex) = false;
+  bool _fail_names DANNAN_GUARDED_BY(_mutex) = false;
+  bool _refuse_removes DANNAN_GUARDED_BY(_mutex) = false;
   std::optional<uint64_t> _fail_writes_past DANNAN_GUARDED_BY(_mutex);
   std::optional<Failing> _fail_reads DANNAN_GUARDED_BY(_mutex);
   size_t _failed_reads DANNAN_GUARDED_BY(_mutex) = 0;

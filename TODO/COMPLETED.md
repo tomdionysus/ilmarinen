@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-14: forge accounts, and ilm designed
+
+- On Tom's word here: two repo:write tokens for tomdionysus, Anghammarad's
+  and Fintan's (0600 files, never printed), and the private, empty
+  repository tomdionysus/fintan; Anghammarad pushed with its own.
+- `ilm`, the forge's gh-conformant command line, designed for 0.2.0
+  (`TODO/2026-12-14-ilm.md`); 2b's merged suite paused before any test.
+
+## 2026-12-14: develop's repack merge confirmed
+
+d587b81 (feature/repack merged to develop), the committed tree only,
+`tools/ci.sh release` at -j4: 630 passed, 2 skipped
+(DirectoryTest.MembersAreListedInPages and
+RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused),
+0 failed. The earlier 633/2/1 included the uncommitted IoC check file,
+whose failing test lands with (e). A first run of the same tree was lost to
+a node reboot at 173 passed; that was no result. feature/repack (tip
+214d9db), merged in develop, is to be deleted from both remotes; that
+waits on Tom's leave, which the session's permissions ask for.
+
 ## 2026-12-14: repack merged to develop: durable roll-up, drain and stop order
 
 feature/repack (ids after the address rewrite). The roll-up drops

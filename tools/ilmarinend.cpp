@@ -287,6 +287,14 @@ int main(int argc, char** argv) {
     std::error_code made;
     std::filesystem::create_directories(settings.spool, made);
     if (made) throw std::runtime_error("the spool directory " + settings.spool.string() + " could not be made: " + made.message());
+    // A push's or an LFS upload's spool left by a crash or a power loss goes before anything
+    // serves; no request is open yet.
+    const auto swept = repo::sweep_request_spools(spool, settings.spool);
+    if (!swept.finished)
+      log.warn(swept.why);
+    else if (swept.removed > 0 || swept.left > 0)
+      log.info("removed " + std::to_string(swept.removed) + " leftover request spool files from " + settings.spool.string() +
+               (swept.left > 0 ? "; " + std::to_string(swept.left) + " could not be removed" : ""));
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);

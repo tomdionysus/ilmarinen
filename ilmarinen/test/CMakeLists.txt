@@ -57,6 +57,7 @@ add_executable(ilmarinen_tests
   repo_reach_select_test.cpp
   repo_reach_view_test.cpp
   repo_ready_check_test.cpp
+  repo_spool_sweep_test.cpp
   repo_received_pack_test.cpp
   repo_records_test.cpp
   repo_refill_test.cpp
