@@ -16,7 +16,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 source management"; Ilmarinen is first in the scheduler on all four Pis).
 0.1.2 is repack (+ C, collection, if the same design gives it, else
 0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
-log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
+log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
 (e) of item 2, 4, then 6; then sanitizers once, check, LLMS.yaml, the tag.
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
@@ -25,9 +25,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    `test/node_ioc_check_test.cpp` (Lugh's patterns, widened to file reads
    and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
    exemptions; ILMARINEN_SOURCE_DIR in test/CMakeLists.txt), is
-   uncommitted and lands once green. (a) to (c) done (6a00c78); (d), the
-   spool through the Spool port, done (7b20e75; COMPLETED.md). Next after
-   2b: (e),
+   out of the tree (`build/scratch/ioc-check/`) and lands once green. (a) to (c) done (6a00c78); (d), the
+   spool through the Spool port, done (7b20e75; COMPLETED.md). Next after 2c: (e),
    18 std::mutex and lock_guard lines in repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp, to Dannan's Mutex and
    annotated guards; then the check is committed.
@@ -42,29 +41,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    2026-12-14); the committed tree's suite is 630 passed, 2 skipped, 0
    failed, so the merge stands. Maintenance drains at Dannan's on_drain; stop() is the
    flag-only backstop; then store->stop(), pool joined, store gone.
-2b. **Spool sweep at start**: done on feature/spool-sweep (e3a2e67, pushed;
-   red 4 of 4 on a stub, green 4 of 4). Merges to develop after one full
-   suite of the branch's own committed tip, which develop is an ancestor
-   of; no result yet. NEXT, when cores are free.
+2b. **Spool sweep at start**: done, merged to develop 2026-12-16
+   (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
 2c. **Dagda 0.8.6**: released (Tom, 2026-12-16: signed and uploaded), tag
-   0.8.6 at 4972353e; the hold is over. The pin is on
-   feature/dagda-0.8.6 (81af833), not built. Before it, test first, the
-   unwatch fix. 0.8.6's unwatch waits for a notice in flight on another
-   thread. `CaughtUpGate` (stop, and the read that comes ready) and
-   `AwaitShards` (stop, and the count that is found) unwatch holding
-   `_mutex`, which every notice takes, and Dannan 0.14.2 runs on_stop on
-   the main thread beside the io threads: a deadlock at shutdown on 0.8.6,
-   read in the code, not reproduced. Second, today: the gate calls its
-   heads port after releasing `_mutex`, and on_stop destroys that port
-   straight after `gate->stop()`. Fix (Lir agreed, 2026-12-16): take the
-   tokens under `_mutex`, release it, then unwatch; and stop() of both is a
-   barrier: each notice, timer and completion body is counted while it
-   runs and refused once over, and stop() returns when none is left, so the
-   root may destroy the port after it. Not shared ownership of the port,
-   which would hide the order. One test per interleaving, held by a seam,
-   red first, no sleeps; `FakeHeads` in `test/node_caught_up_gate_test.cpp`
-   is where the red test goes. Then take develop into the pin branch after
-   2b, sync Dagda with .git, one full suite. The fixture keeps
+   0.8.6 at 4972353e; the hold is over. The stop fix it needed is done and
+   merged to develop (COMPLETED.md, 2026-12-16). The pin is on
+   feature/dagda-0.8.6 (81af833), not built.
+   The IoC check is kept in `build/scratch/ioc-check/` until (e).
+   Next: take develop into the pin branch, sync Dagda with .git, one full suite. The fixture keeps
    CaughtUpGate; each post-heal repack test also asserts heads().caught_up
    is true when the gate opens. Red on 0.8.6 is a Dagda finding, sent to
    Lir.
@@ -76,19 +60,26 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
 3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
    d587b81 (COMPLETED.md, 2026-12-14): the (b) roll-up, durability
    (replicated pieces, the index to a majority of the agreed roster), the
-   drain. Develop's committed suite is confirming on venus (Lir's check:
-   633 passed, 2 skipped, 0 failed expected); if it is not green the merge
-   is reverted by a revert commit. Then feature/repack is deleted from
-   both remotes (tip 214d9db). Waiting tests: the cut-index seam test
+   drain. The merge stands (2a's suite). feature/repack (tip 214d9db) is
+   deleted from both remotes on Tom's leave. Waiting tests: the cut-index seam test
    (Dagda 0.9.0's bounded offer), 9b's refusal (Dagda E9), test 4
    (Dannan 0.16.0's hold).
  C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
-4. ls-refs refuses past 256 ref-prefixes (`protocol/v2.cpp:181`); git
-   past its bound ignores them and lists every ref: that behaviour, a
-   setting defaulting to 65536.
+4. ls-refs refuses past 256 ref-prefixes; git past its bound ignores them
+   and lists every ref. Written on `feature/ls-refs` off develop (worktree
+   `build/wt-lsrefs`, uncommitted): the bound
+   is the request reader's (`protocol/v2.h`, `RequestLimits::max_prefixes`),
+   since its 65536 lines a request refused first; the setting
+   `ls_refs.max_prefixes`, default 65536; and a ref is matched by one
+   search, not against every prefix (`protocol/response.cpp`). Its red
+   (`build/scratch/red-lsrefs-src`), then its green, are building on
+   neptune since 15:20Z (a first try did not compile: a test's
+   `data(std::string)` found `std::data`; `build/lsrefs-red.log`, `build/lsrefs-green.log`
+   there); the new response test is a guard and passes in both. Then
+   commits (tests, code), develop merged in, the full suite.
 5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
@@ -108,10 +99,58 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    it"; `TODO/2026-12-14-ilm.md`): the forge's command line as `gh` is
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
-   tomdionysus's repositories today). In the design's order, test first;
-   nothing written yet. First: the server's repositories by owner and name.
-   The directory has no list of users, repositories, tokens or keys, and no
-   repository update or delete: those come with it.
+   tomdionysus's repositories today). In the design's order, test first.
+   On `feature/ilm` off develop (local, worktree `build/wt-ilm`), at
+   7a606f6. Its first green, 2026-12-16 on saturn: 133 passed, 0 failed
+   (its own tests, the purge's 10 among them; not the whole suite). The
+   red is seen for none of it yet: that of the purge and the routes runs
+   first in the build on saturn since 15:10Z (`build/routes-red.log`, then
+   `build/routes-green.log` there); the earlier parts' red, with stubs
+   (`build/scratch/ilm-red/` has b0daa77's), follows.
+   Written, each with its tests in the commit before:
+   - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
+     `X-OAuth-Scopes` (dcde0c8).
+   - The directory's pages `users`, `repos`, `repos_of` (b0daa77), and the
+     four list routes over them (1619d69).
+   - The directory's `named_repo`, `update_repo` (185da40); `delete_repo`,
+     `deleted_repos`, `forget_deleted_repo`, `accesses`, `remove_accesses`
+     (4f157d6); `deleted_repo` (1c46b45). No route calls them yet.
+   - The shard's `SetHead`, `DeleteRepo`, `PurgeKeys` and
+     `Repositories::live_keys` (f5eeb9e).
+   - The purge, `repo/purge.{h,cpp}` (0f42675 tests, 7a606f6 code), a
+     component of its own with no lease (mine, 2026-12-16: its commits are
+     idempotent, and a repack of a deleted repository is refused).
+   - Uncommitted: PATCH and DELETE of `/repos/{id}` and
+     `/repos/{owner}/{repo}`, the purge in the root (`Serving::purge`,
+     started only after the API is given it; develop's stop fix moves that
+     opening: expect a merge), docs/api.md and openapi.json. Who may, and
+     the branch read first: Decisions, 2026-12-16.
+   Next, in order: (a) that build's red and green, then the routes'
+   commits (tests, code). (b) The earlier parts' red. (c) The same for users,
+   the token and key lists, a key's delete. Then the command line itself,
+   the scoped tokens, the package. A register commit has
+   no bound on its operations in Dagda 0.8.5 (read in its contract: the
+   bounds are per key, value and refs), so the purge's page of 1000 access
+   removals stands.
+   The routes' red (saturn, 15:17Z): 16 failed as they must (the 8 route
+   tests with 405, 8 of PurgeTest), 38 passed; the green is building there,
+   from the routes and (c)'s `directory/records` only. When it is green, the
+   tests are committed, then the code, with `api/service.cpp` as it was
+   built (`build/scratch/node-green`), without (c)'s `remove_token` line.
+
+   (c) is written in `build/wt-ilm`, uncommitted and never compiled, in two
+   layers:
+   - the index of a user's tokens and keys (Decisions): `directory/records`,
+     `directory/directory` (`keys_of`, `tokens_of`, `index_owned`),
+     `directory/index_walk`, their tests, the fuzz line. Red tree:
+     `build/scratch/red-index-src`;
+   - `Directory::change_user` (in place of `rename_user` and `update_user`)
+     and `delete_user`, `read_user_change`, and the routes
+     `PATCH` and `DELETE /users/{id}` and `GET /users/{id}/tokens`, with
+     their tests. Left: the fuzz line, the walk in the root (made beside
+     the purge, started when the gate is ready, stopped with the purge, and
+     given to the API by `serve_owned`), docs/api.md, openapi.json, the red
+     tree.
 
 **In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
 2026-12-13). Tagged on main (c85095c), its packages built from the tag
@@ -387,8 +426,6 @@ they should, now"):
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).
-- **`DirectoryTest.MembersAreListedInPages`**: its skip waits on Dagda's
-  `Registers::list` clock fix, which is in Dagda 0.5.1 (the pin has it). After 0.1.0: unskip it and run it (Ilmarinen).
 
 ## Waiting on Tom
 
@@ -396,6 +433,78 @@ Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
 
+- **2026-12-16: a user's tokens and keys are found by an index**, a
+  register per token and key written in the record's own commit, not by a
+  scan (mine). A scan costs every token of the cluster for one user's list.
+  Those made by 0.1.1, which writes no index, get theirs from a walk each
+  node makes at its start; the node that comes to 0.1.2 last walks after
+  the last 0.1.1 has stopped, so a list may leave out a token made during
+  the roll until then (for 0.1.2's notes). The record stays the truth: an
+  entry without one is passed over, so a stale index never shows a token.
+  An unscoped token keeps its version 1 record and only a
+  repository-scoped one is written as version 2, which 0.1.1 refuses: the
+  safe side during a roll. The walk starts when the node is ready to serve,
+  not when its stores open, because before that it may lack its peers'
+  tokens; an entry is written without a condition, because one whose record
+  has gone shows nothing.
+- **2026-12-16: changing and deleting a user** (mine). Administrators only:
+  a token scoped for repositories must not change an account. `PATCH` takes
+  `name`, `full_name`, `email`, `admin` and `state` ("active" or
+  "suspended", as a user is shown: a flag beside it would give one fact two
+  names), in one commit, so
+  the directory's rename and update become one `change_user`. An
+  administrator may not delete, suspend or demote themselves, so a cluster
+  is never left without one by a single call. `DELETE` is refused with 409
+  while the user owns a repository (a repository is never deleted as a side
+  effect), and otherwise removes the user, its name, its tokens, its keys
+  and their index entries in one commit, 503 until the index's walk is done.
+  The directory itself looks for the repository, and removes each thing on
+  condition that it is as it was read, so a key another user has since
+  added is a conflict, not a wrong deletion.
+  A token made beside the deletion is refused at sign-in, its user gone;
+  grants and memberships left name a random id nobody is given again.
+- **2026-12-16: `ilm ssh-key` comes with SSH, in 0.2.0** (mine; told to Tom
+  with the question on `release`, `pr`, `issue` and `workflow`). The routes
+  that add, read and remove a key, and the key parser, are on feature/ssh;
+  0.1.2 serves no SSH, so a key added there would do nothing. The directory's
+  index of keys lands now, so `GET /users/{id}/keys` is added there.
+- **2026-12-16: a repository is deleted in the directory first, and purged
+  from its shard with deletions that are candidates** (design:
+  `2026-12-14-ilm.md`, last section). Reason: erased keys would be brought
+  back by the merge with any commit made alongside, and each kind of entry
+  already has a value that names nothing, so no stored format changes and
+  an older node of a rolling upgrade reads it. A PATCH writes the directory
+  before the shard's HEAD, so a name already taken changes nothing, and the
+  same PATCH again finishes one that failed between.
+- **2026-12-16: who changes and deletes a repository, and the branch is
+  read first.** As with making one: its owner, an owner of its
+  organisation, or a user it gives admin, with a repo:write token; or an
+  administrator's admin token. An administrator's repo:write token alone
+  does not: it makes no repository for another either. Who may read it and
+  not change it is told 403, anyone else 404 (401 anonymous). A PATCH
+  that names a branch reads it before any write, so a missing one is 422
+  with nothing changed; `SetHead` checks it again at the commit.
+- **2026-12-16: repository rename is built now, for `ilm`.** It waited for
+  the Dannan and Dagda update (Tom, 2026-12-11), which is under way, and
+  `ilm`, which Tom put in 0.1.2, needs it.
+- **Lir, 2026-12-16: the order of start and stop is tested, so it is not
+  in the root.** The shard spaces' opening is a class of its own
+  (`node/shard_opening.h`); its stop() only refuses and waits, and the root
+  resets the services it built. Reason: behaviour in main() cannot be seen
+  red, and a component never stops what it was handed.
+- **2026-12-16: the API's lists.** Users and the cluster-wide repositories
+  are in order of id, as GitHub's are, not of name: a user who lost their
+  name in a split has no name register and must still be listed. An owner's
+  repositories are in order of name. A page is filled on the server with
+  what the asker may see, and its cursor is the last item shown, so no
+  hidden repository's name or number leaks; an owner with nothing visible
+  answers as an unknown owner does. `per_page` over 100 is 100; not a
+  number, or 0, is 422 (`2026-12-14-ilm.md`).
+- **2026-12-16: `/repos/{id}/copies` and a repository named `copies`.**
+  Dannan's router takes the first route that matches, so the copies route
+  falls through to the read by name when its first segment is no id, names
+  nothing, or the asker does not administer. No repository name is
+  reserved: git and its hosts reserve none.
 - **Tom, 2026-12-16: `ilm` is in 0.1.2**, completed there, not 0.2.0
   ("Put ilm in 0.1.2 and complete it"). This overrides the next entry's
   release.
