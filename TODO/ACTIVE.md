@@ -33,7 +33,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
    passed and the check alone failed; the green's one hit was
    `std::thread::id` in `node/stop_barrier.h`, now allowed (Decisions,
-   2026-12-16). Left: the check again, clang's thread-safety pass on those
+   2026-12-16). The pattern is narrowed and has two
+   assertions of its own, not run yet. Left: the check again, clang's thread-safety pass on those
    four files (the release build is gcc, which ignores the annotations), the
    full suite, merge. When `ilm` merges, `ilmarinen/cli/system.{h,cpp}`
    (adapters) and `tools/ilm.cpp` (a root) join its exemptions, and
@@ -140,13 +141,14 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    groups; `--json`'s fields read in `cli/command`. Its first run, on
    saturn 2026-12-16: the red failed 89 as it must; the green did not
    compile (`cli/config.cpp`: a local named `list` against
-   `Flag::Kind::list`). So no green yet.
+   `Flag::Kind::list`; renamed since). So no green yet.
    Written since, never compiled, each with its tests: `cli/repository`,
    `cli/root` (`version`, the topics environment, exit-codes and
    reference), `cli/system` (the real side of each port), `tools/ilm.cpp`
    and `tools_ilm_test.cpp`, the real program run. `cli/jq.{h,cpp}` is
-   written and has no tests yet: they come next, then `--jq` in `api` and
-   in `--json`, then the topic formatting. Before each run copy build/wt-cli
+   written, and so is `test/cli_jq_test.cpp`, from jq's manual. Next: the
+   run, then `--jq` in `api` (read before any request, applied to each
+   page) and in `--json`, tests first, then the topic formatting. Before each run copy build/wt-cli
    over `build/scratch/{red,green}-cli-src` and stub what is new in the red
    one; filter `Cli*:Ilm.*`. Then `--template`, the repo, user, token and
    node commands, its own Debian package `ilm` (linked without Dagda's
