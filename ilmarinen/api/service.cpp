@@ -14,6 +14,7 @@
 #include <functional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/access/access.h"
@@ -68,6 +69,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   std::optional<directory::User> user;
   std::optional<AccessLevel> scope;
   bool administer = false;
+  std::vector<std::string> scopes;
 
   const ApiOptions& options() const { return service->_options; }
   const std::shared_ptr<const directory::Directory>& names() const { return service->_directory; }
@@ -125,6 +127,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                          self->user = std::move(who.user);
                          self->scope = who.scope;
                          self->administer = who.administer;
+                         self->scopes = std::move(who.scopes);
                          then();
                        }));
   }
@@ -206,6 +209,15 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       if (!found.value) return self->not_found("user");
       self->send(Status::ok, user_json(found.value->entry.record, found.value->holds_name));
     }));
+  }
+
+  // The token's own user. Its sign-in held its name (auth/authenticate.h).
+  void get_self() {
+    std::string named;
+    for (const auto& each : scopes) named += (named.empty() ? "" : ", ") + each;
+    Headers headers;
+    headers.set("X-OAuth-Scopes", named);
+    send(Status::ok, user_json(*user, true), std::move(headers));
   }
 
   void create_token() {
@@ -524,6 +536,7 @@ void ApiService::route(dannan::http::Router& router) {
                response.body = std::string(openapi_document());
                exchange->respond(std::move(response));
              }));
+  router.add(dannan::http::Verb::get, "/api/v1/user", handle(false, &Call::get_self), small);
   router.add(dannan::http::Verb::post, "/api/v1/users", handle(false, &Call::create_user), small);
   router.add(dannan::http::Verb::get, "/api/v1/users/{id}", handle(false, &Call::get_user), small);
   router.add(dannan::http::Verb::post, "/api/v1/users/{id}/tokens", handle(false, &Call::create_token), small);

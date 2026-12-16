@@ -25,6 +25,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | Method and path | Who may | What |
 |---|---|---|
 | `GET /api/v1/openapi.json` | anyone | the OpenAPI document |
+| `GET /api/v1/user` | any token | the token's own user; the `X-OAuth-Scopes` field names the token's scopes |
 | `POST /api/v1/users` | an administrator's `admin` token | makes a user |
 | `GET /api/v1/users/{id}` | the user, an administrator | a user |
 | `POST /api/v1/users/{id}/tokens` | an administrator's `admin` token | makes a token; the answer's `token` is its text, shown once |
