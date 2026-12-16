@@ -874,6 +874,14 @@ TEST_F(ApiServiceTest, AListShowsNothingOfWhatItHides) {
   const auto unknown = get("/api/v1/users/nobody/repos", bob);
   EXPECT_EQ(hidden.status, 404u);
   EXPECT_EQ(hidden.body, unknown.body);
+  // Nor does the query tell them apart, wrong or with a cursor past everything.
+  for (const auto* query : {"?after=zz", "?after=a%2Fb", "?per_page=0"}) {
+    const auto of_eve = get(std::string("/api/v1/users/eve/repos") + query, bob);
+    const auto of_nobody = get(std::string("/api/v1/users/nobody/repos") + query, bob);
+    EXPECT_EQ(of_eve.status, of_nobody.status) << query;
+    EXPECT_EQ(of_eve.body, of_nobody.body) << query;
+  }
+  EXPECT_EQ(get("/api/v1/users/ada/repos?after=zz", bob).body, "[]") << "ada has one bob may read";
   const auto hidden_to_all = get("/api/v1/users/eve/repos");
   EXPECT_EQ(hidden_to_all.status, 401u);
   EXPECT_EQ(hidden_to_all.body, get("/api/v1/users/nobody/repos").body);
