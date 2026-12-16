@@ -17,17 +17,20 @@
 // - a start reads every marker, and asks past the bound lose nothing;
 // - a marker that cannot be read ends the reading, said in the log, and the
 //   next ask reads them all again;
-// - once stopped, nothing more is touched.
+// - once stopped, nothing more is touched, and the stop is a barrier: what
+//   the purge was given may be destroyed after it.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -35,6 +38,7 @@
 #include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/repo/purge.h"
+#include "ilmarinen/test/fixtures/held.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 
 namespace ilmarinen::repo {
@@ -52,6 +56,17 @@ git::ObjectId commit_id(uint8_t n) {
   raw.fill(n);
   return *git::ObjectId::from_raw(sha1, raw);
 }
+
+// A log that calls `on_line` for every line: a seam inside the purge's work.
+class SeamSink final : public dannan::status::LogSink {
+ public:
+  explicit SeamSink(std::function<void(std::string_view)> on_line) : _on_line(std::move(on_line)) {}
+  bool enabled(LogLevel) const noexcept override { return true; }
+  void write(LogLevel, std::string_view, std::string_view message) override { _on_line(message); }
+
+ private:
+  const std::function<void(std::string_view)> _on_line;
+};
 
 class PurgeTest : public testing::SimRepositories {
  protected:
@@ -358,6 +373,23 @@ TEST_F(PurgeTest, StoppedItTouchesNothingMore) {
   settle(*purge);
   EXPECT_EQ(keys(repo.id).size(), 5u);
   EXPECT_EQ(accesses(repo.id), 2u);
+}
+
+TEST_F(PurgeTest, StopWaitsForAStepInFlight) {
+  const auto repo = make("forge");
+  remove(repo);
+  std::shared_ptr<Purge> purge;
+  ilmarinen::testing::Held seam([&] { return purge->stop_waits(); });
+  const auto log = std::make_shared<SeamSink>([&](std::string_view said) {
+    if (said.starts_with("purged the deleted repository")) seam.hold();
+  });
+  PurgeOptions options;
+  options.step = deadline;
+  purge = purges.emplace_back(
+      std::make_shared<Purge>(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(log, "purge"), options));
+  purge->ask(repo.id);
+  EXPECT_TRUE(seam.stop_is_a_barrier([&] { dagda::test::run_paced(world, [&] { return purge->idle(); }); }, [&] { purge->stop(); }));
+  expect_gone(repo);
 }
 
 TEST_F(PurgeTest, SettingsItCannotRunWithAreRefused) {
