@@ -120,10 +120,28 @@
         }
       }
     },
+    "/api/v1/repos/{owner}/{repo}": {
+      "get": {
+        "summary": "A repository, by its owner and name",
+        "description": "As by its id: whoever may read it; anonymous for a public one. Anyone else is told 404, or 401 when anonymous. Names are found in any case.",
+        "operationId": "getRepoByName",
+        "security": [{"token": []}, {}],
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "The repository", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/repos/{id}/copies": {
       "get": {
         "summary": "How many copies of a repository's stored objects the cluster holds",
-        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. Each present pack's pieces with Dagda's copy count: the copies the store keeps, who holds it, who did not answer, which members of its set are not present, and whether this node still owes copies of it. The pack indexes, the multi-pack index and the reachability index are Dagda CONTROL objects, which it does not count: they are listed as uncounted. Git LFS objects are not counted yet.",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. When the path names no repository by its id, or not to an administrator, it is read as an owner's repository named `copies`. Each present pack's pieces with Dagda's copy count: the copies the store keeps, who holds it, who did not answer, which members of its set are not present, and whether this node still owes copies of it. The pack indexes, the multi-pack index and the reachability index are Dagda CONTROL objects, which it does not count: they are listed as uncounted. Git LFS objects are not counted yet.",
         "operationId": "getRepoCopies",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
         "responses": {

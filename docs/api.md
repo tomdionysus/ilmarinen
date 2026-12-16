@@ -31,6 +31,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `DELETE /api/v1/users/{id}/tokens/{token}` | the token's user, an administrator | revokes a token |
 | `POST /api/v1/repos` | the owner with `repo:write`, an owner of the owning organisation with `repo:write`, an administrator | makes a repository |
 | `GET /api/v1/repos/{id}` | whoever may read it; anyone for a public one | a repository |
+| `GET /api/v1/repos/{owner}/{repo}` | the same | the same repository, by its owner and name in any case |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
