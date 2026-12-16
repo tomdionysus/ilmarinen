@@ -63,7 +63,11 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    maintenance off, and the test's middle step held that old fault. To
    mend: that step asserts the pass and then, before `converge`, that the
    repository its peers made is read there; a pass without it is a Dagda
-   finding. Then the two PeerCheck cases run and merge.
+   finding. Written in build/wt-pin, uncommitted. Lir's conditions
+   (2026-12-16): the first half stays (a node cut off does not pass), and
+   the mended test is seen red on 0.8.5, which proves the cause: copy it
+   into neptune's 0.8.5 tree once the IoC green ends, run `PeerCheck*`;
+   then green on jupiter's 0.8.6 tree; then commit and merge.
    Running on jupiter (claim "main" until 17:45Z): the stop barrier's reds,
    which restore the good header at their end (`build/barrier-*.log` there):
    `open` fails two StopBarrier cases, `drops` fails
