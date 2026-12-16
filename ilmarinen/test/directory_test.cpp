@@ -491,6 +491,44 @@ TEST_F(DirectoryTest, ARepositoryIsDeletedAndMarkedForItsPurge) {
   EXPECT_EQ(forget(both[0]).outcome, Written::Outcome::conflict);
 }
 
+// One marker is read by its repository's id, as the purge reads it before it
+// touches anything: none for a repository that was not deleted.
+TEST_F(DirectoryTest, ADeletedRepositorysMarkerIsReadByItsId) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  Repo forge;
+  forge.id = RepoId::random();
+  forge.owner = Owner::of(ada.id);
+  forge.name = "forge";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(forge, deadline, executor, done); }).done());
+  const auto marker = [&] {
+    return call<Found<Entry<DeletedRepo>>>(world, [&](auto executor, auto done) { at(0).deleted_repo(forge.id, deadline, executor, done); });
+  };
+  const auto before = marker();
+  ASSERT_TRUE(before && before->finished) << (before ? before->why : "never answered");
+  EXPECT_FALSE(before->value);
+
+  const auto read = call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(forge.id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_repo(*read->value, 7, deadline, executor, done); }).done());
+  const auto after = marker();
+  ASSERT_TRUE(after && after->value) << (after ? after->why : "never answered");
+  EXPECT_EQ(after->value->record, (DeletedRepo{forge.id, 7}));
+
+  // A register that is no marker fails the read, naming its key; what was
+  // read before it no longer stands.
+  const auto broken = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(at(0).space(), {dagda::heads::RegisterOp::put(deleted_repo_key(forge.id), {0xff})}, deadline, executor, done);
+  });
+  ASSERT_TRUE(broken && broken->mutation.finished);
+  const auto unread = marker();
+  ASSERT_TRUE(unread);
+  EXPECT_FALSE(unread->finished);
+  EXPECT_NE(unread->why.find(deleted_repo_key(forge.id)), std::string::npos) << unread->why;
+  EXPECT_EQ(write(0, [&](const Directory& d, auto executor, auto done) { d.forget_deleted_repo(*after->value, deadline, executor, done); }).outcome,
+            Written::Outcome::conflict);
+}
+
 // A repository that lost its name is deleted without freeing its holder's.
 TEST_F(DirectoryTest, DeletingARepositoryThatLostItsNameLeavesTheNameWithItsHolder) {
   const auto ada = user_named("ada");
