@@ -25,7 +25,19 @@ constexpr uint8_t record_version = 1;
 
 // Each record's kind, written after the version, so a register of one kind
 // is never read as another.
-enum class Kind : uint8_t { user = 1, org = 2, member = 3, repo = 4, access = 5, ssh_key = 6, token = 7, owner_name = 8, repo_name = 9, shards = 10 };
+enum class Kind : uint8_t {
+  user = 1,
+  org = 2,
+  member = 3,
+  repo = 4,
+  access = 5,
+  ssh_key = 6,
+  token = 7,
+  owner_name = 8,
+  repo_name = 9,
+  shards = 10,
+  deleted_repo = 11
+};
 
 bool alnum(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
 
@@ -197,6 +209,8 @@ std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_
 std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
 std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
 std::string shards_key() { return "settings/shards"; }
+std::string deleted_repo_key(const RepoId& id) { return ids_key("deleted-repo", id.bytes); }
+std::string deleted_repo_prefix() { return "deleted-repo/"; }
 
 Bytes encode(const User& record) {
   require(valid_owner_name(record.name), "a user name GitHub would refuse");
@@ -444,6 +458,22 @@ Shards decode_shards(std::span<const uint8_t> bytes) {
   Shards out;
   out.count = reader.u32();
   if (out.count < 1 || out.count > shards_max) RecordReader::fail("a shard count out of bounds");
+  reader.finish();
+  return out;
+}
+
+Bytes encode(const DeletedRepo& record) {
+  auto writer = start(Kind::deleted_repo);
+  write_id(writer, record.id);
+  writer.i64(record.deleted_ns);
+  return writer.take();
+}
+
+DeletedRepo decode_deleted_repo(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::deleted_repo);
+  DeletedRepo out;
+  out.id = reader.id<RepoId>();
+  out.deleted_ns = reader.i64();
   reader.finish();
   return out;
 }
