@@ -69,6 +69,7 @@
 #include "ilmarinen/node/refusals_log.h"
 #include "ilmarinen/node/service_drain.h"
 #include "ilmarinen/node/settings.h"
+#include "ilmarinen/node/shard_opening.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/pack_store.h"
@@ -239,6 +240,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
+  std::shared_ptr<node::ShardOpening> opening;
   std::shared_ptr<http::GitService> git;
   std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
@@ -276,6 +278,7 @@ int main(int argc, char** argv) {
         serving.refill.reset();
         serving.repositories.reset();
       }
+      opening.reset();
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
@@ -387,6 +390,63 @@ int main(int argc, char** argv) {
     });
     auto* program_ptr = &program;
     const std::weak_ptr<const dannan::http::Server> serving_server = server;
+    opening = std::make_shared<node::ShardOpening>(
+        [&, program_ptr](uint32_t shards, node::ShardOpening::Opened done) {
+          repo::Repositories::open(store->context(), shards, open_deadline, program_ptr->io().get_executor(), std::move(done));
+        },
+        [&, program_ptr, log, serving_server, requests_limit](uint32_t shards, std::shared_ptr<const repo::Repositories> repositories, std::string why) {
+          if (!repositories) {
+            log.error("the shard spaces did not open: " + why);
+            context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+            program_ptr->stop();
+            return;
+          }
+          if (git) git->serve_repositories(repositories);
+          if (api_service) {
+            auto& objects = store->context().objects();
+            api_service->serve_repositories(repositories, std::make_shared<const repo::CopyCensus>(
+                                                              repositories, packs,
+                                                              [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline,
+                                                                         boost::asio::any_io_executor executor, std::function<void(repo::CopyCount)> done) {
+                                                                objects.copies(id, deadline, std::move(executor), std::move(done));
+                                                              }));
+          }
+          auto spaces = repositories->spaces();
+          spaces.push_back(directory->space());
+          std::vector<std::string> names;
+          for (uint32_t shard = 0; shard < shards; ++shard) names.push_back(repo::shard_name(shard));
+          names.push_back(ilmarinen::directory::space_name);
+          auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
+          if (api_service)
+            api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
+                                                steady_time, blocking->get_executor()));
+          context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
+          log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
+          dannan::contract::Lock lock(serving.mutex);
+          serving.repositories = std::move(repositories);
+          serving.refill = std::move(refill);
+          serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
+          try {
+            serving.gate = node::CaughtUpGate::start(
+                *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
+                [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+                [&context] { return context.time().now(); }, open_deadline, settings.gate_backoff_most, program_ptr->io().get_executor(),
+                [log](std::string waiting) { log.info("not ready yet: " + waiting); },
+                [log](node::CaughtUpGate::Level level, std::string what) {
+                  if (level == node::CaughtUpGate::Level::warn)
+                    log.warn("gate: " + what);
+                  else
+                    log.info("gate: " + what);
+                },
+                [&context, log] {
+                  context.readiness().set(readiness_check, dannan::status::Health::ready);
+                  log.info("caught up with the peers in every space; ready");
+                });
+          } catch (const std::exception& error) {
+            log.error(std::string("the caught-up gate could not start: ") + error.what());
+            program_ptr->stop();
+          }
+        });
     awaiting_heads = std::make_unique<node::DagdaGateHeads>(store->context());
     awaiting = node::AwaitShards::start(
         *awaiting_heads, directory->space(),
@@ -399,63 +459,9 @@ int main(int argc, char** argv) {
           log.warn(why);
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
         },
-        [&, program_ptr, log, serving_server, requests_limit](uint32_t shards) {
+        [opened = opening, log](uint32_t shards) {
           log.info("the cluster has " + std::to_string(shards) + " shards; opening them");
-          repo::Repositories::open(
-              store->context(), shards, open_deadline, program_ptr->io().get_executor(),
-              [&, program_ptr, log, shards, serving_server, requests_limit](std::shared_ptr<const repo::Repositories> repositories, std::string why) {
-                if (!repositories) {
-                  log.error("the shard spaces did not open: " + why);
-                  context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
-                  program_ptr->stop();
-                  return;
-                }
-                if (git) git->serve_repositories(repositories);
-                if (api_service) {
-                  auto& objects = store->context().objects();
-                  api_service->serve_repositories(
-                      repositories,
-                      std::make_shared<const repo::CopyCensus>(
-                          repositories, packs,
-                          [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                                     std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }));
-                }
-                auto spaces = repositories->spaces();
-                spaces.push_back(directory->space());
-                std::vector<std::string> names;
-                for (uint32_t shard = 0; shard < shards; ++shard) names.push_back(repo::shard_name(shard));
-                names.push_back(ilmarinen::directory::space_name);
-                auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
-                if (api_service)
-                  api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
-                                                      steady_time, blocking->get_executor()));
-                context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
-                log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
-                dannan::contract::Lock lock(serving.mutex);
-                serving.repositories = std::move(repositories);
-                serving.refill = std::move(refill);
-                serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
-                try {
-                  serving.gate = node::CaughtUpGate::start(
-                      *serving.gate_heads, std::move(spaces), std::move(names), open_deadline,
-                      [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
-                      [&context] { return context.time().now(); }, open_deadline, settings.gate_backoff_most, program_ptr->io().get_executor(),
-                      [log](std::string waiting) { log.info("not ready yet: " + waiting); },
-                      [log](node::CaughtUpGate::Level level, std::string what) {
-                        if (level == node::CaughtUpGate::Level::warn)
-                          log.warn("gate: " + what);
-                        else
-                          log.info("gate: " + what);
-                      },
-                      [&context, log] {
-                        context.readiness().set(readiness_check, dannan::status::Health::ready);
-                        log.info("caught up with the peers in every space; ready");
-                      });
-                } catch (const std::exception& error) {
-                  log.error(std::string("the caught-up gate could not start: ") + error.what());
-                  program_ptr->stop();
-                }
-              });
+          opened->open(shards);
         });
   };
 
