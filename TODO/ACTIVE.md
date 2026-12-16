@@ -129,11 +129,15 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2b, 2c,
    On `feature/ilm` off develop (local, worktree `build/wt-ilm`), nothing
    compiled or run yet: `GET /repos/{owner}/{repo}` (410b843, 1b0f324) and
    `GET /user` with `X-OAuth-Scopes` (4891644, dcde0c8), docs/api.md and
-   openapi.json with them. Next, as Decisions has it: the directory's
-   pages (`users`, `repos`, `repos_of`) and the four list routes; then
-   PATCH and DELETE of users and repositories, the token and key lists, a
-   key's delete. `DirectoryTest.MembersAreListedInPages` is unskipped with
-   the pages: Dagda's list clock fix is in the pin. Open, mine: a user's
+   openapi.json with them; and the directory's pages, `users`, `repos` and
+   `repos_of` (5e609f6, b0daa77), `MembersAreListedInPages` unskipped.
+   Their red is `build/scratch/ilm-red/` (a stub directory.cpp over
+   b0daa77). Next, as Decisions has it: in `api/`, `read_page` and the
+   `Link` field (model, tests first), then the four list routes, which fill
+   a page through `access::level` and, where that gives none, the user's
+   grant; an owner's name and an organisation's membership are read once.
+   Then PATCH and DELETE of users and repositories, the token and key
+   lists, a key's delete. Open, mine: a user's
    tokens and keys have no index by user (`token/<id>`,
    `key/<fingerprint>`); an index register written in the same commit,
    with a backfill, or a scan; settled with the scoped token's record.
@@ -435,8 +439,8 @@ Nothing open; every question goes by AskUserQuestion.
 - **2026-12-16: `/repos/{id}/copies` and a repository named `copies`.**
   Dannan's router takes the first route that matches, so the copies route
   falls through to the read by name when its first segment is no id, names
-  nothing, or the asker does not administer: no repository name is
-  reserved, which git hosts do not do either.
+  nothing, or the asker does not administer. No repository name is
+  reserved: git and its hosts reserve none.
 - **Tom, 2026-12-16: `ilm` is in 0.1.2**, completed there, not 0.2.0
   ("Put ilm in 0.1.2 and complete it"). This overrides the next entry's
   release.
