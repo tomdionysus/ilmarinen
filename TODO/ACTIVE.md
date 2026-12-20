@@ -21,6 +21,13 @@ large index past its deadline over wifi (one 503). Before this branch is
 pushed, squash 9ceabc3 to d3c0fbe: they name lab addresses and the
 repository is public.
 
+**At the repin to Dannan 0.16.0** (Tom, 2026-12-20, through Lir): memory
+owners widen to 64 bits and are registered by name, the number hashed
+from it; the hosted ranges go. `piece_cache_owner`
+(`ilmarinen/repo/pack_store.h:132`, today `hosted_first + 16`) becomes a
+named owner, by the API Dannan sends once it is built. Ilmarinen sends no
+Dannan message types of its own, so nothing else moves.
+
 **Stopped, 2026-12-16 about 17:10Z**: Tom's "Stop everything", passed on by
 Lir. Nothing is started, pushed or merged until Tom says otherwise. My three
 jobs were killed, nothing of ours runs on the nodes, and no claim or wait is
