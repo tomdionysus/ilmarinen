@@ -16,7 +16,9 @@ upload-pack advertisements agree on ramaroja, inverbeg and dunfaire, and
 mirror clones of dannan and dagda through it pass fsck. HAProxy on ramaroja
 split by SNI (Macha behind it unchanged), the public certificate by certbot
 dns-rfc2136 with its own TSIG key (ECDSA P-384 to ISRG Root X2, nothing RSA
-served), and it is a backup at macnessa and dunfaire. No build or suite ran:
+served), and it is a backup at macnessa, dunfaire and inverbeg (inverbeg
+last, 2026-12-20, on Tom's yes; armed revert, all servers UP, git and Macha
+200, revert cancelled). No build or suite ran:
 no code changed. Findings: install.md makes no DATA directory; certbot's
 deploy-hook directory does not run on a first issue; a cold first read of a
 large index answered 503 past its deadline once over wifi.

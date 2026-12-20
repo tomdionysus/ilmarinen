@@ -14,7 +14,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
 git.tomcully.com record, Manannan-managed, after Manannan's F3 fix (Lir
-says when); a backup onto it at inverbeg, held for Tom. For when the stop
+says when; F3 is stopped by Tom). For when the stop
 lifts: install.md makes no DATA directory, and says nothing of running the
 certbot deploy hook by hand on the first issue; the cold first read of a
 large index past its deadline over wifi (one 503). Before this branch is
@@ -464,8 +464,10 @@ Nothing open; every question goes by AskUserQuestion.
   git.tomcully.com address is a Manannan-managed record that follows its
   dynamic public address, never a static record, and waits for Manannan's
   F3 fix. Reason: following a node's changing address is Manannan's job.
-- 2026-12-20, Lir: a backup onto ramaroja at inverbeg waits for Tom's word;
-  macnessa and dunfaire back onto it (Tom's yes with the 8443 forward).
+- 2026-12-20, Tom: ramaroja is a backup at all three other sites (macnessa
+  and dunfaire with the 8443 forward; inverbeg on Tom's own yes, asked
+  directly). Reason: any site's HAProxy falls back to any node with a
+  public :8443.
 
 - **2026-12-16: `ilm repo`, where gh's way does not fit** (mine). With
   `git_protocol` ssh, `create --clone` and `--source` refuse before anything
