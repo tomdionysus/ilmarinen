@@ -11,37 +11,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**In progress, 2026-12-19: a fourth node, ramaroja** (Tom, directly: "Add a
-ilmarinen node to ramaroja ... and have it join the existing cluster"; on
-the certificate, "Remember it uses HAProxy"; it is also to serve git
-publicly). Lir's go, for this task alone; everything else stays stopped.
-Phase 1 done (19:00-19:11Z): opt-new12 with 0.14.2's libdannan under
-/opt/ilmarinen, unit and drop-ins as inverbeg's, the cluster key piped
-unprinted, a new custody, a temporary-CA P-256 certificate, bootstrap
-macnessa; enabled; the armed revert disarmed once healthy. Ready, 16 spaces
-caught up, metadata 4/4. Sessions: macnessa direct, inverbeg punched,
-dunfaire through macnessa. All 120 repositories' upload-pack
-advertisements agree on ramaroja, inverbeg and dunfaire; mirror clones of
-dannan and dagda through ramaroja pass fsck. Findings, for when the stop
-lifts: install.md never makes the DATA directory (the first start ran with
-"no disk online of 1"); ramaroja's first cold read of dannan's index
-answered 503 past its deadline over wifi (the next matched).
-Phase 2 done, 2026-12-20: HAProxy's SNI split on ramaroja (previous
-config haproxy.cfg.before-ilmarinen; Macha on abns@ with accept-proxy,
-unchanged, Manannan's 7449 unchanged). The public certificate by certbot
-dns-rfc2136 with ramaroja's own TSIG key (Manannan made it on macnessa once
-the gateway was back): ECDSA P-384, YE1, Root YE, ISRG Root X2, nothing RSA
-in the served chain, verified by the system trust store; renewal as
-inverbeg's. certbot's deploy-hook directory runs on renewals only, so the
-first issue's install was the hook run by hand (a doc point for install.md).
-Tom forwarded 8443; ramaroja is a backup in macnessa's and dunfaire's
-`ilmarinen` backend (previous configs haproxy.cfg.before-ramaroja; armed
-reverts disarmed, all servers UP, Macha and athenasip.com unchanged).
-Left: the git.tomcully.com record for ramaroja, a Manannan-managed one
-after Manannan's F3 fix (Tom); inverbeg could back onto ramaroja too (not
-asked). Findings for when the stop lifts: install.md never makes the DATA
-directory; ramaroja's first cold read of dannan's index answered 503 past
-its deadline over wifi. Four nodes need three for a majority.
+**ramaroja, the fourth node, is done** (2026-12-19/20; the record is
+`TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
+git.tomcully.com record, Manannan-managed, after Manannan's F3 fix (Lir
+says when); a backup onto it at inverbeg, held for Tom. For when the stop
+lifts: install.md makes no DATA directory, and says nothing of running the
+certbot deploy hook by hand on the first issue; the cold first read of a
+large index past its deadline over wifi (one 503). Before this branch is
+pushed, squash 9ceabc3 to d3c0fbe: they name lab addresses and the
+repository is public.
 
 **Stopped, 2026-12-16 about 17:10Z**: Tom's "Stop everything", passed on by
 Lir. Nothing is started, pushed or merged until Tom says otherwise. My three
@@ -480,6 +458,14 @@ they should, now"):
 Nothing open; every question goes by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-19, Tom: ramaroja joins as a fourth node and serves git
+  publicly, through its HAProxy's SNI split like the other sites. Its
+  git.tomcully.com address is a Manannan-managed record that follows its
+  dynamic public address, never a static record, and waits for Manannan's
+  F3 fix. Reason: following a node's changing address is Manannan's job.
+- 2026-12-20, Lir: a backup onto ramaroja at inverbeg waits for Tom's word;
+  macnessa and dunfaire back onto it (Tom's yes with the 8443 forward).
 
 - **2026-12-16: `ilm repo`, where gh's way does not fit** (mine). With
   `git_protocol` ssh, `create --clone` and `--source` refuse before anything
