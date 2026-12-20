@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-19/20: forge4 joins the cluster as a fourth node
+
+Tom's request; Lir's go for this task alone. The live build (opt-new12,
+reporting 0.1.0) with Dannan 0.14.2's library, as forge2 has; the unit and
+drop-ins as the others'; the cluster key piped, never printed; a new
+custody sealed by systemd-creds; bootstrap through forge1. Armed reverts
+for every live change, disarmed after the checks. Ready, all 16 shard spaces
+caught up, metadata on 4 of 4. It dials out only: forge1 direct,
+forge2 by a punched path, forge3 through forge1. The peers check
+(0.1.1's) is absent from this build; instead all 120 repositories'
+upload-pack advertisements agree on forge4, forge2 and forge3, and
+mirror clones of dannan and dagda through it pass fsck. HAProxy on forge4
+split by SNI (Macha behind it unchanged), the public certificate by certbot
+dns-rfc2136 with its own TSIG key (ECDSA P-384 to ISRG Root X2, nothing RSA
+served), and it is a backup at forge1 and forge3. No build or suite ran:
+no code changed. Findings: install.md makes no DATA directory; certbot's
+deploy-hook directory does not run on a first issue; a cold first read of a
+large index answered 503 past its deadline once over wifi.
+
 ## 2026-12-16: the pin moves to Dagda 0.8.6, merged to develop
 
 Merged in 1a8be56 (local until feature/ilm's suite passes on it). Against
