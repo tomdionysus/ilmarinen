@@ -16,7 +16,9 @@ upload-pack advertisements agree on forge4, forge2 and forge3, and
 mirror clones of dannan and dagda through it pass fsck. HAProxy on forge4
 split by SNI (Macha behind it unchanged), the public certificate by certbot
 dns-rfc2136 with its own TSIG key (ECDSA P-384 to ISRG Root X2, nothing RSA
-served), and it is a backup at forge1 and forge3. No build or suite ran:
+served), and it is a backup at forge1, forge3 and forge2 (forge2
+last, 2026-12-20, on Tom's yes; armed revert, all servers UP, git and Macha
+200, revert cancelled). No build or suite ran:
 no code changed. Findings: install.md makes no DATA directory; certbot's
 deploy-hook directory does not run on a first issue; a cold first read of a
 large index answered 503 past its deadline once over wifi.
