@@ -30,19 +30,16 @@ In order:
      (designed, `TODO/2026-12-14-ilm.md`, its last section; `cli/template.h`
      and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
      yet built; `cli/template.cpp` is being written in parts under
-    `build/scratch/template/`, to be joined into one file: `1-parse.cpp`
-    (words), `2-tree.cpp` (parser, its tree in `template_tree`),
-    `3-values.cpp` (values, Go's fmt, escapers) and `4-gh.cpp` (RFC 3339
-    time, Go layouts, timeago, colours per ansi.go, hyperlink, Boost
-    wregex, a cell's first line) are written, the owed fixes to 1-3 made.
-    Next `5-run.cpp`: execution with a variable stack of aliasing
-    `shared_ptr<const value>`, the function table's bodies (Sprig's string
-    words, pluck, join, truncate, tablerow, tablerender), range, with, if,
-    break, continue, call depth 1000, then Template, TemplateRun and
-    template_functions. Tables: `cli/table.h` gains
-    an escape-aware `shown_width` and `cut` (colours and links take no
-    room, and are closed where cut) and exposes Table's layout as
-    `laid_out(rows, width)`, with tests in `cli_table_test`. Two test rows
+    `build/scratch/template/`, all five written (`1-parse`, `2-tree`,
+    `3-values`, `4-gh`, `5-run`), to be joined into one file. Before the
+    join: rename part 3's `sprintf` to `go_sprintf` (part 5 calls that),
+    and make `laid_out` print a bare line per row for a table of no
+    columns (`{{tablerow}}`). The table changes are made in wt-cli,
+    uncommitted: `shown_width` skips escapes, `cut_to_width` closes a
+    colour or link it cuts, `laid_out` is Table's terminal layout, with
+    three new `cli_table_test` tests. Then CMake (cli/template.cpp beside
+    cli/jq, cli_template_test beside cli_jq_test), the format, and the red
+    and green run. Two test rows
     were corrected to Go before any run: range's `$i, $e =` needs `$e`
     declared, and `%.10000000f` prints `%!(BADPREC)1.000000`. Then the
     wiring and the red run);
@@ -444,6 +441,10 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, `--template` nests template calls and control structures
+  together to 2000, and calls alone to 1000 (Go's own allows 100000), as
+  each is a frame of the C++ stack where Go's stack grows: a limit below
+  Go's, to be listed for Tom with the design's other limits.
 - 2026-12-21, feature/ilm-rest is squashed onto develop (Lir): its commits
   05b5ec4 to d489fd5 were not built singly and fail their own tests, which is
   acceptable only squashed. The full suite is owed once at its tip first.
