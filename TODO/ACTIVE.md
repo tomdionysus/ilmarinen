@@ -31,16 +31,15 @@ In order:
      and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
      yet built; `cli/template.cpp` is being written in parts under
     `build/scratch/template/`, to be joined into one file: `1-parse.cpp`
-    (words), `2-tree.cpp` (parser), `3-values.cpp` (values, Go's fmt,
-    escapers) are written; owed in them before the join: one anonymous
-    namespace with `formatted` declared ahead of `bad_verb`, the no-op
-    `spec.plus` line dropped, a character constant read by `unquoted` itself
-    (not the `"`-swap), and "nil is not a command" for a pipeline's first
-    operand. Next `4-gh.cpp` (RFC 3339 time, Go layouts, timeago, colours
-    per ansi.go, hyperlink, truncate, Sprig's string words, Boost wregex)
-    and `5-run.cpp` (execution with a variable stack of aliasing
-    `shared_ptr<const value>`, range/with/if/break/continue, call depth
-    1000, TemplateRun, template_functions). Tables: `cli/table.h` gains
+    (words), `2-tree.cpp` (parser, its tree in `template_tree`),
+    `3-values.cpp` (values, Go's fmt, escapers) and `4-gh.cpp` (RFC 3339
+    time, Go layouts, timeago, colours per ansi.go, hyperlink, Boost
+    wregex, a cell's first line) are written, the owed fixes to 1-3 made.
+    Next `5-run.cpp`: execution with a variable stack of aliasing
+    `shared_ptr<const value>`, the function table's bodies (Sprig's string
+    words, pluck, join, truncate, tablerow, tablerender), range, with, if,
+    break, continue, call depth 1000, then Template, TemplateRun and
+    template_functions. Tables: `cli/table.h` gains
     an escape-aware `shown_width` and `cut` (colours and links take no
     room, and are closed where cut) and exposes Table's layout as
     `laid_out(rows, width)`, with tests in `cli_table_test`. Two test rows
