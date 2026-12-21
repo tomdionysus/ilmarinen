@@ -22,17 +22,11 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`, 9b715ca, not pushed): the
+4. **Now**, on feature/ilm-rest (`build/wt-cli`, 50b6bb8, not pushed): the
    repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
-   and `ilm node` are committed (COMPLETED.md, 2026-12-21).
-   - Running: `ilm token create --output FILE`, and the refusal of a standard
-     output that is a file others can read (Decisions). It is written in
-     `build/stage-token`, a plain copy of the tree and not a worktree; its
-     red then green is `build/scratch/file-two.sh` on one core of neptune,
-     its log `file-two.log` there. When green: release the core, bring the
-     changed files over to wt-cli, commit, delete the copy, and send Lir the
-     hashes and counts of it and of the seven commits before it.
-   - Then the rest of item 6, test first, in this order: `--template`;
+   with its `--output`, and `ilm node` are committed (COMPLETED.md,
+   2026-12-21) and with Lir for review.
+   - Next: the rest of item 6, test first, in this order: `--template`;
      the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,

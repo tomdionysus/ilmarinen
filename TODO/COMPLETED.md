@@ -14,6 +14,8 @@ suite, clang or sanitizer build has run on this branch.
   passed, 0 failed. The tree at 9b715ca is what ran; the six commits before it
   were not built one by one, and the skill's own test names commands that only
   the last one describes.
+- `ilm token create --output`, and the refusal of a standard output others can
+  read (50b6bb8): red 8 failed, 19 passed; green 294 passed, 0 failed.
 - The README call (b8d3b85) red 16 failed, green 59 passed; `ilm repo view`
   showing it (6096b59) red 5 failed, green 260 passed; both merged and
   formatted (980a0a0), 276 passed. The skill's lines on it: 3141e04.
