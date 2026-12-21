@@ -19,41 +19,39 @@ In order:
 1. **One failure in feature/ilm's suite** (2026-12-21, neptune, Release,
    Dagda 0.8.6: 735 passed, 1 skipped, 1 failed):
    `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
-   After the heal the owed copies did not all land in the fixture's 60 s. One
-   instrumented run (it passed): both peers active 87 ms after the heal, then
-   nothing paid for 22.8 s, until world time 1030312, the world having begun
-   at 1000000. That fits Dagda's 30 s owed retry counted from the store's
-   opening, so the wake on a peer's return ran no pass. Read, not proven, why
-   (Dannan 0.14.1 `node.cpp`): `active()` drops a peer by the clock, but
-   `joined` is told by comparing with `_told`, which only `topology_changed`
-   refreshes, each membership step. A peer that expires and is back between
-   two steps is never told as `left` nor `joined`, and Dagda's `on_roster`
-   is never called. The first suspicion, sent to Dagda (a call caught by the
-   cut holds the pass), fits less well: no debt existed when the cut fell.
-   The run that took over 60 s is unexplained by either.
-   The 60 s is wall-clock: `run_paced` (Dagda's fixture) steps the world no
-   faster than real time, since Dagda's threads run in real time. A bound in
-   world time can be had in our fixture.
-   Dagda's answer (from reading 0.8.6): on the real transport a silent
-   route's calls end at about `dead_after`; the simulator never ends a lost
-   call before its watch or deadline (Dannan's to decide). One thread pays
-   all debts in turn, so a lost presence question holds every debt up to
-   30 s and a lost copy up to 5 min, which could explain the run past 60 s.
-   That serial pass is Dagda's fault to mend, aimed at 0.9.0, not promised.
-   Dannan confirms the missed return by reading (0.14.x, 0.15.0 and its
-   develop) and mends it in 0.16.0: `left` then `joined`. In the simulator it
-   should happen every time: the membership pass caught by the cut waits out
-   `exchange_budget` (30 s by default) against a `dead_after` of 2 s. So the
-   copies always wait for Dagda's timer, and a loaded Pi, whose world runs
-   slower than real time, could then pass the 60 s (likely, not proven).
-   The forcing test is written, not yet compiled or run: `build/wt-peer`,
-   feature/returned-peer off feature/ilm, uncommitted, two cases in
-   `repo_maintenance_test.cpp` with the owed retry set to an hour. Expected:
-   `PeerBackWithinAPassTest` red, `PeerBackAfterAPassTest` green. It runs on
-   neptune now (2 cores claimed; log `build/returned-peer.log`); the result, with the Dannan version, goes
-   to Dannan, Dagda and Lir. The red case cannot reach develop before the
-   repin to Dannan 0.16.0; whether feature/ilm merges before that is asked of
-   Lir with the result.
+   After the heal the owed copies did not all land in the fixture's 60 s. It
+   has passed since, in 30.6 s. There are two faults, and only the first is proven:
+   - **The missed return, proven** (Dannan 0.14.2; feature/returned-peer in
+     `build/wt-peer`, not for develop before the repin to Dannan 0.16.0; run
+     once 2026-12-21, log `build/scratch/returned-peer.log`).
+     `PeerBackWithinAPassTest` is red: node 2 went and came back and node 0's
+     watcher was told nothing. Node 1 was told `left` then `joined`. By
+     reading: `Node::observe_direct` (Dannan `node.cpp:1314`) compares with a
+     stale `_told`, so the first peer back is told as neither, and the peer
+     still absent then is told `left`, then `joined` on its return. Dannan
+     mends it in 0.16.0.
+   - **What the 30 s wait is, open.** It is not the missed return alone: the
+     second peer's `joined` still wakes Dagda's owed pass, and the red case
+     had every copy landed, 7.7 s in all. Nor, it seems, Dagda's 30 s
+     `owed_retry`: the control, `PeerBackAfterAPassTest`, had both peers told
+     and that retry set to an hour, and still took 30.8 s in all. Suspected,
+     not proven: a call caught by the cut and held to `control_call` or
+     `control_no_progress` (30 s each) while the one thread that pays debts
+     waits on it. That was the first theory, dropped on "no debt existed when
+     the cut fell", which was never checked: `make()`'s push may still owe
+     copies then. Two such calls in turn would pass 60 s.
+   Next, one run that settles it: hold one owed-pass call across the cut on
+   purpose (Lir's seam), with `control_call` set to something other than
+   30 s, and record world times at the cut, the heal, both returns and the
+   last payment. If the wait follows the setting, the fault is Dagda's serial
+   pass (aimed at 0.9.0, not promised). Seams to look at: Dannan's
+   `test/fixtures/sim/nodes.h:166` (partition) and `NetworkFaults`
+   (`sim/agreement.h:226`); Dagda's `distributed_store.cpp` 2155 (the pass),
+   3020 (`has_on`), 3287 (`offer_control_on`), 3615 (the watch). The returned
+   peer test's name says "paid at once" but it does not measure it: give it a
+   world-time bound, or rename it, with this.
+   The 60 s is wall-clock (`run_paced`, Dagda's fixture); a bound in world
+   time can be had in our fixture (Lir's point 1). It is not loosened.
 2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
    on the format of one line, since mended and committed; the IoC branch's
    gate runs it. The merge to develop waits on 1. Its one suite answers for
