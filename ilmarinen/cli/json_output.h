@@ -33,7 +33,7 @@ class JsonOutput {
   // that is not among `allowed`, a filter that cannot be read, and `--jq` alone.
   static std::optional<JsonOutput> asked(const Arguments& arguments, const std::vector<std::string>& allowed);
 
-  // As they were named, in order.
+  // In order of name, as gh prints them.
   const std::vector<std::string>& fields() const noexcept { return _fields; }
 
   // Prints it, or each result of the filter. An escape character in a result is

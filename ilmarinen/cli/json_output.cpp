@@ -48,6 +48,8 @@ std::optional<JsonOutput> JsonOutput::asked(const Arguments& arguments, const st
       at = end + 1;
     }
   }
+  // An object's members are in order of name, as gh's are, however they were asked for.
+  std::sort(fields.begin(), fields.end());
   const auto filter = arguments.value("jq").value_or("");
   return JsonOutput(std::move(fields), filter.empty() ? std::nullopt : std::optional<Jq>(Jq(filter)));
 }
