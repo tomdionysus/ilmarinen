@@ -465,6 +465,14 @@ they should, now"):
   by Lir 12-14: then unskip the "refused" half of
   `RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
   and make the repack's commit use it (Ilmarinen).
+  Why it matters (Dagda, 2026-12-21, by reading): a lease's majority is of
+  the active list, so a node cut off alone can take one the others also
+  hold, and a holder never renews. The index build under it is safe twice;
+  the repack withdraws packs, and by reading two at once leave duplicates,
+  not losses, untested. Asked of Dagda, unanswered: whether a peer holds a
+  commit's CONTROL objects before it takes the commit (an index is named on
+  one holder, and an unreadable multi-pack index fails the load), and
+  whether `Durability::replicated` counts the active list.
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).
