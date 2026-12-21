@@ -45,13 +45,16 @@ In order:
      has run the merged, formatted tree; then commit them and tell Lir, who
      asked for that rerun before the merge: it was merged into
      feature/ilm-rest first, not into develop.
-   - Next: `GET /users?name=` (Decisions), written in wt-cli with its test,
-     not committed and neither built nor run yet, in
-     `api/model.{h,cpp}`, `Call::list_users` in `api/service.cpp`,
-     `openapi.json` and `test/api_service_test.cpp`; then `cli/user.cpp`,
-     `cli/token.cpp` and `cli/node.cpp`, shaped as `cli/repo.cpp`, wired in
-     `tools/ilm.cpp`.
-   - Then the rest of item 6, test first, in this order: the user, token and
+   - Written in wt-cli, uncommitted, neither built nor run: `GET
+     /users?name=` (Decisions) with its test; `cli/listing.{h,cpp}`, the
+     paging and `--limit` that `cli/repo.cpp` had, now shared; `ilm user`
+     (`cli/user.{h,cpp}`, `test/cli_user_test.cpp`); `--json` members in
+     order of name, as `gh`'s are; `ilm token` (`cli/token.{h,cpp}`), which
+     has no test yet and is in neither `CMakeLists.txt` nor `tools/ilm.cpp`.
+   - Their red then green run is `build/scratch/user-two.sh` (its red puts
+     back the old `api/service.cpp` and an `ilm user` that does nothing), on
+     a claimed core, after the merged run has ended. clang-format first.
+   - Then the rest of item 6, test first, in this order: the token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
@@ -447,6 +450,11 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, `ilm token`: `create` prints the token's text alone on standard
+  output, once, so that it can be piped to where it is kept, and says the rest
+  on standard error; `revoke` takes an id, since names may repeat; `--user`
+  names another's, else the user signed in. The skill has it piped, never
+  shown.
 - 2026-12-21, a user by name: `GET /users?name=<name>`, an administrator's as
   the list is, answers a list of that one user or of none. Not a name in
   `/users/{id}`: 32 hex digits are a valid name too, so the two could not be
