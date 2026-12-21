@@ -55,6 +55,15 @@ In order:
    - Their red then green run is `build/scratch/user-two.sh` (its red puts
      back the old `api/service.cpp`, commands that do nothing and a checker
      without the rule), its log `build/scratch/user-two.log`.
+   - Lir's addition: `ilm token create` refuses a standard output that is a
+     file others can read. Written, neither built nor run, in
+     `build/stage-token`, a plain copy of wt-cli's tree and not a worktree,
+     so that wt-cli stays still until `user-two.sh` has made its green copy.
+     Next: when that run is green, commit wt-cli's work in separate commits
+     (the API's `?name=`; the listing; the `--json` order; `ilm user`; `ilm
+     token`; `ilm node`; the skill), then run `build/scratch/file-two.sh`
+     (red, then green) on a claimed core, bring the staged files over, commit
+     them, delete the copy and send Lir the commits for review.
    - Then the rest of item 6, test first, in this order: `--template`;
      the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -451,6 +460,11 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, a new token's file (Lir): `ilm token create` refuses, before it
+  asks the forge, a standard output that is a regular file readable by group
+  or others, since a token made and not written could only be revoked; what
+  cannot be told is refused too. The skill wraps it in `(umask 077; ...)`, and
+  its checker refuses an example without that.
 - 2026-12-21, `ilm node`: a check that does not pass is exit code 1 with its
   evidence printed, though the API answers it 200, so that a script cannot
   take it for a pass; `claims` only reads unless given `--again`.
