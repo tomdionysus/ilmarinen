@@ -22,48 +22,16 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`):
-   - The repack's lost-node tests are committed there. One run of each tree
-     (2026-12-21, neptune, Release, `RepackLeaseTest.*`): the real tree 7
-     passed, 0 failed, 1 disabled. A commit that never names the roll-up: 4
-     failed, both lost-node tests among them. Pieces only `persisted`: only
-     `ARunWhoseNodeCannotReachTheOthersCommitsNothing` failed, by its check of
-     the reason. The lost-node tests do not see that fault: they prove what
-     the others name and that objects are read, not how the pieces were made
-     durable.
-     Lir accepted this 2026-12-21; each test's comment says which one guards
-     replication.
-   - The skill (Decisions) is committed there, `skills/ilm/SKILL.md` and
-     `test/cli_skill_test.cpp`: 5 passed (neptune, Release). Lir accepted it
-     2026-12-21 at e29fe9b. It grows as each command lands.
-   - The README call (b8d3b85) and `ilm repo view` showing it (6096b59) are
-     committed and merged into feature/ilm-rest (980a0a0). Runs on neptune,
-     Release, before clang-format: the call red 16 failed, green 59 passed;
-     the view red 5 failed, green 260 passed (`Cli*`, `Api*`, IoC, OpenAPI).
-     The skill's lines on it are uncommitted in `build/wt-cli` until
-     `build/scratch/skill-one.sh` (one claimed core, log `merged-ilm.log`)
-     has run the merged, formatted tree; then commit them and tell Lir, who
-     asked for that rerun before the merge: it was merged into
-     feature/ilm-rest first, not into develop.
-   - Written in wt-cli, uncommitted, neither built nor run: `GET
-     /users?name=` (Decisions) with its test; `cli/listing.{h,cpp}`, the
-     paging and `--limit` that `cli/repo.cpp` had, now shared; `ilm user`
-     (`cli/user.{h,cpp}`, `test/cli_user_test.cpp`); `--json` members in
-     order of name, as `gh`'s are; `ilm token` (`cli/token.{h,cpp}`) and
-     `ilm node` (`cli/node.{h,cpp}`), each with its test; and the skill's
-     sections for all three, with its checker refusing a new token shown.
-   - Their red then green run is `build/scratch/user-two.sh` (its red puts
-     back the old `api/service.cpp`, commands that do nothing and a checker
-     without the rule), its log `build/scratch/user-two.log`.
-   - Lir's addition: `ilm token create --output FILE`, and the refusal of a
-     standard output that is a file others can read. Written, neither built nor run, in
-     `build/stage-token`, a plain copy of wt-cli's tree and not a worktree,
-     so that wt-cli stays still until `user-two.sh` has made its green copy.
-     Next: when that run is green, commit wt-cli's work in separate commits
-     (the API's `?name=`; the listing; the `--json` order; `ilm user`; `ilm
-     token`; `ilm node`; the skill), then run `build/scratch/file-two.sh`
-     (red, then green) on a claimed core, bring the staged files over, commit
-     them, delete the copy and send Lir the commits for review.
+4. **Now**, on feature/ilm-rest (`build/wt-cli`, 9b715ca, not pushed): the
+   repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
+   and `ilm node` are committed (COMPLETED.md, 2026-12-21).
+   - Running: `ilm token create --output FILE`, and the refusal of a standard
+     output that is a file others can read (Decisions). It is written in
+     `build/stage-token`, a plain copy of the tree and not a worktree; its
+     red then green is `build/scratch/file-two.sh` on one core of neptune,
+     its log `file-two.log` there. When green: release the core, bring the
+     changed files over to wt-cli, commit, delete the copy, and send Lir the
+     hashes and counts of it and of the seven commits before it.
    - Then the rest of item 6, test first, in this order: `--template`;
      the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -460,6 +428,10 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, `ilm user`'s shapes: a user is addressed by name; `edit` takes
+  `--state active|suspended` and `--admin[=false]`; the JSON fields `login`
+  and `name` are `gh`'s, so that what reads `gh` reads `ilm`. `--json` fields
+  come in order of name, as `gh`'s do.
 - 2026-12-21, a new token's file (Lir): `ilm token create --output FILE` opens
   a new file exclusively at 0600 (which follows no symbolic link) before it
   asks the forge, refuses a name that is taken, and removes the file if no

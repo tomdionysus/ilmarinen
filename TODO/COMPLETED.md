@@ -2,6 +2,30 @@
 
 The record, newest first.
 
+## 2026-12-21: `ilm`'s users, tokens and node checks; the skill; the README
+
+feature/ilm-rest, not pushed. All on neptune, Release, filtered to `ilm`'s,
+the API's, the skill's, the IoC and the OpenAPI tests, one run each; no full
+suite, clang or sanitizer build has run on this branch.
+
+- `ilm user`, `ilm token`, `ilm node`, `GET /users?name=`, the shared listing,
+  the `--json` order and the skill's part of them (1e6c3ba, e61cd49, c4cc16e,
+  05b5ec4, 3e6109c, d489fd5, 9b715ca): red 20 failed, 3 passed; green 285
+  passed, 0 failed. The tree at 9b715ca is what ran; the six commits before it
+  were not built one by one, and the skill's own test names commands that only
+  the last one describes.
+- The README call (b8d3b85) red 16 failed, green 59 passed; `ilm repo view`
+  showing it (6096b59) red 5 failed, green 260 passed; both merged and
+  formatted (980a0a0), 276 passed. The skill's lines on it: 3141e04.
+- The skill, `skills/ilm/SKILL.md` with `test/cli_skill_test.cpp`: 5 passed;
+  Lir accepted it at e29fe9b.
+- The repack's lost-node tests (`RepackLeaseTest.*`): the real tree 7 passed,
+  1 disabled. A commit that never names the roll-up: 4 failed, both lost-node
+  tests among them. Pieces only `persisted`: only
+  `ARunWhoseNodeCannotReachTheOthersCommitsNothing` failed, by its check of
+  the reason; the lost-node tests do not see that fault, and each one's
+  comment says which test guards replication. Lir accepted this.
+
 ## 2026-12-21: `ilm`'s command line builds, and the lease test is in two
 
 feature/ilm-cli, 81a730e, merged into local develop (eb6087b, the same tree).
