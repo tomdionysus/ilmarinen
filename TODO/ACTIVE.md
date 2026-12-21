@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-16. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-21. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -27,6 +27,15 @@ from it; the hosted ranges go. `piece_cache_owner`
 (`ilmarinen/repo/pack_store.h:132`, today `hosted_first + 16`) becomes a
 named owner, by the API Dannan sends once it is built. Ilmarinen sends no
 Dannan message types of its own, so nothing else moves.
+
+**At the repin to Dagda 0.9.0** (layout v20; Tom, 2026-12-21, through Lir):
+holders keep the references, a space says when it ends, and a claim names
+its space. Dagda sends the contract change before it lands; nothing is
+designed round it until then. Ours to change: the one explicit claim site
+outside the tests, `repo::ControlClaims` (`tools/ilmarinend.cpp:182`).
+Ilmarinen never ends a space: it opens the directory's and one per shard,
+and the shard count is fixed at `ilmarinend init`. Dagda has been told
+this, and that the shard spaces open after the directory's at a start.
 
 **Stopped, 2026-12-16 about 17:10Z**: Tom's "Stop everything", passed on by
 Lir. Nothing is started, pushed or merged until Tom says otherwise. My three
