@@ -8,8 +8,8 @@
 #include "ilmarinen/cli/repo.h"
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -23,6 +23,7 @@
 #include "ilmarinen/api/model.h"
 #include "ilmarinen/cli/git.h"
 #include "ilmarinen/cli/json_output.h"
+#include "ilmarinen/cli/listing.h"
 #include "ilmarinen/cli/printing.h"
 #include "ilmarinen/cli/prompt.h"
 #include "ilmarinen/cli/repository.h"
@@ -135,17 +136,6 @@ Repo fetch(const Session& session, const Repository& which) {
   return read_repo(which.host, *read);
 }
 
-size_t limit_of(const Arguments& arguments) {
-  const auto given = arguments.value("limit");
-  if (!given) return 30;
-  int64_t out = 0;
-  const auto* const end = given->data() + given->size();
-  const auto read = std::from_chars(given->data(), end, out);
-  if (read.ec != std::errc() || read.ptr != end) throw UsageError("invalid argument \"" + *given + "\" for \"-L, --limit\" flag");
-  if (out < 1) throw UsageError("invalid limit: " + *given);
-  return static_cast<size_t>(out);
-}
-
 // Empty for either.
 std::string visibility_of(const Arguments& arguments) {
   const auto named = arguments.value("visibility").value_or("");
@@ -165,32 +155,13 @@ struct Listed {
 };
 
 Listed listed(const Session& session, const std::string& host, const std::string& path, size_t limit, const std::string& visibility) {
+  std::function<bool(const json::value&)> wanted;
+  if (!visibility.empty()) wanted = [&](const json::value& each) { return read_repo(host, each).visibility == visibility; };
+  const auto found = listing(session.forge, host, path, limit, "a repository", wanted);
   Listed out;
-  Forge::Ask ask;
-  ask.host = host;
-  ask.path = path + "?per_page=" + std::to_string(visibility.empty() ? std::min(limit, api::page_max) : api::page_max);
-  while (true) {
-    const auto answer = session.forge.succeed(ask);
-    const auto read = json::parse(answer.body);
-    if (!read || !read->is_array()) throw not_a_repository(host);
-    for (const auto& each : read->as_array()) {
-      auto repo = read_repo(host, each);
-      if (!visibility.empty() && repo.visibility != visibility) continue;
-      if (out.repos.size() == limit) {
-        out.more = true;
-        return out;
-      }
-      out.repos.push_back(std::move(repo));
-    }
-    const auto next = next_page(answer);
-    if (!next) return out;
-    if (out.repos.size() == limit) {
-      // With a filter, what follows may hold none that match.
-      out.more = true;
-      return out;
-    }
-    ask.path = *next;
-  }
+  out.more = found.more;
+  for (const auto& each : found.items) out.repos.push_back(read_repo(host, each));
+  return out;
 }
 
 std::string title(const Listed& found, const std::string& owner, bool filtered) {

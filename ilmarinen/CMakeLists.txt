@@ -34,6 +34,7 @@ add_library(ilmarinen STATIC
   cli/printing.cpp
   cli/prompt.cpp
   cli/git.cpp
+  cli/listing.cpp
   cli/repo.cpp
   cli/repository.cpp
   cli/root.cpp
