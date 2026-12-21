@@ -45,7 +45,8 @@ In order:
      has run the merged, formatted tree; then commit them and tell Lir, who
      asked for that rerun before the merge: it was merged into
      feature/ilm-rest first, not into develop.
-   - Next, designed and not written: `GET /users?name=` (Decisions), in
+   - Next: `GET /users?name=` (Decisions), written in wt-cli with its test,
+     not committed and neither built nor run yet, in
      `api/model.{h,cpp}`, `Call::list_users` in `api/service.cpp`,
      `openapi.json` and `test/api_service_test.cpp`; then `cli/user.cpp`,
      `cli/token.cpp` and `cli/node.cpp`, shaped as `cli/repo.cpp`, wired in
