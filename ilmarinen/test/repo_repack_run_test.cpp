@@ -673,7 +673,8 @@ TEST_F(RepackLeaseTest, ACopyHeldAcrossSeveralAbsenceWindowsCommits) {
 // run whose node is cut off from the others once its copy has begun cannot
 // write its pieces at `replicated`, and so ends without committing,
 // withdrawing nothing, on its own node too; after the heal every node names
-// the four packs and reads every object.
+// the four packs and reads every object. This is the test that guards the
+// pieces being replicated before the commit; no other here does.
 TEST_F(RepackLeaseTest, ARunWhoseNodeCannotReachTheOthersCommitsNothing) {
   // Each step bounded so that the write no other node can take ends within
   // the test's real time.
@@ -759,7 +760,9 @@ TEST_F(RepackLeaseTest, ANodeDrainedWithARunHoldingTheLeaseReleasesItForAnother)
 // The writing node lost at its commit (TODO/2026-12-13-repack.md, "Tests",
 // 4). A commit is acknowledged in its own node's head and then spreads (design
 // 4.4), so there are two cases. Lost before it spreads, the others still name
-// the four sources, whole, and node 1 rolls them itself.
+// the four sources, whole, and node 1 rolls them itself. It guards against
+// lost data, not against a commit before the pieces are replicated: that is
+// ARunWhoseNodeCannotReachTheOthersCommitsNothing's.
 TEST_F(RepackLeaseTest, ANodeLostBeforeItsCommitSpreadsLeavesTheSourcesReadable) {
   const auto ids = four_packs();
   const auto sources = names_on(1);
@@ -791,6 +794,8 @@ TEST_F(RepackLeaseTest, ANodeLostBeforeItsCommitSpreadsLeavesTheSourcesReadable)
 // Lost once the others have its commit, which withdrew the sources, and
 // before the run has built anything over the roll-up: the others read every
 // object from the roll-up without node 0, and a run on node 1 builds over it.
+// It passes with pieces only `persisted`, so it does not guard their
+// replication: ARunWhoseNodeCannotReachTheOthersCommitsNothing does.
 TEST_F(RepackLeaseTest, ANodeLostAfterItsCommitSpreadsLeavesTheRollUpReadable) {
   const auto ids = four_packs();
   const auto ended = start_held();
