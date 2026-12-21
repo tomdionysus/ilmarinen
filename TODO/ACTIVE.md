@@ -28,8 +28,9 @@ In order:
    `ilm`'s tests, `ilm`; its log is `build/scratch/ilm-gate.log`). Green, it is
    merged into local develop, its counts go to Lir and to COMPLETED.md, and
    the rest of item 6 follows on a new branch, test first.
-   Before it, filtered, each seen red first: 206 passed, 0 failed, 1
-   disabled (the lease refusal, E9).
+   Before it, filtered: 206 passed, 0 failed, 1 disabled (COMPLETED.md).
+   To remove once it is merged: the worktree `build/wt-cli-old` and the local
+   branch `backup/ilm-cli-wip`, both the work before it was split.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
