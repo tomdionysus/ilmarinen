@@ -18,6 +18,7 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -48,8 +49,14 @@ class SimRepositories : public ::testing::Test {
   static constexpr uint64_t landing_ms = 60000;
 
   SimRepositories() : SimRepositories(store_options()) {}
-  explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3)
+  // `configure` changes each Dannan node's settings before it starts.
+  explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3, std::function<void(size_t, dannan::NodeConfig&)> configure = {})
       : world(23), nodes(world, count, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
+    if (configure)
+      nodes.configure = [configure = std::move(configure), then = nodes.configure](size_t i, dannan::NodeConfig& config) {
+        configure(i, config);
+        if (then) then(i, config);
+      };
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) {
