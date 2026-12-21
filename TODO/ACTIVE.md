@@ -20,22 +20,20 @@ reachability indexes need the majority a rolled pack's index has
 (`repo/maintenance.cpp`, `build()` and `read_packs()`); a multi-pack index
 that cannot be used is skipped by a load (`repo/snapshot.cpp`, `loaded()`);
 a push's index stays at one holder, its residual case stated in `docs/` and
-at `repo/pack_store.h`. State (all uncommitted in
-`build/wt-index`): eight tests in `test/repo_maintenance_test.cpp`, the code
-and the words in `docs/install.md` are written. No valid red or green has
-been seen: the first run's build in the test hung and crashed, by the test's
-own fault (the simulated network ends a call to a node it cut away only at
-its whole deadline, minutes for Dagda's offer), so a test now waits until
-the cut-off node counts no other as there. The node's copy holds the new
-test file over the old code; the red run writes `build/index-red.log` there.
-The nodes' installed Dagda is 0.8.5 and the tree pins 0.8.6, so
-`build-ci/release` on neptune is configured with CMAKE_PREFIX_PATH at the
-released packages unpacked in Ilmarinen's own `dagda-0.8.6/usr`; the run
-itself is `index-tests.sh <jobs> <filter> <log>` beside it. Next: read the
-red, sync the code, green, clang-format, check and the full suite, commit.
-To be said plainly to Lir: the cut-off push test pins what already holds,
-and is not seen red. Then the counts go to Lir. No tag, deploy or push to
-the live nodes without Tom's fresh yes.
+at `repo/pack_store.h`. State (uncommitted in `build/wt-index`), run on
+neptune, Release, against the released Dagda 0.8.6, `MaintenanceTest.*`:
+red, 20 run, 13 passed, 7 failed, each for its reason; green on the new code,
+20 passed, 0 failed. The seventh red is an older fault the tests found: a
+load whose deadline passed while it was asking for the packs' indexes never
+answered at all; mended in the same function. Since that green the sources
+are clang-formatted and the deadline test's own deadline is 1 s, not seen run
+yet. Next: check, the release build and the full suite (waiting in the queue
+for three cores on neptune), commit tests then code, the counts to Lir. To be
+said plainly to Lir: the cut-off push test pins what already holds, and was
+never red. The nodes' installed Dagda is 0.8.5, so `build-ci/release` there is
+configured with CMAKE_PREFIX_PATH at the packages unpacked in Ilmarinen's own
+`dagda-0.8.6/usr`; `index-tests.sh <jobs> <filter> <log>` beside it builds and
+runs. No tag, deploy or push to the live nodes without Tom's fresh yes.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
