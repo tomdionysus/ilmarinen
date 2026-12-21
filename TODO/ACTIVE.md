@@ -52,17 +52,11 @@ In order:
    world-time bound, or rename it, with this.
    The 60 s is wall-clock (`run_paced`, Dagda's fixture); a bound in world
    time can be had in our fixture (Lir's point 1). It is not loosened.
-2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
-   on the format of one line, since mended and committed; the IoC branch's
-   gate runs it. The merge to develop waits on 1. Its one suite answers for
-   develop and the 0.8.6 pin (Lir).
-3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`, 0260e85,
-   feature/ilm merged in): the gate passed on neptune, 2026-12-21, on Dannan
-   0.14.2 and Dagda 0.8.6: check; clang's build with the thread-safety pass
-   (157 compile commands carry it); Release suite 740 passed, 1 skipped (E9,
-   waits on Dagda 0.9.0), 2 disabled. The racing test of 1 passed in 30.6 s,
-   again the timer's time. The merge to develop waits on 1's answer, as
-   feature/ilm is merged into it.
+2. The merge to develop, local: feature/ilm (`build/wt-ilm`, a954dbf), then
+   feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
+   passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
+   and both branches. They wait for 1's forced run (Decisions, 2026-12-21).
+3. Nothing else waits on 1: 4 can go on meanwhile.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on develop before 0.1.2's gate (Lir), so a push of develop, on
@@ -120,34 +114,18 @@ this, and that the shard spaces open after the directory's at a start.
 
 **P0, 0.1.2: repack, and no request's failure may reach the event loop**
 (the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
-source management"; Ilmarinen is first in the scheduler on all four Pis).
+source management").
 0.1.2 is repack (+ C, collection, if the same design gives it, else
 0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
-log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
-(e) of item 2, then 6; then sanitizers once, check, LLMS.yaml, the tag.
+log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
+"Resume here".
 1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
    receive-pack's bound; red then green, 588 passed, 1 skipped.
-2. **The IoC check test and what it found** (Lir 12-14: written first,
-   red on the findings, green as each is fixed). The check,
-   `test/node_ioc_check_test.cpp` (Lugh's patterns, widened to file reads
-   and disk queries; tools/ilmarinend.cpp and repo/spool_files.* the only
-   exemptions), lands once green. (a) to (c) done (6a00c78); (d), the
-   spool through the Spool port, done (7b20e75; COMPLETED.md). (e) is
-   written on `feature/ioc-check` off develop (worktree `build/wt-ioc`,
-   0531d70): the bare mutexes of repo/pack_store.cpp,
-   repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
-   with annotated guards, what is fixed from the start is const outside the
-   lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
-   passed and the check alone failed; the green's one hit was
-   `std::thread::id` in `node/stop_barrier.h`, now allowed (Decisions,
-   2026-12-16). Run
-   again on venus 2026-12-16: red, the check alone failed, 73 passed; green
-   74 passed, 0 failed. Clang's build was stopped part way, no result. Left:
-   clang's thread-safety pass on those
-   four files (the release build is gcc, which ignores the annotations), the
-   full suite, merge. When `ilm` merges, `ilmarinen/cli/system.{h,cpp}`
-   (adapters) and `tools/ilm.cpp` (a root) join its exemptions, and
-   `strip_comments` must know a character literal (`'"'`, in `cli/jq.cpp`).
+2. **The IoC check test and what it found**: done but for the merge
+   (Resume here, 2; COMPLETED.md, 2026-12-21). When `ilm` merges,
+   `ilmarinen/cli/system.{h,cpp}` (adapters) and `tools/ilm.cpp` (a root)
+   join its exemptions, and `strip_comments` must know a character literal
+   (`'"'`, in `cli/jq.cpp`).
    Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
    passes the heal cases with maintenance on (the default, and what we
    run); the faults Dagda found need maintenance off. So the stall was not
@@ -155,15 +133,9 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
    the per-notice logging, is the evidence; a node back from down that
    never reports fresh goes, with its lines, to dagda-ee and Lir.
-2a. **Stop order**: done, merged to develop in d587b81 (COMPLETED.md,
-   2026-12-14); the committed tree's suite is 630 passed, 2 skipped, 0
-   failed, so the merge stands. Maintenance drains at Dannan's on_drain; stop() is the
-   flag-only backstop; then store->stop(), pool joined, store gone.
-2b. **Spool sweep at start**: done, merged to develop 2026-12-16
-   (COMPLETED.md), 634 passed, 2 skipped, 0 failed.
-2c. **Dagda 0.8.6**: done, merged to develop in 1a8be56 (COMPLETED.md),
-   local: it is pushed once feature/ilm's full suite, which is built on it,
-   has passed. The nodes' installed packages stay 0.8.5 until Lir says.
+2a, 2b. The stop order and the spool sweep: done (COMPLETED.md).
+2c. **Dagda 0.8.6**: done, merged to develop in 1a8be56 (COMPLETED.md)
+   and pushed. The nodes' installed packages stay 0.8.5 until Lir says.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
@@ -556,6 +528,11 @@ and any push to the live nodes, are Tom's. Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Lir, on Ilmarinen's recommendation: feature/ilm and
+  feature/ioc-check do not merge to develop until the racing test's cause is
+  forced. Reason: a test known to fail on a loaded Pi does not go onto
+  develop. If the held call makes it red every time, the fault is Dagda's:
+  it is sent there with the seam, and our wait is then bounded in world time.
 - 2026-12-21, Tom (through Lir): the index changes go in 0.1.2, not a patch
   of their own. An index maintenance makes is named only once a majority of
   the agreed members hold it: a build that falls short names nothing and

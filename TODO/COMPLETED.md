@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-21: the IoC check and the Dannan Mutex, gated
+
+feature/ioc-check 0260e85, with feature/ilm a954dbf merged in; not yet merged
+to develop. The bare mutexes of `repo/pack_store.cpp`, `repositories.cpp`,
+`serve.cpp` and `snapshot.cpp` are Dannan's, with annotated guards, and
+`ilmarinen/test/node_ioc_check_test.cpp` holds the tree to the IoC rule: red
+on the findings, green once each was fixed (2026-12-16). The gate, on neptune
+with Dannan 0.14.2 and Dagda 0.8.6: check passed; clang's build with the
+thread-safety pass (157 compile commands carry it) gave no warning, the four
+files and the memory spool's mend (d0d0c3b) among them; Release suite 740
+passed, 0 failed, 1 skipped (`RepackLeaseTest.
+ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`, waits on Dagda
+0.9.0), 2 disabled. `MaintenanceTest.
+APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`, which failed in
+feature/ilm's own suite, passed in 30.6 s; that is not its answer (ACTIVE.md).
+
 ## 2026-12-21: a load without its multi-pack index is whole
 
 Lir's condition on skipping one: slower, never incomplete.
