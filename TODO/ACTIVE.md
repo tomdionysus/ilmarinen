@@ -33,20 +33,28 @@ In order:
      every node. The test cuts node 0 off when its own head shows the commit,
      before the commit has spread (`repo/repositories.h`: a commit is
      acknowledged in its node's head), so the others name the four sources and
-     node 1 rolls them. To do, as two cases (Decisions): lost before the
-     commit spreads, and lost after it. Then both reds and the green again,
-     one run each, a commit of its own, the counts to Lir.
-   - The skill (Tom, 2026-12-21, through Lir): `skills/ilm/SKILL.md`, for
-     using `ilm` with the forge, shipped in ilm's package. Its rules: never
-     paste a token into a page or print one; anything that changes the forge
-     (merge, delete, create a token or user, push) needs Tom's explicit word
-     in that message; reads are fine. It says only what `ilm help reference`
-     has, held to it both ways by a test, and grows as each command lands.
-     Pull requests and pages have no command and no route today, and it says
-     so. Its path and commit go to Lir for review.
+     node 1 rolls them. It is now two cases (Decisions), Lir's conditions in
+     both: `ANodeLostBeforeItsCommitSpreadsLeavesTheSourcesReadable` (the
+     others still name the four sources; every object read on every node,
+     before and after the heal) and
+     `ANodeLostAfterItsCommitSpreadsLeavesTheRollUpReadable` (cut only once
+     the other nodes name the roll-up). `lease-three.sh` was started on them
+     and the skill's tests, one run of each tree, on one claimed core of
+     neptune (2026-12-21 19:12Z; `build/scratch/lease-three.log`). When it
+     ends: release the claim; two commits (the repack's test, the skill); the
+     counts, the skill's path and commit to Lir.
+   - The skill (Tom, 2026-12-21, through Lir; Decisions): written, uncommitted
+     in `build/wt-cli`: `skills/ilm/SKILL.md`, `test/cli_skill_test.cpp`. Lir
+     reviews it. It grows as each command lands.
    - The README call: branch feature/ilm-readme (`build/wt-readme`, from
      eb6087b, uncommitted): `repo/readme.{h,cpp}` and `repo_readme_test.cpp`
-     are written and have not been built. Then the route, then `repo view`.
+     are written and have not been built; red is still to be shown. Then the
+     route, for which the code has been read: `ApiService::serve_repositories`
+     gains the `PackStore`, `Call::get_readme` resolves access as `show_named`
+     does, loads as `http/git_service.cpp`'s `load`, and drives the search
+     with `read_objects`; `/repos/{owner}/{repo}/readme` is added after
+     `/repos/{owner}/{repo}`; its test follows
+     `ARepositorysCopyCensusIsAnAdministratorsOnly`. Then `repo view`.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -443,6 +451,14 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, the skill for `ilm` (Tom, through Lir): `skills/ilm/SKILL.md`
+  here, shipped in ilm's package. Its rules: never paste a token into a page or
+  print one; what changes the forge (merge, delete, create a token or user,
+  push) needs the user's explicit word in that message; reads are fine. Its
+  test holds it to `ilm help reference` both ways, so it cannot name a command,
+  flag or JSON field that does not exist nor miss a command that does, and no
+  example prints a token or skips a confirmation. Pull requests and pages have
+  no command and no route, and it says so.
 - 2026-12-21, a node lost at a repack's commit is two cases, each a test. A
   commit is acknowledged in its own node's head and then spreads (design 4.4),
   so a node lost before that leaves the others naming the four sources, whole,
