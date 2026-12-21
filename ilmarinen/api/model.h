@@ -36,6 +36,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/readme.h"
 #include "ilmarinen/repo/refill.h"
 
 namespace ilmarinen::api {
@@ -61,6 +62,7 @@ inline constexpr std::string_view code_forbidden = "forbidden";                 
 inline constexpr std::string_view code_not_found = "not_found";                 // 404
 inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
 inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
+inline constexpr std::string_view code_damaged = "damaged";                     // 500: stored objects are not what they should be
 inline constexpr std::string_view code_unavailable = "unavailable";             // 503
 
 // POST /api/v1/users.
@@ -143,6 +145,10 @@ json::value user_json(const directory::User& user, bool holds_name);
 json::value token_json(const directory::Token& token);
 // A repository, under its owner's name; with a public URL, its clone URL.
 json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// A repository's README with the members GitHub gives it: {"type": "file",
+// "name", "path", "sha", "size", "encoding", "content"}. Its content is in
+// base64; left out, `encoding` is "none" and `content` empty.
+json::value readme_json(const repo::Readme& readme, const std::optional<std::vector<uint8_t>>& content);
 // A finished copy census of a repository: {"repository", "complete",
 // "short", "objects": [{"id", "kind", "wanted", "held", "holders",
 // "unanswered", "absent", "owed"}], "uncounted": [{"id", "kind"}]}; `short`
@@ -193,6 +199,9 @@ json::value refill_json(const dannan::identity::NodeId& node, const std::vector<
 // The `expect` of a peer check's query: how many peers to compare with, 1 to
 // 1000 in decimal digits.
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query);
+
+// The `ref` a README is asked for at; none when it is not given.
+Read<std::optional<std::string>> read_ref(const std::multimap<std::string, std::string>& query);
 
 // A list's page as its query asks for it: `per_page`, page_default unless
 // given and never more than page_max, and `after`, the cursor of the page
