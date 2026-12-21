@@ -42,8 +42,10 @@ In order:
      time on the one thread of `owed_loop` 2155, every DATA debt before any
      CONTROL one. Two such calls in turn would pass 60 s; that this is what the
      one failure was is inferred, not seen.
-   Next: (i) `OwedCopiesTest` (`build/wt-peer`, uncommitted) forces it: one
-   check held once the peers are back; run it once, the held case expected red
+   Next: (i) `OwedCopiesTest` (`build/wt-peer`, uncommitted, formatted, not yet
+   compiled) forces it: one check held once the peers are back. In line for 2
+   cores on neptune, reserved 17:20Z: claim, sync wt-peer there, run
+   `index-tests.sh 2 'OwedCopiesTest.*' owed-copies` once, release; the held case expected red
    at about 11 s and the other green. (ii) Send Dagda and Lir the cause and
    the seam. (iii) `landed()` is now bounded by 60 s of the world's time, not
    the wall clock's (same branch); that part goes to develop.
@@ -60,8 +62,8 @@ In order:
    the racing test.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
-   green on develop before 0.1.2's gate (Lir), so a push of develop, on
-   Tom's yes, comes before it; then Tom's yes for the tag.
+   green on the develop 0.1.2 is cut from (Lir), so another push of develop,
+   on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
 **Pushed 2026-12-21** (Tom: "push everything"), to origin and forge: develop
 1a8be56, feature/ilm abb24a3, feature/index-holders 599fc81,
@@ -237,81 +239,19 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    16 RED, 35 passed; GREEN 100 and 51 passed. Its full suite is run once
    develop is merged in.
 
-**In progress: 0.1.1, the deploy's release** (Lir's fresh yes,
-2026-12-13). Tagged on main (c85095c), its packages built from the tag
-for arm64 and amd64, the suite inside each 585 passed, 1 skipped, staged
-unsigned with NOTES in `tomcully-apt/incoming/ilmarinen/0.1.1/`; sums,
-counts and the CI report sent to Lir (`COMPLETED.md`, 2026-12-13). Next,
-in order:
-1. Lir's word on the packages going onto apt, and on GitHub's `ci.yml`
-   and `codeql.yml`, which stay disabled until then (Lir is asking Tom).
-2. **Now** (Lir's go, 2026-12-13): the rehearsal of the staged packages on
-   one free build node, one claim per cluster, `$W` =
-   `/home/tom/ilmarinen/rehearsal` with old/ (`build/first-cluster/opt-new12`),
-   new/ (ilmarinen 0.1.1, libdagda0.8.5, libdannan0.14 0.14.2, arm64),
-   count.py b36df3689acd, leave_out.py, full.py. Order, from the upgrade
-   document's "The rehearsal": cluster 1: image, up, init, seed, piece;
-   `load` beside roll 3, roll 2, roll 1; claims; limit 25, slow, replace 3
-   kept, replace 2 lost, limit off; lost 1; restore 2; refill 3; full 1;
-   count 2; revert 3 then roll 3; reopen 1 owing; reopen 2 paid then roll
-   2; repeat 1 marked; down. Cluster 2 (live files): up, init, seed,
-   repeat 1 marked, repeat 1 bare, down. Cluster 3: the same after roll 3,
-   2, 1. Results to Lir as they come; a failure is a finding, not a case to
-   adjust. Run on Lir's word.
-   **Run 1 (12-13) stopped at replace 3 kept**: everything before passed
-   (rolls ~15.5 s out each; 4 of 6509 direct clones failed, each in its
-   node's own restart window, expected with no load balancer; claims
-   complete; slow and repair three copies in ~112 s). n3 with an emptied
-   DATA directory stays not_ready: Dagda refuses a blank disk it did not
-   mark, deliberately; the manual adoption is in docs/install.md
-   ("Replacing a node's DATA disk"), and Dagda proposes a command to Lir.
-   Diff f (accepted by Lir): replace records "not healthy" and puts back
-   what it set aside; script 7d1d7f602402. **Rerun**: fresh cluster 1
-   from image to roll 1, then limit 25, replace 3 kept onwards (load,
-   claims, slow not repeated), then clusters 2 and 3. **The rerun
-   (12-13, 17:02Z) stopped at roll 3**: n3 on 0.1.1 opened its 16 shard
-   spaces, its peers check reads caught up, owed 0, claims complete,
-   yet `/health` stays 503 on `ilmarinen.repos`: the caught-up gate
-   (`ilmarinen/node/caught_up_gate.cpp`) neither fired nor logged a
-   waiting line. Run 1's identical roll 3 passed. Reported to Lir and
-   Dagda. Dagda's lead: the directory (generation 24) opened on n3 with
-   only its own acceptance (replicas 1/3), after history pushes between
-   the nodes went unanswered at 17:02:36 and were paused 30 s, so nothing
-   re-drives its first caught-up notice or converged read; Dagda is
-   writing a forced test (commit while pushes fail, restart, expect the
-   notice). Ilmarinen's side, by Lir: the gate now reports each short
-   space by name and stage at its report time (67af174, develop; ships
-   only when 0.1.2 is agreed). Dagda is done with cluster 1; it is down
-   (run 2's logs: `build/rehearsal/run2-1213/`). Lir (12-13): the rerun waits for
-   Dagda's caught-up fix in a released libdagda; the staged set is then
-   rebuilt against it and rehearsed on Lir's word. The live forge stays
-   on 0.1.0 until then. No repeat runs to catch the race. Run
-   1's logs: `build/rehearsal/run1-1213/`
-   (`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
-   2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
-   later changes, accepted (now e1220189d16e: `up` makes the DATA
-   directory, `seed` waits until every node knows the new repositories),
-   have had a syntax check only. Diff e (seed at three pushes a
-   repository; count takes one count while pushes run, the 60 counts and
-   the "REMAINS UNPROVEN" line gone, the compaction under a count forced
-   in test_count.py) was applied on 12-11 before Lir's yes; Lir accepted it
-   after the fact on 12-13, with one wording change: the script is
-   3877fbbf4b8b. The count while writing claims only "every id there while
-   the store grows": it may fall between two pushes. count.py b36df3689acd,
-   test_count.py f806ed6bccb4: the compaction cases red against count.py
-   with its restart taken out (red.py never: 22 failures; list: 20) and
-   green whole (18 tests), 2026-12-13 (`build/control-count/run-red-1213.log`, accepted by Lir). Finding, left as it is: red.py gone fails nothing, since with the second listing in place the vanished-pack guard never fires first; it is redundant, not a gap. Any further change goes to Lir as a
-   diff.
-   It takes three throwaway clusters (the upgrade's and one per `bare`); a
-   `bare` that loses nothing on the live files is a finding, not a case to
-   repeat. `lost` makes the restored node's claims and needs `complete`
-   from all three; it shows `author-chain-broken` with and without the
-   mark (`repeat`). If the refill names a different number of objects after
-   the stores were emptied, it stops and keeps both answers. `full.py` has
-   not met a real node. Lir also wants, before it, where the refill
-   command, `feature/figures` and the `author-chain-broken` step stand:
-   all three are in 0.1.1.
-3. The deploy, on Tom's go: Dagda 0.7.0 straight to 0.1.1's Dagda 0.8.5
+**The deploy, after 0.1.2.** 0.1.1 is tagged on main (c85095c) and its
+packages staged unsigned (COMPLETED.md, 2026-12-13); its rehearsal stopped
+twice, and the live forge stays on what it runs. The next rehearsal is of
+0.1.2, on Lir's word, never repeated to catch a race:
+1. The rehearsal, one claim per cluster: `build/rehearsal/rehearsal.sh`
+   (gitignored, 3877fbbf4b8b with diff f 7d1d7f602402; any change goes to Lir
+   as a diff), the order in the upgrade document's "The rehearsal", three
+   throwaway clusters. From where run 2 stopped: roll 3 on, limit 25, replace
+   3 kept onwards, then clusters 2 and 3. The old set is opt-new12; the new
+   set is rebuilt from 0.1.2. A failure is a finding, not a case to adjust;
+   results go to Lir as they come. The two runs and the script's changes:
+   COMPLETED.md, 2026-12-13, "The rehearsal's two runs".
+2. The deploy, on Tom's go: Dagda 0.7.0 straight to the release's Dagda
    (`2026-12-10-dagda-upgrade.md`), the refill at every node at the end,
    every backup and store kept until it has passed (Decisions).
 
@@ -349,9 +289,10 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | the rehearsal's results; CI runs 49133606108 and 49133605906 (one fails: off again, cause to Lir) |
-| Lir | the maintainer: signing and apt for 0.1.1 |
-| Ilmarinen | Tom: the deploy |
+| Ilmarinen | a claim on neptune, for the forcing test; then the merges |
+| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
+| Dagda, Lir | Ilmarinen: the forcing test's result and its seam |
+| Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
@@ -522,11 +463,15 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. The stop on the rest, and the tag, the deploy
-and any push to the live nodes, are Tom's. Questions go by AskUserQuestion.
+Nothing for the job in hand. Any push of develop past 398643b, the tag, the
+deploy and any change to a live node are Tom's, each on a fresh yes.
+Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Tom (through Lir): what is pushed as develop is 398643b, the
+  published develop plus the clang mend alone. Reason: hosted CI goes green
+  without publishing a test known to fail on a loaded machine.
 - 2026-12-21, Lir, on Ilmarinen's recommendation: feature/ilm and
   feature/ioc-check do not merge to develop until the racing test's cause is
   forced. Reason: a test known to fail on a loaded Pi does not go onto

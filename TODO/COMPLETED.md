@@ -297,6 +297,64 @@ develop 8b8452c's committed tree, corvus-neptune, once: exit 0 (220 files
 read for the header block, 219 by clang-format). Accepted by Lir; ships
 with 0.1.2 only.
 
+## 2026-12-13: The rehearsal's two runs, both stopped
+
+Moved whole from ACTIVE.md, 2026-12-21; its "now" is of that day.
+
+**Run 1 (12-13) stopped at replace 3 kept**: everything before passed
+(rolls ~15.5 s out each; 4 of 6509 direct clones failed, each in its
+node's own restart window, expected with no load balancer; claims
+complete; slow and repair three copies in ~112 s). n3 with an emptied
+DATA directory stays not_ready: Dagda refuses a blank disk it did not
+mark, deliberately; the manual adoption is in docs/install.md
+("Replacing a node's DATA disk"), and Dagda proposes a command to Lir.
+Diff f (accepted by Lir): replace records "not healthy" and puts back
+what it set aside; script 7d1d7f602402. **Rerun**: fresh cluster 1
+from image to roll 1, then limit 25, replace 3 kept onwards (load,
+claims, slow not repeated), then clusters 2 and 3. **The rerun
+(12-13, 17:02Z) stopped at roll 3**: n3 on 0.1.1 opened its 16 shard
+spaces, its peers check reads caught up, owed 0, claims complete,
+yet `/health` stays 503 on `ilmarinen.repos`: the caught-up gate
+(`ilmarinen/node/caught_up_gate.cpp`) neither fired nor logged a
+waiting line. Run 1's identical roll 3 passed. Reported to Lir and
+Dagda. Dagda's lead: the directory (generation 24) opened on n3 with
+only its own acceptance (replicas 1/3), after history pushes between
+the nodes went unanswered at 17:02:36 and were paused 30 s, so nothing
+re-drives its first caught-up notice or converged read; Dagda is
+writing a forced test (commit while pushes fail, restart, expect the
+notice). Ilmarinen's side, by Lir: the gate now reports each short
+space by name and stage at its report time (67af174, develop; ships
+only when 0.1.2 is agreed). Dagda is done with cluster 1; it is down
+(run 2's logs: `build/rehearsal/run2-1213/`). Lir (12-13): the rerun waits for
+Dagda's caught-up fix in a released libdagda; the staged set is then
+rebuilt against it and rehearsed on Lir's word. The live forge stays
+on 0.1.0 until then. No repeat runs to catch the race. Run
+1's logs: `build/rehearsal/run1-1213/`
+(`build/rehearsal/rehearsal.sh`, gitignored). Lir approved it whole on
+2026-12-11 (sha256 50461a146ff2, dry run 70 of 70, stand-ins only); two
+later changes, accepted (now e1220189d16e: `up` makes the DATA
+directory, `seed` waits until every node knows the new repositories),
+have had a syntax check only. Diff e (seed at three pushes a
+repository; count takes one count while pushes run, the 60 counts and
+the "REMAINS UNPROVEN" line gone, the compaction under a count forced
+in test_count.py) was applied on 12-11 before Lir's yes; Lir accepted it
+after the fact on 12-13, with one wording change: the script is
+3877fbbf4b8b. The count while writing claims only "every id there while
+the store grows": it may fall between two pushes. count.py b36df3689acd,
+test_count.py f806ed6bccb4: the compaction cases red against count.py
+with its restart taken out (red.py never: 22 failures; list: 20) and
+green whole (18 tests), 2026-12-13 (`build/control-count/run-red-1213.log`, accepted by Lir). Finding, left as it is: red.py gone fails nothing, since with the second listing in place the vanished-pack guard never fires first; it is redundant, not a gap. Any further change goes to Lir as a
+diff.
+It takes three throwaway clusters (the upgrade's and one per `bare`); a
+`bare` that loses nothing on the live files is a finding, not a case to
+repeat. `lost` makes the restored node's claims and needs `complete`
+from all three; it shows `author-chain-broken` with and without the
+mark (`repeat`). If the refill names a different number of objects after
+the stores were emptied, it stops and keeps both answers. `full.py` has
+not met a real node. Lir also wants, before it, where the refill
+command, `feature/figures` and the `author-chain-broken` step stand:
+all three are in 0.1.1.
+
 ## 2026-12-13: 0.1.1 tagged, packaged and staged; hosted CI checked
 
 The gate of record (Lir): on `feature/upgrade-claims` 7e5b40a, one build
