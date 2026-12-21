@@ -31,10 +31,9 @@ In order:
      and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
      yet built; `cli/template.cpp` is being written in parts under
     `build/scratch/template/`, all five written (`1-parse`, `2-tree`,
-    `3-values`, `4-gh`, `5-run`), to be joined into one file. Before the
-    join: rename part 3's `sprintf` to `go_sprintf` (part 5 calls that),
-    and make `laid_out` print a bare line per row for a table of no
-    columns (`{{tablerow}}`). The table changes are made in wt-cli,
+    `3-values`, `4-gh`, `5-run`), joined into `wt-cli/ilmarinen/cli/template.cpp`
+    (uncommitted, not yet compiled), with both CMake entries; `laid_out`
+    prints a bare line per row for a table of no columns. The table changes are made in wt-cli,
     uncommitted: `shown_width` skips escapes, `cut_to_width` closes a
     colour or link it cuts, `laid_out` is Table's terminal layout, with
     three new `cli_table_test` tests. Then CMake (cli/template.cpp beside
