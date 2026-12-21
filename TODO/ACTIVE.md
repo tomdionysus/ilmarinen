@@ -463,8 +463,9 @@ Questions go by AskUserQuestion.
 - 2026-12-21, a new token's file (Lir): `ilm token create` refuses, before it
   asks the forge, a standard output that is a regular file readable by group
   or others, since a token made and not written could only be revoked; what
-  cannot be told is refused too. The skill wraps it in `(umask 077; ...)`, and
-  its checker refuses an example without that.
+  cannot be told is refused too. The skill's one form is `(umask 077; set -C;
+  ilm token create ... > token.txt)`: the shell empties an older file before
+  `ilm` runs, so the shell must refuse it. Its checker holds examples to both.
 - 2026-12-21, `ilm node`: a check that does not pass is exit code 1 with its
   evidence printed, though the API answers it 200, so that a script cannot
   take it for a pass; `claims` only reads unless given `--again`.
