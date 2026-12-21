@@ -14,32 +14,42 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 **In hand: the rest of 0.1.2** (Tom, 2026-12-21, through Lir: "carry on with
 0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
+The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
 In order:
-1. Lir's condition on a skipped multi-pack index: a load is slower, never
-   incomplete. `WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAndObject`
-   (`test/repo_maintenance_test.cpp`, written in `build/wt-index`,
-   uncommitted): two packs, every node, every object where a whole load finds
-   it. Red on the old loader, then green: `build/scratch/withheld.sh`, run on
-   neptune, needs the old `snapshot.cpp` (as in `build/wt-pin`) at the
-   node's `build/old-snapshot.cpp`. Then commit, merge into develop
-   (`build/wt-main`), and the answer to Lir with the counts.
-2. Merge develop into feature/ilm (`build/wt-ilm`; it merges with no
-   conflict) and run check and one full suite there: that tree is develop
-   whole (the 0.8.6 pin and the index changes) plus ilm, so it answers for
-   the pin's suite too. Then merge to develop.
+1. **One failure in feature/ilm's suite** (2026-12-21, neptune, Release,
+   Dagda 0.8.6: 735 passed, 1 skipped, 1 failed):
+   `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
+   After the heal the owed copies did not all land in the fixture's 60 s; on
+   feature/index-holders it passed, in 30.5 s. Read in Dagda 0.8.6
+   (`store/distributed_store.cpp`): a node's return should wake the owed
+   pass at once (`on_roster`), else it runs each `owed_retry`, 30 s. So the
+   wake seems not to pay after a cut; suspected, not proven. Dagda's own
+   owed-copy tests stop nodes, they do not cut the network. Next: one
+   instrumented run, `build/scratch/probe.sh` with
+   `build/scratch/sim_repositories.probe.h` as the node's
+   `/home/tom/ilmarinen/probe.h` (neptune only: the tree is there). Dagda's
+   fault goes to Dagda and Lir; the wait is not lengthened to hide it.
+   `landed()` in `build/wt-ilm`'s `test/fixtures/sim_repositories.h` now
+   says what was short (uncommitted, not yet compiled).
+2. feature/ilm's `check` has not run: `build/scratch/ilm-gate.sh` must chown
+   the tree's top directory too. Then feature/ilm (`build/wt-ilm`, develop
+   merged in) merges to develop. Its one suite answers for develop and the
+   0.8.6 pin (Lir).
 3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`): the clang
-   pass. Hosted CI's clang job on develop is red (runs of 2026-12-16): the
-   thread-safety pass refuses `test/fixtures/memory_spool.h:169`, which reads
-   `_fail_reads` without its mutex. Not mended yet; develop's gcc build
-   cannot see it.
+   pass. The `memory_spool.h` error of hosted CI's clang job is mended on
+   local develop (d0d0c3b); that header alone passed clang with
+   `-Werror=thread-safety`, the clang job has not run on it.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
-5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2; then Tom's yes.
+5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
+   green on develop before 0.1.2's gate (Lir), so a push of develop, on
+   Tom's yes, comes before it; then Tom's yes for the tag.
 
 **Pushed 2026-12-21** (Tom: "push everything"), to origin and forge: develop
 1a8be56, feature/ilm abb24a3, feature/index-holders 599fc81,
 feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
-naming addresses were squashed first. Local since: develop's merge of
-feature/index-holders, and what follows. The uncommitted work in
+naming addresses were squashed first. Local since: develop's merges of
+feature/index-holders and the fixture's mend (167f123), and develop's merge
+into feature/ilm (ae7a4a0). The uncommitted work in
 `build/wt-ioc` and `build/wt-cli` was not pushed. Hosted CI runs on develop
 1a8be56; read it when it ends.
 

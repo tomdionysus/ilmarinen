@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-21: a load without its multi-pack index is whole
+
+Lir's condition on skipping one: slower, never incomplete.
+`WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAndObject` (492d872):
+two packs, every node, every object located where a load with the index
+locates it. Run once each way on neptune (Release, Dagda 0.8.6): red on the
+old loader, where the load failed, green on the new. It checks locations, not
+the objects' bytes, and no timing. Accepted by Lir. feature/index-holders,
+whose own suite was 670 passed, 2 skipped, is merged into local develop.
+
 ## 2026-12-21: a forge repository for Anghammarad's phone app
 
 On Tom's yes, asked directly: tomdionysus/anghammarad-rn-mobile, private and
