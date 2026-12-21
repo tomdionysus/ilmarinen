@@ -31,20 +31,24 @@ In order:
      the reason. The lost-node tests do not see that fault: they prove what
      the others name and that objects are read, not how the pieces were made
      durable.
-   - The skill (Tom, 2026-12-21, through Lir; Decisions): written, uncommitted
-     in `build/wt-cli`: `skills/ilm/SKILL.md`, `test/cli_skill_test.cpp`. The
-     skill's own two tests pass, as do two of the checker's three; the third,
-     `FindsAnExampleThatPrintsATokenOrSkipsAConfirmation`, failed on every
-     tree because its small reference left out the groups (`ilm auth`,
-     `ilm repo`) the real one lists. Mended, not run again yet. Then commit,
-     and its path and commit to Lir, who reviews it. It grows as each command
-     lands.
+     Lir accepted this 2026-12-21; each test's comment says which one guards
+     replication.
+   - The skill (Decisions) is committed there: `skills/ilm/SKILL.md`,
+     `test/cli_skill_test.cpp`, 5 passed (neptune, Release). Lir reviews it. It
+     grows as each command lands.
    - The README call: branch feature/ilm-readme (`build/wt-readme`, from
      eb6087b, uncommitted): the search, the route, `docs/api.md`,
-     `openapi.json` and their tests (`repo_readme_test.cpp`, `ApiReadmeTest`)
-     are written; **none of it has been compiled**. Next: red with the search
-     and the route stubbed, then green, on a claimed core; clang-format on the
-     node. Then `repo view` shows it.
+     `openapi.json` and their tests (`RepoReadme`, `ApiReadmeTest`) are
+     written. `build/scratch/readme-three.sh` runs them on one claimed core of
+     neptune, red (search and route stubbed) then green
+     (`build/scratch/readme-three.log`); do not change `build/wt-readme` until
+     it has synced the green tree. When it ends: release the claim, read both,
+     clang-format on the node, commit.
+   - Then `ilm repo view` shows it, test first in `cli_repo_test.cpp`, as gh
+     does: a `--branch` flag passed as `ref`; for a program `--` and the README
+     as it is after the description; on a terminal its text with control
+     characters shown, not sent (`cli/table.h`, `one_line`, does so for one
+     line), or that there is none. The skill's "Not there yet" line goes with it.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
