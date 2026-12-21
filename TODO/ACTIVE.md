@@ -40,23 +40,35 @@ In order:
      waits on it. That was the first theory, dropped on "no debt existed when
      the cut fell", which was never checked: `make()`'s push may still owe
      copies then. Two such calls in turn would pass 60 s.
-   Next, one run that settles it: hold one owed-pass call across the cut on
-   purpose (Lir's seam), with `control_call` set to something other than
-   30 s, and record world times at the cut, the heal, both returns and the
-   last payment. If the wait follows the setting, the fault is Dagda's serial
-   pass (aimed at 0.9.0, not promised). Seams to look at: Dannan's
-   `test/fixtures/sim/nodes.h:166` (partition) and `NetworkFaults`
-   (`sim/agreement.h:226`); Dagda's `distributed_store.cpp` 2155 (the pass),
-   3020 (`has_on`), 3287 (`offer_control_on`), 3615 (the watch). The returned
-   peer test's name says "paid at once" but it does not measure it: give it a
-   world-time bound, or rename it, with this.
-   The 60 s is wall-clock (`run_paced`, Dagda's fixture); a bound in world
-   time can be had in our fixture (Lir's point 1). It is not loosened.
+   Dagda names two more candidates (2026-12-21, by reading): `prompt_retry`,
+   30 s, on its own thread, not woken by a peer's return and untouched by
+   `owed_retry`; and a late debt, where a write's call caught by the cut fails
+   only after the peers are back, so its debt misses the wake.
+   Next: (i) one run of the diagnostic `WhichWaitTest.Diagnostic`
+   (uncommitted in `build/wt-peer`, not compiled yet, never to be kept):
+   `control_call` 11 s, `control_no_progress` 17 s, `prompt_retry` 23 s,
+   `owed_retry` an hour, with every call of node 0 and every debt logged
+   against world time on lines starting MEASURE. (ii) Force the cause it
+   shows, red every time, and send it to Dagda with the seam (Lir, Dagda both
+   asked). (iii) Bound our wait in world time in our own fixture: the 60 s is
+   wall-clock (`run_paced`, Dagda's) and is not loosened. The returned peer
+   test's name says "paid at once" and nothing measures it: bound or rename it.
+   Dannan's mend of the missed return is written and building (2026-12-21),
+   with our two-peer case as its test; it tells us when it lands.
 2. The merge to develop, local: feature/ilm (`build/wt-ilm`, a954dbf), then
    feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
    passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
    and both branches. They wait for 1's forced run (Decisions, 2026-12-21).
-3. Nothing else waits on 1: 4 can go on meanwhile.
+3. **The push that turns hosted CI green.** Tom's yes, through Lir,
+   2026-12-21: push develop to origin and forge, no tag, release or deploy,
+   with a full suite counted on the exact commit first. Local develop holds
+   the racing test (from the index-holders merge), so it is not the one to
+   push: proposed instead 398643b (feature/clang-mend, `build/wt-mend`),
+   origin's 1a8be56 plus the one-file clang mend. It merges into local develop
+   changing no file. Its suite runs on neptune (log `build/mend-398643b.log`
+   there; release the claim when it ends). Waits on: the suite, and Lir's
+   word that the yes covers this commit. Then push it as develop to origin,
+   then forge, merge it into local develop, and report the id and CI's result.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on develop before 0.1.2's gate (Lir), so a push of develop, on
