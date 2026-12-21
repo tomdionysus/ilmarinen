@@ -21,23 +21,33 @@ In order:
    `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
    After the heal the owed copies did not all land in the fixture's 60 s. One
    instrumented run (it passed): both peers active 87 ms after the heal, then
-   nothing paid for 22.8 s, then all of it in 0.4 s. Suspected, not proven: a
-   call caught by the cut holds Dagda's one owed pass until its deadline
-   (`control_call` 30 s, `metadata_call` and `call_no_progress` 5 min). Sent
-   to Dagda with two questions (does a call end when its peer is counted
-   dead, on the real transport and in the simulator; whose mend, which
-   release). Next (Lir): say whether the 60 s is wall-clock or stepped, and
-   if wall-clock move the test to the injected clock; then a seam that holds
-   one owed-copy call caught by the cut, so the test is red every time if the
-   pass waits on it. No rerun to see, and the 60 s is not loosened.
+   nothing paid for 22.8 s, until world time 1030312, the world having begun
+   at 1000000. That fits Dagda's 30 s owed retry counted from the store's
+   opening, so the wake on a peer's return ran no pass. Read, not proven, why
+   (Dannan 0.14.1 `node.cpp`): `active()` drops a peer by the clock, but
+   `joined` is told by comparing with `_told`, which only `topology_changed`
+   refreshes, each membership step. A peer that expires and is back between
+   two steps is never told as `left` nor `joined`, and Dagda's `on_roster`
+   is never called. The first suspicion, sent to Dagda (a call caught by the
+   cut holds the pass), fits less well: no debt existed when the cut fell.
+   The run that took over 60 s is unexplained by either.
+   The 60 s is wall-clock: `run_paced` (Dagda's fixture) steps the world no
+   faster than real time, since Dagda's threads run in real time. A bound in
+   world time can be had in our fixture.
+   Next: tell Dagda, Dannan and Lir; then force it, a test that heals before
+   the membership step notices, red every time. No rerun to see, and the
+   60 s is not loosened (Lir).
 2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
-   on the format of one line, since mended and committed; it is to run
-   again. The merge to develop waits on 1. Its one suite answers for develop
-   and the 0.8.6 pin (Lir).
-3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`, committed
-   0531d70, feature/ilm being merged in): the clang pass, then the suite. The `memory_spool.h` error of hosted CI's clang job is mended on
-   local develop (d0d0c3b); that header alone passed clang with
-   `-Werror=thread-safety`, the clang job has not run on it.
+   on the format of one line, since mended and committed; the IoC branch's
+   gate runs it. The merge to develop waits on 1. Its one suite answers for
+   develop and the 0.8.6 pin (Lir).
+3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`, 0260e85,
+   feature/ilm merged in): its gate runs on neptune since 2026-12-21 15:05Z
+   (`build/scratch/ioc-gate.sh`: check, clang's build with the thread-safety
+   pass, the release build and full suite; logs `build/ioc-*.log` on the
+   node). 2 cores are claimed until 16:30Z: release them when it ends. The
+   `memory_spool.h` error of hosted CI's clang job is mended on local develop
+   (d0d0c3b); this clang build is its first full check.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on develop before 0.1.2's gate (Lir), so a push of develop, on
@@ -48,7 +58,7 @@ In order:
 feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
 naming addresses were squashed first. Local since: develop's merges of
 feature/index-holders and the fixture's mend (167f123), and develop's merge
-into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70.
+into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70 and 0260e85.
 The uncommitted work in `build/wt-cli` was not pushed. Hosted CI runs on develop
 1a8be56; read it when it ends.
 
