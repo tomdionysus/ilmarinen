@@ -29,7 +29,9 @@ In order:
    - Next: the rest of item 6, test first, in this order: `--template`
      (designed, `TODO/2026-12-14-ilm.md`, its last section; `cli/template.h`
      and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
-     yet built; next `cli/template.cpp`, then the wiring and the red run);
+     yet built; `cli/template.cpp` is being written in parts under
+    `build/scratch/template/` (lexer, parser done; then values and printf,
+    execution, gh's functions), then the wiring and the red run);
      the Debian package `ilm`; fuzz targets; docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
