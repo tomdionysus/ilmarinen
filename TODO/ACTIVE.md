@@ -49,13 +49,14 @@ In order:
      /users?name=` (Decisions) with its test; `cli/listing.{h,cpp}`, the
      paging and `--limit` that `cli/repo.cpp` had, now shared; `ilm user`
      (`cli/user.{h,cpp}`, `test/cli_user_test.cpp`); `--json` members in
-     order of name, as `gh`'s are; `ilm token` (`cli/token.{h,cpp}`), which
-     has no test yet and is in neither `CMakeLists.txt` nor `tools/ilm.cpp`.
+     order of name, as `gh`'s are; `ilm token` (`cli/token.{h,cpp}`) and
+     `ilm node` (`cli/node.{h,cpp}`), each with its test; and the skill's
+     sections for all three, with its checker refusing a new token shown.
    - Their red then green run is `build/scratch/user-two.sh` (its red puts
-     back the old `api/service.cpp` and an `ilm user` that does nothing), on
-     a claimed core, after the merged run has ended. clang-format first.
-   - Then the rest of item 6, test first, in this order: the token and
-     node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
+     back the old `api/service.cpp`, commands that do nothing and a checker
+     without the rule), its log `build/scratch/user-two.log`.
+   - Then the rest of item 6, test first, in this order: `--template`;
+     the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
@@ -450,6 +451,9 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, `ilm node`: a check that does not pass is exit code 1 with its
+  evidence printed, though the API answers it 200, so that a script cannot
+  take it for a pass; `claims` only reads unless given `--again`.
 - 2026-12-21, `ilm token`: `create` prints the token's text alone on standard
   output, once, so that it can be piped to where it is kept, and says the rest
   on standard error; `revoke` takes an id, since names may repeat; `--user`
