@@ -27,7 +27,9 @@ In order:
    with its `--output`, and `ilm node` are committed (COMPLETED.md,
    2026-12-21). Lir accepted the skill at 50b6bb8.
    - Next: the rest of item 6, test first, in this order: `--template`
-     (designed, `TODO/2026-12-14-ilm.md`, its last section; no code yet);
+     (designed, `TODO/2026-12-14-ilm.md`, its last section; `cli/template.h`
+     and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
+     yet built; next `cli/template.cpp`, then the wiring and the red run);
      the Debian package `ilm`; fuzz targets; docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
