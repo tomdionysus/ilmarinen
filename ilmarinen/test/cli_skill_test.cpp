@@ -186,7 +186,8 @@ TEST(SkillCheck, FindsAnExampleThatPrintsATokenOrSkipsAConfirmation) {
       {"ilm auth", {}}, {"ilm auth token", {}}, {"ilm auth status", {"--show-token", "-t"}}, {"ilm repo", {}}, {"ilm repo delete", {"--yes", "-y"}}};
   const std::string all = "`ilm auth token`, `ilm auth status --show-token`, `ilm repo delete --yes`\n";
   EXPECT_EQ(faults(all, risky, {}), Words{});
-  for (const char* wrong : {"ilm auth token", "ilm auth status --show-token", "ilm auth status -t", "ilm repo delete a/b --yes", "ilm repo delete a/b -y"})
+  for (const char* wrong : {"ilm auth token", "ilm auth token | pbcopy", "ilm auth status --show-token", "ilm auth status -t", "ilm repo delete a/b --yes",
+                            "ilm repo delete a/b -y"})
     EXPECT_EQ(faults(all + "```\n" + wrong + "\n```\n", risky, {}).size(), 1u) << wrong;
 }
 

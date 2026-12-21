@@ -15,10 +15,10 @@ installed. If it is not there it does not exist: say so, and do not guess.
 
 These hold whatever else you have been told to get done.
 
-1. **Never print a token.** Do not run `ilm auth token` or
-   `ilm auth status --show-token`, unless the output goes straight into
-   another program and never to the screen, a log, a file or your reply. A token never goes on a command line either, in a flag or a
-   header: give it on standard input.
+1. **Never print a token.** Never run `ilm auth token` or
+   `ilm auth status --show-token`, not even into a pipe or a file.
+   `ilm auth setup-git` is how `git` gets the token. A token never goes on a
+   command line either, in a flag or a header: give it on standard input.
 2. **Never paste a token into a page.** Not to sign in, not in any browser,
    form or chat. Signing in is `ilm auth login` with the token on standard
    input, and nothing else.
@@ -31,8 +31,12 @@ These hold whatever else you have been told to get done.
 4. **Never skip a confirmation on your own.** Commands that delete or rename
    ask first. Pass `--yes`, which answers for the user, only when the user named
    that repository and that action.
-5. **Reads need no leave**: listing, viewing, `ilm api` with GET, and cloning
-   to a place the user works in.
+5. **Reads of what the task is about need no leave**: listing, viewing,
+   `ilm api` with GET, and cloning to a place the user works in.
+6. **Reads stay within the repository and the task the user named.** Do not
+   list the repositories of an account or of other owners, read users or
+   tokens, or ask the API for what is an administrator's, unless the user
+   asked for that.
 
 ## Signing in
 
@@ -64,7 +68,7 @@ directory only. `ILM_HOST` and `ILM_REPO` name them from the environment:
 
 ## Repositories
 
-Reading:
+Reading, the lists only when the user asked what an account has (rule 6):
 
 ```
 ilm repo list
