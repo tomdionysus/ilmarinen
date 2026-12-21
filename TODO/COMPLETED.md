@@ -2,6 +2,26 @@
 
 The record, newest first.
 
+## 2026-12-21: `ilm`'s command line builds, and the lease test is in two
+
+feature/ilm-cli, 81a730e, local. Neptune, Release, Dagda 0.8.6, one run each,
+filtered to `ilm`'s tests, the IoC check and the enabled lease test. The full
+suite is not in these counts.
+
+- On stubs, and the IoC check before its fix: 133 passed, 73 failed.
+- On a repack commit broken on purpose, which never names the roll-up: the
+  enabled lease test red (`named.size()` 1 for 2; three objects unreadable on
+  each node). Green on the real code.
+- First whole run: 204 passed, 2 failed. Faults in the code: pages joined
+  with a blank page's space, and `h:` taken as a host. Beside the first, an
+  empty first page then a full one printed `[,3,4]`; its test was seen red on
+  the old join.
+- After the fixes: 206 passed, 0 failed, 1 disabled (E9, Dagda 0.9.0).
+- Found by the first compile and run, and fixed: a loop over a temporary in
+  `with_entries`; a signed-char comparison in `is_binary`; a bracket costing
+  four of `--jq`'s 256 levels; `.a.` blaming its dot. Two mistakes were in
+  the tests: 6 / 2 wanted as 2, and `.back()` of an empty list.
+
 ## 2026-12-21: The racing test settled, and the merges to local develop
 
 - feature/ilm a5b33a3: `landed()` is bounded by 60 s of the world's time.
