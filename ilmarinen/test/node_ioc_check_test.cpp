@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -106,20 +107,27 @@ std::vector<Pattern> patterns() {
 // added here as it is written, with what it adapts.
 const std::set<std::string> adapters = {
     "tools/ilmarinend.cpp",
+    // The command line's own composition root, and its ports' real adapters:
+    // the files, the processes, the terminal and the requests.
+    "tools/ilm.cpp",
+    "ilmarinen/cli/system.cpp",
+    "ilmarinen/cli/system.h",
     // The spool: the node's scratch files.
     "ilmarinen/repo/spool_files.cpp",
     "ilmarinen/repo/spool_files.h",
 };
 
-// The text with // and /* */ comments blanked, line breaks kept, string
-// literals kept.
+// The text with // and /* */ comments blanked, line breaks kept, string and
+// character literals kept.
 std::string strip_comments(const std::string& text) {
   std::string out;
   out.reserve(text.size());
   for (std::size_t i = 0; i < text.size();) {
-    if (text[i] == '"') {
+    // A ' after a letter or a digit is a digit separator, not a character's.
+    const bool separates = i > 0 && std::isalnum(static_cast<unsigned char>(text[i - 1])) != 0;
+    if (text[i] == '"' || (text[i] == '\'' && !separates)) {
       std::size_t j = i + 1;
-      while (j < text.size() && text[j] != '"') j += text[j] == '\\' ? 2 : 1;
+      while (j < text.size() && text[j] != text[i]) j += text[j] == '\\' ? 2 : 1;
       out.append(text, i, std::min(j + 1, text.size()) - i);
       i = j + 1;
     } else if (text.compare(i, 2, "//") == 0) {
@@ -187,6 +195,10 @@ TEST(IocCheck, CommentsAreNotSearched) {
   EXPECT_EQ(strip_comments("a; /* getenv\n fork() */ b;"), "a; \n b;");
   EXPECT_EQ(strip_comments("auto s = \"// not a comment\";"), "auto s = \"// not a comment\";");
   EXPECT_EQ(strip_comments("auto s = \"a \\\" // b\"; // c"), "auto s = \"a \\\" // b\"; ");
+  // A quote as a character opens no string, and a digit separator no character.
+  EXPECT_EQ(strip_comments("if (c == '\"') a; // getenv\nb;"), "if (c == '\"') a; \nb;");
+  EXPECT_EQ(strip_comments("if (c == '\\'') a; // getenv\nb;"), "if (c == '\\'') a; \nb;");
+  EXPECT_EQ(strip_comments("auto n = 1'000; // it's"), "auto n = 1'000; ");
 }
 
 TEST(IocCheck, NothingOutsideTheCompositionRootAndTheAdapters) {
@@ -212,5 +224,5 @@ TEST(IocCheck, NothingOutsideTheCompositionRootAndTheAdapters) {
   }
   std::string report;
   for (const auto& hit : hits) report += hit + "\n";
-  EXPECT_TRUE(hits.empty()) << "outside the composition root (tools/ilmarinend.cpp) and the adapters, nothing may name these:\n" << report;
+  EXPECT_TRUE(hits.empty()) << "outside the composition roots (tools/) and the adapters, nothing may name these:\n" << report;
 }

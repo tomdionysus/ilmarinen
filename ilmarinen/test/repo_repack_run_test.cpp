@@ -596,6 +596,12 @@ class RepackLeaseTest : public RepackRunTest {
     ASSERT_TRUE(step_until([&] { return world.now_ms() >= from + static_cast<uint64_t>(span.count()); }));
   }
 
+  // Node 0's run held while node 0 is cut off past the lease's window and node
+  // 1 takes the lease and rolls, then let go: one roll-up is named on every
+  // node and every object reads back. `repacked` is what the held run says it
+  // committed.
+  void dropped_past_the_window(size_t& repacked);
+
   std::unique_ptr<boost::asio::io_context> parked = std::make_unique<boost::asio::io_context>();
   std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> keep{std::in_place, parked->get_executor()};
   bool holding = false;
@@ -720,7 +726,7 @@ TEST_F(RepackLeaseTest, DISABLED_ANodeLostAfterItsCommitLeavesEveryObjectReadabl
   GTEST_FAIL() << "needs Dannan 0.16.0's SimNetwork::hold by message type: hold the piece replication, let the commit through, then cut node 0 off";
 }
 
-TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused) {
+void RepackLeaseTest::dropped_past_the_window(size_t& repacked) {
   const auto ids = four_packs();
   const auto ended = start_held();
   ASSERT_TRUE(holding);
@@ -735,6 +741,7 @@ TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused)
   ASSERT_TRUE(rolled);
   std::set<git::PackName> named;
   for (const auto& pack : rolled->packs) named.insert(pack.name);
+  EXPECT_EQ(named.size(), 2u) << "node 1 names other than its roll-up and the largest pack";
   nodes.network().heal();
 
   holding = false;
@@ -753,11 +760,23 @@ TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused)
     const auto read = read_back(i, ids);
     for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
   }
-  // The held run's commit is refused only by a commit fenced by the lease's
-  // epoch, which Dagda does not offer yet: the standing check reads this
-  // node's copy of the record, which may not have heard the takeover.
-  // Every assertion above holds without it (Lir, 2026-12-14).
-  GTEST_SKIP() << "node 0's commit refused (repacked " << (*ended)->repacked << "): waits on Dagda's commit fenced by a lease epoch (E9, 0.9.0)";
+  repacked = (*ended)->repacked;
+}
+
+TEST_F(RepackLeaseTest, ARunWhoseNodeWasDroppedPastTheWindowLeavesOneRollUpAndEveryObjectReadable) {
+  size_t repacked = 0;
+  dropped_past_the_window(repacked);
+}
+
+// The held run's commit is refused for certain only by a commit fenced by the
+// lease's epoch, which Dagda does not offer yet: the standing check reads this
+// node's copy of the record, which may not have heard the takeover, so this
+// can pass or fail by chance until then. It is enabled at the repin to the
+// Dagda that has it (E9, 0.9.0), and never deleted (Lir, 2026-12-21).
+TEST_F(RepackLeaseTest, DISABLED_ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused) {
+  size_t repacked = 1;
+  ASSERT_NO_FATAL_FAILURE(dropped_past_the_window(repacked));
+  EXPECT_EQ(repacked, 0u) << "node 0's commit was accepted after node 1 took its lease";
 }
 
 TEST_F(RepackRunTest, GitAcceptsARolledPackFromSourcesSharingAnObject) {
