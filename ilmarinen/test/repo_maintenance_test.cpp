@@ -25,9 +25,22 @@
 // removed pack, or one whose bytes are no index, is not used, and the load
 // still finishes, the walk running without it. A snapshot's indexes are
 // behind its packs before a build and after a push, never with no packs.
+//
+// Neither index is named before a majority of the agreed roster holds it: a
+// build on a node cut off from the others ends short, naming nothing, and the
+// next build after the heal names both. A multi-pack index that cannot be used
+// (no index, a pack's index, one no node holds, one not read in time) is
+// skipped as a reachability index is: every node still loads the repository
+// from its packs' own indexes, and the next build makes both again. A push's
+// index needs only the node that took it: a push on a cut-off node is
+// accepted, and the others hold its index once they are back in touch.
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -115,9 +128,280 @@ class MaintenanceTest : public testing::SimRepositories {
     return parse_reach_index(*bytes);
   }
 
+  // A pack store on node 0 whose blocking jobs run one at a time, each only
+  // when the test lets it: what the test does between two jobs happens
+  // between them on every run.
+  struct Stepped {
+    boost::asio::io_context jobs;
+    std::shared_ptr<PackStore> packs;
+    std::atomic<bool> running{false};
+    std::atomic<size_t> ran{0};
+  };
+  void open(Stepped& stepped) {
+    PackStoreOptions options;
+    options.piece_bytes = piece_bytes;
+    stepped.packs = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(), options);
+  }
+  // Starts the next job, if one waits and none runs.
+  void step(const std::shared_ptr<Stepped>& stepped) {
+    if (stepped->running.exchange(true)) return;
+    boost::asio::post(blocking, [stepped] {
+      stepped->jobs.restart();
+      stepped->ran += stepped->jobs.poll_one();
+      stepped->running = false;
+    });
+  }
+  // Runs what is left, so nothing of it outlives the test.
+  void finish(Stepped& stepped) {
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !stepped.running; }));
+    stepped.jobs.restart();
+    stepped.jobs.poll();
+  }
+
+  // Cuts node 0 off. The simulated network ends a call to a node it cut away
+  // only at the call's whole deadline, minutes for an offer, so what comes
+  // next waits until node 0 counts no other node as there.
+  void cut_off() { nodes.network().partition({{0}, {1, 2}}); }
+  bool sees_itself_alone() { return nodes.node(0).context().nodes().active().size() == 1; }
+
+  // A build on node 0 which is cut off from the others between two of its
+  // blocking jobs, the first time `when` holds there.
+  Maintained cut_off_build(const std::function<bool(const Stepped&)>& when) {
+    const auto kept = std::make_shared<Stepped>();
+    auto& stepped = *kept;
+    open(stepped);
+    MaintenanceOptions options;
+    options.lease = std::chrono::seconds(5);
+    auto alone = Maintenance::make(
+        stores.api(0), [this] { return members(0); }, stepped.packs, files, world.io.get_executor(),
+        dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+    auto ended = std::make_shared<std::optional<Maintained>>();
+    alone->maintain(repositories.at(0), a_repo(), world.io.get_executor(), [ended](Maintained got) { *ended = std::move(got); });
+    bool cut = false;
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+      if (ended->has_value()) return true;
+      if (stepped.running) return false;
+      if (!cut && when(stepped)) {
+        cut_off();
+        cut = true;
+      }
+      if (cut && !sees_itself_alone()) return false;
+      step(kept);
+      return false;
+    })) << "the build never ended";
+    EXPECT_TRUE(cut) << "the node was never cut off";
+    finish(stepped);
+    return ended->value_or(Maintained{});
+  }
+
+  // Neither index is named, then the nodes meet again and the next build
+  // names both, which every node uses.
+  void expect_nothing_named_then_built() {
+    const auto before = loaded(0);
+    ASSERT_TRUE(before);
+    EXPECT_TRUE(before->multis.empty()) << "a multi-pack index too few nodes hold was named";
+    EXPECT_FALSE(reach_of(0)) << "a reachability index was named";
+    nodes.network().heal();
+    ASSERT_TRUE(caught_up(0));
+    expect_built();
+  }
+  void expect_built() {
+    const auto ran = maintain(0);
+    ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+    EXPECT_EQ(ran->built, 1u) << ran->why;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      const auto snapshot = loaded(i);
+      ASSERT_TRUE(snapshot) << "node " << i;
+      EXPECT_EQ(snapshot->multis.size(), 1u) << "node " << i;
+      EXPECT_TRUE(snapshot->reach) << "node " << i << ": " << snapshot->reach_why;
+    }
+  }
+
+  // The repository built, then its multi-pack index's record moved to `id`,
+  // which cannot be used: every node loads it all the same, saying why it
+  // walks, and the next build makes both indexes again.
+  void expect_skipped(const PackId& id) {
+    ASSERT_TRUE(commit(0, {SetMultiPackIndex{a_repo(), id}}).done());
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      converge(i, a_repo());
+      const auto got = call<SnapshotLoaded>(
+          world, [&](auto executor, auto done) { load_snapshot(repositories.at(i), packs.at(i), a_repo(), true, deadline, executor, done); });
+      ASSERT_TRUE(got) << "node " << i << " never answered";
+      ASSERT_TRUE(got->finished && got->snapshot) << "node " << i << ": " << got->why;
+      EXPECT_EQ(got->snapshot->packs.size(), 1u) << "node " << i;
+      EXPECT_TRUE(got->snapshot->multis.empty()) << "node " << i;
+      EXPECT_FALSE(got->snapshot->reach) << "node " << i;
+      EXPECT_TRUE(got->snapshot->indexes_behind()) << "node " << i << ": nothing asks for the next build";
+      EXPECT_NE(got->snapshot->reach_why.find(dagda::store::to_string(id)), std::string::npos) << "node " << i << ": " << got->snapshot->reach_why;
+    }
+    expect_built();
+  }
+
   testing::StoredRepository r;
   std::vector<std::shared_ptr<Maintenance>> maintenance;
 };
+
+TEST_F(MaintenanceTest, AMultiPackIndexOneNodeHoldsIsNotNamed) {
+  make();
+  // The first job reads the pack's own index, the lease already held; the
+  // next writes the multi-pack index.
+  const auto ran = cut_off_build([](const Stepped& stepped) { return stepped.ran == 1; });
+  EXPECT_FALSE(ran.finished);
+  EXPECT_EQ(ran.built, 0u);
+  EXPECT_NE(ran.why.find("the multi-pack index could not be written"), std::string::npos) << ran.why;
+  EXPECT_NE(ran.why.find("short of 2"), std::string::npos) << ran.why;
+  expect_nothing_named_then_built();
+}
+
+TEST_F(MaintenanceTest, AReachabilityIndexOneNodeHoldsIsNotNamed) {
+  make();
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  const auto midx = dagda::store::object_id(git::multi_pack_index_of(sha1, snapshot->packs));
+  // Cut off once the others hold the multi-pack index, its write over: only
+  // the reachability index is left to write.
+  const auto ran = cut_off_build([&](const Stepped&) { return stores.api(1).control().has(midx) && stores.api(2).control().has(midx); });
+  EXPECT_FALSE(ran.finished);
+  EXPECT_EQ(ran.built, 0u);
+  EXPECT_NE(ran.why.find("the reachability index could not be written"), std::string::npos) << ran.why;
+  EXPECT_NE(ran.why.find("short of 2"), std::string::npos) << ran.why;
+  expect_nothing_named_then_built();
+}
+
+TEST_F(MaintenanceTest, AMultiPackIndexThatIsNoIndexIsSkipped) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto written = call<IndexWritten>(world, [&](auto executor, auto done) {
+    packs.at(0)->write_index(std::vector<uint8_t>{'n', 'o', 't', ' ', 'a', 'n', ' ', 'i', 'n', 'd', 'e', 'x'}, deadline, executor, done);
+  });
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  expect_skipped(written->id);
+}
+
+TEST_F(MaintenanceTest, APacksOwnIndexNamedAsAMultiPackIndexIsSkipped) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  expect_skipped(object_of(snapshot->packs.front().name));
+}
+
+TEST_F(MaintenanceTest, AMultiPackIndexNoNodeHoldsIsSkipped) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  expect_skipped(dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'}));
+}
+
+// Two packs, the multi-pack index over both withheld from every node: a load
+// finds every object of both all the same, each where a load that has it does.
+TEST_F(MaintenanceTest, WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAndObject) {
+  make();
+  const auto c4 = push_c4(0);
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 2u);
+  ASSERT_EQ(whole->multis.size(), 1u);
+  ASSERT_EQ(whole->multis.front()->pack_names().size(), 2u);
+  std::vector<git::ObjectId> ids{c4};
+  for (const auto& [type, content] : r.objects)
+    ids.push_back(git::object_id(sha1, type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size())));
+
+  ASSERT_TRUE(commit(0, {SetMultiPackIndex{a_repo(), dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'})}}).done());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto without = loaded(i);
+    ASSERT_TRUE(without) << "node " << i;
+    EXPECT_TRUE(without->multis.empty()) << "node " << i;
+    ASSERT_EQ(without->packs.size(), 2u) << "node " << i;
+    std::set<git::PackName> searched;
+    for (const auto& id : ids) {
+      const auto there = whole->locator().find(id);
+      ASSERT_TRUE(there) << id.hex();
+      const auto found = without->locator().find(id);
+      ASSERT_TRUE(found) << "node " << i << " lost " << id.hex();
+      EXPECT_EQ(*found, *there) << "node " << i << ": " << id.hex();
+      searched.insert(found->pack);
+    }
+    EXPECT_EQ(searched.size(), 2u) << "node " << i;
+    EXPECT_EQ(without->resolve("refs/heads/main"), c4) << "node " << i;
+  }
+}
+
+// The multi-pack index's read never ends: the load does not wait its whole
+// deadline for it, and does not fail.
+TEST_F(MaintenanceTest, AMultiPackIndexNotReadInTimeIsSkipped) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto kept = std::make_shared<Stepped>();
+  auto& stepped = *kept;
+  open(stepped);
+  auto ended = std::make_shared<std::optional<SnapshotLoaded>>();
+  const auto from = world.now_ms();
+  load_snapshot(repositories.at(0), stepped.packs, a_repo(), true, deadline, world.io.get_executor(), [ended](SnapshotLoaded got) { *ended = std::move(got); });
+  const bool answered = dagda::test::run_paced(world, [&] {
+    if (ended->has_value()) return true;
+    if (!stepped.running && stepped.ran == 0) step(kept);
+    return false;
+  });
+  const auto took = world.now_ms() - from;
+  finish(stepped);
+  ASSERT_TRUE(answered) << "the load never ended";
+  ASSERT_TRUE((*ended)->finished && (*ended)->snapshot) << (*ended)->why;
+  EXPECT_LT(took, static_cast<uint64_t>(deadline.count()));
+  EXPECT_EQ((*ended)->snapshot->packs.size(), 1u);
+  EXPECT_TRUE((*ended)->snapshot->multis.empty());
+  EXPECT_FALSE((*ended)->snapshot->reach);
+}
+
+// The deadline passes between two steps of a load, whichever two: the load
+// answers all the same, finished or saying why.
+TEST_F(MaintenanceTest, ALoadWhoseDeadlinePassesBetweenAnyTwoStepsStillAnswers) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  // Short, as each turn waits one out in real time.
+  constexpr std::chrono::milliseconds brief{1000};
+  bool whole = false;
+  for (size_t steps = 1; !whole; ++steps) {
+    ASSERT_LT(steps, 100u) << "a load of one pack never ran to its end";
+    boost::asio::io_context own;
+    auto ended = std::make_shared<std::optional<SnapshotLoaded>>();
+    const auto until = world.now_ms() + static_cast<uint64_t>(brief.count()) + 1;
+    load_snapshot(repositories.at(0), packs.at(0), a_repo(), true, brief, own.get_executor(), [ended](SnapshotLoaded got) { *ended = std::move(got); });
+    size_t ran = 0;
+    const bool answered = dagda::test::run_paced(world, [&] {
+      if (ran < steps || world.now_ms() > until) {
+        own.restart();
+        ran += own.poll_one();
+      }
+      return ended->has_value();
+    });
+    EXPECT_TRUE(answered) << "the deadline passed after step " << steps << " and the load never answered";
+    whole = !answered || ran < steps;
+    own.restart();
+    own.poll();
+  }
+}
+
+TEST_F(MaintenanceTest, APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers) {
+  make();
+  ASSERT_TRUE(caught_up(0));
+  cut_off();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return sees_itself_alone(); })) << "node 0 never saw the others gone";
+  const auto c4 = push_c4(0);
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  ASSERT_EQ(snapshot->packs.size(), 2u);
+  ASSERT_EQ(snapshot->resolve("refs/heads/main"), c4);
+  std::vector<dagda::store::ObjectId> indexes;
+  for (const auto& pack : snapshot->packs)
+    if (pack.index->find(c4)) indexes.push_back(object_of(pack.name));
+  ASSERT_EQ(indexes.size(), 1u);
+  EXPECT_FALSE(stores.api(1).control().has(indexes.front()));
+  EXPECT_FALSE(stores.api(2).control().has(indexes.front()));
+  nodes.network().heal();
+  // No node loads the repository here: the copies come of themselves.
+  landed(indexes, {});
+}
 
 TEST_F(MaintenanceTest, ABuildNamesBothIndexesOverEveryPackAndEveryNodeReadsThem) {
   make();

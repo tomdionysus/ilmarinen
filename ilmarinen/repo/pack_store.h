@@ -83,7 +83,12 @@ struct PackStoreOptions {
   // Pieces read or written at once by one call.
   size_t pieces_in_flight = 4;
   // The nodes that must hold a new index, this one counted, before it may be
-  // named: as a piece's `persisted`, this node alone (design 4.4).
+  // named, where the caller names no number: a push's. This node alone, as its
+  // pieces are at `persisted` (design 4.4), so a node cut off from the others
+  // still takes pushes. The offer goes to every node all the same, and what
+  // it could not reach is a debt this node pays as they return (Dagda's
+  // Control::offer). Left: this node lost for good before it is back in touch
+  // takes with it the pushes only it held.
   size_t index_holders = 1;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;

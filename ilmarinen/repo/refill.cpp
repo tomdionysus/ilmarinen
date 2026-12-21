@@ -33,8 +33,10 @@ ShardData shard_data(const dagda::heads::Tree<Entry>& tree, const ShardHead& hea
           if (!id) throw MalformedEntry("a pack under a key that names none");
           if (present(*pack)) packs.insert(*id);
         } else if (const auto* lfs = std::get_if<LfsSlot>(&entry.slot)) {
-          for (const auto& candidate : lfs->candidates)
+          for (const auto& candidate : lfs->candidates) {
+            if (candidate.value == deleted_lfs()) continue;
             for (const auto& piece : candidate.value.pieces) pieces.insert(object_of(piece));
+          }
         }
       },
       pause);

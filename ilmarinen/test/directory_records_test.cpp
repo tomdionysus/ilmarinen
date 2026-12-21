@@ -98,6 +98,8 @@ TEST(DirectoryRecords, EachRoundTrips) {
   const RepoName named{RepoId::random()};
   EXPECT_EQ(decode_repo_name(encode(named)), named);
   EXPECT_EQ(decode_shards(encode(Shards{16})), Shards{16});
+  const DeletedRepo gone{RepoId::random(), 1'700'000'000'000'000'000};
+  EXPECT_EQ(decode_deleted_repo(encode(gone)), gone);
 }
 
 TEST(DirectoryRecords, TheShardCountIsBounded) {
@@ -130,6 +132,7 @@ TEST(DirectoryRecords, AnotherKindIsRefused) {
   EXPECT_THROW(decode_member(encode(Access{AccessLevel::read})), MalformedRecord);
   EXPECT_THROW(decode_org(encode(a_user())), MalformedRecord);
   EXPECT_THROW(decode_repo_name(encode(OwnerName{})), MalformedRecord);
+  EXPECT_THROW(decode_deleted_repo(encode(RepoName{RepoId::random()})), MalformedRecord);
 }
 
 TEST(DirectoryRecords, TruncatedOrTrailingBytesAreRefused) {
@@ -239,6 +242,23 @@ TEST(DirectoryRecords, KeysNameIds) {
   EXPECT_EQ(access_key(repo, user).rfind(access_prefix(repo), 0), 0u);
   EXPECT_EQ(repo_name_key(Owner::of(org), "x"), "repo-name/ffeeddccbbaa99887766554433221100/x");
   EXPECT_EQ(ssh_key_key(a_key().fingerprint), "key/" + dannan::identity::hex(a_key().fingerprint));
+  EXPECT_EQ(user_token_key(user, TokenId{org.bytes}), "user-token/00112233445566778899aabbccddeeff/ffeeddccbbaa99887766554433221100");
+  EXPECT_EQ(user_token_key(user, TokenId{org.bytes}).rfind(user_token_prefix(user), 0), 0u);
+  EXPECT_EQ(user_ssh_key_key(user, a_key().fingerprint), "user-key/00112233445566778899aabbccddeeff/" + dannan::identity::hex(a_key().fingerprint));
+  EXPECT_EQ(user_ssh_key_key(user, a_key().fingerprint).rfind(user_ssh_key_prefix(user), 0), 0u);
+  EXPECT_EQ(token_key(TokenId{org.bytes}).rfind(token_prefix(), 0), 0u);
+  EXPECT_EQ(ssh_key_key(a_key().fingerprint).rfind(ssh_key_prefix(), 0), 0u);
+}
+
+// The key says whose and which: the register holds only that it is one.
+TEST(DirectoryRecords, AnIndexEntryIsOnlyItsKind) {
+  const auto bytes = encode(OwnedEntry{});
+  EXPECT_EQ(decode_owned_entry(bytes), OwnedEntry{});
+  auto longer = bytes;
+  longer.push_back(0);
+  EXPECT_THROW((void)decode_owned_entry(longer), MalformedRecord);
+  EXPECT_THROW((void)decode_owned_entry(encode(Shards{16})), MalformedRecord);
+  EXPECT_THROW((void)decode_owned_entry({}), MalformedRecord);
 }
 
 }  // namespace

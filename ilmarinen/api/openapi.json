@@ -16,7 +16,51 @@
         "responses": {"200": {"description": "The OpenAPI document", "content": {"application/json": {}}}}
       }
     },
+    "/api/v1/user": {
+      "get": {
+        "summary": "The token's own user",
+        "description": "Any token.",
+        "operationId": "getSelf",
+        "responses": {
+          "200": {"description": "The user", "headers": {"X-OAuth-Scopes": {"description": "The token's scopes, separated by a comma and a space", "schema": {"type": "string"}}},
+                  "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/user/repos": {
+      "get": {
+        "summary": "The token's own user's repositories",
+        "description": "Any token; in order of name. A token without a repository scope is shown the public ones.",
+        "operationId": "listOwnRepos",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/users": {
+      "get": {
+        "summary": "Every user",
+        "description": "An administrator's admin token only; in order of id.",
+        "operationId": "listUsers",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/User"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
       "post": {
         "summary": "Make a user",
         "description": "An administrator's admin token only.",
@@ -47,9 +91,58 @@
           "404": {"$ref": "#/components/responses/NotFound"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
+      },
+      "patch": {
+        "summary": "Change a user",
+        "description": "An administrator's admin token only. Only the members the body names are changed. An administrator cannot demote or suspend themselves.",
+        "operationId": "updateUser",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserChange"}}}},
+        "responses": {
+          "200": {"description": "The user as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/User"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The name is taken, or the user was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a user",
+        "description": "An administrator's admin token only, and not for themselves. Its tokens and keys go with it, and its name is free.",
+        "operationId": "deleteUser",
+        "parameters": [{"$ref": "#/components/parameters/UserId"}],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The user owns repositories, or was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
       }
     },
     "/api/v1/users/{id}/tokens": {
+      "get": {
+        "summary": "A user's personal access tokens",
+        "description": "The user itself, or an administrator's admin token; anyone else is told 404. In order of id, without their text.",
+        "operationId": "listTokens",
+        "parameters": [{"$ref": "#/components/parameters/UserId"},
+                       {"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Token"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
       "post": {
         "summary": "Make a personal access token",
         "description": "An administrator's admin token only. The answer carries the token's text, once; it is kept nowhere.",
@@ -86,6 +179,25 @@
         }
       }
     },
+    "/api/v1/users/{name}/repos": {
+      "get": {
+        "summary": "An owner's repositories",
+        "description": "Those the caller may read, in order of name; anonymous is shown the public ones. An owner with none the caller may read is answered as one that is not there, 404, or 401 when anonymous, unless the caller is the owner, a member of the organisation or an administrator.",
+        "operationId": "listOwnersRepos",
+        "security": [{"token": []}, {}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "description": "The name of the user or organisation, in any case", "schema": {"type": "string"}},
+                       {"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/repos": {
       "post": {
         "summary": "Make a repository",
@@ -118,18 +230,123 @@
           "404": {"$ref": "#/components/responses/NotFound"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
+      },
+      "patch": {
+        "summary": "Change a repository",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. Only the members the body names are changed. default_branch is what HEAD names, and must be a branch the repository has unless it has no refs yet. A change that answers 503 may have been made in part; the same change sent again finishes it.",
+        "operationId": "updateRepo",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RepoChange"}}}},
+        "responses": {
+          "200": {"description": "The repository as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The owner already has a repository of that name, or the repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a repository",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. It is gone at once and its name is free; what it stored is removed afterwards.",
+        "operationId": "deleteRepo",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/repos/{owner}/{repo}": {
+      "get": {
+        "summary": "A repository, by its owner and name",
+        "description": "As by its id: whoever may read it; anonymous for a public one. Anyone else is told 404, or 401 when anonymous. Names are found in any case.",
+        "operationId": "getRepoByName",
+        "security": [{"token": []}, {}],
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "The repository", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "patch": {
+        "summary": "Change a repository, by its owner and name",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. Only the members the body names are changed. default_branch is what HEAD names, and must be a branch the repository has unless it has no refs yet. A change that answers 503 may have been made in part; the same change sent again finishes it.",
+        "operationId": "updateRepoByName",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RepoChange"}}}},
+        "responses": {
+          "200": {"description": "The repository as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Repo"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The owner already has a repository of that name, or the repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a repository, by its owner and name",
+        "description": "Who administers the repository, with repo:write, or an administrator's admin token. It is gone at once and its name is free; what it stored is removed afterwards.",
+        "operationId": "deleteRepoByName",
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"description": "The repository was changed meanwhile", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
       }
     },
     "/api/v1/repos/{id}/copies": {
       "get": {
         "summary": "How many copies of a repository's stored objects the cluster holds",
-        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. Each present pack's pieces with Dagda's copy count: the copies the store keeps, who holds it, who did not answer, which members of its set are not present, and whether this node still owes copies of it. The pack indexes, the multi-pack index and the reachability index are Dagda CONTROL objects, which it does not count: they are listed as uncounted. Git LFS objects are not counted yet.",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. When the path names no repository by its id, or not to an administrator, it is read as an owner's repository named `copies`. Each present pack's pieces with Dagda's copy count: the copies the store keeps, who holds it, who did not answer, which members of its set are not present, and whether this node still owes copies of it. The pack indexes, the multi-pack index and the reachability index are Dagda CONTROL objects, which it does not count: they are listed as uncounted. Git LFS objects are not counted yet.",
         "operationId": "getRepoCopies",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The repository's id", "schema": {"$ref": "#/components/schemas/Id"}}],
         "responses": {
           "200": {"description": "The census", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Copies"}}}},
           "401": {"$ref": "#/components/responses/Unauthenticated"},
           "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/repositories": {
+      "get": {
+        "summary": "Every repository",
+        "description": "An administrator's admin token only; in order of id.",
+        "operationId": "listRepos",
+        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+                       {"$ref": "#/components/parameters/After"}],
+        "responses": {
+          "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
+                  "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repo"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {"$ref": "#/components/responses/Invalid"},
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
@@ -199,10 +416,13 @@
       }
     },
     "parameters": {
-      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}}
+      "UserId": {"name": "id", "in": "path", "required": true, "description": "The user's id", "schema": {"$ref": "#/components/schemas/Id"}},
+      "PerPage": {"name": "per_page", "in": "query", "description": "How many to a page; more than 100 is 100", "schema": {"type": "integer", "minimum": 1, "default": 30}},
+      "After": {"name": "after", "in": "query", "description": "The cursor of the page before, as its Link field gives it", "schema": {"type": "string"}}
     },
     "headers": {
-      "Location": {"description": "The path of what was made", "schema": {"type": "string"}}
+      "Location": {"description": "The path of what was made", "schema": {"type": "string"}},
+      "Link": {"description": "The next page's URL, rel=\"next\"; absent on the last page", "schema": {"type": "string"}}
     },
     "responses": {
       "Malformed": {"description": "The body is not one JSON object", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -241,6 +461,17 @@
           "full_name": {"type": "string", "maxLength": 255},
           "email": {"type": "string", "maxLength": 254},
           "admin": {"type": "boolean", "default": false}
+        }
+      },
+      "UserChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"$ref": "#/components/schemas/OwnerName"},
+          "full_name": {"type": "string", "maxLength": 255},
+          "email": {"type": "string", "maxLength": 254},
+          "admin": {"type": "boolean"},
+          "state": {"type": "string", "enum": ["active", "suspended"]}
         }
       },
       "User": {
@@ -297,6 +528,16 @@
           "description": {"type": "string", "maxLength": 1024},
           "default_branch": {"type": "string", "maxLength": 255, "default": "main"},
           "object_format": {"type": "string", "enum": ["sha1", "sha256"], "default": "sha1"}
+        }
+      },
+      "RepoChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "pattern": "^[A-Za-z0-9._-]+$", "maxLength": 100},
+          "visibility": {"type": "string", "enum": ["private", "public"]},
+          "description": {"type": "string", "maxLength": 1024},
+          "default_branch": {"type": "string", "maxLength": 255}
         }
       },
       "Repo": {

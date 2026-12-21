@@ -117,7 +117,7 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // (ShardOwner::mutation): `atomic` all or nothing.
   void commit(std::vector<Operation> operations, bool atomic, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
 
-  // The repository's meta: none for no such repository.
+  // The repository's meta: none for no such repository, or one deleted.
   void meta(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
             Read<MetaSlot> done) const;
   // One ref by its full name: none for never written, or dropped once its
@@ -130,6 +130,12 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // The packs by id, as refs() pages them.
   void packs(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
              std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::pair<PackId, PackSlot>> done) const;
+  // The whole keys of the entries that still hold something, the meta's not
+  // among them: what PurgeKeys is given once the repository is deleted. A page
+  // reads at most `limit` entries, so it may name fewer, or none, and not be
+  // the last.
+  void live_keys(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
+                 std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::string> done) const;
   // The multi-pack index: none before the first repack.
   void multi_pack_index(const RepoId& repo, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
                         boost::asio::any_io_executor executor, Read<MidxSlot> done) const;

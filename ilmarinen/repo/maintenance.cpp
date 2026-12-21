@@ -203,7 +203,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the multi-pack index could not be made: ") + error.what());
     }
-    _packs->write_index(std::move(bytes), _options.build, _strand, [self = shared_from_this(), snapshot, midx](IndexWritten written) {
+    _packs->write_index(std::move(bytes), _index_holders, _options.build, _strand, [self = shared_from_this(), snapshot, midx](IndexWritten written) {
       if (!written.finished) return self->failed(Phase::holding, "the multi-pack index could not be written: " + written.why);
       self->read_packs(snapshot, midx, written.id);
     });
@@ -230,7 +230,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
             } catch (const std::exception& error) {
               return self->failed(Phase::holding, std::string("the reachability index could not be encoded: ") + error.what());
             }
-            self->_packs->write_index(std::move(bytes), self->_options.build, self->_strand, [self, midx_id](IndexWritten written) {
+            self->_packs->write_index(std::move(bytes), self->_index_holders, self->_options.build, self->_strand, [self, midx_id](IndexWritten written) {
               if (!written.finished) return self->failed(Phase::holding, "the reachability index could not be written: " + written.why);
               self->commit(midx_id, written.id);
             });
