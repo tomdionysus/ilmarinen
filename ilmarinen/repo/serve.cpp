@@ -8,9 +8,10 @@
 #include "ilmarinen/repo/serve.h"
 
 #include <boost/asio/post.hpp>
-#include <mutex>
 #include <stdexcept>
 #include <utility>
+
+#include "dannan/contract/thread_safety.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -20,10 +21,10 @@ class Pump : public std::enable_shared_from_this<Pump> {
   Pump(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
        boost::asio::any_io_executor executor, std::function<void(Served)> done)
       : _source(std::move(source)),
-        _command(std::move(command)),
         _time(time),
         _until(time.now() + deadline),
         _executor(std::move(executor)),
+        _command(std::move(command)),
         _done(std::move(done)) {}
 
   // Asks the command what it wants next and reads it; ends it when it wants
@@ -32,7 +33,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
     std::vector<Range> ranges;
     std::chrono::milliseconds left{0};
     {
-      std::lock_guard lock(_mutex);
+      dannan::contract::Lock lock(_mutex);
       if (_ended) return;
       left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
       if (left.count() <= 0) return end_locked("serving the repository: past its deadline");
@@ -57,7 +58,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
       try {
         _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
       } catch (const std::exception& error) {
-        std::lock_guard lock(_mutex);
+        dannan::contract::Lock lock(_mutex);
         --_outstanding;
         end_locked(error.what());
       }
@@ -67,7 +68,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
  private:
   void arrived(const Range& range, RangeRead got) {
     {
-      std::lock_guard lock(_mutex);
+      dannan::contract::Lock lock(_mutex);
       --_outstanding;
       if (_ended) return;
       if (!got.finished) return end_locked(got.why);
@@ -82,25 +83,25 @@ class Pump : public std::enable_shared_from_this<Pump> {
     step();
   }
 
-  void end_locked(std::string why, bool damage = false) {
+  void end_locked(std::string why, bool damage = false) DANNAN_REQUIRES(_mutex) {
     if (_ended) return;
     _ended = true;
     post({false, std::move(why), damage});
   }
-  void post(Served out) {
+  void post(Served out) DANNAN_REQUIRES(_mutex) {
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
   }
 
-  RangeSource _source;
-  Commanded _command;
+  const RangeSource _source;
   const dannan::contract::TimeSource& _time;
   const dannan::contract::TimePoint _until;
   const boost::asio::any_io_executor _executor;
-  std::function<void(Served)> _done;
 
-  std::mutex _mutex;
-  size_t _outstanding = 0;
-  bool _ended = false;
+  dannan::contract::Mutex _mutex;
+  Commanded _command DANNAN_GUARDED_BY(_mutex);
+  std::function<void(Served)> _done DANNAN_GUARDED_BY(_mutex);
+  size_t _outstanding DANNAN_GUARDED_BY(_mutex) = 0;
+  bool _ended DANNAN_GUARDED_BY(_mutex) = false;
 };
 
 }  // namespace

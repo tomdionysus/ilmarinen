@@ -9,11 +9,11 @@
 
 #include <algorithm>
 #include <boost/asio/post.hpp>
-#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <tuple>
 
+#include "dannan/contract/thread_safety.h"
 #include "ilmarinen/repo/advertisement.h"
 
 namespace ilmarinen::repo {
@@ -175,7 +175,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   // Starts loads until indexes_in_flight are under way or none is left.
   void load_indexes() {
     if (_wanted.empty()) return bind_reach(0);
-    std::lock_guard lock(_mutex);
+    dannan::contract::Lock lock(_mutex);
     while (_failed.empty() && _next < _wanted.size() && _next - _loaded < _limits.indexes_in_flight) {
       const size_t at = _next++;
       const auto left = remaining();
@@ -191,8 +191,9 @@ class Loader : public std::enable_shared_from_this<Loader> {
   void loaded(size_t at, IndexRead got) {
     bool all = false;
     bool ended_failing = false;
+    std::string failed;
     {
-      std::lock_guard lock(_mutex);
+      dannan::contract::Lock lock(_mutex);
       ++_loaded;
       const auto& [id, multi] = _wanted[at];
       if (_failed.empty()) {
@@ -211,8 +212,9 @@ class Loader : public std::enable_shared_from_this<Loader> {
       }
       all = _loaded == _wanted.size();
       ended_failing = !_failed.empty() && _loaded == _next;
+      if (ended_failing) failed = _failed;
     }
-    if (ended_failing) return fail(_failed);
+    if (ended_failing) return fail(std::move(failed));
     if (all) return bind_reach(0);
     load_indexes();
   }
@@ -286,12 +288,16 @@ class Loader : public std::enable_shared_from_this<Loader> {
   std::vector<std::pair<std::string, RefSlot>> _refs;
   std::vector<std::pair<int64_t, PackId>> _pack_order;
 
-  std::mutex _mutex;
   // The packs' indexes, then the multi-pack indexes: id, and whether multi.
+  // Whole before the first is loaded.
   std::vector<std::pair<PackId, bool>> _wanted;
-  size_t _next = 0;
-  size_t _loaded = 0;
-  std::string _failed;
+
+  dannan::contract::Mutex _mutex;
+  size_t _next DANNAN_GUARDED_BY(_mutex) = 0;
+  size_t _loaded DANNAN_GUARDED_BY(_mutex) = 0;
+  std::string _failed DANNAN_GUARDED_BY(_mutex);
+  // Written under the lock while the indexes load; only the steps before the
+  // first and after the last touch them without it.
   std::vector<std::shared_ptr<const git::PackIndex>> _pack_indexes;
   std::vector<std::shared_ptr<const git::PackIndex>> _multi_indexes;
   // Once every index is loaded, no lock: the reachability index's steps.
