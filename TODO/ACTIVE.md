@@ -109,10 +109,13 @@ must not mix the two. It fits. Ours to change, together: the one claim in
 calls (api_service_test, repo_control_claims_test). No production code calls
 the other two. Effects: claims written before 0.9.0 are kept until their node
 has all its spaces open; a node that has written a claim on 0.9.0 cannot go
-back below it. Asked of Dagda: whether the directory's name is a valid
-SpaceName, and whether an ordinary commit counts as writing a claim (if so
-the first commit after an upgrade ends the rollback, and the deploy plan
-must say so).
+back below it. Dagda's answers (2026-12-21): the directory's name is a valid
+SpaceName; and any commit writes claims, on its author and on each 0.9.0 peer
+that claims for it, so a node's rollback ends almost at once after its
+upgrade: **the deploy to 0.9.0 is one-way**, and its plan must say so to Tom
+before he is asked for it (an older Dagda refuses the claims ledger at
+opening). A `retain` for a space not open here ends with `finished` false,
+which `ControlClaims::Run::make` already treats as a failed run.
 Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
