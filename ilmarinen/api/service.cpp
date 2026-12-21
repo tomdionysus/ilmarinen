@@ -779,6 +779,10 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!administer) return forbidden("only an administrator lists the users");
     auto page = page_asked([](const std::string& after) { return id_in_path<directory::UserId>(after).has_value(); });
     if (!page) return;
+    auto read = read_name(exchange->query());
+    std::optional<std::string> name;
+    if (!take(read, name)) return;
+    if (name) return list_user_named(*name);
     using User = directory::Named<directory::User>;
     auto list = std::make_shared<List<User>>();
     // The call outlives the list: each step's completion holds it.
@@ -793,6 +797,24 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     };
     list->done = [this](std::shared_ptr<Page> filled, bool more) { send_page(filled, more); };
     fill<User>(std::move(list), std::move(page));
+  }
+
+  // The one user who holds the name, or an empty list: a name may look like an
+  // id, so one is not taken in an id's place.
+  void list_user_named(const std::string& name) {
+    const auto none = [this] { send(Status::ok, json::array()); };
+    if (!directory::valid_owner_name(name)) return none();
+    names()->owner(name, options().lookup, strand, guard([self = shared_from_this(), none](directory::Found<directory::Owner> found) {
+                     if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+                     if (!found.value || found.value->kind != directory::OwnerKind::user) return none();
+                     directory::UserId id;
+                     id.bytes = found.value->id;
+                     self->names()->user(id, self->options().lookup, self->strand, self->guard([self, none](directory::Found<NamedUser> read) {
+                       if (!read.finished) return self->unavailable("the user could not be read: " + read.why);
+                       if (!read.value || !read.value->holds_name) return none();
+                       self->send(Status::ok, json::array{user_json(read.value->entry.record, true)});
+                     }));
+                   }));
   }
 
   // Reads that run side by side on the strand: `then` runs once all have

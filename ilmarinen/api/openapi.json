@@ -48,9 +48,10 @@
     "/api/v1/users": {
       "get": {
         "summary": "Every user",
-        "description": "An administrator's admin token only; in order of id.",
+        "description": "An administrator's admin token only; in order of id. With name, only the user who has that name: a list of one, or of none.",
         "operationId": "listUsers",
-        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+        "parameters": [{"name": "name", "in": "query", "description": "A user's name, in any case", "schema": {"type": "string", "minLength": 1}},
+                       {"$ref": "#/components/parameters/PerPage"},
                        {"$ref": "#/components/parameters/After"}],
         "responses": {
           "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},

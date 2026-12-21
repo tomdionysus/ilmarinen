@@ -1462,6 +1462,39 @@ TEST_F(ApiServiceTest, EveryUserAndRepositoryIsListedToAnAdministratorOnly) {
   }
 }
 
+TEST_F(ApiServiceTest, AUserIsFoundByNameInAListOfOneOrNone) {
+  serve();
+  const auto ada = make_user("ada");
+  const directory::Org org{directory::OrgId::random(), "forge", "Smiths", 0};
+  write([&](auto executor, auto done) { names->create_org(org, ada.id, deadline, executor, done); });
+  // 32 hex digits are a name as well as the shape of an id.
+  const auto digits = make_user(std::string(32, 'a'));
+
+  const auto expect_one = [&](const std::string& name, const directory::User& user) {
+    const auto answer = get("/api/v1/users?name=" + name, root_admin);
+    ASSERT_EQ(answer.status, 200u) << answer.body;
+    const auto value = answer.value();
+    ASSERT_TRUE(value.is_array() && value.as_array().size() == 1) << answer.body;
+    EXPECT_EQ(value.as_array().front().at("id").as_string(), dannan::identity::to_string(user.id));
+    EXPECT_EQ(value.as_array().front().at("name").as_string(), user.name);
+    EXPECT_EQ(answer.header("Link"), "");
+  };
+  expect_one("ada", ada);
+  // In any case, as in a path.
+  expect_one("ADA", ada);
+  expect_one(digits.name, digits);
+  for (const std::string name : {"nobody", "forge", "ad", "a%2Fb"}) {
+    const auto none = get("/api/v1/users?name=" + name, root_admin);
+    EXPECT_EQ(none.status, 200u) << name;
+    EXPECT_EQ(none.body, "[]") << name;
+  }
+  for (const auto* wrong : {"?name=", "?name=ada&name=root"}) EXPECT_EQ(get(std::string("/api/v1/users") + wrong, root_admin).status, 422u) << wrong;
+
+  EXPECT_EQ(get("/api/v1/users?name=ada", token_for(ada, {"repo:write"})).status, 403u);
+  EXPECT_EQ(get("/api/v1/users?name=ada", root_write).status, 403u);
+  EXPECT_EQ(get("/api/v1/users?name=ada").status, 401u);
+}
+
 TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {
   serve();
   for (const auto* target : {"/api/v1/users", "/api/v1/repositories", "/api/v1/user/repos", "/api/v1/users/root/repos"}) {

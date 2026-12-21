@@ -513,6 +513,14 @@ Read<std::optional<std::string>> read_ref(const std::multimap<std::string, std::
   return std::optional<std::string>(text);
 }
 
+Read<std::optional<std::string>> read_name(const std::multimap<std::string, std::string>& query) {
+  const auto given = query.count("name");
+  if (given == 0) return std::optional<std::string>();
+  const auto& text = query.find("name")->second;
+  if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "name must be given once: a user's name"};
+  return std::optional<std::string>(text);
+}
+
 Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) {
   PageAsked out;
   if (const auto given = query.count("per_page"); given != 0) {

@@ -206,6 +206,9 @@ Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& 
 // The `ref` a README is asked for at; none when it is not given.
 Read<std::optional<std::string>> read_ref(const std::multimap<std::string, std::string>& query);
 
+// The `name` a list of users is asked for; none when it is not given.
+Read<std::optional<std::string>> read_name(const std::multimap<std::string, std::string>& query);
+
 // A list's page as its query asks for it: `per_page`, page_default unless
 // given and never more than page_max, and `after`, the cursor of the page
 // before. What a cursor says is the list's own.
