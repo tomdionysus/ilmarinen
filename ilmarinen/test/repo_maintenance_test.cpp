@@ -33,7 +33,10 @@
 // skipped as a reachability index is: every node still loads the repository
 // from its packs' own indexes, and the next build makes both again. A push's
 // index needs only the node that took it: a push on a cut-off node is
-// accepted, and the others hold its index once they are back in touch.
+// accepted, and the others hold its index once they are back in touch. Their
+// return is what brings it, not a timer: with the store's own retries put out
+// of reach the copies still land; and without waiting out a call, whether or
+// not one of the checks made for them is ever answered.
 
 #include <gtest/gtest.h>
 
@@ -41,12 +44,15 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "dagda/store/messages.h"
 #include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/reach_index.h"
 #include "ilmarinen/repo/reach_view.h"
@@ -70,7 +76,8 @@ RepoId a_repo(uint8_t n = 1) {
 
 class MaintenanceTest : public testing::SimRepositories {
  protected:
-  MaintenanceTest() {
+  explicit MaintenanceTest(const dagda::test::SimStoreOptions& options = store_options(), std::function<void(size_t, dannan::NodeConfig&)> configure = {})
+      : SimRepositories(options, 3, std::move(configure)) {
     for (size_t i = 0; i < nodes.size(); ++i)
       maintenance.push_back(Maintenance::make(
           stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
@@ -385,6 +392,9 @@ TEST_F(MaintenanceTest, ALoadWhoseDeadlinePassesBetweenAnyTwoStepsStillAnswers) 
 TEST_F(MaintenanceTest, APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers) {
   make();
   ASSERT_TRUE(caught_up(0));
+  // Nothing owed on any node, so no check is under way for the cut to lose:
+  // that case is OwedCopiesTest's.
+  ASSERT_NO_FATAL_FAILURE(landed({}, {}));
   cut_off();
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return sees_itself_alone(); })) << "node 0 never saw the others gone";
   const auto c4 = push_c4(0);
@@ -402,6 +412,151 @@ TEST_F(MaintenanceTest, APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers)
   // No node loads the repository here: the copies come of themselves.
   landed(indexes, {});
 }
+
+// One presence check, the first made once armed, kept from the network: never
+// sent and never answered, as a call is whose frame or reply was lost. The
+// caller's own deadline is all that ends it.
+struct Hold {
+  std::atomic<bool> armed{false};
+  std::atomic<bool> held{false};
+  bool takes(dannan::net::MessageType type) {
+    if (type != dagda::store::message::have_object || !armed.exchange(false)) return false;
+    held = true;
+    return true;
+  }
+};
+class HoldingTransport final : public dannan::net::Transport {
+ public:
+  HoldingTransport(std::shared_ptr<dannan::net::Transport> inner, std::shared_ptr<Hold> hold) : _inner(std::move(inner)), _hold(std::move(hold)) {}
+  void listen() override { _inner->listen(); }
+  void start() override { _inner->start(); }
+  uint16_t bound_port() const override { return _inner->bound_port(); }
+  void stop_serving() override { _inner->stop_serving(); }
+  void stop_calling() override { _inner->stop_calling(); }
+  std::shared_ptr<dannan::net::CallHandle> call(const dannan::membership::NodeRecord& peer, dannan::net::MessageType type, dannan::net::Bytes payload,
+                                                dannan::sched::FrameType frame, boost::asio::any_io_executor executor, dannan::net::Client::Done done,
+                                                dannan::net::CallWatch watch = {}) override {
+    if (_hold->takes(type)) return std::make_shared<dannan::net::CallHandle>();
+    return _inner->call(peer, type, std::move(payload), frame, std::move(executor), std::move(done), watch);
+  }
+  std::shared_ptr<dannan::net::CallHandle> call(const dannan::net::Endpoint& endpoint, dannan::net::MessageType type, dannan::net::Bytes payload,
+                                                dannan::sched::FrameType frame, boost::asio::any_io_executor executor, dannan::net::Client::Done done,
+                                                dannan::net::CallWatch watch = {}) override {
+    return _inner->call(endpoint, type, std::move(payload), frame, std::move(executor), std::move(done), watch);
+  }
+  bool send(const dannan::identity::NodeId& peer, dannan::net::Lane lane, const dannan::net::Message& message, dannan::sched::FrameType frame,
+            bool best_effort = false) override {
+    return _inner->send(peer, lane, message, frame, best_effort);
+  }
+  size_t broadcast(const dannan::net::Message& message) override { return _inner->broadcast(message); }
+  size_t broadcast_best_effort(const dannan::net::Message& message, dannan::sched::FrameType frame) override {
+    return _inner->broadcast_best_effort(message, frame);
+  }
+  size_t broadcast_notify(const dannan::net::Message& message, dannan::sched::FrameType frame) override { return _inner->broadcast_notify(message, frame); }
+  bool has_route(const dannan::identity::NodeId& peer, dannan::net::Lane lane) const override { return _inner->has_route(peer, lane); }
+  void close_route(const dannan::identity::NodeId& peer, dannan::net::Lane lane, const std::string& why) override { _inner->close_route(peer, lane, why); }
+  void note_peer(const dannan::membership::NodeRecord& peer) override { _inner->note_peer(peer); }
+  void set_maintained_peers(std::function<std::vector<dannan::membership::NodeRecord>()> peers) override { _inner->set_maintained_peers(std::move(peers)); }
+  void invalidate_identity_association(const dannan::membership::IdentityReset& reset) override { _inner->invalidate_identity_association(reset); }
+  dannan::net::ClientStats stats() const override { return _inner->stats(); }
+  dannan::net::WorkStats work_stats() const override { return _inner->work_stats(); }
+  std::optional<std::chrono::milliseconds> peer_latency(const dannan::identity::NodeId& peer) const override { return _inner->peer_latency(peer); }
+  std::map<dannan::identity::NodeId, std::chrono::milliseconds> peer_latencies() const override { return _inner->peer_latencies(); }
+  std::optional<dannan::net::Purpose> path_of(const dannan::identity::NodeId& peer, dannan::net::Lane lane) const override {
+    return _inner->path_of(peer, lane);
+  }
+  size_t release_stalled(const std::optional<dannan::identity::NodeId>& peer) override { return _inner->release_stalled(peer); }
+  size_t stalled() const override { return _inner->stalled(); }
+
+ private:
+  const std::shared_ptr<dannan::net::Transport> _inner;
+  const std::shared_ptr<Hold> _hold;
+};
+
+// What a node owes is paid as soon as those it owes are back, and one call that
+// is never answered delays no copy that does not need its answer.
+class OwedCopiesTest : public MaintenanceTest {
+ protected:
+  OwedCopiesTest() : OwedCopiesTest(std::make_shared<Hold>()) {}
+  // A call's own deadline, and the longest the copies may take once the others
+  // are back, in the world's time: far more than they need, and far less than
+  // a wait for one lost call.
+  static constexpr std::chrono::milliseconds call_deadline{30000};
+  static constexpr uint64_t in_time_ms = 15000;
+
+  // A push on node 0 while it is cut off, then the others back: whether node 2
+  // holds the push's index in time, one check held on the way if `silent`.
+  void node_two_is_paid(bool silent) {
+    using Kind = dannan::RosterChange::Kind;
+    make();
+    ASSERT_TRUE(caught_up(0));
+    // Nothing owed and no copy under way, so the cut catches no such call.
+    ASSERT_NO_FATAL_FAILURE(landed({}, {}));
+    // Dannan 0.14.2 tells of no return whose departure it had not yet told, so
+    // the others come back only once node 0's watchers know both gone.
+    auto gone = std::make_shared<std::set<dannan::identity::NodeId>>();
+    auto& roster = nodes.node(0).context().nodes();
+    const auto watch = roster.watch(world.io.get_executor(), [gone](dannan::RosterChange change) {
+      if (change.kind == Kind::left) gone->insert(change.node.id);
+    });
+    cut_off();
+    const bool told = dagda::test::run_paced(world, [&] { return sees_itself_alone() && gone->size() == 2; });
+    roster.unwatch(watch);
+    ASSERT_TRUE(told) << "node 0's watchers were told of " << gone->size() << " gone";
+    const auto c4 = push_c4(0);
+    const auto snapshot = loaded(0);
+    ASSERT_TRUE(snapshot);
+    std::vector<dagda::store::ObjectId> indexes;
+    for (const auto& pack : snapshot->packs)
+      if (pack.index->find(c4)) indexes.push_back(object_of(pack.name));
+    ASSERT_EQ(indexes.size(), 1u);
+    ASSERT_GT(stores.node(0).store().owed_count(), 0u) << "no DATA is owed, so no check is made";
+    ASSERT_GT(stores.node(0).store().control_owed_count(), 0u) << "the index is not owed";
+    _hold->armed = silent;
+    nodes.network().heal();
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return nodes.node(0).context().nodes().active().size() == nodes.size(); }))
+        << "node 0 never saw the others back";
+    const auto from = world.now_ms();
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.api(2).control().has(indexes.front()); })) << "node 2 never held the index";
+    const auto took = world.now_ms() - from;
+    EXPECT_EQ(_hold->held.load(), silent) << "whether a check was held";
+    EXPECT_LT(took, in_time_ms) << "ms of the world's time from the others' return to node 2 holding the index";
+  }
+
+ private:
+  explicit OwedCopiesTest(const std::shared_ptr<Hold>& hold)
+      : MaintenanceTest(no_timers(),
+                        [hold](size_t i, dannan::NodeConfig& config) {
+                          // Every membership pass is over before the others are back, so both returns are told.
+                          config.exchange_budget = std::chrono::milliseconds(100);
+                          if (i != 0) return;
+                          config.transport = [hold,
+                                              transport = config.transport](dannan::net::TransportHooks hooks) -> std::shared_ptr<dannan::net::Transport> {
+                            return std::make_shared<HoldingTransport>(transport(std::move(hooks)), hold);
+                          };
+                        }),
+        _hold(hold) {}
+  // The stores' own retries out of reach, so a return alone brings the copies.
+  static dagda::test::SimStoreOptions no_timers() {
+    auto out = store_options();
+    out.configure = [](size_t, dagda::NodeOptions& options) {
+      options.store.control_call = call_deadline;
+      options.store.owed_retry = std::chrono::hours(1);
+      options.store.prompt_retry = std::chrono::hours(1);
+    };
+    return out;
+  }
+
+  const std::shared_ptr<Hold> _hold;
+};
+
+TEST_F(OwedCopiesTest, ArePaidWhenTheOthersAreBack) { node_two_is_paid(false); }
+
+// Red on Dagda 0.8.6: its owed pass makes one check at a time, so a check that
+// is never answered delays every copy behind it by control_call. Dagda 0.9.0
+// mends the owed pass: enabled at that repin, when it must pass, and never
+// deleted (Lir, 2026-12-21).
+TEST_F(OwedCopiesTest, DISABLED_ArePaidThoughOneCheckIsNeverAnswered) { node_two_is_paid(true); }
 
 TEST_F(MaintenanceTest, ABuildNamesBothIndexesOverEveryPackAndEveryNodeReadsThem) {
   make();
