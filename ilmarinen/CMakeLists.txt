@@ -21,6 +21,24 @@ add_library(ilmarinen STATIC
   api/service.cpp
   auth/authenticate.cpp
   auth/token.cpp
+  cli/api.cpp
+  cli/auth.cpp
+  cli/command.cpp
+  cli/config.cpp
+  cli/configuration.cpp
+  cli/fields.cpp
+  cli/flags.cpp
+  cli/forge.cpp
+  cli/jq.cpp
+  cli/json_output.cpp
+  cli/printing.cpp
+  cli/prompt.cpp
+  cli/git.cpp
+  cli/repo.cpp
+  cli/repository.cpp
+  cli/root.cpp
+  cli/system.cpp
+  cli/table.cpp
   directory/directory.cpp
   directory/index_walk.cpp
   directory/records.cpp

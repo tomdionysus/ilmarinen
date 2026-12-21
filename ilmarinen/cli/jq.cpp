@@ -1,0 +1,1461 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#include "ilmarinen/cli/jq.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <exception>
+#include <limits>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "ilmarinen/cli/printing.h"
+
+namespace ilmarinen::cli {
+
+using dannan::json::array;
+using dannan::json::kind;
+using dannan::json::object;
+using dannan::json::value;
+
+struct Jq::Node {
+  enum class Kind : uint8_t {
+    identity,
+    everything,  // ..
+    literal,
+    variable,
+    text,     // a string with filters in it
+    format,   // @name
+    index,    // of, key
+    slice,    // of, from or none, to or none
+    iterate,  // of
+    collect,  // [filter] or []
+    build,    // {key: value}: key, value, key, value
+    negate,
+    pipe,
+    comma,
+    otherwise,  // //
+    both,
+    either,
+    compare,
+    arithmetic,
+    attempt,  // body, catch or none
+    choose,   // condition, then, else or none
+    bind,     // source, body
+    call,
+  };
+  Kind kind;
+  std::string name;  // the operator, function, variable or format
+  value held;
+  std::vector<std::string> parts;  // what stands between a text's filters
+  std::vector<std::unique_ptr<const Node>> kids;
+  size_t depth = 1;
+};
+
+namespace {
+
+using Node = Jq::Node;
+using NodePtr = std::unique_ptr<const Node>;
+using Kind = Node::Kind;
+
+constexpr size_t filter_max = 64 * 1024;
+constexpr size_t depth_max = 256;
+
+// --- Values ---
+
+const char* type_of(const value& v) {
+  switch (v.kind()) {
+    case kind::null:
+      return "null";
+    case kind::bool_:
+      return "boolean";
+    case kind::int64:
+    case kind::uint64:
+    case kind::double_:
+      return "number";
+    case kind::string:
+      return "string";
+    case kind::array:
+      return "array";
+    case kind::object:
+      return "object";
+  }
+  return "null";
+}
+
+bool truthy(const value& v) { return !v.is_null() && !(v.is_bool() && !v.get_bool()); }
+
+double as_double(const value& v) {
+  if (v.is_int64()) return static_cast<double>(v.get_int64());
+  if (v.is_uint64()) return static_cast<double>(v.get_uint64());
+  return v.get_double();
+}
+
+// A whole number is held as one wherever it fits.
+value number(double d) {
+  constexpr double exact = 9007199254740992.0;
+  if (std::trunc(d) == d && std::fabs(d) <= exact) return value(static_cast<int64_t>(d));
+  return value(d);
+}
+
+std::vector<std::string_view> keys_of(const object& from) {
+  std::vector<std::string_view> out;
+  out.reserve(from.size());
+  for (const auto& each : from) out.emplace_back(each.key());
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+void write(std::string& out, const value& v) {
+  if (v.is_double()) {
+    const double d = v.get_double();
+    if (!std::isfinite(d)) {
+      out += std::isnan(d) ? "null" : d > 0 ? "1.7976931348623157e+308" : "-1.7976931348623157e+308";
+      return;
+    }
+    char held[400];
+    const double size = std::fabs(d);
+    const auto form = size != 0 && (size < 1e-6 || size >= 1e21) ? std::chars_format::scientific : std::chars_format::fixed;
+    const auto end = std::to_chars(held, held + sizeof held, d, form).ptr;
+    out.append(held, end);
+  } else if (v.is_array()) {
+    out += '[';
+    bool first = true;
+    for (const auto& each : v.get_array()) {
+      if (!std::exchange(first, false)) out += ',';
+      write(out, each);
+    }
+    out += ']';
+  } else if (v.is_object()) {
+    out += '{';
+    bool first = true;
+    for (const auto key : keys_of(v.get_object())) {
+      if (!std::exchange(first, false)) out += ',';
+      out += json_text(value(key)) + ":";
+      write(out, v.get_object().at(key));
+    }
+    out += '}';
+  } else {
+    out += json_text(v);
+  }
+}
+
+std::string text_of(const value& v) {
+  std::string out;
+  write(out, v);
+  return out;
+}
+
+std::string_view view(const value& v) { return {v.get_string().data(), v.get_string().size()}; }
+
+std::string plain(const value& v) { return v.is_string() ? std::string(view(v)) : text_of(v); }
+
+// A value as an error names it, cut short.
+std::string named(const value& v) {
+  if (v.is_null()) return "null";
+  std::string text = text_of(v);
+  constexpr size_t shown = 40;
+  if (text.size() > shown) {
+    size_t end = shown;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+    text = text.substr(0, end) + " ...";
+  }
+  return std::string(type_of(v)) + " (" + text + ")";
+}
+
+[[noreturn]] void expected(const char* what, const value& got) { throw JqError("expected " + std::string(what) + " but got: " + named(got)); }
+
+const array& array_of(const value& v) {
+  if (!v.is_array()) expected("an array", v);
+  return v.get_array();
+}
+std::string_view string_of(const value& v) {
+  if (!v.is_string()) expected("a string", v);
+  return view(v);
+}
+double number_of(const value& v) {
+  if (!v.is_number()) expected("a number", v);
+  return as_double(v);
+}
+
+int rank(const value& v) {
+  switch (v.kind()) {
+    case kind::null:
+      return 0;
+    case kind::bool_:
+      return v.get_bool() ? 2 : 1;
+    case kind::int64:
+    case kind::uint64:
+    case kind::double_:
+      return 3;
+    case kind::string:
+      return 4;
+    case kind::array:
+      return 5;
+    case kind::object:
+      return 6;
+  }
+  return 0;
+}
+
+template <class T>
+int three_way(const T& a, const T& b) {
+  return a < b ? -1 : b < a ? 1 : 0;
+}
+
+// jq's order: null, false, true, numbers, strings, arrays, objects.
+int compare(const value& a, const value& b) {
+  if (rank(a) != rank(b)) return three_way(rank(a), rank(b));
+  if (a.is_number()) {
+    if (a.is_int64() && b.is_int64()) return three_way(a.get_int64(), b.get_int64());
+    if (a.is_uint64() && b.is_uint64()) return three_way(a.get_uint64(), b.get_uint64());
+    return three_way(as_double(a), as_double(b));
+  }
+  if (a.is_string()) return three_way(view(a), view(b));
+  if (a.is_array()) {
+    const auto& left = a.get_array();
+    const auto& right = b.get_array();
+    for (size_t i = 0; i < std::min(left.size(), right.size()); ++i) {
+      if (const int got = compare(left[i], right[i]); got != 0) return got;
+    }
+    return three_way(left.size(), right.size());
+  }
+  if (a.is_object()) {
+    const auto left = keys_of(a.get_object());
+    const auto right = keys_of(b.get_object());
+    if (left != right) return left < right ? -1 : 1;
+    for (const auto key : left) {
+      if (const int got = compare(a.get_object().at(key), b.get_object().at(key)); got != 0) return got;
+    }
+  }
+  return 0;
+}
+
+bool less(const value& a, const value& b) { return compare(a, b) < 0; }
+
+// Where each character of UTF-8 text begins, and its end.
+std::vector<size_t> characters(std::string_view text) {
+  std::vector<size_t> out;
+  for (size_t i = 0; i < text.size(); ++i) {
+    if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) out.push_back(i);
+  }
+  out.push_back(text.size());
+  return out;
+}
+
+value index(const value& of, const value& key) {
+  if (of.is_null() && (key.is_string() || key.is_number() || key.is_null())) return nullptr;
+  if (key.is_string()) {
+    if (!of.is_object()) expected("an object", of);
+    const auto* held = of.get_object().if_contains(view(key));
+    return held ? *held : value(nullptr);
+  }
+  if (key.is_number()) {
+    const auto& items = array_of(of);
+    double at = std::floor(as_double(key));
+    if (at < 0) at += static_cast<double>(items.size());
+    if (!(at >= 0 && at < static_cast<double>(items.size()))) return nullptr;
+    return items[static_cast<size_t>(at)];
+  }
+  throw JqError("cannot index " + std::string(type_of(of)) + " with " + named(key));
+}
+
+value slice(const value& of, const value& from, const value& to) {
+  if (of.is_null()) return nullptr;
+  if (!of.is_array() && !of.is_string()) expected("an array or a string", of);
+  const auto bounds = of.is_string() ? characters(view(of)) : std::vector<size_t>{};
+  const size_t size = of.is_string() ? bounds.size() - 1 : of.get_array().size();
+  const auto place = [size](const value& given, size_t none, bool up) {
+    if (given.is_null()) return none;
+    double at = up ? std::ceil(number_of(given)) : std::floor(number_of(given));
+    if (at < 0) at += static_cast<double>(size);
+    return static_cast<size_t>(std::clamp(at, 0.0, static_cast<double>(size)));
+  };
+  const size_t begin = place(from, 0, false);
+  const size_t end = std::max(begin, place(to, size, true));
+  if (of.is_string()) return value(view(of).substr(bounds[begin], bounds[end] - bounds[begin]));
+  array out;
+  for (size_t i = begin; i < end; ++i) out.push_back(of.get_array()[i]);
+  return out;
+}
+
+object merged(object into, const object& from) {
+  for (const auto& each : from) {
+    auto* held = into.if_contains(each.key());
+    if (held && held->is_object() && each.value().is_object())
+      *held = merged(std::move(held->get_object()), each.value().get_object());
+    else
+      into[each.key()] = each.value();
+  }
+  return into;
+}
+
+value arithmetic(char op, const value& a, const value& b) {
+  if (a.is_number() && b.is_number()) {
+    if (a.is_int64() && b.is_int64()) {
+      int64_t out = 0;
+      const int64_t x = a.get_int64();
+      const int64_t y = b.get_int64();
+      if (op == '+' && !__builtin_add_overflow(x, y, &out)) return out;
+      if (op == '-' && !__builtin_sub_overflow(x, y, &out)) return out;
+      if (op == '*' && !__builtin_mul_overflow(x, y, &out)) return out;
+      if (op == '%' && y != 0) return y == -1 ? value(int64_t{0}) : value(x % (y < 0 ? -y : y));
+    }
+    const double x = as_double(a);
+    const double y = as_double(b);
+    if (op == '+') return number(x + y);
+    if (op == '-') return number(x - y);
+    if (op == '*') return number(x * y);
+    if (y == 0) throw JqError("cannot divide " + named(a) + " by: " + named(b));
+    if (op == '/') return number(x / y);
+    const double by = std::trunc(std::fabs(y));
+    if (by == 0) throw JqError("cannot divide " + named(a) + " by: " + named(b));
+    return number(std::fmod(std::trunc(x), by));
+  }
+  if (op == '+') {
+    if (a.is_null()) return b;
+    if (b.is_null()) return a;
+    if (a.is_string() && b.is_string()) return value(std::string(view(a)) + std::string(view(b)));
+    if (a.is_array() && b.is_array()) {
+      array out = a.get_array();
+      for (const auto& each : b.get_array()) out.push_back(each);
+      return out;
+    }
+    if (a.is_object() && b.is_object()) {
+      object out = a.get_object();
+      for (const auto& each : b.get_object()) out[each.key()] = each.value();
+      return out;
+    }
+  }
+  if (op == '-' && a.is_array() && b.is_array()) {
+    array out;
+    for (const auto& each : a.get_array()) {
+      if (std::none_of(b.get_array().begin(), b.get_array().end(), [&](const value& gone) { return compare(each, gone) == 0; })) out.push_back(each);
+    }
+    return out;
+  }
+  if (op == '*' && a.is_object() && b.is_object()) return merged(a.get_object(), b.get_object());
+  if (op == '/' && a.is_string() && b.is_string()) {
+    array out;
+    const auto text = view(a);
+    const auto by = view(b);
+    if (text.empty()) return out;
+    if (by.empty()) {
+      const auto bounds = characters(text);
+      for (size_t i = 0; i + 1 < bounds.size(); ++i) out.emplace_back(text.substr(bounds[i], bounds[i + 1] - bounds[i]));
+      return out;
+    }
+    size_t at = 0;
+    for (size_t found = text.find(by); found != std::string_view::npos; found = text.find(by, at)) {
+      out.emplace_back(text.substr(at, found - at));
+      at = found + by.size();
+    }
+    out.emplace_back(text.substr(at));
+    return out;
+  }
+  const char* verb = op == '+' ? "add" : op == '-' ? "subtract" : op == '*' ? "multiply" : "divide";
+  throw JqError("cannot " + std::string(verb) + ": " + named(a) + " and " + named(b));
+}
+
+bool contains(const value& a, const value& b) {
+  if (a.is_object() && b.is_object()) {
+    return std::all_of(b.get_object().begin(), b.get_object().end(), [&](const auto& each) {
+      const auto* held = a.get_object().if_contains(each.key());
+      return held && rank(*held) == rank(each.value()) && contains(*held, each.value());
+    });
+  }
+  if (a.is_array() && b.is_array()) {
+    return std::all_of(b.get_array().begin(), b.get_array().end(), [&](const value& want) {
+      return std::any_of(a.get_array().begin(), a.get_array().end(), [&](const value& held) { return rank(held) == rank(want) && contains(held, want); });
+    });
+  }
+  if (a.is_string() && b.is_string()) return view(a).find(view(b)) != std::string_view::npos;
+  if (std::string_view(type_of(a)) == type_of(b)) return compare(a, b) == 0;
+  throw JqError("cannot check contains: " + named(a) + " and " + named(b));
+}
+
+value length(const value& v) {
+  if (v.is_null()) return int64_t{0};
+  if (v.is_string()) return static_cast<int64_t>(characters(view(v)).size() - 1);
+  if (v.is_array()) return static_cast<int64_t>(v.get_array().size());
+  if (v.is_object()) return static_cast<int64_t>(v.get_object().size());
+  if (v.is_number()) return number(std::fabs(as_double(v)));
+  expected("a value with a length", v);
+}
+
+value sum(const array& items) {
+  value out = nullptr;
+  for (const auto& each : items) {
+    // Long strings and lists are added to in place.
+    if (out.is_string() && each.is_string())
+      out.get_string().append(each.get_string());
+    else if (out.is_array() && each.is_array())
+      for (const auto& item : each.get_array()) out.get_array().push_back(item);
+    else
+      out = arithmetic('+', out, each);
+  }
+  return out;
+}
+
+void flatten(array& out, const array& from, double levels) {
+  for (const auto& each : from) {
+    if (each.is_array() && levels > 0)
+      flatten(out, each.get_array(), levels - 1);
+    else
+      out.push_back(each);
+  }
+}
+
+bool is_blank(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'; }
+
+std::string_view trim(std::string_view text, bool left, bool right) {
+  while (left && !text.empty() && is_blank(text.front())) text.remove_prefix(1);
+  while (right && !text.empty() && is_blank(text.back())) text.remove_suffix(1);
+  return text;
+}
+
+value parsed(std::string_view text) {
+  std::string why;
+  auto out = dannan::json::parse(text, &why);
+  if (!out) throw JqError("not JSON: " + why);
+  return std::move(*out);
+}
+
+std::string replaced(std::string_view text, const std::map<char, std::string_view>& by) {
+  std::string out;
+  for (const char c : text) {
+    const auto found = by.find(c);
+    if (found == by.end())
+      out += c;
+    else
+      out += found->second;
+  }
+  return out;
+}
+
+std::string base64(std::string_view text) {
+  constexpr std::string_view digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (size_t i = 0; i < text.size(); i += 3) {
+    uint32_t bits = 0;
+    for (size_t j = 0; j < 3; ++j) bits = bits << 8 | (i + j < text.size() ? static_cast<unsigned char>(text[i + j]) : 0u);
+    for (size_t j = 0; j < 4; ++j) out += i + j <= text.size() ? digits[bits >> (18 - 6 * j) & 63] : '=';
+  }
+  return out;
+}
+
+const std::vector<std::string_view>& formats() {
+  static const std::vector<std::string_view> all{"text", "json", "html", "uri", "csv", "tsv", "sh", "base64"};
+  return all;
+}
+
+std::string formatted(std::string_view name, const value& v) {
+  if (name == "json") return text_of(v);
+  if (name == "html") return replaced(plain(v), {{'<', "&lt;"}, {'>', "&gt;"}, {'&', "&amp;"}, {'\'', "&#39;"}, {'"', "&quot;"}});
+  if (name == "base64") return base64(plain(v));
+  if (name == "uri") {
+    std::string out;
+    for (const char c : plain(v)) {
+      const auto byte = static_cast<unsigned char>(c);
+      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
+        out += c;
+      else
+        out += {'%', "0123456789ABCDEF"[byte >> 4], "0123456789ABCDEF"[byte & 15]};
+    }
+    return out;
+  }
+  if (name == "csv" || name == "tsv" || name == "sh") {
+    const bool list = v.is_array();
+    if (!list && name != "sh") expected("an array", v);
+    std::string out;
+    const auto cell = [&](const value& each) {
+      if (each.is_array() || each.is_object()) throw JqError("cannot format as " + std::string(name) + ": " + named(each));
+      if (name == "sh") return each.is_string() ? "'" + replaced(view(each), {{'\'', "'\\''"}}) + "'" : text_of(each);
+      if (each.is_null()) return std::string();
+      if (!each.is_string()) return text_of(each);
+      return name == "csv" ? "\"" + replaced(view(each), {{'"', "\"\""}}) + "\""
+                           : replaced(view(each), {{'\\', "\\\\"}, {'\t', "\\t"}, {'\n', "\\n"}, {'\r', "\\r"}});
+    };
+    if (!list) return cell(v);
+    bool first = true;
+    for (const auto& each : v.get_array()) {
+      if (!std::exchange(first, false)) out += name == "csv" ? ',' : name == "tsv" ? '\t' : ' ';
+      out += cell(each);
+    }
+    return out;
+  }
+  return plain(v);
+}
+
+// --- Running ---
+
+// False to stop: whoever asked has enough.
+using Emit = std::function<bool(const value&)>;
+
+struct Scope {
+  std::string_view name;
+  const value& held;
+  const Scope* outer;
+};
+
+bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit);
+
+// Runs `body`, letting what goes wrong past `emit`, which is not the body's
+// failure, through untouched.
+template <class OnError>
+bool guarded(const Node& body, const value& in, const Scope* scope, const Emit& emit, const OnError& on_error) {
+  std::exception_ptr past;
+  bool more = true;
+  std::optional<JqError> failed;
+  try {
+    (void)run(body, in, scope, [&](const value& v) {
+      try {
+        more = emit(v);
+      } catch (...) {
+        past = std::current_exception();
+        more = false;
+      }
+      return more;
+    });
+  } catch (const JqError& error) {
+    if (!past) failed = error;
+  }
+  if (past) std::rethrow_exception(past);
+  return failed && more ? on_error(*failed) : more;
+}
+
+array collected(const Node& node, const value& in, const Scope* scope) {
+  array out;
+  (void)run(node, in, scope, [&out](const value& v) {
+    out.push_back(v);
+    return true;
+  });
+  return out;
+}
+
+// Each item beside what `by` makes of it, in that order.
+std::vector<std::pair<value, value>> keyed(const value& in, const Node* by, const Scope* scope) {
+  std::vector<std::pair<value, value>> out;
+  for (const auto& each : array_of(in)) out.emplace_back(by ? value(collected(*by, each, scope)) : each, each);
+  std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return less(a.first, b.first); });
+  return out;
+}
+
+struct Call {
+  const Node& node;
+  const value& in;
+  const Scope* scope;
+  const Emit& emit;
+
+  const Node& argument(size_t i) const { return *node.kids.at(i); }
+  // Runs `then` on each value of an argument.
+  bool with(size_t i, const Emit& then) const { return run(argument(i), in, scope, then); }
+  const Node* by() const { return node.kids.empty() ? nullptr : node.kids.front().get(); }
+};
+
+bool each_item(const value& of, const Emit& emit) {
+  if (of.is_array()) {
+    return std::all_of(of.get_array().begin(), of.get_array().end(), emit);
+  }
+  if (!of.is_object()) throw JqError("cannot iterate over: " + named(of));
+  const auto keys = keys_of(of.get_object());
+  return std::all_of(keys.begin(), keys.end(), [&](std::string_view key) { return emit(of.get_object().at(key)); });
+}
+
+bool descend(const value& v, const Emit& emit) {
+  if (!emit(v)) return false;
+  return (!v.is_array() && !v.is_object()) || each_item(v, [&emit](const value& each) { return descend(each, emit); });
+}
+
+value entries(const value& in) {
+  if (!in.is_object()) expected("an object", in);
+  array out;
+  for (const auto key : keys_of(in.get_object())) out.push_back(object{{"key", key}, {"value", in.get_object().at(key)}});
+  return out;
+}
+
+value from_entries(const value& in) {
+  object out;
+  for (const auto& each : array_of(in)) {
+    if (!each.is_object()) expected("an object", each);
+    const auto first_of = [&](std::initializer_list<std::string_view> names) -> value {
+      for (const auto name : names) {
+        if (const auto* held = each.get_object().if_contains(name); held && !held->is_null()) return *held;
+      }
+      return nullptr;
+    };
+    const value key = first_of({"key", "k", "name", "Name", "Key", "K"});
+    if (key.is_array() || key.is_object()) expected("a string for a key", key);
+    out[plain(key)] = first_of({"value", "v", "Value", "V"});
+  }
+  return out;
+}
+
+bool has(const value& in, const value& key) {
+  if (in.is_object() && key.is_string()) return in.get_object().contains(view(key));
+  if (in.is_array() && key.is_number()) return as_double(key) >= 0 && as_double(key) < static_cast<double>(in.get_array().size());
+  throw JqError("cannot check whether " + std::string(type_of(in)) + " has a key: " + named(key));
+}
+
+bool any_or_all(const Call& c, bool any) {
+  bool found = false;
+  (void)each_item(c.in, [&](const value& each) {
+    const auto look = [&](const value& v) {
+      found = truthy(v) == any;
+      return !found;
+    };
+    return c.by() ? run(*c.by(), each, c.scope, look) : look(each);
+  });
+  return c.emit(found == any);
+}
+
+bool range(const Call& c, double from, double to, double step) {
+  if (step == 0) throw JqError("range cannot go by 0");
+  // Counted rather than added up, so a fraction's error does not grow.
+  for (double i = 0;; ++i) {
+    const double at = from + i * step;
+    if (!(step > 0 ? at < to : at > to)) return true;
+    if (!c.emit(number(at))) return false;
+  }
+}
+
+using Function = std::function<bool(const Call&)>;
+
+// One value in, one out.
+Function simple(value (*made)(const value&)) {
+  return [made](const Call& c) { return c.emit(made(c.in)); };
+}
+// The same with an argument, for each of its values.
+Function simple(value (*made)(const value&, const value&)) {
+  return [made](const Call& c) { return c.with(0, [&](const value& given) { return c.emit(made(c.in, given)); }); };
+}
+Function only(bool (*wanted)(const value&)) {
+  return [wanted](const Call& c) { return !wanted(c.in) || c.emit(c.in); };
+}
+
+value cased(const value& v, char from, char to) {
+  std::string out(string_of(v));
+  for (char& c : out) {
+    if (c >= from && c <= from + 25) c = static_cast<char>(c - from + to);
+  }
+  return value(out);
+}
+
+Function extreme(bool most) {
+  return [most](const Call& c) {
+    const auto order = keyed(c.in, c.by(), c.scope);
+    return c.emit(order.empty() ? value(nullptr) : most ? order.back().second : order.front().second);
+  };
+}
+
+Function sorted() {
+  return [](const Call& c) {
+    array out;
+    for (auto& each : keyed(c.in, c.by(), c.scope)) out.push_back(std::move(each.second));
+    return c.emit(out);
+  };
+}
+
+Function unique() {
+  return [](const Call& c) {
+    array out;
+    const auto order = keyed(c.in, c.by(), c.scope);
+    for (size_t i = 0; i < order.size(); ++i) {
+      if (i == 0 || compare(order[i - 1].first, order[i].first) != 0) out.push_back(order[i].second);
+    }
+    return c.emit(out);
+  };
+}
+
+Function limited(bool first) {
+  return [first](const Call& c) {
+    const auto take = [&](double most, const Node& from) {
+      if (most <= 0) return true;
+      bool more = true;
+      double count = 0;
+      (void)run(from, c.in, c.scope, [&](const value& v) {
+        more = c.emit(v);
+        return more && ++count < most;
+      });
+      return more;
+    };
+    return first ? take(1, c.argument(0)) : c.with(0, [&](const value& most) { return take(number_of(most), c.argument(1)); });
+  };
+}
+
+const std::map<std::string, Function, std::less<>>& functions() {
+  static const std::map<std::string, Function, std::less<>> all{
+      {"add/0",
+       [](const Call& c) {
+         array items;
+         (void)each_item(c.in, [&items](const value& each) {
+           items.push_back(each);
+           return true;
+         });
+         return c.emit(sum(items));
+       }},
+      {"add/1", [](const Call& c) { return c.emit(sum(collected(c.argument(0), c.in, c.scope))); }},
+      {"all/0", [](const Call& c) { return any_or_all(c, false); }},
+      {"all/1", [](const Call& c) { return any_or_all(c, false); }},
+      {"any/0", [](const Call& c) { return any_or_all(c, true); }},
+      {"any/1", [](const Call& c) { return any_or_all(c, true); }},
+      {"arrays/0", only([](const value& v) { return v.is_array(); })},
+      {"ascii_downcase/0", simple([](const value& in) { return cased(in, 'A', 'a'); })},
+      {"ascii_upcase/0", simple([](const value& in) { return cased(in, 'a', 'A'); })},
+      {"booleans/0", only([](const value& v) { return v.is_bool(); })},
+      {"ceil/0", simple([](const value& in) { return number(std::ceil(number_of(in))); })},
+      {"contains/1", simple([](const value& in, const value& what) { return value(contains(in, what)); })},
+      {"empty/0", [](const Call&) { return true; }},
+      {"endswith/1", simple([](const value& in, const value& by) { return value(string_of(in).ends_with(string_of(by))); })},
+      {"error/0", [](const Call& c) -> bool { throw JqError("error: " + plain(c.in), c.in); }},
+      {"error/1", [](const Call& c) { return c.with(0, [](const value& v) -> bool { throw JqError("error: " + plain(v), v); }); }},
+      {"first/0", simple([](const value& in) { return index(in, int64_t{0}); })},
+      {"first/1", limited(true)},
+      {"flatten/0", simple([](const value& in) {
+         array out;
+         flatten(out, array_of(in), std::numeric_limits<double>::infinity());
+         return value(out);
+       })},
+      {"flatten/1", simple([](const value& in, const value& levels) {
+         array out;
+         flatten(out, array_of(in), number_of(levels));
+         return value(out);
+       })},
+      {"floor/0", simple([](const value& in) { return number(std::floor(number_of(in))); })},
+      {"from_entries/0", simple([](const value& in) { return from_entries(in); })},
+      {"fromjson/0", simple([](const value& in) { return parsed(string_of(in)); })},
+      {"group_by/1",
+       [](const Call& c) {
+         array out;
+         const auto order = keyed(c.in, c.by(), c.scope);
+         for (size_t i = 0; i < order.size(); ++i) {
+           if (i == 0 || compare(order[i - 1].first, order[i].first) != 0) out.emplace_back(array());
+           out.back().get_array().push_back(order[i].second);
+         }
+         return c.emit(out);
+       }},
+      {"has/1", simple([](const value& in, const value& key) { return value(has(in, key)); })},
+      {"in/1", simple([](const value& in, const value& of) { return value(has(of, in)); })},
+      {"inside/1", simple([](const value& in, const value& of) { return value(contains(of, in)); })},
+      {"iterables/0", only([](const value& v) { return v.is_array() || v.is_object(); })},
+      {"join/1", simple([](const value& in, const value& by) {
+         std::string out;
+         bool first = true;
+         for (const auto& each : array_of(in)) {
+           if (each.is_array() || each.is_object()) throw JqError("cannot join: " + named(each));
+           if (!std::exchange(first, false)) out += string_of(by);
+           if (!each.is_null()) out += plain(each);
+         }
+         return value(out);
+       })},
+      {"keys/0", simple([](const value& in) {
+         array out;
+         if (in.is_object())
+           for (const auto key : keys_of(in.get_object())) out.emplace_back(key);
+         else
+           for (size_t i = 0; i < array_of(in).size(); ++i) out.emplace_back(static_cast<int64_t>(i));
+         return value(out);
+       })},
+      {"last/0", simple([](const value& in) { return index(in, int64_t{-1}); })},
+      {"length/0", simple(length)},
+      {"limit/2", limited(false)},
+      {"ltrim/0", simple([](const value& in) { return value(trim(string_of(in), true, false)); })},
+      {"ltrimstr/1", simple([](const value& in, const value& by) {
+         const bool there = in.is_string() && by.is_string() && view(in).starts_with(view(by));
+         return there ? value(view(in).substr(view(by).size())) : in;
+       })},
+      {"map/1",
+       [](const Call& c) {
+         array out;
+         (void)each_item(c.in, [&](const value& each) {
+           for (auto& made : collected(c.argument(0), each, c.scope)) out.push_back(std::move(made));
+           return true;
+         });
+         return c.emit(out);
+       }},
+      {"map_values/1",
+       [](const Call& c) {
+         const auto first = [&](const value& each, const std::function<void(const value&)>& keep) {
+           (void)run(c.argument(0), each, c.scope, [&](const value& v) {
+             keep(v);
+             return false;
+           });
+         };
+         if (c.in.is_object()) {
+           object out;
+           for (const auto& each : c.in.get_object()) first(each.value(), [&](const value& v) { out[each.key()] = v; });
+           return c.emit(out);
+         }
+         array out;
+         for (const auto& each : array_of(c.in)) first(each, [&](const value& v) { out.push_back(v); });
+         return c.emit(out);
+       }},
+      {"max/0", extreme(true)},
+      {"max_by/1", extreme(true)},
+      {"min/0", extreme(false)},
+      {"min_by/1", extreme(false)},
+      {"not/0", simple([](const value& in) { return value(!truthy(in)); })},
+      {"nulls/0", only([](const value& v) { return v.is_null(); })},
+      {"numbers/0", only([](const value& v) { return v.is_number(); })},
+      {"objects/0", only([](const value& v) { return v.is_object(); })},
+      {"range/1", [](const Call& c) { return c.with(0, [&](const value& to) { return range(c, 0, number_of(to), 1); }); }},
+      {"range/2",
+       [](const Call& c) {
+         return c.with(0, [&](const value& from) { return c.with(1, [&](const value& to) { return range(c, number_of(from), number_of(to), 1); }); });
+       }},
+      {"range/3",
+       [](const Call& c) {
+         return c.with(0, [&](const value& from) {
+           return c.with(1,
+                         [&](const value& to) { return c.with(2, [&](const value& by) { return range(c, number_of(from), number_of(to), number_of(by)); }); });
+         });
+       }},
+      {"recurse/0", [](const Call& c) { return descend(c.in, c.emit); }},
+      {"reverse/0", simple([](const value& in) {
+         if (in.is_null()) return value(array());
+         if (in.is_string()) {
+           const auto bounds = characters(view(in));
+           std::string out;
+           for (size_t i = bounds.size() - 1; i > 0; --i) out += view(in).substr(bounds[i - 1], bounds[i] - bounds[i - 1]);
+           return value(out);
+         }
+         array out;
+         for (size_t i = array_of(in).size(); i > 0; --i) out.push_back(in.get_array()[i - 1]);
+         return value(out);
+       })},
+      {"round/0", simple([](const value& in) { return number(std::round(number_of(in))); })},
+      {"rtrim/0", simple([](const value& in) { return value(trim(string_of(in), false, true)); })},
+      {"rtrimstr/1", simple([](const value& in, const value& by) {
+         const bool there = in.is_string() && by.is_string() && view(in).ends_with(view(by));
+         return there ? value(view(in).substr(0, view(in).size() - view(by).size())) : in;
+       })},
+      {"scalars/0", only([](const value& v) { return !v.is_array() && !v.is_object(); })},
+      {"select/1", [](const Call& c) { return c.with(0, [&](const value& wanted) { return !truthy(wanted) || c.emit(c.in); }); }},
+      {"sort/0", sorted()},
+      {"sort_by/1", sorted()},
+      {"split/1", simple([](const value& in, const value& by) { return arithmetic('/', value(string_of(in)), value(string_of(by))); })},
+      {"startswith/1", simple([](const value& in, const value& by) { return value(string_of(in).starts_with(string_of(by))); })},
+      {"strings/0", only([](const value& v) { return v.is_string(); })},
+      {"to_entries/0", simple(entries)},
+      {"tojson/0", simple([](const value& in) { return value(text_of(in)); })},
+      {"tonumber/0", simple([](const value& in) {
+         if (in.is_number()) return in;
+         const auto got = dannan::json::parse(string_of(in));
+         if (!got || !got->is_number()) throw JqError("cannot be read as a number: " + named(in));
+         return *got;
+       })},
+      {"tostring/0", simple([](const value& in) { return value(plain(in)); })},
+      {"trim/0", simple([](const value& in) { return value(trim(string_of(in), true, true)); })},
+      {"type/0", simple([](const value& in) { return value(type_of(in)); })},
+      {"unique/0", unique()},
+      {"unique_by/1", unique()},
+      {"values/0", only([](const value& v) { return !v.is_null(); })},
+      {"with_entries/1",
+       [](const Call& c) {
+         array out;
+         const value held = entries(c.in);
+         for (const auto& each : array_of(held))
+           for (auto& made : collected(c.argument(0), each, c.scope)) out.push_back(std::move(made));
+         return c.emit(from_entries(out));
+       }},
+  };
+  return all;
+}
+
+bool build(const Node& node, size_t at, object made, const value& in, const Scope* scope, const Emit& emit) {
+  if (at == node.kids.size()) return emit(made);
+  return run(*node.kids[at], in, scope, [&](const value& key) {
+    if (!key.is_string()) expected("a string for an object's key", key);
+    return run(*node.kids[at + 1], in, scope, [&](const value& held) {
+      object next = made;
+      next[view(key)] = held;
+      return build(node, at + 2, std::move(next), in, scope, emit);
+    });
+  });
+}
+
+bool fill(const Node& node, size_t at, const std::string& made, const value& in, const Scope* scope, const Emit& emit) {
+  const std::string so_far = made + node.parts[at];
+  if (at == node.kids.size()) return emit(value(so_far));
+  return run(*node.kids[at], in, scope, [&](const value& v) { return fill(node, at + 1, so_far + formatted(node.name, v), in, scope, emit); });
+}
+
+bool holds(std::string_view op, const value& a, const value& b) {
+  const int order = compare(a, b);
+  if (op == "==") return order == 0;
+  if (op == "!=") return order != 0;
+  if (op == "<") return order < 0;
+  if (op == "<=") return order <= 0;
+  return op == ">" ? order > 0 : order >= 0;
+}
+
+bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit) {
+  const auto kid = [&](size_t i) -> const Node& { return *node.kids[i]; };
+  switch (node.kind) {
+    case Kind::identity:
+      return emit(in);
+    case Kind::everything:
+      return descend(in, emit);
+    case Kind::literal:
+      return emit(node.held);
+    case Kind::variable:
+      while (scope->name != node.name) scope = scope->outer;
+      return emit(scope->held);
+    case Kind::text:
+      return fill(node, 0, "", in, scope, emit);
+    case Kind::format:
+      return emit(value(formatted(node.name, in)));
+    case Kind::index:
+      return run(kid(0), in, scope, [&](const value& of) { return run(kid(1), in, scope, [&](const value& key) { return emit(index(of, key)); }); });
+    case Kind::slice: {
+      const auto bound = [&](size_t i, const Emit& then) { return node.kids[i] ? run(kid(i), in, scope, then) : then(nullptr); };
+      return run(kid(0), in, scope, [&](const value& of) {
+        return bound(2, [&](const value& to) { return bound(1, [&](const value& from) { return emit(slice(of, from, to)); }); });
+      });
+    }
+    case Kind::iterate:
+      return run(kid(0), in, scope, [&](const value& of) { return each_item(of, emit); });
+    case Kind::collect:
+      return emit(node.kids.empty() ? array() : collected(kid(0), in, scope));
+    case Kind::build:
+      return build(node, 0, {}, in, scope, emit);
+    case Kind::negate:
+      return run(kid(0), in, scope, [&](const value& v) {
+        (void)number_of(v);
+        return emit(arithmetic('-', int64_t{0}, v));
+      });
+    case Kind::pipe:
+      return run(kid(0), in, scope, [&](const value& v) { return run(kid(1), v, scope, emit); });
+    case Kind::comma:
+      return run(kid(0), in, scope, emit) && run(kid(1), in, scope, emit);
+    case Kind::otherwise: {
+      bool any = false;
+      const auto ignore = [](const JqError&) { return true; };
+      const bool more = guarded(
+          kid(0), in, scope,
+          [&](const value& v) {
+            if (!truthy(v)) return true;
+            any = true;
+            return emit(v);
+          },
+          ignore);
+      return any ? more : run(kid(1), in, scope, emit);
+    }
+    case Kind::both:
+    case Kind::either: {
+      const bool settles = node.kind == Kind::either;
+      return run(kid(0), in, scope, [&](const value& a) {
+        return truthy(a) == settles ? emit(settles) : run(kid(1), in, scope, [&](const value& b) { return emit(truthy(b)); });
+      });
+    }
+    case Kind::compare:
+      return run(kid(1), in, scope, [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(holds(node.name, a, b)); }); });
+    case Kind::arithmetic:
+      return run(kid(1), in, scope,
+                 [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(arithmetic(node.name[0], a, b)); }); });
+    case Kind::attempt:
+      return guarded(kid(0), in, scope, emit, [&](const JqError& error) { return !node.kids[1] || run(kid(1), error.value, scope, emit); });
+    case Kind::choose:
+      return run(kid(0), in, scope, [&](const value& v) {
+        if (truthy(v)) return run(kid(1), in, scope, emit);
+        return node.kids[2] ? run(kid(2), in, scope, emit) : emit(in);
+      });
+    case Kind::bind:
+      return run(kid(0), in, scope, [&](const value& v) {
+        const Scope inner{node.name, v, scope};
+        return run(kid(1), in, &inner, emit);
+      });
+    case Kind::call:
+      return functions().at(node.name)({node, in, scope, emit});
+  }
+  return true;
+}
+
+// --- Reading ---
+
+class Reader {
+ public:
+  explicit Reader(std::string_view text) : _text(text) {}
+
+  NodePtr read() {
+    if (_text.size() > filter_max) throw JqError("the jq expression is longer than 64 KiB");
+    blank();
+    if (_at == _text.size()) return make(Kind::identity);
+    auto out = pipe();
+    if (_at < _text.size()) unexpected();
+    return out;
+  }
+
+ private:
+  template <class... Kids>
+  NodePtr make(Kind kind, std::string name = {}, Kids... kids) {
+    std::vector<NodePtr> all;
+    (all.push_back(std::move(kids)), ...);
+    return make_of(kind, std::move(name), std::move(all));
+  }
+  NodePtr make_of(Kind kind, std::string name, std::vector<NodePtr> kids, value held = nullptr, std::vector<std::string> parts = {}) {
+    auto out = std::make_unique<Node>();
+    out->kind = kind;
+    out->name = std::move(name);
+    out->held = std::move(held);
+    out->parts = std::move(parts);
+    for (const auto& kid : kids) {
+      if (kid) out->depth = std::max(out->depth, kid->depth + 1);
+    }
+    if (out->depth > depth_max) fail("nested past 256 levels");
+    out->kids = std::move(kids);
+    return out;
+  }
+  NodePtr literal(value held) { return make_of(Kind::literal, {}, {}, std::move(held)); }
+
+  [[noreturn]] void fail(const std::string& why) const {
+    const size_t before = _text.substr(0, _at).rfind('\n');
+    const size_t begin = before == std::string_view::npos ? 0 : before + 1;
+    const auto line = std::count(_text.begin(), _text.begin() + static_cast<std::ptrdiff_t>(_at), '\n') + 1;
+    const auto shown = _text.substr(begin, std::min(_text.find('\n', _at), _text.size()) - begin);
+    throw JqError("failed to parse jq expression (line " + std::to_string(line) + ", column " + std::to_string(_at - begin + 1) + ")\n    " +
+                  std::string(shown) + "\n    " + std::string(_at - begin, ' ') + "^  " + why);
+  }
+  [[noreturn]] void unexpected() const {
+    if (_at >= _text.size()) fail("unexpected end of the expression");
+    const auto name = word();
+    if (name == "def" || name == "reduce" || name == "foreach" || name == "label" || name == "import" || name == "include")
+      fail("`" + std::string(name) + "` is not supported");
+    for (const std::string_view op : {"|=", "+=", "-=", "*=", "/=", "%=", "//=", "="}) {
+      if (_text.substr(_at).starts_with(op) && !_text.substr(_at).starts_with("==")) fail("assignment, `" + std::string(op) + "`, is not supported");
+    }
+    fail("unexpected token \"" + (name.empty() ? std::string(1, _text[_at]) : std::string(name)) + "\"");
+  }
+
+  static bool starts_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+  static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+  void blank() {
+    while (_at < _text.size()) {
+      if (_text[_at] == '#')
+        _at = std::min(_text.find('\n', _at), _text.size());
+      else if (is_blank(_text[_at]))
+        ++_at;
+      else
+        return;
+    }
+  }
+  char peek(size_t ahead = 0) const { return _at + ahead < _text.size() ? _text[_at + ahead] : '\0'; }
+  std::string_view word() const {
+    size_t end = _at;
+    if (starts_word(peek()))
+      while (end < _text.size() && (starts_word(_text[end]) || is_digit(_text[end]))) ++end;
+    return _text.substr(_at, end - _at);
+  }
+  std::string taken_word() {
+    const auto out = word();
+    if (out.empty()) unexpected();
+    _at += out.size();
+    blank();
+    return std::string(out);
+  }
+  bool take(std::string_view symbol) {
+    if (!_text.substr(_at).starts_with(symbol)) return false;
+    _at += symbol.size();
+    blank();
+    return true;
+  }
+  // An operator that is not the start of an assignment.
+  bool take_operator(std::string_view symbol) { return peek(symbol.size()) != '=' && take(symbol); }
+  bool take_word(std::string_view name) {
+    if (word() != name) return false;
+    _at += name.size();
+    blank();
+    return true;
+  }
+  void need(std::string_view symbol) {
+    if (!take(symbol)) unexpected();
+  }
+  void need_word(std::string_view name) {
+    if (!take_word(name)) unexpected();
+  }
+
+  // Taken wherever the reader may enter itself again, once for each nesting.
+  struct Level {
+    explicit Level(Reader& reader) : _reader(reader) {
+      if (++_reader._level > depth_max) _reader.fail("nested past 256 levels");
+    }
+    ~Level() { --_reader._level; }
+    Level(const Level&) = delete;
+    Level& operator=(const Level&) = delete;
+    Reader& _reader;
+  };
+
+  NodePtr pipe() {
+    const Level level(*this);
+    auto left = comma();
+    if (!take_operator("|")) return left;
+    auto right = pipe();
+    return make(Kind::pipe, {}, std::move(left), std::move(right));
+  }
+  NodePtr comma() {
+    auto out = otherwise();
+    while (take(",")) {
+      auto right = otherwise();
+      out = make(Kind::comma, {}, std::move(out), std::move(right));
+    }
+    return out;
+  }
+  NodePtr otherwise() {
+    auto left = either();
+    if (!take_operator("//")) return left;
+    const Level level(*this);
+    auto right = otherwise();
+    return make(Kind::otherwise, {}, std::move(left), std::move(right));
+  }
+  NodePtr either() {
+    auto out = both();
+    while (take_word("or")) {
+      auto right = both();
+      out = make(Kind::either, {}, std::move(out), std::move(right));
+    }
+    return out;
+  }
+  NodePtr both() {
+    auto out = comparison();
+    while (take_word("and")) {
+      auto right = comparison();
+      out = make(Kind::both, {}, std::move(out), std::move(right));
+    }
+    return out;
+  }
+  NodePtr comparison() {
+    auto left = additive();
+    for (const std::string_view op : {"==", "!=", "<=", ">=", "<", ">"}) {
+      if (!take(op)) continue;
+      auto right = additive();
+      return make(Kind::compare, std::string(op), std::move(left), std::move(right));
+    }
+    return left;
+  }
+  NodePtr additive() {
+    auto out = multiplicative();
+    for (;;) {
+      const std::string op(1, peek());
+      if ((op != "+" && op != "-") || !take_operator(op)) return out;
+      auto right = multiplicative();
+      out = make(Kind::arithmetic, op, std::move(out), std::move(right));
+    }
+  }
+  NodePtr multiplicative() {
+    auto out = unary();
+    for (;;) {
+      const std::string op(1, peek());
+      if ((op != "*" && op != "/" && op != "%") || peek(1) == '/' || !take_operator(op)) return out;
+      auto right = unary();
+      out = make(Kind::arithmetic, op, std::move(out), std::move(right));
+    }
+  }
+  NodePtr unary() {
+    if (take("-")) {
+      const Level level(*this);
+      return make(Kind::negate, {}, unary());
+    }
+    auto out = postfix();
+    if (!take_word("as")) return out;
+    if (peek() == '[' || peek() == '{') fail("taking a value apart after `as` is not supported");
+    if (peek() != '$') unexpected();
+    ++_at;
+    const std::string name = taken_word();
+    need("|");
+    _variables.push_back(name);
+    auto body = pipe();
+    _variables.pop_back();
+    return make(Kind::bind, name, std::move(out), std::move(body));
+  }
+
+  NodePtr postfix() {
+    auto out = term();
+    for (;;) {
+      if (peek() == '.' && (starts_word(peek(1)) || peek(1) == '"')) {
+        ++_at;
+        auto key = peek() == '"' ? text("") : literal(value(taken_word()));
+        out = make(Kind::index, {}, std::move(out), std::move(key));
+      } else if (peek() == '[' || (peek() == '.' && peek(1) == '[')) {
+        (void)take(".");
+        need("[");
+        out = bracket(std::move(out));
+      } else if (take("?")) {
+        out = make(Kind::attempt, {}, std::move(out), NodePtr());
+      } else if (take(".")) {
+        unexpected();
+      } else {
+        return out;
+      }
+    }
+  }
+  NodePtr bracket(NodePtr of) {
+    if (take("]")) return make(Kind::iterate, {}, std::move(of));
+    NodePtr from;
+    if (peek() != ':') from = pipe();
+    if (from && take("]")) return make(Kind::index, {}, std::move(of), std::move(from));
+    need(":");
+    NodePtr to;
+    if (!from || peek() != ']') to = pipe();
+    need("]");
+    return make(Kind::slice, {}, std::move(of), std::move(from), std::move(to));
+  }
+
+  NodePtr term() {
+    const char c = peek();
+    if (c == '.') {
+      if (peek(1) == '.') {
+        need("..");
+        return make(Kind::everything);
+      }
+      // `.name` and `.[` are what follows an identity.
+      if (!starts_word(peek(1)) && peek(1) != '"' && peek(1) != '[') need(".");
+      return make(Kind::identity);
+    }
+    if (is_digit(c)) return digits();
+    if (c == '"') return text("");
+    if (c == '@') {
+      ++_at;
+      const size_t at = _at;
+      const std::string name = taken_word();
+      if (std::find(formats().begin(), formats().end(), name) == formats().end()) {
+        _at = at;
+        fail("format not defined: @" + name);
+      }
+      return peek() == '"' ? text(name) : make(Kind::format, name);
+    }
+    if (c == '$') {
+      ++_at;
+      const size_t at = _at;
+      const std::string name = taken_word();
+      if (std::find(_variables.begin(), _variables.end(), name) == _variables.end()) {
+        _at = at - 1;
+        fail("variable not defined: $" + name);
+      }
+      return make(Kind::variable, name);
+    }
+    if (take("(")) {
+      auto out = pipe();
+      need(")");
+      return out;
+    }
+    if (take("[")) {
+      if (take("]")) return make(Kind::collect);
+      auto out = pipe();
+      need("]");
+      return make(Kind::collect, {}, std::move(out));
+    }
+    if (take("{")) return braces();
+    return words();
+  }
+
+  NodePtr digits() {
+    size_t end = _at;
+    const auto run_of_digits = [&] {
+      while (end < _text.size() && is_digit(_text[end])) ++end;
+    };
+    run_of_digits();
+    if (end < _text.size() && _text[end] == '.') {
+      ++end;
+      run_of_digits();
+    }
+    if (end < _text.size() && (_text[end] == 'e' || _text[end] == 'E')) {
+      size_t after = end + 1;
+      if (after < _text.size() && (_text[after] == '+' || _text[after] == '-')) ++after;
+      if (after < _text.size() && is_digit(_text[after])) {
+        end = after;
+        run_of_digits();
+      }
+    }
+    const auto token = _text.substr(_at, end - _at);
+    int64_t whole = 0;
+    double fraction = 0;
+    const char* const last = token.data() + token.size();
+    const auto read = std::from_chars(token.data(), last, whole);
+    const bool is_whole = read.ec == std::errc() && read.ptr == last;
+    if (!is_whole && std::from_chars(token.data(), last, fraction).ec != std::errc()) fail("not a number this can hold: " + std::string(token));
+    _at = end;
+    blank();
+    return literal(is_whole ? value(whole) : number(fraction));
+  }
+
+  // A string, its filters' results written in `format`.
+  NodePtr text(const std::string& format) {
+    const size_t start = _at++;
+    std::vector<std::string> parts;
+    std::vector<NodePtr> kids;
+    std::string raw = "\"";
+    const auto end_part = [&] {
+      const auto held = dannan::json::parse(raw + "\"");
+      if (!held || !held->is_string()) {
+        _at = start;
+        fail("a string that is not well formed");
+      }
+      parts.emplace_back(view(*held));
+      raw = "\"";
+    };
+    for (;;) {
+      if (_at >= _text.size()) {
+        _at = start;
+        fail("a string that does not end");
+      }
+      const char c = _text[_at++];
+      if (c == '"') break;
+      if (c == '\\' && peek() == '(') {
+        end_part();
+        need("(");
+        kids.push_back(pipe());
+        // What follows the bracket is the string's, blanks and all.
+        if (peek() != ')') unexpected();
+        ++_at;
+      } else if (c == '\\' && _at < _text.size()) {
+        raw += {c, _text[_at++]};
+      } else if (c == '\n' || c == '\t' || c == '\r') {
+        raw += c == '\n' ? "\\n" : c == '\t' ? "\\t" : "\\r";
+      } else {
+        raw += c;
+      }
+    }
+    end_part();
+    blank();
+    if (kids.empty()) return literal(value(parts.front()));
+    return make_of(Kind::text, format, std::move(kids), nullptr, std::move(parts));
+  }
+
+  NodePtr braces() {
+    std::vector<NodePtr> kids;
+    if (take("}")) return make(Kind::build);
+    do {
+      NodePtr key;
+      NodePtr held;
+      if (take("(")) {
+        key = pipe();
+        need(")");
+        if (peek() != ':') unexpected();
+      } else if (peek() == '$') {
+        ++_at;
+        key = literal(value(word()));
+        --_at;
+        held = term();
+      } else if (peek() == '"') {
+        const size_t at = _at;
+        key = text("");
+        if (peek() != ':') {
+          const size_t after = std::exchange(_at, at);
+          held = make(Kind::index, {}, make(Kind::identity), text(""));
+          _at = after;
+        }
+      } else if (is_digit(peek())) {
+        fail("an object's key is a string");
+      } else {
+        const std::string name = taken_word();
+        key = literal(value(name));
+        if (peek() != ':') held = make(Kind::index, {}, make(Kind::identity), literal(value(name)));
+      }
+      if (!held) {
+        need(":");
+        const Level level(*this);
+        held = otherwise();
+        while (take_operator("|")) {
+          auto right = otherwise();
+          held = make(Kind::pipe, {}, std::move(held), std::move(right));
+        }
+      }
+      kids.push_back(std::move(key));
+      kids.push_back(std::move(held));
+    } while (take(","));
+    need("}");
+    if (kids.size() / 2 > depth_max) fail("an object of more than 256 keys");
+    return make_of(Kind::build, {}, std::move(kids));
+  }
+
+  NodePtr words() {
+    const size_t at = _at;
+    const auto name = std::string(word());
+    for (const std::string_view keyword :
+         {"then", "elif", "else", "end", "as", "and", "or", "catch", "def", "reduce", "foreach", "label", "import", "include"}) {
+      if (name == keyword) unexpected();
+    }
+    if (take_word("if")) return choice();
+    if (take_word("try")) {
+      const Level level(*this);
+      auto body = postfix();
+      NodePtr caught;
+      if (take_word("catch")) caught = postfix();
+      return make(Kind::attempt, {}, std::move(body), std::move(caught));
+    }
+    if (take_word("true")) return literal(value(true));
+    if (take_word("false")) return literal(value(false));
+    if (take_word("null")) return literal(value(nullptr));
+    (void)taken_word();
+    std::vector<NodePtr> given;
+    if (take("(")) {
+      do {
+        given.push_back(pipe());
+      } while (take(";"));
+      need(")");
+    }
+    const std::string full = name + "/" + std::to_string(given.size());
+    if (!functions().contains(full)) {
+      _at = at;
+      fail("function not defined: " + full);
+    }
+    return make_of(Kind::call, full, std::move(given));
+  }
+  NodePtr choice() {
+    auto condition = pipe();
+    need_word("then");
+    auto then = pipe();
+    NodePtr other;
+    if (take_word("elif")) {
+      const Level level(*this);
+      other = choice();
+    } else {
+      if (take_word("else")) other = pipe();
+      need_word("end");
+    }
+    return make(Kind::choose, {}, std::move(condition), std::move(then), std::move(other));
+  }
+
+  std::string_view _text;
+  size_t _at = 0;
+  size_t _level = 0;
+  std::vector<std::string> _variables;
+};
+
+}  // namespace
+
+Jq::Jq(std::string_view filter) : _root(Reader(filter).read()) {}
+Jq::~Jq() = default;
+Jq::Jq(Jq&&) noexcept = default;
+Jq& Jq::operator=(Jq&&) noexcept = default;
+
+void Jq::run(const value& input, const std::function<void(const value&)>& each) const {
+  (void)cli::run(*_root, input, nullptr, [&each](const value& v) {
+    each(v);
+    return true;
+  });
+}
+
+std::string jq_line(const value& result, bool lay_out) {
+  if (result.is_null()) return "\n";
+  if (lay_out && (result.is_array() || result.is_object())) return indented(text_of(result));
+  return plain(result) + "\n";
+}
+
+std::string jq_functions() {
+  std::string out;
+  for (const auto& [name, made] : functions()) out += (out.empty() ? "" : " ") + name;
+  return out;
+}
+
+}  // namespace ilmarinen::cli

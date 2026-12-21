@@ -9,6 +9,12 @@
 add_executable(ilmarinend ilmarinend.cpp)
 target_link_libraries(ilmarinend PRIVATE ilmarinen ilmarinen_warnings)
 
+# ilm is the command line, for a user's own machine: it needs only the libraries
+# it calls, so the store is not among them.
+add_executable(ilm ilm.cpp)
+target_link_libraries(ilm PRIVATE ilmarinen ilmarinen_warnings)
+target_link_options(ilm PRIVATE "LINKER:--as-needed")
+
 # Installed only against the installed Dannan and Dagda, as a Debian build has it
 # (debian/rules): the daemon, its service and the example configuration.
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
