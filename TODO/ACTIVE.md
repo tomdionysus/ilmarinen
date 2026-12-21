@@ -30,8 +30,23 @@ In order:
      (designed, `TODO/2026-12-14-ilm.md`, its last section; `cli/template.h`
      and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
      yet built; `cli/template.cpp` is being written in parts under
-    `build/scratch/template/` (lexer, parser done; then values and printf,
-    execution, gh's functions), then the wiring and the red run);
+    `build/scratch/template/`, to be joined into one file: `1-parse.cpp`
+    (words), `2-tree.cpp` (parser), `3-values.cpp` (values, Go's fmt,
+    escapers) are written; owed in them before the join: one anonymous
+    namespace with `formatted` declared ahead of `bad_verb`, the no-op
+    `spec.plus` line dropped, a character constant read by `unquoted` itself
+    (not the `"`-swap), and "nil is not a command" for a pipeline's first
+    operand. Next `4-gh.cpp` (RFC 3339 time, Go layouts, timeago, colours
+    per ansi.go, hyperlink, truncate, Sprig's string words, Boost wregex)
+    and `5-run.cpp` (execution with a variable stack of aliasing
+    `shared_ptr<const value>`, range/with/if/break/continue, call depth
+    1000, TemplateRun, template_functions). Tables: `cli/table.h` gains
+    an escape-aware `shown_width` and `cut` (colours and links take no
+    room, and are closed where cut) and exposes Table's layout as
+    `laid_out(rows, width)`, with tests in `cli_table_test`. Two test rows
+    were corrected to Go before any run: range's `$i, $e =` needs `$e`
+    declared, and `%.10000000f` prints `%!(BADPREC)1.000000`. Then the
+    wiring and the red run);
      the Debian package `ilm`; fuzz targets; docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
