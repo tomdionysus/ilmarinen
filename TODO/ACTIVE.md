@@ -16,11 +16,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
 In order:
-1. **The gate on local develop, 67ec232**: feature/ilm (56e783f) and
-   feature/ioc-check (9891b1d) are merged into it (Lir's word, 2026-12-21);
-   its tree is feature/ioc-check's. `tools/ci.sh check` and one full suite,
-   when neptune's cores come (`build/scratch/merged-gate.sh`, run from
-   `build/wt-main`); counts to Lir.
+1. Local develop is 67ec232, with feature/ilm and feature/ioc-check merged and
+   its suite green (COMPLETED.md, 2026-12-21).
 2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
@@ -259,7 +256,6 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | two cores on neptune (in line), for the merged suite |
 | Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |

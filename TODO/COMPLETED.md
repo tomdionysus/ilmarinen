@@ -12,7 +12,9 @@ The record, newest first.
   `DISABLED_ArePaidThoughOneCheckIsNeverAnswered` red as predicted, 30,025 ms
   against 15,000.
 - Merged: feature/ilm into feature/ioc-check (9891b1d), both into local
-  develop (67ec232). The suite on the result is in ACTIVE.md until it has run.
+  develop (67ec232). On the result, neptune, Release, Dagda 0.8.6: check
+  passed; 741 passed, 0 failed, 1 skipped, 3 disabled. No clang or sanitizer
+  build has run on it.
 
 ## 2026-12-21: The 30 s wait, forced
 
