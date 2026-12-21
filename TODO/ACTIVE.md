@@ -36,19 +36,19 @@ In order:
    - The skill (Decisions) is committed there: `skills/ilm/SKILL.md`,
      `test/cli_skill_test.cpp`, 5 passed (neptune, Release). Lir reviews it. It
      grows as each command lands.
-   - The README call: branch feature/ilm-readme (`build/wt-readme`, from
-     eb6087b, uncommitted): the search, the route, `docs/api.md`,
-     `openapi.json` and their tests (`RepoReadme`, `ApiReadmeTest`) are
-     written. `build/scratch/readme-three.sh` runs them on one claimed core of
-     neptune, red (search and route stubbed) then green
-     (`build/scratch/readme-three.log`); do not change `build/wt-readme` until
-     it has synced the green tree. When it ends: release the claim, read both,
-     clang-format on the node, commit.
-   - Then `ilm repo view` shows it, test first in `cli_repo_test.cpp`, as gh
-     does: a `--branch` flag passed as `ref`; for a program `--` and the README
-     as it is after the description; on a terminal its text with control
-     characters shown, not sent (`cli/table.h`, `one_line`, does so for one
-     line), or that there is none. The skill's "Not there yet" line goes with it.
+     Lir reviewed it: his three changes (no exception to "never print a
+     token"; reads stay within the repository and task named; a rewrap) are
+     in `build/wt-cli`, uncommitted, their tests running
+     (`build/scratch/skill-one.sh`, `skill-two.log`). Then commit, and send
+     him the commit.
+   - The README call is committed on feature/ilm-readme (`build/wt-readme`,
+     b8d3b85): red 16 failed with search and route stubbed, green 59 passed
+     (README, `Api*`, IoC, OpenAPI; neptune, Release, before clang-format).
+   - `ilm repo view` shows it: written there, uncommitted, not yet compiled:
+     `cli/repo.cpp`, `cli/table.{h,cpp}` (`many_lines`), `api::no_readme`, and
+     tests. Next: `build/scratch/view-two.sh` on one claimed core (red, then
+     green), `build/scratch/fmt.sh wt-readme <files>`, commit, merge into
+     feature/ilm-rest, and mend the skill's "Not there yet" line.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -445,10 +445,19 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, `ilm repo view` and the README: only the API's own "README not
+  found" (`api::no_readme`) means there is none. A ref that is not there is an
+  error; a README past the forge's bound, or a forge without the call (any
+  before 0.1.2), is said to be that, on standard error for a program. So no
+  repository is said to lack a README that has one. For a program the text is
+  as stored, as gh gives it; on a terminal it is not rendered, and its control
+  characters are shown, not sent.
 - 2026-12-21, the skill for `ilm` (Tom, through Lir): `skills/ilm/SKILL.md`
   here, shipped in ilm's package. Its rules: never paste a token into a page or
   print one; what changes the forge (merge, delete, create a token or user,
-  push) needs the user's explicit word in that message; reads are fine. Its
+  push) needs the user's explicit word in that message; reads are fine within
+  the repository and task the user named, and `ilm auth token` is never run,
+  not even into a pipe (Lir's review). Its
   test holds it to `ilm help reference` both ways, so it cannot name a command,
   flag or JSON field that does not exist nor miss a command that does, and no
   example prints a token or skips a confirmation. Pull requests and pages have
