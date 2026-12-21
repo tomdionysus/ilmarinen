@@ -11,6 +11,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**In hand: the three index changes for 0.1.2** (Tom, 2026-12-21, through
+Lir; the one job resumed, all else stays stopped). Branch
+`feature/index-holders` off local develop, worktree `build/wt-index`. The
+finding is under "Open items", the choice under "Decisions". In order, each
+test-first and seen red on a claimed node: maintenance's multi-pack and
+reachability indexes need the majority a rolled pack's index has
+(`repo/maintenance.cpp`, `build()` and `read_packs()`); a multi-pack index
+that cannot be used is skipped by a load (`repo/snapshot.cpp`, `loaded()`);
+a push's index stays at one holder, its residual case stated in `docs/` and
+at `repo/pack_store.h`. Then the counts go to Lir. No tag, deploy or push to
+the live nodes without Tom's fresh yes.
+
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
 git.tomcully.com record, Manannan-managed, after Manannan's F3 fix (Lir
@@ -37,8 +49,8 @@ Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
 
-**Stopped, 2026-12-16 about 17:10Z**: Tom's "Stop everything", passed on by
-Lir. Nothing is started, pushed or merged until Tom says otherwise. My three
+**Stopped, 2026-12-16 about 17:10Z, but for the job in hand above**: Tom's
+"Stop everything", passed on by Lir. Nothing else is started, pushed or merged until Tom says otherwise. My three
 jobs were killed, nothing of ours runs on the nodes, and no claim or wait is
 held. No full suite has passed on the tree to be pushed. Uncommitted work,
 whole on disk: `build/wt-ioc` and `build/wt-cli`. Local and unpushed:
@@ -474,8 +486,8 @@ they should, now"):
   it; a wiped node whose roster holds only itself can, so `met` is not to be
   trusted after a wipe until the roster holds the agreed members (Dagda).
 - **An index may be named with one holder** (found 2026-12-21, by reading
-  the live commit and Dagda 0.7.0; nothing run; Lir is putting it to Tom as
-  a possible 0.1.x patch). `index_holders` is 1 (`repo/pack_store.h:87`).
+  the live commit and Dagda 0.7.0; nothing run; being changed in 0.1.2,
+  "Resume here"). `index_holders` is 1 (`repo/pack_store.h:87`).
   `write_index` offers the index to every active node before the commit
   names it, so with peers reachable the copies come first. A peer the offer
   missed is sent it once more, just after the commit, before the head
@@ -489,25 +501,28 @@ they should, now"):
   nodes included, is recorded and paid as they return; but the offering node
   keeps the debt, so it is paid only while that node is up, and a node it
   never met is not counted (Dagda, by reading).
-  Recommended: the maintenance indexes need a majority of the agreed members
-  before they are named (a build that falls short names nothing and loses
-  nothing), and an unreadable multi-pack index is skipped, as the
-  reachability index is; a push's index stays at one holder with 0.8.6's
-  recorded debt, since its pieces are at `persisted` too (design 4.4) and a
-  majority would refuse pushes on a cut-off node. No code until the stop
-  lifts.
+  What is changed and what stays is under "Decisions", 2026-12-21.
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).
 
 ## Waiting on Tom
 
-Through Lir: whether the one-holder index (above, "Open items") is patched in a
-0.1.x of its own or goes in 0.1.2. Any other question goes by
-AskUserQuestion.
+Nothing for the job in hand. The stop on the rest, and the tag, the deploy
+and any push to the live nodes, are Tom's. Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Tom (through Lir): the index changes go in 0.1.2, not a patch
+  of their own. An index maintenance makes is named only once a majority of
+  the agreed members hold it: a build that falls short names nothing and
+  loses nothing. A multi-pack index that cannot be read is skipped, as the
+  reachability index is: both are only derived. A push's index stays at one
+  holder, relying on Dagda 0.8.6's recorded debt: its pieces are at
+  `persisted` too (design 4.4), and a majority would refuse pushes on a
+  cut-off node. The docs state what is left: the push's node lost for good
+  before it is back in touch. Ilmarinen's reading, told to Lir with the
+  counts: "cannot be read" includes one of the wrong kind or object format.
 - 2026-12-19, Tom: ramaroja joins as a fourth node and serves git
   publicly, through its HAProxy's SNI split like the other sites. Its
   git.tomcully.com address is a Manannan-managed record that follows its
