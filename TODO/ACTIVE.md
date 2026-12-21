@@ -27,7 +27,7 @@ In order:
    with its `--output`, and `ilm node` are committed (COMPLETED.md,
    2026-12-21). Lir accepted the skill at 50b6bb8.
    - Next: the rest of item 6, test first, in this order: `--template`
-     (gh's and Go's sources are read, in `build/scratch/`; no code yet);
+     (designed, `TODO/2026-12-14-ilm.md`, its last section; no code yet);
      the Debian package `ilm`; fuzz targets; docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
@@ -1164,6 +1164,12 @@ has the detail.
   public; Dannan and Dagda at pinned tags.
 - **Compaction** (the maintainer, 2026-12-06): at the hook this file is cut
   to the current state and work goes on.
+
+- 2026-12-21, mine: `--template` is written by hand as all of Go's text/template
+  with `gh`'s functions, a superset of `gh` where the two differ (whole numbers
+  exact, null's fields empty), its regular expressions Boost.Regex's. Why: a
+  script written for `gh` must work, and an internal shortcut must not become the
+  user's limit. `TODO/2026-12-14-ilm.md`, "`--template`".
 
 ## How work is done
 
