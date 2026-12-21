@@ -16,31 +16,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
 In order:
-1. **The racing test, settled** (Lir, 2026-12-21; the cause and the forced
-   run's numbers: COMPLETED.md, 2026-12-21, "The 30 s wait, forced"). No test
-   that can fail by chance goes onto develop. In `build/wt-ilm`, uncommitted,
-   formatted, not compiled:
-   - `APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers` waits until
-     nothing is owed (`landed({}, {})`) before it cuts, so no check is lost.
-   - `OwedCopiesTest`, the seam: `ArePaidWhenTheOthersAreBack` enabled;
-     `DISABLED_ArePaidThoughOneCheckIsNeverAnswered` until Dagda 0.9.0.
-     Changed from df12d4c so that neither turns on speed: the bound is 15 s of
-     world time against a `control_call` of 30 s, and the cut heals only once
-     node 0's watchers were told both peers left.
-   - `landed()`'s 60 s of the world's time (3779182), and `SimRepositories`'
-     `configure` argument (from 68c7290).
-   Next: commit it on feature/ilm (the `landed()` bound apart from the tests);
-   on a claim, run `OwedCopiesTest.*` and the push test once,
-   `--gtest_also_run_disabled_tests` for the disabled one, expected red at
-   about 30 s.
-2. The merge to develop, local (Lir's word, 2026-12-21): feature/ilm
-   (`build/wt-ilm`), then feature/ioc-check (`build/wt-ioc`, 0260e85, which
-   holds feature/ilm as it was: merge it again), then `tools/ci.sh check` and
-   one full suite on the result, counts to Lir. No push without Tom's yes.
-   feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
-   then put on develop anew, as its other parts are there already.
-3. Local develop (bbbba7a) stays unpushed; the pushed one, 398643b, is green
+1. **The gate on local develop, 67ec232**: feature/ilm (56e783f) and
+   feature/ioc-check (9891b1d) are merged into it (Lir's word, 2026-12-21);
+   its tree is feature/ioc-check's. `tools/ci.sh check` and one full suite,
+   when neptune's cores come (`build/scratch/merged-gate.sh`, run from
+   `build/wt-main`); counts to Lir.
+2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
+3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
+   then put on develop anew, as its other parts are there already.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
@@ -275,7 +259,7 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | two cores on neptune (in line), for 1, then the merged suite |
+| Ilmarinen | two cores on neptune (in line), for the merged suite |
 | Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |

@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-21: The racing test settled, and the merges to local develop
+
+- feature/ilm a5b33a3: `landed()` is bounded by 60 s of the world's time.
+- feature/ilm 56e783f: `APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`
+  waits until nothing is owed before the cut; `OwedCopiesTest` forces the case
+  it raced with. Each run once, Release, Dagda 0.8.6: the push test passed
+  (7.8 s), `ArePaidWhenTheOthersAreBack` passed (7.7 s),
+  `DISABLED_ArePaidThoughOneCheckIsNeverAnswered` red as predicted, 30,025 ms
+  against 15,000.
+- Merged: feature/ilm into feature/ioc-check (9891b1d), both into local
+  develop (67ec232). The suite on the result is in ACTIVE.md until it has run.
+
 ## 2026-12-21: The 30 s wait, forced
 
 Moved from ACTIVE.md, as it stood that day.
