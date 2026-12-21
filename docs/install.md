@@ -286,6 +286,14 @@ restored node: these steps do.
 A write the node took while alone, and lost with its disk, is gone; no check
 shows it.
 
+A push is one such write. A node cut off from the others still accepts
+pushes, holding the pack and its index alone, and copies both to the others
+once it is back in touch. If it is lost for good before then, those pushes
+are lost with it: push them again from a clone that has them. The multi-pack
+and reachability indexes are not at risk: they are named only once a majority
+of the nodes hold them, and a repository whose multi-pack index cannot be read
+is served without it until the next push or fetch has it made again.
+
 `"caught_up": true` is about the repositories' heads, not the copies of their
 packs. Do not count on a node that lost pieces, by a replaced disk or an older
 backup, being filled again by itself: it reads a piece it lacks from a node

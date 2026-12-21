@@ -23,7 +23,10 @@
 // and the multi-pack index, at one head; then each pack's own index and each
 // multi-pack index through the pack store's bounded cache, at most
 // `indexes_in_flight` at once. Every pack's own index is held, since the
-// object reader maps an entry's length from it (repo/object_reader.h).
+// object reader maps an entry's length from it (repo/object_reader.h). A
+// multi-pack index is only made from those, so one that cannot be read within
+// `multi_load`, or is of the wrong kind or format, is left out and the load
+// goes on; the next build makes it again (repo/maintenance.h).
 //
 // Packs are ordered newest first, by the stamp of the newest write that
 // names each present, then by id, as the Locator searches them.
@@ -40,8 +43,8 @@
 // Contract: as Repositories' and PackStore's calls, completing on the
 // caller's executor exactly once, never inline, by the deadline. A
 // repository that is not there is a finished load with no snapshot. A
-// repository past the bounds, an index of the wrong kind or format, or any
-// read that could not happen, is unfinished, saying why. Thread-safe; a
+// repository past the bounds, a pack's own index of the wrong kind or format,
+// or any other read that could not happen, is unfinished, saying why. Thread-safe; a
 // Snapshot is immutable once made.
 
 #include <boost/asio/any_io_executor.hpp>
@@ -74,6 +77,9 @@ struct SnapshotLimits {
   size_t indexes_in_flight = 8;
   // How long the caught-up question, and the catch-up after it, may each take.
   std::chrono::milliseconds catch_up{5000};
+  // How long reading each multi-pack index may take: past it the load goes on
+  // without it.
+  std::chrono::milliseconds multi_load{10000};
   // Reachability index candidates tried, at most, and how long reading each
   // may take: past it the walk runs without the index, and the read, going
   // on, fills the pack store's cache for the next load.
@@ -92,7 +98,7 @@ class Snapshot {
   std::vector<std::pair<std::string, RefSlot>> refs;
   // The present packs, newest first, each with its own index.
   std::vector<git::IndexedPack> packs;
-  // The multi-pack indexes the record names.
+  // The multi-pack indexes the record names, those that could be used.
   std::vector<const git::PackIndex*> multis;
   // The reachability index, bound to one of `multis`, every pack it covers
   // present; none when the record names none or none could be used.

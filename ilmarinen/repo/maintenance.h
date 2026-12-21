@@ -21,7 +21,10 @@
 // names every present pack beside a reachability index, writes a multi-pack
 // index over them, builds the reachability index from every ref's tip by
 // reading the stored packs (repo/reach_command.h), writes it, and, if the
-// lease still stands, commits both. It loads again after its commit and
+// lease still stands, commits both. Each index it writes, a rolled pack's
+// too, is held by a majority of the agreed roster before a commit names it:
+// a node cut off from the others names nothing and loses nothing, and the
+// next push or fetch asks again. It loads again after its commit and
 // builds again while a pack arrived meanwhile, at most `rounds` builds, and
 // takes the lease at most `rounds` times. It
 // then releases the lease and loads once more: a pack whose push found the
@@ -116,14 +119,15 @@ struct RepackOptions {
   uint64_t spool_reserve = uint64_t{1} << 30;
   // The spool directory a run copies into.
   std::filesystem::path spool;
-  // Nodes that must hold the rolled pack's index before the commit names it,
-  // a check git lacks: by default a majority of the agreed roster at the
+  // Nodes that must hold each index a run writes (the rolled pack's, the
+  // multi-pack and the reachability index) before the commit names it, a
+  // check git lacks: by default a majority of the agreed roster at the
   // run's start, as the commit itself needs; a number here raises that, never
   // lowers it. 0 is refused.
   std::optional<size_t> index_holders;
 };
 
-// The nodes a run needs to hold its rolled pack's index: a majority of the
+// The nodes a run needs to hold each index it writes: a majority of the
 // `members` of the agreed roster, or `asked` where that is more.
 size_t repack_index_holders(size_t members, std::optional<size_t> asked);
 
