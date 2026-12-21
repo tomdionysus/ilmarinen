@@ -19,24 +19,23 @@ In order:
 1. **One failure in feature/ilm's suite** (2026-12-21, neptune, Release,
    Dagda 0.8.6: 735 passed, 1 skipped, 1 failed):
    `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
-   After the heal the owed copies did not all land in the fixture's 60 s; on
-   feature/index-holders it passed, in 30.5 s. Read in Dagda 0.8.6
-   (`store/distributed_store.cpp`): a node's return should wake the owed
-   pass at once (`on_roster`), else it runs each `owed_retry`, 30 s. So the
-   wake seems not to pay after a cut; suspected, not proven. Dagda's own
-   owed-copy tests stop nodes, they do not cut the network. Next: one
-   instrumented run, `build/scratch/probe.sh` with
-   `build/scratch/sim_repositories.probe.h` as the node's
-   `/home/tom/ilmarinen/probe.h` (neptune only: the tree is there). Dagda's
-   fault goes to Dagda and Lir; the wait is not lengthened to hide it.
-   `landed()` in `build/wt-ilm`'s `test/fixtures/sim_repositories.h` now
-   says what was short (uncommitted, not yet compiled).
-2. feature/ilm's `check` has not run: `build/scratch/ilm-gate.sh` must chown
-   the tree's top directory too. Then feature/ilm (`build/wt-ilm`, develop
-   merged in) merges to develop. Its one suite answers for develop and the
-   0.8.6 pin (Lir).
-3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`): the clang
-   pass. The `memory_spool.h` error of hosted CI's clang job is mended on
+   After the heal the owed copies did not all land in the fixture's 60 s. One
+   instrumented run (it passed): both peers active 87 ms after the heal, then
+   nothing paid for 22.8 s, then all of it in 0.4 s. Suspected, not proven: a
+   call caught by the cut holds Dagda's one owed pass until its deadline
+   (`control_call` 30 s, `metadata_call` and `call_no_progress` 5 min). Sent
+   to Dagda with two questions (does a call end when its peer is counted
+   dead, on the real transport and in the simulator; whose mend, which
+   release). Next (Lir): say whether the 60 s is wall-clock or stepped, and
+   if wall-clock move the test to the injected clock; then a seam that holds
+   one owed-copy call caught by the cut, so the test is red every time if the
+   pass waits on it. No rerun to see, and the 60 s is not loosened.
+2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
+   on the format of one line, since mended and committed; it is to run
+   again. The merge to develop waits on 1. Its one suite answers for develop
+   and the 0.8.6 pin (Lir).
+3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`, committed
+   0531d70, feature/ilm being merged in): the clang pass, then the suite. The `memory_spool.h` error of hosted CI's clang job is mended on
    local develop (d0d0c3b); that header alone passed clang with
    `-Werror=thread-safety`, the clang job has not run on it.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
@@ -49,8 +48,8 @@ In order:
 feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
 naming addresses were squashed first. Local since: develop's merges of
 feature/index-holders and the fixture's mend (167f123), and develop's merge
-into feature/ilm (ae7a4a0). The uncommitted work in
-`build/wt-ioc` and `build/wt-cli` was not pushed. Hosted CI runs on develop
+into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70.
+The uncommitted work in `build/wt-cli` was not pushed. Hosted CI runs on develop
 1a8be56; read it when it ends.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
@@ -93,7 +92,7 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). Order now: 2c,
    exemptions), lands once green. (a) to (c) done (6a00c78); (d), the
    spool through the Spool port, done (7b20e75; COMPLETED.md). (e) is
    written on `feature/ioc-check` off develop (worktree `build/wt-ioc`,
-   uncommitted): the bare mutexes of repo/pack_store.cpp,
+   0531d70): the bare mutexes of repo/pack_store.cpp,
    repositories.cpp, serve.cpp and snapshot.cpp are Dannan's Mutex and Lock
    with annotated guards, what is fixed from the start is const outside the
    lock, and the check is in `ilmarinen/test/`. Red then green ran on neptune 2026-12-16, filtered: both 102
