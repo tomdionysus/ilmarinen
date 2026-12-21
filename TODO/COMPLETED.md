@@ -4,9 +4,11 @@ The record, newest first.
 
 ## 2026-12-21: `ilm`'s command line builds, and the lease test is in two
 
-feature/ilm-cli, 81a730e, local. Neptune, Release, Dagda 0.8.6, one run each,
-filtered to `ilm`'s tests, the IoC check and the enabled lease test. The full
-suite is not in these counts.
+feature/ilm-cli, 81a730e, merged into local develop (eb6087b, the same tree).
+Neptune, Release, Dagda 0.8.6: check passed; the full suite 943 passed, 0
+failed, 0 skipped, 4 disabled. No clang or sanitizer build has run on it.
+Before that, one run each, filtered to `ilm`'s tests, the IoC check and the
+enabled lease test:
 
 - On stubs, and the IoC check before its fix: 133 passed, 73 failed.
 - On a repack commit broken on purpose, which never names the roll-up: the

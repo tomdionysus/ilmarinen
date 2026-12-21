@@ -16,21 +16,16 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
 In order:
-1. Local develop is 67ec232, with feature/ilm and feature/ioc-check merged and
-   its suite green (COMPLETED.md, 2026-12-21).
+1. Local develop is eb6087b, with feature/ilm, feature/ioc-check and
+   feature/ilm-cli merged and its suite green (COMPLETED.md, 2026-12-21).
 2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now, on neptune** (two cores claimed, released when it ends):
-   `tools/ci.sh check` and the full Release suite on feature/ilm-cli
-   (81a730e: the lease test in two, the IoC check's character literals,
-   `ilm`'s tests, `ilm`; its log is `build/scratch/ilm-gate.log`). Green, it is
-   merged into local develop, its counts go to Lir and to COMPLETED.md, and
-   the rest of item 6 follows on a new branch, test first.
-   Before it, filtered: 206 passed, 0 failed, 1 disabled (COMPLETED.md).
-   To remove once it is merged: the worktree `build/wt-cli-old` and the local
-   branch `backup/ilm-cli-wip`, both the work before it was split.
+4. **Now:** the rest of item 6, on feature/ilm-rest (`build/wt-cli`), test
+   first, in this order: the README call on the server and `repo view`'s use
+   of it; the user, token and node commands; `--template`; the Debian
+   package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
@@ -150,15 +145,13 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   feature/ilm is on local develop (67ec232).
    Its server parts are green (saturn, filtered, before the merge): 133
    passed at 4739276, then the routes and the purge, red 16 failed as they
    must, green 54 passed.
-   **The command line** is on `feature/ilm-cli` (build/wt-cli): the grammar,
+   **The command line** is on local develop: the grammar,
    configuration, dispatch, `api` with `--jq`, `auth`, `config`, aliases,
    `--json`, jq, tables, and the whole `repo` group, each with its tests
-   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). Where it stands: "Resume here", 4.
-   After its green: the README call on the server, and
+   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). Still to do ("Resume here", 4): the README call on the server, and
    the user, token and node commands. `--template`, its own Debian package `ilm` (linked without
    Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
