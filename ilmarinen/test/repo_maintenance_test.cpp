@@ -33,7 +33,10 @@
 // skipped as a reachability index is: every node still loads the repository
 // from its packs' own indexes, and the next build makes both again. A push's
 // index needs only the node that took it: a push on a cut-off node is
-// accepted, and the others hold its index once they are back in touch.
+// accepted, and the others hold its index once they are back in touch. Their
+// return is what brings it, not a timer: with the store's own retry put out of
+// reach the copies still land, whether or not the node's membership pass was
+// waiting on a lost exchange across the cut.
 
 #include <gtest/gtest.h>
 
@@ -41,10 +44,12 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ilmarinen/repo/maintenance.h"
@@ -70,7 +75,8 @@ RepoId a_repo(uint8_t n = 1) {
 
 class MaintenanceTest : public testing::SimRepositories {
  protected:
-  MaintenanceTest() {
+  explicit MaintenanceTest(const dagda::test::SimStoreOptions& options = store_options(), std::function<void(size_t, dannan::NodeConfig&)> configure = {})
+      : SimRepositories(options, 3, std::move(configure)) {
     for (size_t i = 0; i < nodes.size(); ++i)
       maintenance.push_back(Maintenance::make(
           stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
@@ -402,6 +408,57 @@ TEST_F(MaintenanceTest, APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers)
   // No node loads the repository here: the copies come of themselves.
   landed(indexes, {});
 }
+
+// Three nodes whose stores retry an owed copy only after an hour, so that a
+// peer's return is all that can pay it in a test's time. `Budget` is how long a
+// membership exchange waits, in ms: a pass caught by the cut lasts that long.
+template <int Budget>
+class ReturnedPeerTest : public MaintenanceTest {
+ protected:
+  ReturnedPeerTest() : MaintenanceTest(no_retry(), [](size_t, dannan::NodeConfig& config) { config.exchange_budget = std::chrono::milliseconds(Budget); }) {}
+  static dagda::test::SimStoreOptions no_retry() {
+    auto out = store_options();
+    out.configure = [](size_t, dagda::NodeOptions& options) { options.store.owed_retry = std::chrono::hours(1); };
+    return out;
+  }
+
+  void returned_peers_are_told_and_paid() {
+    using Kind = dannan::RosterChange::Kind;
+    make();
+    ASSERT_TRUE(caught_up(0));
+    auto told = std::make_shared<std::map<dannan::identity::NodeId, std::vector<Kind>>>();
+    auto& roster = nodes.node(0).context().nodes();
+    const auto watch = roster.watch(world.io.get_executor(), [told](dannan::RosterChange change) {
+      if (change.kind != Kind::changed) (*told)[change.node.id].push_back(change.kind);
+    });
+    // The watch opens with a joined for each peer active now.
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return told->size() == 2; }));
+    told->clear();
+    cut_off();
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return sees_itself_alone(); })) << "node 0 never saw the others gone";
+    const auto c4 = push_c4(0);
+    const auto snapshot = loaded(0);
+    ASSERT_TRUE(snapshot);
+    std::vector<dagda::store::ObjectId> indexes;
+    for (const auto& pack : snapshot->packs)
+      if (pack.index->find(c4)) indexes.push_back(object_of(pack.name));
+    ASSERT_EQ(indexes.size(), 1u);
+    nodes.network().heal();
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return roster.active().size() == 3; })) << "node 0 never saw the others back";
+    landed(indexes, {});
+    roster.unwatch(watch);
+    const std::vector<Kind> gone_and_back{Kind::left, Kind::joined};
+    for (size_t i = 1; i < nodes.size(); ++i) EXPECT_EQ((*told)[nodes.id(i)], gone_and_back) << "node " << i << " as node 0's watcher was told of it";
+  }
+};
+
+// Every pass over before the peers are back, so node 0 looks again meanwhile.
+using PeerBackAfterAPassTest = ReturnedPeerTest<100>;
+TEST_F(PeerBackAfterAPassTest, IsToldAsLeftThenJoinedAndIsPaidAtOnce) { returned_peers_are_told_and_paid(); }
+
+// The pass the cut caught outlasts it, so node 0 never looks while they are gone.
+using PeerBackWithinAPassTest = ReturnedPeerTest<600000>;
+TEST_F(PeerBackWithinAPassTest, IsToldAsLeftThenJoinedAndIsPaidAtOnce) { returned_peers_are_told_and_paid(); }
 
 TEST_F(MaintenanceTest, ABuildNamesBothIndexesOverEveryPackAndEveryNodeReadsThem) {
   make();
