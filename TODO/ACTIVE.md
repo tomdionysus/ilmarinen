@@ -76,8 +76,10 @@ feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
 naming addresses were squashed first. Local since: develop's merges of
 feature/index-holders and the fixture's mend (167f123), and develop's merge
 into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70 and 0260e85.
-The uncommitted work in `build/wt-cli` was not pushed. Hosted CI runs on develop
-1a8be56; read it when it ends.
+The uncommitted work in `build/wt-cli` was not pushed. Hosted CI on develop
+1a8be56: check, release, coverage, admin and CodeQL passed; clang failed, on
+`memory_spool.h:169` alone, mended by d0d0c3b (local, and built under clang in
+the IoC branch's gate). It turns green only with the next push of develop.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Waiting: its
@@ -96,9 +98,21 @@ Dannan message types of its own, so nothing else moves.
 
 **At the repin to Dagda 0.9.0** (layout v20; Tom, 2026-12-21, through Lir):
 holders keep the references, a space says when it ends, and a claim names
-its space. Dagda sends the contract change before it lands; nothing is
-designed round it until then. Ours to change: the one explicit claim site
-outside the tests, `repo::ControlClaims` (`tools/ilmarinend.cpp:182`).
+its space. The contract change came 2026-12-21, designed, not built:
+`Claims::retain(type, ids, SpaceName, dot, writer, deadline, ..., scope)`,
+the dot that space's own, the space open on the calling node or nothing is
+claimed; `Objects::remove` and `retain_data_here` gain the same argument;
+register puts do not change. The old forms stay, deprecated, and a process
+must not mix the two. It fits. Ours to change, together: the one claim in
+`tools/ilmarinend.cpp:192`, whose claimer must be given the space's name
+(`repo::ControlClaims` has it as `held->spec().name`), and the tests' `retain`
+calls (api_service_test, repo_control_claims_test). No production code calls
+the other two. Effects: claims written before 0.9.0 are kept until their node
+has all its spaces open; a node that has written a claim on 0.9.0 cannot go
+back below it. Asked of Dagda: whether the directory's name is a valid
+SpaceName, and whether an ordinary commit counts as writing a claim (if so
+the first commit after an upgrade ends the rollback, and the deploy plan
+must say so).
 Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
