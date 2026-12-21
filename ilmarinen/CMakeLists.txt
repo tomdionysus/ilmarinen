@@ -22,6 +22,7 @@ add_library(ilmarinen STATIC
   auth/authenticate.cpp
   auth/token.cpp
   directory/directory.cpp
+  directory/index_walk.cpp
   directory/records.cpp
   git/commit.cpp
   git/delta.cpp
@@ -63,6 +64,7 @@ add_library(ilmarinen STATIC
   repo/pack_sender.cpp
   repo/pack_store.cpp
   repo/progress.cpp
+  repo/purge.cpp
   repo/push.cpp
   repo/push_command.cpp
   repo/reach_builder.cpp

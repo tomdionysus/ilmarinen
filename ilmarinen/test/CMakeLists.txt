@@ -10,6 +10,7 @@ add_executable(ilmarinen_tests
   api_model_test.cpp
   api_service_test.cpp
   auth_token_test.cpp
+  directory_index_walk_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp
@@ -50,6 +51,7 @@ add_executable(ilmarinen_tests
   repo_object_reader_test.cpp
   repo_pack_store_test.cpp
   repo_progress_test.cpp
+  repo_purge_test.cpp
   repo_push_command_test.cpp
   repo_push_test.cpp
   repo_reach_builder_test.cpp
