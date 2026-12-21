@@ -14,10 +14,15 @@
 //   GET    /api/v1/openapi.json                  the API's OpenAPI 3.1 document
 //   POST   /api/v1/users                         make a user (administrators)
 //   GET    /api/v1/users/{id}                    a user (itself, administrators)
+//   PATCH  /api/v1/users/{id}                    change it: its names, email, rights, state (administrators)
+//   DELETE /api/v1/users/{id}                    delete it, with its tokens and keys, once it owns no repository (administrators)
+//   GET    /api/v1/users/{id}/tokens             its tokens, never their text (itself, administrators)
 //   POST   /api/v1/users/{id}/tokens             make a token, its text shown once (administrators)
 //   DELETE /api/v1/users/{id}/tokens/{token}     revoke a token (its user, administrators)
 //   POST   /api/v1/repos                         make a repository (its owner, administrators)
 //   GET    /api/v1/repos/{id}                    a repository (whoever may read it)
+//   PATCH  /api/v1/repos/{id}                    change it: its name, visibility, description, default branch (those who administer it)
+//   DELETE /api/v1/repos/{id}                    delete it (the same)
 //   GET    /api/v1/repos/{id}/copies             its stored objects' copy counts (administrators)
 //   GET    /api/v1/node/peers?expect=N           whether this node holds all N peers hold (administrators)
 //   GET    /api/v1/node/claims                   the CONTROL objects this node holds no claim on (administrators)
@@ -120,10 +125,15 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   static std::shared_ptr<ApiService> make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
                                           dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
 
-  // The shard spaces, once open, and the copy census over them.
-  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census);
+  // The shard spaces, once open, the copy census over them, and what is told
+  // of each repository deleted here (repo/purge.h); it returns at once.
+  using Deleted = std::function<void(const directory::RepoId&)>;
+  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census, Deleted deleted);
   // The checks of this node, once the shard spaces are open.
   void serve_node(std::shared_ptr<const NodeChecks> checks);
+  // Whether the index of users' tokens and keys is whole (directory.h,
+  // index_owned): until it answers true, what reads it is answered 503.
+  void serve_owned(std::function<bool()> whole);
   // Adds the API's routes to `router`, each through guard().
   void route(dannan::http::Router& router);
   // `handler`, what it throws as it starts ending that request on a fault.
@@ -139,6 +149,8 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   std::shared_ptr<const repo::Repositories> repositories() const;
   std::shared_ptr<const repo::CopyCensus> census() const;
   std::shared_ptr<const NodeChecks> node_checks() const;
+  Deleted deleted() const;
+  bool owned_whole() const;
   int64_t now_ns() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
@@ -151,6 +163,8 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const repo::CopyCensus> _census DANNAN_GUARDED_BY(_mutex);
+  Deleted _deleted DANNAN_GUARDED_BY(_mutex);
+  std::function<bool()> _owned_whole DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const NodeChecks> _node_checks DANNAN_GUARDED_BY(_mutex);
 };
 

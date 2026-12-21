@@ -18,6 +18,7 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -44,10 +45,18 @@ class SimRepositories : public ::testing::Test {
   static constexpr std::chrono::milliseconds deadline{20000};
   static constexpr uint32_t shards = 2;
   static constexpr uint64_t piece_bytes = 1000;
+  // How long landed() gives the copies, in the world's time.
+  static constexpr uint64_t landing_ms = 60000;
 
   SimRepositories() : SimRepositories(store_options()) {}
-  explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3)
+  // `configure` changes each Dannan node's settings before it starts.
+  explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3, std::function<void(size_t, dannan::NodeConfig&)> configure = {})
       : world(23), nodes(world, count, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
+    if (configure)
+      nodes.configure = [configure = std::move(configure), then = nodes.configure](size_t i, dannan::NodeConfig& config) {
+        configure(i, config);
+        if (then) then(i, config);
+      };
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -142,19 +151,36 @@ class SimRepositories : public ::testing::Test {
   // fetches it first. So a test that removes objects waits here first, or what it
   // removed may be put back behind it.
   void landed(const std::vector<dagda::store::ObjectId>& control, const std::vector<dagda::store::ObjectId>& data) {
-    const auto here = [&](size_t i) {
+    // What node `i` is short of; empty once nothing is.
+    const auto short_of = [&](size_t i) {
       const auto& store = stores.node(i).store();
-      const auto exchanges = stores.node(i).spaces()->exchanges();
-      return store.owed_count() == 0 && store.control_owed_count() == 0 && store.prompt_replication_stats().queued == 0 &&
-             std::all_of(control.begin(), control.end(), [&](const auto& id) { return stores.api(i).control().has(id); }) &&
-             std::all_of(data.begin(), data.end(), [&](const auto& id) { return stores.api(i).objects().has(id); }) &&
-             std::all_of(exchanges.begin(), exchanges.end(), [](const auto* exchange) { return exchange->replication_pending() == 0; });
+      std::string out;
+      const auto add = [&](const char* what, size_t count) {
+        if (count) out += " " + std::to_string(count) + " " + what;
+      };
+      add("DATA owed", store.owed_count());
+      add("CONTROL owed", store.control_owed_count());
+      add("prompt copies queued", store.prompt_replication_stats().queued);
+      add("CONTROL absent",
+          static_cast<size_t>(std::count_if(control.begin(), control.end(), [&](const auto& id) { return !stores.api(i).control().has(id); })));
+      add("DATA absent", static_cast<size_t>(std::count_if(data.begin(), data.end(), [&](const auto& id) { return !stores.api(i).objects().has(id); })));
+      size_t commits = 0;
+      for (const auto* exchange : stores.node(i).spaces()->exchanges()) commits += exchange->replication_pending();
+      add("commits to replicate", commits);
+      return out;
     };
-    ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    std::string left;
+    const auto look = [&] {
+      left.clear();
       for (size_t i = 0; i < nodes.size(); ++i)
-        if (!here(i)) return false;
-      return true;
-    })) << "the copies of what was written never all landed";
+        if (const auto out = short_of(i); !out.empty()) left += " node " + std::to_string(i) + ":" + out + ";";
+      return left.empty();
+    };
+    // Bounded by the world's time: a loaded machine slows the world, and must
+    // not end the wait early. Real time bounds only a world that stands still.
+    const auto until = world.now_ms() + landing_ms;
+    (void)dagda::test::run_paced(world, [&] { return look() || world.now_ms() >= until; }, std::chrono::minutes(10));
+    ASSERT_TRUE(look()) << "the copies of what was written had not all landed in " << landing_ms << " ms of the world's time:" << left;
   }
 
   // The pack `bytes` stored through node `i` as a push stores it: its pieces,

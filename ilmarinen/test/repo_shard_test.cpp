@@ -18,6 +18,11 @@
 // An LFS object stored names its pieces for the commit's claims (design
 // 4.7), only in a repository that exists, and only when its pieces are what
 // its length takes.
+//
+// HEAD moves to a branch that exists. A repository deleted is gone to every
+// operation, also when its HEAD was moved on the other side of a split, and
+// its keys are then purged by deletions the merge keeps
+// (TODO/2026-12-14-ilm.md, "Changing and deleting a repository").
 
 #include <gtest/gtest.h>
 
@@ -327,6 +332,133 @@ TEST_F(RepoShardTest, ADeletedRefIsDroppedOnceOlderThanTheWindow) {
   const auto late = commit_ops(early, {UpdateRef{a_repo(), "refs/heads/b", null, commit(2)}}, {author(1), 5}, deletion_window_ns + 1);
   EXPECT_FALSE(ref(late, "refs/heads/main"));
   EXPECT_TRUE(ref(late, "refs/heads/a"));
+}
+
+TEST_F(RepoShardTest, HeadMovesToABranchThatExists) {
+  const auto head = [&](const State& state) { return std::get<MetaSlot>(read(state, meta_key(a_repo()))->slot).candidates.front().value.head; };
+  auto outcomes = std::make_shared<Outcomes>();
+  const auto refused = [&](const State& state, const std::string& name, uint64_t sequence) {
+    EXPECT_THROW((void)attempt(state, {SetHead{a_repo(), name}}, {author(1), sequence}, 1000, false, outcomes), Refused);
+    return outcomes->outcomes;
+  };
+  EXPECT_EQ(refused(founded, "refs/heads/dev", 1), std::vector<Outcome>{Outcome::missing});
+
+  // With no ref yet, HEAD names the branch the first push will make.
+  const auto empty = commit_ops(founded, {CreateRepo{a_repo(), {git::ObjectFormat::sha1, "refs/heads/main"}}}, {author(1), 1});
+  EXPECT_EQ(head(commit_ops(empty, {SetHead{a_repo(), "refs/heads/trunk"}}, {author(1), 2})), "refs/heads/trunk");
+
+  const auto state = made();
+  EXPECT_EQ(refused(state, "refs/heads/dev", 3), std::vector<Outcome>{Outcome::no_ref});
+  const auto pushed = commit_ops(state, {UpdateRef{a_repo(), "refs/heads/dev", null, commit(2)}}, {author(1), 3});
+  const auto moved = commit_ops(pushed, {SetHead{a_repo(), "refs/heads/dev"}}, {author(1), 4});
+  EXPECT_EQ(head(moved), "refs/heads/dev");
+  EXPECT_EQ(std::get<MetaSlot>(read(moved, meta_key(a_repo()))->slot).candidates.front().value.format, git::ObjectFormat::sha1);
+
+  // A branch deleted is none, and one deleted with every other leaves no ref.
+  const auto without = commit_ops(moved, {UpdateRef{a_repo(), "refs/heads/main", commit(1), null}}, {author(1), 5});
+  EXPECT_EQ(refused(without, "refs/heads/main", 6), std::vector<Outcome>{Outcome::no_ref});
+  const auto bare = commit_ops(without, {UpdateRef{a_repo(), "refs/heads/dev", commit(2), null}}, {author(1), 6});
+  EXPECT_EQ(head(commit_ops(bare, {SetHead{a_repo(), "refs/heads/main"}}, {author(1), 7})), "refs/heads/main");
+
+  EXPECT_THROW((void)owner.mutation({SetHead{a_repo(), "main"}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({SetHead{a_repo(), std::string(deleted_head)}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({CreateRepo{a_repo(), {git::ObjectFormat::sha1, std::string(deleted_head)}}}, false), std::invalid_argument);
+}
+
+TEST_F(RepoShardTest, ADeletedRepositoryIsGoneToEveryOperation) {
+  auto outcomes = std::make_shared<Outcomes>();
+  EXPECT_THROW((void)attempt(founded, {DeleteRepo{a_repo()}}, {author(1), 1}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+
+  const auto base = made();
+  // Its keys are purged only once it is deleted.
+  EXPECT_THROW((void)attempt(base, {PurgeKeys{a_repo(), {ref_key(a_repo(), "refs/heads/main")}}}, {author(1), 3}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::exists});
+
+  const auto gone = commit_ops(base, {DeleteRepo{a_repo()}}, {author(1), 3});
+  EXPECT_TRUE(deleted(std::get<MetaSlot>(read(gone, meta_key(a_repo()))->slot)));
+  PackId id{};
+  id.bytes.fill(0x70);
+  const std::vector<Operation> operations{UpdateRef{a_repo(), "refs/heads/main", commit(1), commit(2)},
+                                          AddPack{a_repo(), id, {}},
+                                          SetHead{a_repo(), "refs/heads/main"},
+                                          SetMultiPackIndex{a_repo(), id},
+                                          SetReachIndex{a_repo(), id},
+                                          DeleteRepo{a_repo()}};
+  for (const auto& operation : operations) {
+    EXPECT_THROW((void)attempt(gone, {operation}, {author(1), 4}, 1000, false, outcomes), Refused);
+    EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing}) << operation.index();
+  }
+  // Ids are random and never given twice: one deleted is not made again.
+  EXPECT_THROW((void)attempt(gone, {CreateRepo{a_repo(), {git::ObjectFormat::sha1, "refs/heads/main"}}}, {author(1), 4}, 1000, false, outcomes), Refused);
+  EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::exists});
+
+  // HEAD moved on the other side of a split, later by its clock: deleted.
+  const auto moved = commit_ops(base, {SetHead{a_repo(), "refs/heads/main"}}, {author(2), 1}, 9000);
+  for (const auto& folded : {fold(gone, moved), fold(moved, gone)}) {
+    ASSERT_TRUE(folded.state);
+    EXPECT_TRUE(deleted(std::get<MetaSlot>(read(folded.state, meta_key(a_repo()))->slot)));
+    EXPECT_THROW((void)attempt(folded.state, {SetHead{a_repo(), "refs/heads/main"}}, {author(3), 1}, 1000, false, outcomes), Refused);
+    EXPECT_EQ(outcomes->outcomes, std::vector<Outcome>{Outcome::missing});
+  }
+}
+
+TEST_F(RepoShardTest, APurgeDeletesEveryKindOfKeyAndTheMergeKeepsIt) {
+  PackId pack{}, midx{}, reach{};
+  pack.bytes.fill(0x70);
+  midx.bytes.fill(0x63);
+  reach.bytes.fill(0x64);
+  LfsOid oid{}, nothing{};
+  oid.fill(0x40);
+  nothing.fill(0x42);
+  git::PackName piece{};
+  piece.fill(0x41);
+  // One LFS object is the empty one: a value of its own, live until purged.
+  const auto base = commit_ops(
+      made(),
+      {AddPack{a_repo(), pack, {}}, SetMultiPackIndex{a_repo(), midx}, SetReachIndex{a_repo(), reach}, AddLfsObject{a_repo(), oid, LfsValue{10, 10, {piece}}},
+       AddLfsObject{a_repo(), nothing, LfsValue{}}, CreateRepo{a_repo(2), {git::ObjectFormat::sha1, "refs/heads/main"}}},
+      {author(1), 3});
+  const std::vector<std::string> keys{ref_key(a_repo(), "refs/heads/main"),
+                                      pack_key(a_repo(), pack),
+                                      midx_key(a_repo()),
+                                      reach_key(a_repo()),
+                                      lfs_key(a_repo(), oid),
+                                      lfs_key(a_repo(), nothing)};
+  for (const auto& key : keys) EXPECT_TRUE(live(*read(base, key))) << key;
+  const auto gone = commit_ops(base, {DeleteRepo{a_repo()}}, {author(1), 4}, 0);
+  const auto purge = attempt(gone, {PurgeKeys{a_repo(), keys}}, {author(1), 5}, 0);
+  // Nothing is claimed by a deletion.
+  EXPECT_TRUE(purge.introduced.control.empty() && purge.introduced.data.empty() && purge.introduced.brought.empty());
+
+  // A push to another repository of the shard, made alongside, brings none back.
+  const auto beside = commit_ops(gone, {UpdateRef{a_repo(2), "refs/heads/main", null, commit(5)}}, {author(2), 1}, 0);
+  for (const auto& folded : {fold(purge.state, beside), fold(beside, purge.state)}) {
+    ASSERT_TRUE(folded.state);
+    for (const auto& key : keys) {
+      const auto held = read(folded.state, key);
+      ASSERT_TRUE(held) << key;
+      EXPECT_FALSE(live(*held)) << key;
+      EXPECT_EQ(decode_entry(encode(*held)), *held) << key;
+    }
+    EXPECT_TRUE(ref(folded.state, "refs/heads/main", a_repo(2)));
+  }
+
+  // The zero id is an index's deletion, so no index is named by it.
+  EXPECT_THROW((void)owner.mutation({SetMultiPackIndex{a_repo(), PackId{}}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({SetReachIndex{a_repo(), PackId{}}}, false), std::invalid_argument);
+  // A key already deleted is not written again, and one of another repository is refused.
+  EXPECT_THROW((void)attempt(purge.state, {PurgeKeys{a_repo(), keys}}, {author(1), 6}), Refused);
+  EXPECT_THROW((void)owner.mutation({PurgeKeys{a_repo(), {ref_key(a_repo(2), "refs/heads/main")}}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({PurgeKeys{a_repo(), {meta_key(a_repo())}}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({PurgeKeys{a_repo(), {}}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({PurgeKeys{a_repo(), std::vector<std::string>(operations_max + 1, keys[0])}}, false), std::invalid_argument);
+
+  // Past the window every one is dropped, the meta with them.
+  const auto late = commit_ops(purge.state, {UpdateRef{a_repo(2), "refs/heads/main", null, commit(5)}}, {author(1), 6}, deletion_window_ns + 1);
+  for (const auto& key : keys) EXPECT_FALSE(read(late, key)) << key;
+  EXPECT_FALSE(read(late, meta_key(a_repo())));
+  EXPECT_TRUE(read(late, meta_key(a_repo(2))));
 }
 
 TEST_F(RepoShardTest, TheCodecRoundTripsHeadsAndRefusesOthers) {

@@ -83,6 +83,10 @@ struct ShardInMemory {
     entries.emplace(midx_key(repo), one<PackId>(multi, second));
     entries.emplace(reach_key(repo), one<ReachValue>({reach}, third));
     entries.emplace(ref_key(repo, "refs/heads/main"), one<RefValue>(std::nullopt, third));
+    // The indexes of a repository deleted and purged: they name nothing.
+    const auto gone = RepoId::random();
+    entries.emplace(midx_key(gone), one<PackId>(PackId{}, second));
+    entries.emplace(reach_key(gone), one<ReachValue>({}, third));
     head.root = owner.tree().build(entries, nodes);
     head.clock[first.author] = 4;
     head.clock[third.author] = 9;

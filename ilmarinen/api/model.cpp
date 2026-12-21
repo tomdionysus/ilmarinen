@@ -157,6 +157,11 @@ class Members {
   std::optional<Problem> _problem;
 };
 
+const std::map<std::string, directory::Visibility> visibilities{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}};
+constexpr const char* owner_name_rule = "name must be 1 to 39 letters, digits and single hyphens, not starting or ending with one";
+constexpr const char* repo_name_rule = "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git";
+constexpr const char* branch_rule = "default_branch must be a branch name git takes";
+
 bool email_like(std::string_view email) { return email.empty() || (email.find('@') != std::string_view::npos && email.find(' ') == std::string_view::npos); }
 
 std::string id_text(const std::array<uint8_t, 16>& bytes) {
@@ -176,8 +181,34 @@ Read<NewUser> read_new_user(std::string_view body) {
   members.text("full_name", directory::full_name_max, false, true, out.full_name);
   members.text("email", directory::email_max, false, true, out.email);
   members.flag("admin", out.admin);
-  members.check(directory::valid_owner_name(out.name), "name must be 1 to 39 letters, digits and single hyphens, not starting or ending with one");
+  members.check(directory::valid_owner_name(out.name), owner_name_rule);
   members.check(email_like(out.email), "email must be an address");
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<UserChange> read_user_change(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  const auto& given = std::get<json::object>(object);
+  Members members(given);
+  std::string name, full_name, email;
+  bool admin = false;
+  auto state = directory::UserState::active;
+  members.text("name", directory::owner_name_max, false, false, name);
+  members.text("full_name", directory::full_name_max, false, true, full_name);
+  members.text("email", directory::email_max, false, true, email);
+  members.flag("admin", admin);
+  members.choice("state", std::map<std::string, directory::UserState>{{"active", directory::UserState::active}, {"suspended", directory::UserState::suspended}},
+                 state);
+  UserChange out;
+  if (given.contains("name")) out.name = std::move(name);
+  if (given.contains("full_name")) out.full_name = std::move(full_name);
+  if (given.contains("email")) out.email = std::move(email);
+  if (given.contains("admin")) out.admin = admin;
+  if (given.contains("state")) out.state = state;
+  members.check(!out.name || directory::valid_owner_name(*out.name), owner_name_rule);
+  members.check(!out.email || email_like(*out.email), "email must be an address");
   if (auto problem = members.finish()) return *problem;
   return out;
 }
@@ -206,16 +237,36 @@ Read<NewRepo> read_new_repo(std::string_view body) {
   NewRepo out;
   members.text("owner", directory::owner_name_max, true, false, out.owner);
   members.text("name", directory::repo_name_max, true, false, out.name);
-  members.choice("visibility",
-                 std::map<std::string, directory::Visibility>{{"private", directory::Visibility::private_}, {"public", directory::Visibility::public_}},
-                 out.visibility);
+  members.choice("visibility", visibilities, out.visibility);
   members.text("description", directory::description_max, false, true, out.description);
   members.text("default_branch", directory::branch_max, false, false, out.default_branch);
   members.choice("object_format", std::map<std::string, git::ObjectFormat>{{"sha1", git::ObjectFormat::sha1}, {"sha256", git::ObjectFormat::sha256}},
                  out.format);
   members.check(directory::valid_owner_name(out.owner), "owner must be a user's or an organisation's name");
-  members.check(directory::valid_repo_name(out.name), "name must be 1 to 100 letters, digits, '.', '-' and '_', not ending .git");
-  members.check(directory::valid_branch_name(out.default_branch), "default_branch must be a branch name git takes");
+  members.check(directory::valid_repo_name(out.name), repo_name_rule);
+  members.check(directory::valid_branch_name(out.default_branch), branch_rule);
+  if (auto problem = members.finish()) return *problem;
+  return out;
+}
+
+Read<RepoChange> read_repo_change(std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  const auto& given = std::get<json::object>(object);
+  Members members(given);
+  std::string name, description, default_branch;
+  auto visibility = directory::Visibility::private_;
+  members.text("name", directory::repo_name_max, false, false, name);
+  members.choice("visibility", visibilities, visibility);
+  members.text("description", directory::description_max, false, true, description);
+  members.text("default_branch", directory::branch_max, false, false, default_branch);
+  RepoChange out;
+  if (given.contains("name")) out.name = std::move(name);
+  if (given.contains("visibility")) out.visibility = visibility;
+  if (given.contains("description")) out.description = std::move(description);
+  if (given.contains("default_branch")) out.default_branch = std::move(default_branch);
+  members.check(!out.name || directory::valid_repo_name(*out.name), repo_name_rule);
+  members.check(!out.default_branch || directory::valid_branch_name(*out.default_branch), branch_rule);
   if (auto problem = members.finish()) return *problem;
   return out;
 }
@@ -452,6 +503,30 @@ Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& 
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
   if (error != std::errc() || end != text.data() + text.size() || value < 1 || value > 1000) return wrong;
   return value;
+}
+
+Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) {
+  PageAsked out;
+  if (const auto given = query.count("per_page"); given != 0) {
+    const Problem wrong{std::string(code_invalid), "per_page must be given once: how many to a page, 1 to 100"};
+    const auto& text = query.find("per_page")->second;
+    if (given != 1 || text.empty() || !std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; })) return wrong;
+    size_t value = 0;
+    // Digits past any integer are past the most there is.
+    if (std::from_chars(text.data(), text.data() + text.size(), value).ec != std::errc()) value = page_max;
+    if (value == 0) return wrong;
+    out.per_page = std::min(value, page_max);
+  }
+  if (const auto given = query.count("after"); given != 0) {
+    const auto& text = query.find("after")->second;
+    if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "after must be given once: a page's cursor, as its Link field gave it"};
+    out.after = text;
+  }
+  return out;
+}
+
+std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after) {
+  return "<" + public_url.value_or("") + std::string(path) + "?per_page=" + std::to_string(per_page) + "&after=" + std::string(after) + ">; rel=\"next\"";
 }
 
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }

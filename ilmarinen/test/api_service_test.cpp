@@ -24,6 +24,11 @@
 // - bodies: not JSON is 400, a wrong member 422, another content type 415, each as
 //   {"error": {"code", "message"}};
 // - until the shard spaces are open, making a repository is 503 with Retry-After;
+// - a repository is changed and deleted by whoever may make it, and by a user it gives admin: 403
+//   to one who may only read or write it, 404 to one who may not read it. A change of name frees
+//   the old one; one already taken is 409, a branch that is not there 422, and neither changes
+//   anything; a default branch is HEAD in the shard too. Deleted, it is 404, its name is free and
+//   its purge is asked for;
 // - a repository's copy census is an administrator's admin token's only: its pack's index and
 //   pieces, each with Dagda's copy count, every copy held once made; 404 to anyone else, even its
 //   owner, 401 to anonymous, 503 until the shard spaces are open;
@@ -40,6 +45,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
@@ -166,9 +172,11 @@ class ApiServiceTest : public repo::testing::SimRepositories {
                               std::make_shared<const repo::CopyCensus>(
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
-                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }));
+                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }),
+                              [this](const directory::RepoId& repo) { purges_asked.push_back(repo); });
       serve_node();
     }
+    api->serve_owned([this] { return indexed; });
     dannan::http::Router router;
     api->route(router);
     if (more) more(router);
@@ -272,10 +280,86 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return made.status == 201 ? "Bearer " + std::string(made.value().at("token").as_string()) : std::string();
   }
 
+  // A repository named in the directory alone, which is all a list reads.
+  directory::Repo make_repo(const directory::Owner& owner, const std::string& name, directory::Visibility visibility) {
+    directory::Repo repo;
+    repo.id = directory::RepoId::random();
+    repo.owner = owner;
+    repo.name = name;
+    repo.visibility = visibility;
+    write([&](auto executor, auto done) { names->create_repo(repo, deadline, executor, done); });
+    return repo;
+  }
+  // A repository made through the API; its id.
+  directory::RepoId api_repo(const std::string& authorization, const std::string& owner, const std::string& name, const std::string& visibility = "private") {
+    const auto made = post("/api/v1/repos", authorization, R"({"owner":")" + owner + R"(","name":")" + name + R"(","visibility":")" + visibility + "\"}");
+    EXPECT_EQ(made.status, 201u) << made.body;
+    const auto id = made.status == 201 ? directory::RepoId::parse(std::string(made.value().at("id").as_string())) : std::nullopt;
+    return id.value_or(directory::RepoId{});
+  }
+  static std::string path_of(const directory::RepoId& id) { return "/api/v1/repos/" + dannan::identity::to_string(id); }
+  Answer patch(const std::string& target, std::optional<std::string> authorization, std::string body) {
+    return exchange(bhttp::verb::patch, target, std::move(authorization), std::move(body));
+  }
+  Answer remove(const std::string& target, std::optional<std::string> authorization) {
+    return exchange(bhttp::verb::delete_, target, std::move(authorization));
+  }
+  // Puts each ref in the repository, or takes it away.
+  void set_refs(const directory::RepoId& id, const std::vector<std::string>& refs, bool there = true) {
+    const auto null = git::ObjectId::null(git::ObjectFormat::sha1);
+    std::array<uint8_t, 20> raw{};
+    raw.fill(7);
+    const auto one = *git::ObjectId::from_raw(git::ObjectFormat::sha1, raw);
+    std::vector<repo::Operation> ops;
+    for (const auto& ref : refs) ops.push_back(repo::UpdateRef{id, ref, there ? null : one, there ? one : null});
+    const auto committed = commit(0, std::move(ops), true);
+    ASSERT_TRUE(committed.done()) << committed.why;
+  }
+  // HEAD as git is served it.
+  std::string head_of(const directory::RepoId& id) {
+    const auto meta =
+        call<repo::Found<repo::MetaSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->meta(id, std::nullopt, deadline, executor, done); });
+    if (!meta || !meta->value) return "(no meta)";
+    const auto held = repo::values(*meta->value);
+    return held.size() == 1 ? held.front().head : "(" + std::to_string(held.size()) + " values)";
+  }
+  // Each item's `member`, through every page from `target` on by its Link field.
+  std::vector<std::string> listed(std::string target, const std::string& member, std::optional<std::string> authorization, size_t per_page = 100) {
+    std::vector<std::string> out;
+    target += "?per_page=" + std::to_string(per_page);
+    for (int page = 0; page < 20; ++page) {
+      const auto answer = get(target, authorization);
+      EXPECT_EQ(answer.status, 200u) << target << ": " << answer.body;
+      if (answer.status != 200) return out;
+      const auto value = answer.value();
+      if (!value.is_array()) {
+        ADD_FAILURE() << target << " is no list: " << answer.body;
+        return out;
+      }
+      EXPECT_LE(value.as_array().size(), per_page);
+      for (const auto& item : value.as_array()) out.emplace_back(item.at(member).as_string());
+      const auto link = answer.header("Link");
+      if (link.empty()) return out;
+      EXPECT_EQ(value.as_array().size(), per_page) << "only the last page is short";
+      const std::string start = "<https://git.example.org", rest = ">; rel=\"next\"";
+      if (link.rfind(start, 0) != 0 || link.size() < start.size() + rest.size() || link.substr(link.size() - rest.size()) != rest) {
+        ADD_FAILURE() << "not a Link to the next page: " << link;
+        return out;
+      }
+      target = link.substr(start.size(), link.size() - start.size() - rest.size());
+    }
+    ADD_FAILURE() << "the list never ended";
+    return out;
+  }
+
   FixedWall wall;
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
+  // The repositories whose purge the service asked for.
+  std::vector<directory::RepoId> purges_asked;
+  // Whether every token made before this version is in its user's index.
+  bool indexed = true;
   // What node 0 is told it owes.
   OwedCopies owed;
   node::Figures figures;
@@ -345,6 +429,21 @@ TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsReposi
   const auto read = get("/api/v1/repos/" + repo_id, ada);
   ASSERT_EQ(read.status, 200u) << read.body;
   EXPECT_EQ(read.value().at("default_branch").as_string(), "trunk");
+}
+
+TEST_F(ApiServiceTest, ATokenReadsItsOwnUserAndIsToldItsScopes) {
+  // As GitHub's `GET /user` and its X-OAuth-Scopes field, which `ilm auth
+  // status` reads.
+  serve();
+  const auto ada = api_user("Ada");
+  const auto both = api_token(ada, R"(["repo:read","repo:write"])");
+  const auto read = get("/api/v1/user", both);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  EXPECT_EQ(read.body, get("/api/v1/users/" + ada, both).body);
+  EXPECT_EQ(read.value().at("name").as_string(), "Ada");
+  EXPECT_EQ(read.header("X-OAuth-Scopes"), "repo:read, repo:write");
+  EXPECT_EQ(get("/api/v1/user", root_admin).header("X-OAuth-Scopes"), "admin");
+  EXPECT_EQ(get("/api/v1/user").status, 401u);
 }
 
 TEST_F(ApiServiceTest, OnlyAnAdministratorsAdminTokenMakesUsersAndTokens) {
@@ -475,6 +574,364 @@ TEST_F(ApiServiceTest, APrivateRepositoryIsHiddenAndAPublicOneIsReadByAnyone) {
   EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f'), bob_read).status, 404u);
   EXPECT_EQ(get("/api/v1/repos/" + open_id).status, 200u);
   EXPECT_EQ(get("/api/v1/repos/" + open_id, bob_read).status, 200u);
+}
+
+TEST_F(ApiServiceTest, ARepositoryIsReadByItsOwnerAndNameAsByItsId) {
+  serve();
+  const auto ada = api_user("Ada");
+  const auto bob = api_user("bob");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto bob_read = api_token(bob, R"(["repo:read"])");
+  const auto closed = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"closed"})");
+  ASSERT_EQ(closed.status, 201u) << closed.body;
+  ASSERT_EQ(post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"Open","visibility":"public"})").status, 201u);
+
+  const auto read = get("/api/v1/repos/ada/closed", ada_write);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  EXPECT_EQ(read.body, get("/api/v1/repos/" + std::string(closed.value().at("id").as_string()), ada_write).body);
+  // A name is found in any case, and shown in its own.
+  const auto open = get("/api/v1/repos/ADA/oPEN");
+  ASSERT_EQ(open.status, 200u) << open.body;
+  EXPECT_EQ(open.value().at("full_name").as_string(), "Ada/Open");
+
+  // Hidden as it is by its id: what is private and what is absent answer alike.
+  const auto hidden = get("/api/v1/repos/ada/closed", bob_read);
+  const auto absent = get("/api/v1/repos/ada/absent", bob_read);
+  EXPECT_EQ(hidden.status, 404u);
+  EXPECT_EQ(absent.status, 404u);
+  EXPECT_EQ(hidden.body, absent.body);
+  EXPECT_EQ(get("/api/v1/repos/ada/closed").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/nobody/closed").status, 401u);
+  EXPECT_EQ(get("/api/v1/repos/nobody/closed", bob_read).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/ada/closed", root_admin).status, 200u);
+}
+
+TEST_F(ApiServiceTest, ARepositoryNamedCopiesIsReachedByItsName) {
+  // `/repos/{id}/copies` is the copy census: no name is lost to it, not even
+  // under an owner whose name has an id's shape.
+  serve();
+  const std::string shaped(32, 'a');
+  for (const std::string& owner : {std::string("ada"), shaped}) {
+    const auto write = api_token(api_user(owner), R"(["repo:write"])");
+    ASSERT_EQ(post("/api/v1/repos", write, R"({"owner":")" + owner + R"(","name":"copies","visibility":"public"})").status, 201u);
+    for (const std::string& asking : {write, root_admin}) {
+      const auto read = get("/api/v1/repos/" + owner + "/copies", asking);
+      ASSERT_EQ(read.status, 200u) << owner << ": " << read.body;
+      EXPECT_EQ(read.value().at("full_name").as_string(), owner + "/copies");
+    }
+    EXPECT_EQ(get("/api/v1/repos/" + owner + "/copies").status, 200u) << owner;
+  }
+}
+
+// Changing and deleting (TODO/2026-12-14-ilm.md, "Changing and deleting a repository").
+TEST_F(ApiServiceTest, AChangeReplacesWhatItNamesAndNothingElse) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+  const auto before = get(path_of(id), ada_write);
+
+  const auto same = patch(path_of(id), ada_write, "{}");
+  EXPECT_EQ(same.status, 200u) << same.body;
+  EXPECT_EQ(same.body, before.body);
+
+  const auto described = patch(path_of(id), ada_write, R"({"description":"steam"})");
+  ASSERT_EQ(described.status, 200u) << described.body;
+  auto expected = before.value();
+  expected.as_object()["description"] = "steam";
+  EXPECT_EQ(described.value(), expected);
+
+  // By its name as by its id, another name frees the old one, and what is answered is what is read.
+  const auto renamed = patch("/api/v1/repos/ada/engine", ada_write, R"({"name":"Mill","visibility":"public"})");
+  ASSERT_EQ(renamed.status, 200u) << renamed.body;
+  EXPECT_EQ(renamed.value().at("id").as_string(), dannan::identity::to_string(id));
+  EXPECT_EQ(renamed.value().at("full_name").as_string(), "ada/Mill");
+  EXPECT_EQ(renamed.value().at("visibility").as_string(), "public");
+  EXPECT_EQ(renamed.value().at("description").as_string(), "steam");
+  EXPECT_EQ(get("/api/v1/repos/ada/mill").body, renamed.body);
+  EXPECT_EQ(get("/api/v1/repos/ada/engine", ada_write).status, 404u);
+  api_repo(ada_write, "ada", "engine");
+
+  // Its own name in another case is no conflict.
+  const auto cased = patch(path_of(id), ada_write, R"({"name":"mill"})");
+  ASSERT_EQ(cased.status, 200u) << cased.body;
+  EXPECT_EQ(cased.value().at("full_name").as_string(), "ada/mill");
+
+  EXPECT_EQ(patch(path_of(id), ada_write, R"({"name":"x.git"})").status, 422u);
+  EXPECT_EQ(patch(path_of(id), ada_write, "{").status, 400u);
+  EXPECT_EQ(exchange(bhttp::verb::patch, path_of(id), ada_write, "{}", "text/plain").status, 415u);
+  EXPECT_TRUE(purges_asked.empty());
+}
+
+TEST_F(ApiServiceTest, AnAdministratorChangesAUser) {
+  serve();
+  const auto id = api_user("ada");
+  api_user("bob");
+  const auto hers = api_token(id, R"(["repo:write"])");
+  const auto path = "/api/v1/users/" + id;
+
+  auto answer = patch(path, root_admin, R"({"name":"lovelace","full_name":"Ada Lovelace","email":"ada@example.org","admin":true})");
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  for (const auto& shown : {answer.value(), get(path, root_admin).value()}) {
+    EXPECT_EQ(shown.at("id").as_string(), id);
+    EXPECT_EQ(shown.at("name").as_string(), "lovelace");
+    EXPECT_EQ(shown.at("full_name").as_string(), "Ada Lovelace");
+    EXPECT_EQ(shown.at("email").as_string(), "ada@example.org");
+    EXPECT_TRUE(shown.at("admin").as_bool());
+    EXPECT_EQ(shown.at("state").as_string(), "active");
+    EXPECT_FALSE(shown.at("needs_rename").as_bool());
+  }
+  // What is not named is kept.
+  answer = patch(path, root_admin, R"({"admin":false})");
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  EXPECT_FALSE(answer.value().at("admin").as_bool());
+  EXPECT_EQ(answer.value().at("full_name").as_string(), "Ada Lovelace");
+  EXPECT_EQ(patch(path, root_admin, "{}").status, 200u);
+
+  // A name that is taken changes nothing named beside it.
+  answer = patch(path, root_admin, R"({"name":"bob","email":"other@example.org"})");
+  EXPECT_EQ(answer.status, 409u);
+  EXPECT_EQ(answer.code(), "conflict");
+  EXPECT_EQ(get(path, root_admin).value().at("email").as_string(), "ada@example.org");
+
+  // Her own token sees her and changes nothing; another's does not see her.
+  EXPECT_EQ(patch(path, hers, R"({"full_name":"x"})").status, 403u);
+  EXPECT_EQ(patch("/api/v1/users/" + dannan::identity::to_string(root.id), hers, R"({"full_name":"x"})").status, 404u);
+  EXPECT_EQ(patch(path, std::nullopt, "{}").status, 401u);
+  EXPECT_EQ(patch("/api/v1/users/" + std::string(32, '0'), root_admin, "{}").status, 404u);
+  EXPECT_EQ(patch(path, root_admin, R"({"name":"not a name"})").status, 422u);
+  EXPECT_EQ(patch(path, root_admin, R"({"id":"x"})").status, 422u);
+
+  // Suspended, her token signs in no more, until she is active again.
+  ASSERT_EQ(patch(path, root_admin, R"({"state":"suspended"})").status, 200u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 401u);
+  ASSERT_EQ(patch(path, root_admin, R"({"state":"active"})").status, 200u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 200u);
+}
+
+TEST_F(ApiServiceTest, AnAdministratorDoesNotUndoThemselves) {
+  serve();
+  const auto path = "/api/v1/users/" + dannan::identity::to_string(root.id);
+  for (const char* body : {R"({"admin":false})", R"({"state":"suspended"})"}) {
+    const auto answer = patch(path, root_admin, body);
+    EXPECT_EQ(answer.status, 422u) << body;
+    EXPECT_EQ(answer.code(), "invalid");
+  }
+  EXPECT_EQ(remove(path, root_admin).status, 422u);
+  EXPECT_EQ(patch(path, root_admin, R"({"admin":true,"state":"active","full_name":"Root"})").status, 200u);
+  EXPECT_EQ(get(path, root_admin).status, 200u);
+}
+
+TEST_F(ApiServiceTest, AUserIsDeletedOnceItOwnsNoRepository) {
+  serve();
+  const auto id = api_user("ada");
+  const auto hers = api_token(id, R"(["repo:write"])");
+  const auto path = "/api/v1/users/" + id;
+  const auto repo = api_repo(hers, "ada", "engine");
+
+  EXPECT_EQ(remove(path, hers).status, 403u);
+  auto answer = remove(path, root_admin);
+  EXPECT_EQ(answer.status, 409u);
+  EXPECT_EQ(answer.code(), "conflict");
+  EXPECT_EQ(get("/api/v1/user", hers).status, 200u);
+
+  ASSERT_EQ(remove(path_of(repo), hers).status, 204u);
+  // What she holds is not known whole until the index is.
+  indexed = false;
+  EXPECT_EQ(remove(path, root_admin).status, 503u);
+  indexed = true;
+  answer = remove(path, root_admin);
+  ASSERT_EQ(answer.status, 204u) << answer.body;
+  EXPECT_EQ(get(path, root_admin).status, 404u);
+  EXPECT_EQ(get("/api/v1/user", hers).status, 401u);
+  EXPECT_EQ(remove(path, root_admin).status, 404u);
+  EXPECT_FALSE(api_user("ada").empty()) << "her name is free";
+}
+
+TEST_F(ApiServiceTest, AUsersTokensAreListedWithoutTheirText) {
+  serve();
+  const auto id = api_user("ada");
+  const auto other = api_user("bob");
+  std::vector<std::string> made;
+  std::string hers;
+  for (int i = 0; i < 3; ++i) {
+    const auto answer = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"t","scopes":["repo:read"]})");
+    ASSERT_EQ(answer.status, 201u);
+    made.emplace_back(answer.value().at("id").as_string());
+    hers = std::string(answer.value().at("token").as_string());
+  }
+  std::sort(made.begin(), made.end());
+  const auto path = "/api/v1/users/" + id + "/tokens";
+  EXPECT_EQ(listed(path, "id", root_admin, 2), made);
+  EXPECT_EQ(listed(path, "id", "Bearer " + hers), made);
+  const auto answer = get(path, root_admin);
+  EXPECT_EQ(answer.body.find(hers), std::string::npos);
+  const auto shown = answer.value();
+  for (const auto& each : shown.as_array()) EXPECT_FALSE(each.as_object().contains("token"));
+
+  EXPECT_EQ(get("/api/v1/users/" + other + "/tokens", "Bearer " + hers).status, 404u);
+  EXPECT_EQ(get("/api/v1/users/" + std::string(32, '0') + "/tokens", root_admin).status, 404u);
+  EXPECT_EQ(get(path).status, 401u);
+  EXPECT_EQ(get(path + "?after=x", root_admin).status, 422u);
+  // A list that may leave a token out is not given.
+  indexed = false;
+  EXPECT_EQ(get(path, root_admin).status, 503u);
+  indexed = true;
+  ASSERT_EQ(remove(path + "/" + made[1], root_admin).status, 204u);
+  EXPECT_EQ(listed(path, "id", root_admin), (std::vector<std::string>{made[0], made[2]}));
+}
+
+TEST_F(ApiServiceTest, ANameAlreadyTakenChangesNothing) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+  api_repo(ada_write, "ada", "mill");
+  set_refs(id, {"refs/heads/main", "refs/heads/trunk"});
+  const auto before = get(path_of(id), ada_write);
+  const auto taken = patch(path_of(id), ada_write, R"({"name":"MILL","description":"d","default_branch":"trunk"})");
+  EXPECT_EQ(taken.status, 409u) << taken.body;
+  EXPECT_EQ(taken.value().at("error").at("message").as_string(), "the owner already has a repository named MILL");
+  EXPECT_EQ(get(path_of(id), ada_write).body, before.body);
+  EXPECT_EQ(head_of(id), "refs/heads/main");
+}
+
+TEST_F(ApiServiceTest, ADefaultBranchIsHeadAndMustBeThere) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+
+  // With no refs HEAD names the branch the first push will make; a deleted ref is none.
+  for (const std::string branch : {"first", "second"}) {
+    const auto unborn = patch(path_of(id), ada_write, R"({"default_branch":")" + branch + "\"}");
+    ASSERT_EQ(unborn.status, 200u) << unborn.body;
+    EXPECT_EQ(unborn.value().at("default_branch").as_string(), branch);
+    EXPECT_EQ(head_of(id), "refs/heads/" + branch);
+    if (branch == "second") break;
+    set_refs(id, {"refs/heads/gone"});
+    set_refs(id, {"refs/heads/gone"}, false);
+  }
+
+  set_refs(id, {"refs/heads/second", "refs/heads/trunk", "refs/tags/v1"});
+  const auto before = get(path_of(id), ada_write);
+  for (const std::string branch : {"absent", "gone", "v1"}) {
+    const auto refused = patch(path_of(id), ada_write, R"({"description":"d","default_branch":")" + branch + "\"}");
+    EXPECT_EQ(refused.status, 422u) << refused.body;
+    EXPECT_EQ(refused.value().at("error").at("message").as_string(), "default_branch names no branch of the repository");
+    EXPECT_EQ(get(path_of(id), ada_write).body, before.body) << branch;
+    EXPECT_EQ(head_of(id), "refs/heads/second");
+  }
+
+  const auto moved = patch(path_of(id), ada_write, R"({"default_branch":"trunk"})");
+  ASSERT_EQ(moved.status, 200u) << moved.body;
+  EXPECT_EQ(head_of(id), "refs/heads/trunk");
+}
+
+TEST_F(ApiServiceTest, AChangeThatStoppedBeforeItsShardIsFinishedByTheSameChange) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+  set_refs(id, {"refs/heads/main", "refs/heads/trunk"});
+  const auto read =
+      call<directory::Found<directory::Named<directory::Repo>>>(world, [&](auto executor, auto done) { names->named_repo(id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value);
+  auto record = read->value->entry.record;
+  record.default_branch = "trunk";
+  ASSERT_TRUE(write([&](auto executor, auto done) { names->update_repo(*read->value, record, deadline, executor, done); }));
+  ASSERT_EQ(head_of(id), "refs/heads/main");
+  EXPECT_EQ(patch(path_of(id), ada_write, R"({"default_branch":"trunk"})").status, 200u);
+  EXPECT_EQ(head_of(id), "refs/heads/trunk");
+}
+
+TEST_F(ApiServiceTest, ARepositoryIsChangedAndDeletedByThoseWhoAdministerIt) {
+  serve();
+  const auto ada = api_user("ada");
+  const auto bob = api_user("bob");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto ada_read = api_token(ada, R"(["repo:read"])");
+  const auto bob_write = api_token(bob, R"(["repo:write"])");
+  const auto bob_id = directory::UserId::parse(bob);
+  ASSERT_TRUE(bob_id);
+  const auto closed = api_repo(ada_write, "ada", "closed");
+  const auto open = api_repo(ada_write, "ada", "open", "public");
+  const std::string change = R"({"description":"d"})";
+
+  const auto refused = [&](const directory::RepoId& id, const std::optional<std::string>& authorization, unsigned status) {
+    EXPECT_EQ(patch(path_of(id), authorization, change).status, status);
+    EXPECT_EQ(remove(path_of(id), authorization).status, status);
+  };
+  refused(closed, std::nullopt, 401);
+  refused(open, std::nullopt, 401);
+  refused(closed, bob_write, 404);
+  refused(open, bob_write, 403);
+  refused(closed, ada_read, 403);
+  // An administrator acts with an admin token alone.
+  refused(closed, root_write, 403);
+  refused(directory::RepoId::random(), root_admin, 404);
+  EXPECT_EQ(patch("/api/v1/repos/not-an-id", ada_write, change).status, 404u);
+  EXPECT_EQ(remove("/api/v1/repos/ada/absent", ada_write).status, 404u);
+
+  const auto give = [&](directory::AccessLevel level) {
+    return write([&](auto executor, auto done) { names->set_access(closed, *bob_id, {level}, deadline, executor, done); });
+  };
+  ASSERT_TRUE(give(directory::AccessLevel::write));
+  refused(closed, bob_write, 403);
+  EXPECT_TRUE(purges_asked.empty());
+  ASSERT_TRUE(give(directory::AccessLevel::admin));
+  EXPECT_EQ(patch(path_of(closed), bob_write, change).status, 200u);
+  EXPECT_EQ(remove(path_of(closed), bob_write).status, 204u);
+  EXPECT_EQ(patch(path_of(open), root_admin, change).status, 200u);
+  EXPECT_EQ(remove(path_of(open), root_admin).status, 204u);
+
+  // An organisation's: its owners, not its members.
+  directory::Org org;
+  org.id = directory::OrgId::random();
+  org.name = "forge";
+  const auto ada_id = directory::UserId::parse(ada);
+  ASSERT_TRUE(ada_id);
+  ASSERT_TRUE(write([&](auto executor, auto done) { names->create_org(org, *ada_id, deadline, executor, done); }));
+  ASSERT_TRUE(
+      write([&](auto executor, auto done) { names->set_member(org.id, *bob_id, directory::Member{directory::OrgRole::member}, deadline, executor, done); }));
+  const auto shared = api_repo(ada_write, "forge", "shared");
+  refused(shared, bob_write, 403);
+  EXPECT_EQ(patch(path_of(shared), ada_write, change).status, 200u);
+  EXPECT_EQ(remove(path_of(shared), ada_write).status, 204u);
+}
+
+TEST_F(ApiServiceTest, ADeletedRepositoryIsGoneItsNameFreeAndItsPurgeAskedFor) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto by_id = api_repo(ada_write, "ada", "engine");
+  const auto by_name = api_repo(ada_write, "ada", "mill");
+  const auto gone = remove(path_of(by_id), ada_write);
+  EXPECT_EQ(gone.status, 204u) << gone.body;
+  EXPECT_TRUE(gone.body.empty());
+  EXPECT_EQ(remove("/api/v1/repos/ada/MILL", ada_write).status, 204u);
+  EXPECT_EQ(purges_asked, (std::vector<directory::RepoId>{by_id, by_name}));
+  for (const auto& id : {by_id, by_name}) {
+    EXPECT_EQ(get(path_of(id), ada_write).status, 404u);
+    EXPECT_EQ(remove(path_of(id), ada_write).status, 404u);
+    const auto marker = call<directory::Found<directory::Entry<directory::DeletedRepo>>>(
+        world, [&](auto executor, auto done) { names->deleted_repo(id, deadline, executor, done); });
+    ASSERT_TRUE(marker && marker->value);
+    EXPECT_EQ(marker->value->record.deleted_ns, int64_t{1'800'000'000'000} * 1'000'000);
+  }
+  EXPECT_EQ(purges_asked.size(), 2u);
+  EXPECT_NE(api_repo(ada_write, "ada", "engine"), by_id);
+}
+
+TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenADefaultBranchIs503AndChangesNothing) {
+  serve(false);
+  const auto ada = make_user("ada");
+  const auto ada_write = token_for(ada, {"repo:write"});
+  const auto repo = make_repo(directory::Owner::of(ada.id), "engine", directory::Visibility::private_);
+  const auto before = get(path_of(repo.id), ada_write);
+  ASSERT_EQ(before.status, 200u) << before.body;
+  const auto answer = patch(path_of(repo.id), ada_write, R"({"description":"d","default_branch":"trunk"})");
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(get(path_of(repo.id), ada_write).body, before.body);
+  // What needs the directory alone is done; a purge is the node's, when it opens them.
+  EXPECT_EQ(patch(path_of(repo.id), ada_write, R"({"description":"d"})").status, 200u);
+  EXPECT_EQ(remove(path_of(repo.id), ada_write).status, 204u);
 }
 
 TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
@@ -721,6 +1178,123 @@ TEST_F(ApiServiceTest, AHandlerThatThrowsEndsItsRequestAloneOnAFault) {
   EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "GET /api/v1/throws ended on a fault: a handler's own defect"), 1u) << log_sink->text();
   EXPECT_EQ(get("/api/v1/openapi.json").status, 200u);
   EXPECT_EQ(faults.load(), 1u);
+}
+
+// Lists (TODO/2026-12-14-ilm.md, "The server's new calls").
+TEST_F(ApiServiceTest, AUsersRepositoriesAreListedByNameAsTheAskerMayReadThem) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("Ada");
+  const auto bob = make_user("bob");
+  const auto owner = directory::Owner::of(ada.id);
+  make_repo(owner, "zinc", Visibility::public_);
+  make_repo(owner, "Anvil", Visibility::public_);
+  make_repo(owner, "hidden", Visibility::private_);
+  const auto shared = make_repo(owner, "shared", Visibility::private_);
+  write([&](auto executor, auto done) { names->set_access(shared.id, bob.id, directory::Access{directory::AccessLevel::read}, deadline, executor, done); });
+  const auto ada_reads = token_for(ada, {"repo:read"});
+  const auto bob_reads = token_for(bob, {"repo:read"});
+
+  const std::vector<std::string> all{"Anvil", "hidden", "shared", "zinc"}, open{"Anvil", "zinc"}, given{"Anvil", "shared", "zinc"};
+  for (const size_t per_page : {1u, 2u, 3u, 100u}) {
+    EXPECT_EQ(listed("/api/v1/user/repos", "name", ada_reads, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", ada_reads, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ADA/repos", "name", root_admin, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", bob_reads, per_page), given) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "name", std::nullopt, per_page), open) << per_page;
+  }
+  // Each as the repository itself is read.
+  EXPECT_EQ(get("/api/v1/users/ada/repos").value().at(0), get("/api/v1/repos/ada/anvil").value());
+  EXPECT_EQ(listed("/api/v1/user/repos", "name", bob_reads), std::vector<std::string>{}) << "bob owns none";
+  EXPECT_EQ(get("/api/v1/user/repos").status, 401u);
+}
+
+// What the asker may not read leaves no trace: no short page, no link to one
+// it would be the only item of, no name of an owner with nothing to show.
+TEST_F(ApiServiceTest, AListShowsNothingOfWhatItHides) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("ada");
+  const auto eve = make_user("eve");
+  const auto bob = token_for(make_user("bob"), {"repo:write"});
+  make_repo(directory::Owner::of(ada.id), "anvil", Visibility::public_);
+  make_repo(directory::Owner::of(ada.id), "bellows", Visibility::private_);
+  make_repo(directory::Owner::of(eve.id), "secret", Visibility::private_);
+
+  const auto page = get("/api/v1/users/ada/repos?per_page=1", bob);
+  ASSERT_EQ(page.status, 200u) << page.body;
+  EXPECT_EQ(page.value().as_array().size(), 1u);
+  EXPECT_EQ(page.header("Link"), "") << "the only other repository is not bob's to see";
+
+  const auto hidden = get("/api/v1/users/eve/repos", bob);
+  const auto unknown = get("/api/v1/users/nobody/repos", bob);
+  EXPECT_EQ(hidden.status, 404u);
+  EXPECT_EQ(hidden.body, unknown.body);
+  // Nor does the query tell them apart, wrong or with a cursor past everything.
+  for (const auto* query : {"?after=zz", "?after=a%2Fb", "?per_page=0"}) {
+    const auto of_eve = get(std::string("/api/v1/users/eve/repos") + query, bob);
+    const auto of_nobody = get(std::string("/api/v1/users/nobody/repos") + query, bob);
+    EXPECT_EQ(of_eve.status, of_nobody.status) << query;
+    EXPECT_EQ(of_eve.body, of_nobody.body) << query;
+  }
+  EXPECT_EQ(get("/api/v1/users/ada/repos?after=zz", bob).body, "[]") << "ada has one bob may read";
+  const auto hidden_to_all = get("/api/v1/users/eve/repos");
+  EXPECT_EQ(hidden_to_all.status, 401u);
+  EXPECT_EQ(hidden_to_all.body, get("/api/v1/users/nobody/repos").body);
+  EXPECT_EQ(listed("/api/v1/users/eve/repos", "name", token_for(eve, {"repo:read"})), std::vector<std::string>{"secret"});
+}
+
+TEST_F(ApiServiceTest, AnOrganisationsRepositoriesAreListedToItsMembers) {
+  serve();
+  using directory::Visibility;
+  const auto ada = make_user("ada");
+  const auto bob = make_user("bob");
+  const auto cleo = make_user("cleo");
+  const directory::Org org{directory::OrgId::random(), "forge", "Smiths", 0};
+  write([&](auto executor, auto done) { names->create_org(org, ada.id, deadline, executor, done); });
+  write([&](auto executor, auto done) { names->set_member(org.id, bob.id, directory::Member{}, deadline, executor, done); });
+  make_repo(directory::Owner::of(org.id), "anvil", Visibility::private_);
+
+  for (const auto& member : {ada, bob})
+    EXPECT_EQ(listed("/api/v1/users/forge/repos", "name", token_for(member, {"repo:read"})), std::vector<std::string>{"anvil"}) << member.name;
+  EXPECT_EQ(get("/api/v1/users/forge/repos", token_for(cleo, {"repo:read"})).status, 404u);
+}
+
+TEST_F(ApiServiceTest, EveryUserAndRepositoryIsListedToAnAdministratorOnly) {
+  serve();
+  const auto ada = make_user("ada");
+  const auto bob = make_user("bob");
+  std::vector<std::string> users, repos;
+  for (const auto& user : {root, ada, bob}) users.push_back(dannan::identity::to_string(user.id));
+  repos.push_back(dannan::identity::to_string(make_repo(directory::Owner::of(ada.id), "anvil", directory::Visibility::private_).id));
+  repos.push_back(dannan::identity::to_string(make_repo(directory::Owner::of(bob.id), "anvil", directory::Visibility::public_).id));
+  std::sort(users.begin(), users.end());
+  std::sort(repos.begin(), repos.end());
+  for (const size_t per_page : {1u, 2u, 100u}) {
+    EXPECT_EQ(listed("/api/v1/users", "id", root_admin, per_page), users) << per_page;
+    EXPECT_EQ(listed("/api/v1/repositories", "id", root_admin, per_page), repos) << per_page;
+  }
+  // Each under its own owner's name.
+  auto full_names = listed("/api/v1/repositories", "full_name", root_admin);
+  std::sort(full_names.begin(), full_names.end());
+  EXPECT_EQ(full_names, (std::vector<std::string>{"ada/anvil", "bob/anvil"}));
+  const auto ada_writes = token_for(ada, {"repo:write"});
+  for (const auto* target : {"/api/v1/users", "/api/v1/repositories"}) {
+    EXPECT_EQ(get(target, ada_writes).status, 403u) << target;
+    EXPECT_EQ(get(target, root_write).status, 403u) << target << ": an administrator's token without admin";
+    EXPECT_EQ(get(target).status, 401u) << target;
+  }
+}
+
+TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {
+  serve();
+  for (const auto* target : {"/api/v1/users", "/api/v1/repositories", "/api/v1/user/repos", "/api/v1/users/root/repos"}) {
+    for (const auto* query : {"?per_page=0", "?per_page=x", "?after=", "?after=a%2Fb"}) {
+      const auto refused = get(std::string(target) + query, root_admin);
+      EXPECT_EQ(refused.status, 422u) << target << query;
+      EXPECT_EQ(refused.code(), "invalid") << target << query;
+    }
+  }
 }
 
 }  // namespace

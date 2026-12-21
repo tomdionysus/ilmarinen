@@ -89,6 +89,13 @@ struct ShardInMemory {
     entries.emplace(pack_key(repo, object(0x11)), pack(true));
     entries.emplace(pack_key(repo, object(0x13)), pack(false));
     entries.emplace(lfs_key(repo, LfsOid{}), Entry{lfs});
+    // One deleted with its repository names nothing to fetch.
+    LfsSlot gone;
+    gone.candidates.push_back({deleted_lfs(), dot, 1});
+    gone.seen[author] = 1;
+    LfsOid oid{};
+    oid.fill(1);
+    entries.emplace(lfs_key(repo, oid), Entry{gone});
     head.root = owner.tree().build(entries, nodes);
     head.clock[author] = 2;
   }

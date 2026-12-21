@@ -154,6 +154,63 @@ TEST_F(RepositoriesTest, ARepositoryMadeOnOneNodeIsReadOnAnother) {
   EXPECT_FALSE(other->value);
 }
 
+TEST_F(RepositoriesTest, ADeletedRepositoryReadsAsNoneAndItsKeysArePurgedInPages) {
+  make();
+  PackId pack{};
+  pack.bytes.fill(0x70);
+  PackId index{};
+  index.bytes.fill(0x71);
+  LfsOid oid{};
+  oid.fill(0x50);
+  ASSERT_TRUE(
+      commit(0, {AddPack{a_repo(), pack, {}}, SetMultiPackIndex{a_repo(), index}, SetReachIndex{a_repo(), index}, AddLfsObject{a_repo(), oid, {}}}, true)
+          .done());
+  ASSERT_TRUE(commit(0, {CreateRepo{a_repo(2), {git::ObjectFormat::sha1, "refs/heads/main"}}}).done());
+
+  // Every key that still holds something, the meta not among them, read a
+  // page at a time.
+  const auto keys = [&](size_t limit) {
+    std::vector<std::string> out;
+    std::optional<std::string> from;
+    for (int pages = 0; pages < 20; ++pages) {
+      const auto page =
+          call<Listing<std::string>>(world, [&](auto executor, auto done) { at(0).live_keys(a_repo(), from, limit, std::nullopt, deadline, executor, done); });
+      if (!page || !page->finished) {
+        ADD_FAILURE() << (page ? page->why : "never answered");
+        break;
+      }
+      out.insert(out.end(), page->items.begin(), page->items.end());
+      if (page->complete) return out;
+      from = page->next;
+    }
+    ADD_FAILURE() << "the listing never ended";
+    return out;
+  };
+  const auto held = keys(2);
+  EXPECT_EQ(held, (std::vector<std::string>{lfs_key(a_repo(), oid), midx_key(a_repo()), pack_key(a_repo(), pack), reach_key(a_repo()),
+                                            ref_key(a_repo(), "refs/heads/main")}));
+
+  ASSERT_TRUE(commit(0, {DeleteRepo{a_repo()}}).done());
+  const auto meta = call<Found<MetaSlot>>(world, [&](auto executor, auto done) { at(0).meta(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(meta && meta->finished) << (meta ? meta->why : "never answered");
+  EXPECT_FALSE(meta->value);
+
+  ASSERT_TRUE(commit(0, {PurgeKeys{a_repo(), held}}).done());
+  EXPECT_TRUE(keys(2).empty());
+  const auto midx = call<Found<MidxSlot>>(world, [&](auto executor, auto done) { at(0).multi_pack_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(midx && midx->finished);
+  EXPECT_FALSE(midx->value);
+  const auto reach = call<Found<ReachSlot>>(world, [&](auto executor, auto done) { at(0).reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(reach && reach->finished);
+  EXPECT_FALSE(reach->value);
+  const auto lfs = call<Found<LfsSlot>>(world, [&](auto executor, auto done) { at(0).lfs(a_repo(), oid, std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(lfs && lfs->finished);
+  EXPECT_FALSE(lfs->value);
+  const auto other = call<Found<MetaSlot>>(world, [&](auto executor, auto done) { at(0).meta(a_repo(2), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(other && other->finished);
+  EXPECT_TRUE(other->value);
+}
+
 TEST_F(RepositoriesTest, AStalePushIsRefusedWithNothingCommitted) {
   make();
   const auto moved = commit(1, {UpdateRef{a_repo(), "refs/heads/main", commit_id(1), commit_id(2)}});
