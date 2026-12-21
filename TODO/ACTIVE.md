@@ -55,12 +55,9 @@ In order:
    feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
    passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
    and both branches. They wait for 1's forced run (Decisions, 2026-12-21).
-3. **Hosted CI on the pushed develop.** 398643b (1a8be56 plus the clang mend)
-   is develop on origin and forge (Tom's yes through Lir, 2026-12-21), after
-   its own full suite: 662 passed, 0 failed, 2 skipped, 2 disabled (neptune,
-   Release, Dannan 0.14.2, Dagda 0.8.6). Merged into local develop (bbbba7a,
-   no file changed), which stays unpushed: it holds the racing test. Left:
-   CI's result (run 50847272844), to Lir.
+3. Hosted CI on the pushed develop, 398643b: green, done (COMPLETED.md,
+   2026-12-21). Local develop (bbbba7a) holds it and stays unpushed: it has
+   the racing test.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on develop before 0.1.2's gate (Lir), so a push of develop, on
@@ -72,10 +69,8 @@ feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
 naming addresses were squashed first. Local since: develop's merges of
 feature/index-holders and the fixture's mend (167f123), and develop's merge
 into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70 and 0260e85.
-The uncommitted work in `build/wt-cli` was not pushed. Hosted CI on develop
-1a8be56: check, release, coverage, admin and CodeQL passed; clang failed, on
-`memory_spool.h:169` alone, mended by d0d0c3b (local, and built under clang in
-the IoC branch's gate). It turns green only with the next push of develop.
+The uncommitted work in `build/wt-cli` was not pushed. 398643b followed the same day, on
+its own yes.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Waiting: its
@@ -199,10 +194,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    `tools/ilm.cpp`). No green yet: its first did not compile. The run on
    saturn was stopped in its red (`red-cli-src`): 121 of the 125 cases begun
    had failed as stubs do, and the last,
-   `CliStreamTerminal.EachStreamIsWrittenAsItIsGiven`, had hung for 24
-   minutes. Cause not looked at; a test that hangs on a stub needs its own
-   end before the red is run again. The green (green-cli2-src, the same as
-   wt-cli) never began. Next: that test, the green, then the red of all the
+   `CliStreamTerminal.EachStreamIsWrittenAsItIsGiven`, had hung: it read a
+   pipe whose write end it still held, so a stub that writes nothing left it
+   waiting. It closes both ends first now (2026-12-21, not run). The green
+   (green-cli2-src, older than wt-cli by that) never began. Next: the green, then the red of all the
    rest, red-cli3-src, made from wt-cli (the
    red: red-cli2's stubs, `repo.cpp` with `list` and `view` stubbed and
    none of the six, stubs of `cli/git`, the three prompts and

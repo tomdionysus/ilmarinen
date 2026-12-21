@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-21: develop pushed, and hosted CI green
+
+398643b, the published 1a8be56 plus the clang mend of the memory spool's
+fixture, pushed as develop to origin and forge on Tom's yes through Lir. Its
+full suite first, on that commit (neptune, Release, Dannan 0.14.2, Dagda
+0.8.6): 662 passed, 0 failed, 2 skipped, 2 disabled. Hosted CI on it: check,
+clang, release, coverage, admin and CodeQL all passed.
+
 ## 2026-12-21: the IoC check and the Dannan Mutex, gated
 
 feature/ioc-check 0260e85, with feature/ilm a954dbf merged in; not yet merged
