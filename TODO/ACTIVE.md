@@ -23,16 +23,32 @@ In order:
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
 4. **Now**, on feature/ilm-rest (`build/wt-cli`):
-   - First, the repack's test 4 (Decisions, 2026-12-21), written, not yet
-     committed. `build/scratch/lease-three.sh` runs it on neptune (one core
-     claimed, released when it ends; `build/scratch/lease-three.log`): red
-     with a commit that never names the roll-up, red with the pieces only
-     `persisted` (the case that must be red there is
-     `ARunWhoseNodeCannotReachTheOthersCommitsNothing`, by its new check of
-     the reason), then green. Then a commit of its own, and the counts to Lir.
-   - Then the rest of item 6, test first, in this order: the README call on the server and `repo view`'s use
-   of it; the user, token and node commands; `--template`; the Debian
-   package `ilm`; fuzz targets; docs.
+   - The repack's test 4, uncommitted in `build/wt-cli`. Run once
+     (2026-12-21, neptune, Release, `build/scratch/lease-three.sh`): red with
+     a commit that never names the roll-up; with the pieces only `persisted`,
+     `ARunWhoseNodeCannotReachTheOthersCommitsNothing` is red by its new check
+     of the reason, as it should be; but
+     `ANodeLostAfterItsCommitLeavesEveryObjectReadable` is **red on the real
+     tree too**, the same way, so it proves nothing yet. Every object read on
+     every node. The test cuts node 0 off when its own head shows the commit,
+     before the commit has spread (`repo/repositories.h`: a commit is
+     acknowledged in its node's head), so the others name the four sources and
+     node 1 rolls them. To do, as two cases (Decisions): lost before the
+     commit spreads, and lost after it. Then both reds and the green again,
+     one run each, a commit of its own, the counts to Lir.
+   - The skill (Tom, 2026-12-21, through Lir): `skills/ilm/SKILL.md`, for
+     using `ilm` with the forge, shipped in ilm's package. Its rules: never
+     paste a token into a page or print one; anything that changes the forge
+     (merge, delete, create a token or user, push) needs Tom's explicit word
+     in that message; reads are fine. It says only what `ilm help reference`
+     has, held to it both ways by a test, and grows as each command lands.
+     Pull requests and pages have no command and no route today, and it says
+     so. Its path and commit go to Lir for review.
+   - The README call: branch feature/ilm-readme (`build/wt-readme`, from
+     eb6087b, uncommitted): `repo/readme.{h,cpp}` and `repo_readme_test.cpp`
+     are written and have not been built. Then the route, then `repo view`.
+   - Then the rest of item 6, test first, in this order: the user, token and
+     node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
@@ -412,10 +428,12 @@ they should, now"):
 - **`Control::offer` bounded by its caller's deadline (Dagda; no release
   named yet)**: then enable
   `PackStoreTest.DISABLED_AnIndexOnlyItsWriterHoldsIsNotTakenAsAMajority`
-  (Ilmarinen). Lir's table has it on Dagda's develop since 14dc608f
-  (contract 9); I had looked only at Dagda's working tree, on
-  feature/register-gc, which may predate it. Lir has asked Dagda whether it
-  is on develop and in 0.9.0, and passes the answer on.
+  (Ilmarinen). It is on Dagda's develop (25211403a, contract 9) and ships in
+  0.9.0, not 0.8.6 (Dagda, through Lir, 2026-12-21): `offer(ids, deadline)`
+  and `offer(ids, deadline, executor, done)`, every present node asked at
+  once; `held_by` counts copies, `given_up` names present nodes that had not
+  taken all, `absent` those not present, all still owed. Write the PackStore
+  test for it now, against develop; enable it at the 0.9.0 repin.
 
 ## Waiting on Tom
 
@@ -424,6 +442,15 @@ deploy and any change to a live node are Tom's, each on a fresh yes.
 Questions go by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-21, a node lost at a repack's commit is two cases, each a test. A
+  commit is acknowledged in its own node's head and then spreads (design 4.4),
+  so a node lost before that leaves the others naming the four sources, whole,
+  and another node rolls them; one lost after leaves them naming the roll-up,
+  whole because its pieces were `replicated` before the commit. In both every
+  object is read without the lost node, and after the heal every node names
+  the same packs. The first writing of the test asked for the second's names
+  in the first's case.
 
 - 2026-12-21, the README call (`GET /repos/{owner}/{repo}/readme?ref=`), its
   design, nothing written yet:
