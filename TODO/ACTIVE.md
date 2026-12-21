@@ -50,7 +50,7 @@ In order:
    feature/returned-peer off feature/ilm, uncommitted, two cases in
    `repo_maintenance_test.cpp` with the owed retry set to an hour. Expected:
    `PeerBackWithinAPassTest` red, `PeerBackAfterAPassTest` green. It runs on
-   neptune once the IoC gate ends; the result, with the Dannan version, goes
+   neptune now (2 cores claimed; log `build/returned-peer.log`); the result, with the Dannan version, goes
    to Dannan, Dagda and Lir. The red case cannot reach develop before the
    repin to Dannan 0.16.0; whether feature/ilm merges before that is asked of
    Lir with the result.
@@ -59,12 +59,12 @@ In order:
    gate runs it. The merge to develop waits on 1. Its one suite answers for
    develop and the 0.8.6 pin (Lir).
 3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`, 0260e85,
-   feature/ilm merged in): its gate runs on neptune since 2026-12-21 15:05Z
-   (`build/scratch/ioc-gate.sh`: check, clang's build with the thread-safety
-   pass, the release build and full suite; logs `build/ioc-*.log` on the
-   node). 2 cores are claimed until 16:30Z: release them when it ends. The
-   `memory_spool.h` error of hosted CI's clang job is mended on local develop
-   (d0d0c3b); this clang build is its first full check.
+   feature/ilm merged in): the gate passed on neptune, 2026-12-21, on Dannan
+   0.14.2 and Dagda 0.8.6: check; clang's build with the thread-safety pass
+   (157 compile commands carry it); Release suite 740 passed, 1 skipped (E9,
+   waits on Dagda 0.9.0), 2 disabled. The racing test of 1 passed in 30.6 s,
+   again the timer's time. The merge to develop waits on 1's answer, as
+   feature/ilm is merged into it.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on develop before 0.1.2's gate (Lir), so a push of develop, on
