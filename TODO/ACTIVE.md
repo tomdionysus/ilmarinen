@@ -33,17 +33,23 @@ In order:
      durable.
      Lir accepted this 2026-12-21; each test's comment says which one guards
      replication.
-   - The skill (Decisions) is committed there: `skills/ilm/SKILL.md`,
-     `test/cli_skill_test.cpp`, 5 passed (neptune, Release). Lir reviews it. It
-     grows as each command lands.
-     Lir's three changes are in, e29fe9b.
+   - The skill (Decisions) is committed there, `skills/ilm/SKILL.md` and
+     `test/cli_skill_test.cpp`: 5 passed (neptune, Release). Lir accepted it
+     2026-12-21 at e29fe9b. It grows as each command lands.
    - The README call (b8d3b85) and `ilm repo view` showing it (6096b59) are
      committed and merged into feature/ilm-rest (980a0a0). Runs on neptune,
      Release, before clang-format: the call red 16 failed, green 59 passed;
      the view red 5 failed, green 260 passed (`Cli*`, `Api*`, IoC, OpenAPI).
      The skill's lines on it are uncommitted in `build/wt-cli` until
      `build/scratch/skill-one.sh` (one claimed core, log `merged-ilm.log`)
-     has run the merged, formatted tree; then commit them and tell Lir.
+     has run the merged, formatted tree; then commit them and tell Lir, who
+     asked for that rerun before the merge: it was merged into
+     feature/ilm-rest first, not into develop.
+   - Next, designed and not written: `GET /users?name=` (Decisions), in
+     `api/model.{h,cpp}`, `Call::list_users` in `api/service.cpp`,
+     `openapi.json` and `test/api_service_test.cpp`; then `cli/user.cpp`,
+     `cli/token.cpp` and `cli/node.cpp`, shaped as `cli/repo.cpp`, wired in
+     `tools/ilm.cpp`.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -440,6 +446,11 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, a user by name: `GET /users?name=<name>`, an administrator's as
+  the list is, answers a list of that one user or of none. Not a name in
+  `/users/{id}`: 32 hex digits are a valid name too, so the two could not be
+  told apart. A forge before it ignores the parameter and answers a page of
+  everyone, so `ilm` takes from the answer only the user whose name it is.
 - 2026-12-21, `ilm repo view` and the README: only the API's own "README not
   found" (`api::no_readme`) means there is none. A ref that is not there is an
   error; a README past the forge's bound, or a forge without the call (any
