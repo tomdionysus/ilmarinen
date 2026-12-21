@@ -36,6 +36,7 @@ add_library(ilmarinen STATIC
   cli/git.cpp
   cli/listing.cpp
   cli/repo.cpp
+  cli/node.cpp
   cli/token.cpp
   cli/user.cpp
   cli/repository.cpp

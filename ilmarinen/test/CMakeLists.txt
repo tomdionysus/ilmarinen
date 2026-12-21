@@ -24,6 +24,7 @@ add_executable(ilmarinen_tests
   cli_printing_test.cpp
   cli_prompt_test.cpp
   cli_repo_test.cpp
+  cli_node_test.cpp
   cli_token_test.cpp
   cli_user_test.cpp
   cli_repository_test.cpp
