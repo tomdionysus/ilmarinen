@@ -22,8 +22,15 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now:** the rest of item 6, on feature/ilm-rest (`build/wt-cli`), test
-   first, in this order: the README call on the server and `repo view`'s use
+4. **Now**, on feature/ilm-rest (`build/wt-cli`):
+   - First, the repack's test 4 (Decisions, 2026-12-21), written, not yet
+     committed. `build/scratch/lease-three.sh` runs it on neptune (one core
+     claimed, released when it ends; `build/scratch/lease-three.log`): red
+     with a commit that never names the roll-up, red with the pieces only
+     `persisted` (the case that must be red there is
+     `ARunWhoseNodeCannotReachTheOthersCommitsNothing`, by its new check of
+     the reason), then green. Then a commit of its own, and the counts to Lir.
+   - Then the rest of item 6, test first, in this order: the README call on the server and `repo view`'s use
    of it; the user, token and node commands; `--template`; the Debian
    package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
@@ -236,7 +243,7 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
+| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda (`Control::offer` bounded, no release named), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
@@ -402,9 +409,12 @@ they should, now"):
   over the roster, dead nodes included, so a node cut off alone cannot meet
   it; a wiped node whose roster holds only itself can, so `met` is not to be
   trusted after a wipe until the roster holds the agreed members (Dagda).
-- **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
-  pin move: enable the DISABLED_ repack test 4 (piece replication held,
-  the commit let through, the node cut off) (Ilmarinen).
+- **`Control::offer` bounded by its caller's deadline (Dagda; no release
+  named yet)**: then enable
+  `PackStoreTest.DISABLED_AnIndexOnlyItsWriterHoldsIsNotTakenAsAMajority`
+  (Ilmarinen). Told dagda-ee 2026-12-14; on 2026-12-21 it was in neither
+  their plan nor their tree, and Lir was asked to have it accepted and a
+  release named.
 
 ## Waiting on Tom
 
@@ -414,6 +424,12 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Lir: a disabled test that waits on nothing outside Ilmarinen is
+  a fault of ours, and goes into 0.1.2. The repack's test 4 was one: its body
+  was only a failure, not "kept written" as this plan said, and by reading it
+  needs no `SimNetwork::hold`, as the fixture can step the run and cut the
+  node off once its commit shows. This replaces 2026-12-14's decision that it
+  waits for Dannan 0.16.0.
 - 2026-12-21, Lir accepted: `RepackLeaseTest`'s case that always ended in
   GTEST_SKIP is two. What holds today is enabled
   (`ARunWhoseNodeWasDroppedPastTheWindowLeavesOneRollUpAndEveryObjectReadable`);
@@ -616,12 +632,6 @@ Questions go by AskUserQuestion.
   release answers or times out); stop() is the flag-only backstop. Reason:
   an ordinary restart must not delay a repository's maintenance by an
   absence window, and Dagda's context is freed memory after stop.
-- 2026-12-14, Lir: test 4 as specified needs Dannan 0.16.0's hold by
-  message type (our pin 0.14.2, latest tag 0.15.0). Proved now at the
-  PackStore seam and by a run-level case, both with one-way blocks; the
-  full test 4 is kept written and DISABLED_ until that pin moves, never
-  deleted.
-
 - 2026-12-14, Tom (asked twice, confirmed): the roll-up drops duplicate
   objects (choice (b)), so every stored pack passes git `verify-pack` and
   `index-pack --strict` as well as plain `index-pack`. An OFS_DELTA naming
