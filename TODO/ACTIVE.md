@@ -22,7 +22,21 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. `ilm`'s command line (item 6, `build/wt-cli`).
+4. **Now, on neptune** (`build/scratch/ilm-build.sh <log>` on the node, logs
+   `ilm-red`, then `ilm-green`; two cores claimed, released when they end):
+   - `ilm`'s command line (item 6, `build/wt-cli`, feature/ilm-cli, one local
+     WIP commit e20dc67 on develop 67ec232, to be split into tests then code;
+     never compiled before). The red first: `cli/` from
+     `build/scratch/red-cli3-src`, the IoC check before its fix from
+     `build/scratch/red-overlay`. Then the green from `build/wt-cli`.
+   - The IoC check there: `strip_comments` knows a character literal, and
+     `tools/ilm.cpp` and `cli/system.{h,cpp}` are exempt (uncommitted).
+   - The lease test split (Decisions, 2026-12-21), uncommitted in
+     `build/wt-cli`. Its enabled half is to be seen red once on
+     `build/scratch/red-overlay/maintenance.cpp`, whose commit never names
+     the roll-up (Lir: send that line with the counts), then green, then
+     its own commit on feature/ilm-cli (develop takes only a branch whose full
+     suite has passed).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
@@ -142,36 +156,15 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    GitHub's, with the API calls it needs added to the server, and
    repository-scoped tokens (every session's forge token reaches all of
    tomdionysus's repositories today). In the design's order, test first.
-   **On feature/ilm** (build/wt-ilm): develop is merged in, with the 0.8.6
-   pin (local). `repo::Purge::stop()` and `directory::IndexWalk::stop()`
-   only set a flag, so a body in flight could still call the store as it
-   stopped, which 0.8.6 does not allow; both are now barriers
-   (`node/stop_barrier.h`), and the root stops them with no lock held.
-   6fcf29a (tests), abb24a3 (code): red 3 failed as they must, 41 passed;
-   green 44 passed, 0 failed. At abb24a3 `tools/ci.sh
-   check` passed on jupiter; the full suite was stopped in its first minute,
-   so it has no count. Left: that suite, from its start, on the unpacked
-   0.8.6 (it also lets the pin out), then merge to develop, push, counts to
-   Lir.
+   feature/ilm is on local develop (67ec232).
    Its server parts are green (saturn, filtered, before the merge): 133
    passed at 4739276, then the routes and the purge, red 16 failed as they
    must, green 54 passed.
-   **The command line** is on `feature/ilm-cli` off feature/ilm 1b3add1
-   (build/wt-cli, all uncommitted): the grammar, configuration, dispatch,
-   `api` with `--jq`, `auth`, `config`, aliases, `--json`, jq, tables, and
-   the whole `repo` group, each with its tests (`cli/`, `test/cli_*`,
-   `tools/ilm.cpp`). No green yet: its first did not compile. The run on
-   saturn was stopped in its red (`red-cli-src`): 121 of the 125 cases begun
-   had failed as stubs do, and the last,
-   `CliStreamTerminal.EachStreamIsWrittenAsItIsGiven`, had hung: it read a
-   pipe whose write end it still held, so a stub that writes nothing left it
-   waiting. It closes both ends first now (2026-12-21, not run). The green
-   (green-cli2-src, older than wt-cli by that) never began. Next: the green, then the red of all the
-   rest, red-cli3-src, made from wt-cli (the
-   red: red-cli2's stubs, `repo.cpp` with `list` and `view` stubbed and
-   none of the six, stubs of `cli/git`, the three prompts and
-   `default_remote`; it stands for red-cli2's own run too), run them, then
-   commit tests then code. Then the README call on the server, and
+   **The command line** is on `feature/ilm-cli` (build/wt-cli): the grammar,
+   configuration, dispatch, `api` with `--jq`, `auth`, `config`, aliases,
+   `--json`, jq, tables, and the whole `repo` group, each with its tests
+   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). Where it stands: "Resume here", 4.
+   After its green: the README call on the server, and
    the user, token and node commands. `--template`, its own Debian package `ilm` (linked without
    Dagda's library), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
@@ -411,8 +404,8 @@ they should, now"):
   default. Whether a webhook may opt into RSA goes to Tom when this starts.
 - **The optional Lugh plugin**: web sign-on, Lugh access tokens over HTTP.
 - **Dagda's commit fenced by a lease epoch (E9, 0.9.0)**, asked of dagda-ee
-  by Lir 12-14: then unskip the "refused" half of
-  `RepackLeaseTest.ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
+  by Lir 12-14: then enable
+  `RepackLeaseTest.DISABLED_ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
   and make the repack's commit use it (Ilmarinen).
   Why it matters (Dagda, 2026-12-21, by reading): a lease's majority is of
   the active list, so a node cut off alone can take one the others also
@@ -434,6 +427,12 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Lir accepted: `RepackLeaseTest`'s case that always ended in
+  GTEST_SKIP is two. What holds today is enabled
+  (`ARunWhoseNodeWasDroppedPastTheWindowLeavesOneRollUpAndEveryObjectReadable`);
+  the refusal is `DISABLED_ARunWhoseNodeWasDroppedPastTheWindowHasItsCommitRefused`
+  until Dagda's commit fenced by a lease epoch (E9, 0.9.0). Reason: an
+  unconditional skip hides a wait, and disabling all of it loses coverage.
 - 2026-12-21, Lir, on Ilmarinen's recommendation: the merges to local develop
   wait for the forced run (done), not for Dagda 0.9.0. The in-flight case goes
   on develop as `DISABLED_`, naming the owed pass's mend, and is enabled at
@@ -649,7 +648,7 @@ Questions go by AskUserQuestion.
   `Durability::replicated` and its index to a majority, committed only
   when both have answered; durability per call, pushes stay `persisted`.
   A `lost` claim always asks again, within rounds. Test 9b's "refused"
-  assertion is skipped until Dagda's commit fenced by a lease epoch (E9,
+  assertion waits (as a disabled test, 2026-12-21) for Dagda's commit fenced by a lease epoch (E9,
   asked of dagda-ee for 0.9.0); every other assertion stays.
 
 - 2026-12-14, Lir: develop is always gated. Work lands on a
