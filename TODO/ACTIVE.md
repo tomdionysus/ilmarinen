@@ -25,10 +25,13 @@ In order:
 4. **Now**, on feature/ilm-rest (`build/wt-cli`, 50b6bb8, not pushed): the
    repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
    with its `--output`, and `ilm node` are committed (COMPLETED.md,
-   2026-12-21) and with Lir for review.
-   - Next: the rest of item 6, test first, in this order: `--template`;
+   2026-12-21). Lir accepted the skill at 50b6bb8.
+   - Next: the rest of item 6, test first, in this order: `--template`
+     (gh's and Go's sources are read, in `build/scratch/`; no code yet);
      the Debian package `ilm`; fuzz targets; docs.
-5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
+   - Then the full suite once at the branch's tip, which has had only
+     filtered runs, and the branch squashed onto develop.
+5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
@@ -153,9 +156,10 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    **The command line** is on local develop: the grammar,
    configuration, dispatch, `api` with `--jq`, `auth`, `config`, aliases,
    `--json`, jq, tables, and the whole `repo` group, each with its tests
-   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). Still to do ("Resume here", 4): the README call on the server, and
-   the user, token and node commands. `--template`, its own Debian package `ilm` (linked without
-   Dagda's library), fuzz targets, docs.
+   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). The README call and the
+   `user`, `token` and `node` groups are on feature/ilm-rest. Still to do
+   ("Resume here", 4): `--template`, its own Debian package `ilm` (linked
+   without Dagda's library, with the skill), fuzz targets, docs.
    For its notes: a host named only in /etc/hosts is not reached, as
    Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
    propose 0.17.0; not settled, so promised nowhere).
@@ -422,6 +426,9 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, feature/ilm-rest is squashed onto develop (Lir): its commits
+  05b5ec4 to d489fd5 were not built singly and fail their own tests, which is
+  acceptable only squashed. The full suite is owed once at its tip first.
 - 2026-12-21, `ilm user`'s shapes: a user is addressed by name; `edit` takes
   `--state active|suspended` and `--admin[=false]`; the JSON fields `login`
   and `name` are `gh`'s, so that what reads `gh` reads `ilm`. `--json` fields
