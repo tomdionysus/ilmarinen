@@ -13,7 +13,6 @@
 #include <boost/asio/steady_timer.hpp>
 #include <cstring>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -57,7 +56,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   void finish(T value) {
     if (_ended.exchange(true)) return;
     {
-      std::lock_guard lock(_timer_mutex);
+      dannan::contract::Lock lock(_timer_mutex);
       _timer.cancel();
     }
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
@@ -82,7 +81,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
       out.why = _what + ": past its deadline";
       return finish(std::move(out));
     }
-    std::lock_guard lock(_timer_mutex);
+    dannan::contract::Lock lock(_timer_mutex);
     if (ended()) return;
     _timer.expires_after(_time.wake_within(rest));
     _timer.async_wait([self = this->shared_from_this()](const boost::system::error_code& error) {
@@ -97,8 +96,8 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   dannan::contract::TimePoint _until;
   std::string _what;
   // finish() may run on any thread while look() rearms the timer.
-  std::mutex _timer_mutex;
-  boost::asio::steady_timer _timer;
+  dannan::contract::Mutex _timer_mutex;
+  boost::asio::steady_timer _timer DANNAN_GUARDED_BY(_timer_mutex);
   std::atomic<bool> _ended{false};
 };
 
@@ -175,21 +174,19 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");
   if (!spool) throw std::invalid_argument("pack store: no spool to read");
   struct Writing {
-    std::mutex mutex;
-    std::shared_ptr<SpoolInput> spool;
-    uint64_t length = 0;
-    uint64_t count = 0;
-    uint64_t next = 0;
-    uint64_t written = 0;
-    size_t sought = 0;
-    std::vector<dagda::store::ObjectId> pieces;
+    Writing(std::shared_ptr<SpoolInput> from, uint64_t bytes, uint64_t piece_count)
+        : spool(std::move(from)), length(bytes), count(piece_count), pieces(static_cast<size_t>(piece_count)) {}
+    const std::shared_ptr<SpoolInput> spool;
+    const uint64_t length;
+    const uint64_t count;
+    dannan::contract::Mutex mutex;
+    uint64_t next DANNAN_GUARDED_BY(mutex) = 0;
+    uint64_t written DANNAN_GUARDED_BY(mutex) = 0;
+    size_t sought DANNAN_GUARDED_BY(mutex) = 0;
+    std::vector<dagda::store::ObjectId> pieces DANNAN_GUARDED_BY(mutex);
   };
   auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
-  auto writing = std::make_shared<Writing>();
-  writing->spool = std::move(spool);
-  writing->length = length;
-  writing->count = pieces_for(length, _options.piece_bytes);
-  writing->pieces.resize(writing->count);
+  auto writing = std::make_shared<Writing>(std::move(spool), length, pieces_for(length, _options.piece_bytes));
 
   auto self = shared_from_this();
   auto step = std::make_shared<std::function<void()>>();
@@ -200,7 +197,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   *step = [self, finish, writing, weak_step, piece_bytes, durability] {
     uint64_t at = 0;
     {
-      std::lock_guard lock(writing->mutex);
+      dannan::contract::Lock lock(writing->mutex);
       if (finish->ended() || writing->next == writing->count) return;
       at = writing->next++;
     }
@@ -226,19 +223,21 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
                                            return;
                                          }
                                          bool last = false;
+                                         PiecesWritten out;
                                          {
-                                           std::lock_guard lock(writing->mutex);
+                                           dannan::contract::Lock lock(writing->mutex);
                                            writing->pieces[at] = evidence.id;
                                            writing->sought = std::max(writing->sought, evidence.sought);
                                            last = ++writing->written == writing->count;
+                                           if (last) {
+                                             out.finished = true;
+                                             out.bytes.length = writing->length;
+                                             out.bytes.piece_bytes = piece_bytes;
+                                             out.sought = writing->sought;
+                                             for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
+                                           }
                                          }
                                          if (last) {
-                                           PiecesWritten out;
-                                           out.finished = true;
-                                           out.bytes.length = writing->length;
-                                           out.bytes.piece_bytes = piece_bytes;
-                                           out.sought = writing->sought;
-                                           for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
                                            finish->finish(std::move(out));
                                          } else if (again) {
                                            (*again)();
@@ -487,21 +486,24 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
     return;
   }
   struct Reading {
-    std::mutex mutex;
-    git::PackBytes where;
-    uint64_t offset = 0;
-    uint64_t first = 0;
-    uint64_t count = 0;
-    uint64_t next = 0;
-    uint64_t copied = 0;
-    std::vector<uint8_t> bytes;
+    Reading(const git::PackBytes& pack, uint64_t from, uint64_t size)
+        : where(pack),
+          offset(from),
+          length(size),
+          first(from / pack.piece_bytes),
+          count((from + size - 1) / pack.piece_bytes - first + 1),
+          bytes(static_cast<size_t>(size)) {}
+    const git::PackBytes where;
+    const uint64_t offset;
+    const uint64_t length;
+    const uint64_t first;
+    const uint64_t count;
+    dannan::contract::Mutex mutex;
+    uint64_t next DANNAN_GUARDED_BY(mutex) = 0;
+    uint64_t copied DANNAN_GUARDED_BY(mutex) = 0;
+    std::vector<uint8_t> bytes DANNAN_GUARDED_BY(mutex);
   };
-  auto reading = std::make_shared<Reading>();
-  reading->where = where;
-  reading->offset = offset;
-  reading->first = offset / where.piece_bytes;
-  reading->count = (offset + length - 1) / where.piece_bytes - reading->first + 1;
-  reading->bytes.resize(static_cast<size_t>(length));
+  auto reading = std::make_shared<Reading>(where, offset, length);
 
   auto self = shared_from_this();
   auto step = std::make_shared<std::function<void()>>();
@@ -509,7 +511,7 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
   *step = [self, finish, reading, weak_step] {
     uint64_t at = 0;
     {
-      std::lock_guard lock(reading->mutex);
+      dannan::contract::Lock lock(reading->mutex);
       if (finish->ended() || reading->next == reading->count) return;
       at = reading->first + reading->next++;
     }
@@ -527,17 +529,17 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
                   }
                   // The part of this piece the range holds.
                   const uint64_t from = std::max(start, reading->offset);
-                  const uint64_t to = std::min(start + piece->bytes.size(), reading->offset + reading->bytes.size());
+                  const uint64_t to = std::min(start + piece->bytes.size(), reading->offset + reading->length);
                   bool last = false;
+                  RangeRead out;
                   {
-                    std::lock_guard lock(reading->mutex);
+                    dannan::contract::Lock lock(reading->mutex);
                     std::memcpy(reading->bytes.data() + (from - reading->offset), piece->bytes.data() + (from - start), static_cast<size_t>(to - from));
                     last = ++reading->copied == reading->count;
+                    if (last) out.bytes = std::move(reading->bytes);
                   }
                   if (last) {
-                    RangeRead out;
                     out.finished = true;
-                    out.bytes = std::move(reading->bytes);
                     finish->finish(std::move(out));
                   } else if (again) {
                     (*again)();
