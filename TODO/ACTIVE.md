@@ -488,6 +488,9 @@ Questions go by AskUserQuestion.
     `encoding`, `content`). Past a bound (`ApiOptions`, 8 MiB; GitHub's is
     1 MiB) `encoding` is `none` and `content` empty, as GitHub answers, since
     anyone may ask it of a public repository and it is held whole in memory.
+  - A short `ref` is a branch, then a tag, then an object id. Damaged stored
+    objects end the request 500 and count in the node's damage figure, as
+    git's routes do, so `ApiService::make` is given that counter too.
   - Then `ilm repo view` shows it.
 
 - 2026-12-21, Lir: a disabled test that waits on nothing outside Ilmarinen is
