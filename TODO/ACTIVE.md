@@ -412,9 +412,10 @@ they should, now"):
 - **`Control::offer` bounded by its caller's deadline (Dagda; no release
   named yet)**: then enable
   `PackStoreTest.DISABLED_AnIndexOnlyItsWriterHoldsIsNotTakenAsAMajority`
-  (Ilmarinen). Told dagda-ee 2026-12-14; on 2026-12-21 it was in neither
-  their plan nor their tree, and Lir was asked to have it accepted and a
-  release named.
+  (Ilmarinen). Lir's table has it on Dagda's develop since 14dc608f
+  (contract 9); I had looked only at Dagda's working tree, on
+  feature/register-gc, which may predate it. Lir has asked Dagda whether it
+  is on develop and in 0.9.0, and passes the answer on.
 
 ## Waiting on Tom
 
@@ -423,6 +424,28 @@ deploy and any change to a live node are Tom's, each on a fresh yes.
 Questions go by AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-21, the README call (`GET /repos/{owner}/{repo}/readme?ref=`), its
+  design, nothing written yet:
+  - `repo/readme.h`, `ReadmeSearch`: pure, as the walk is (it says which
+    object it wants and is supplied it). From a commit or a tag to the root
+    tree; then `.github`, the root, `docs`, the order GitHub documents. In a
+    directory, names in any case: `readme.md`, `readme.markdown`, another one
+    extension, none, then the rest (`README.fr.md`). Symbolic links are
+    followed inside the tree: at most 40, git's own bound
+    (tree-walk.c), and a target of at most 4096 bytes. One that leads
+    nowhere passes to the next name. It ends with the path, the blob's id and
+    its size; the content is read after.
+  - The service reads through `load_snapshot`, `stored_ranges` and
+    `read_objects`, so `ApiService::serve_repositories` is also given the
+    `PackStore`. `ref` is a full ref name, a branch, a tag or an object id;
+    none is the default branch. Access as `GET /repos/{owner}/{repo}`; 404
+    when there is no such ref or no README.
+  - The answer has GitHub's members (`type`, `name`, `path`, `sha`, `size`,
+    `encoding`, `content`). Past a bound (`ApiOptions`, 8 MiB; GitHub's is
+    1 MiB) `encoding` is `none` and `content` empty, as GitHub answers, since
+    anyone may ask it of a public repository and it is held whole in memory.
+  - Then `ilm repo view` shows it.
 
 - 2026-12-21, Lir: a disabled test that waits on nothing outside Ilmarinen is
   a fault of ours, and goes into 0.1.2. The repack's test 4 was one: its body
