@@ -20,10 +20,13 @@ reachability indexes need the majority a rolled pack's index has
 (`repo/maintenance.cpp`, `build()` and `read_packs()`); a multi-pack index
 that cannot be used is skipped by a load (`repo/snapshot.cpp`, `loaded()`);
 a push's index stays at one holder, its residual case stated in `docs/` and
-at `repo/pack_store.h`. State: the seven tests are written in
-`test/repo_maintenance_test.cpp` (uncommitted, not yet built or run); next
-the red run (`MaintenanceTest.*`), the code, green, the docs, then check and
-the full suite. Then the counts go to Lir. No tag, deploy or push to
+at `repo/pack_store.h`. State (all uncommitted): eight
+tests in `test/repo_maintenance_test.cpp`, the code and the install guide's
+words are written; nothing has been built. The nodes' installed Dagda is
+0.8.5 and the tree pins 0.8.6, so the build takes the released packages
+unpacked in Ilmarinen's own directory on the node, by CMAKE_PREFIX_PATH.
+Next: the red run of the new tests on the code as it was, green on the code
+as it is, then check and the full suite. Then the counts go to Lir. No tag, deploy or push to
 the live nodes without Tom's fresh yes.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
