@@ -42,13 +42,18 @@ In order:
      time on the one thread of `owed_loop` 2155, every DATA debt before any
      CONTROL one. Two such calls in turn would pass 60 s; that this is what the
      one failure was is inferred, not seen.
-   Next: (i) `OwedCopiesTest` (`build/wt-peer`, uncommitted, formatted, not yet
-   compiled) forces it: one check held once the peers are back. In line for 2
-   cores on neptune, reserved 17:20Z: claim, sync wt-peer there, run
-   `index-tests.sh 2 'OwedCopiesTest.*' owed-copies` once, release; the held case expected red
-   at about 11 s and the other green. (ii) Send Dagda and Lir the cause and
-   the seam. (iii) `landed()` is now bounded by 60 s of the world's time, not
-   the wall clock's (same branch); that part goes to develop.
+   - **Forced, red** (2026-12-21, neptune, each case run once, log
+     `build/scratch/owed-copies.log`; `OwedCopiesTest`, df12d4c on
+     feature/returned-peer, local): one check held, the owed copy lands 11,032
+     ms after the return (`control_call` 11 s); none held, 33 ms. The peer whose
+     check went unanswered was then sent the whole object (`put_object`, answered
+     in 16 ms). Not exercised: a peer silent to the put as well. Dagda has the
+     result and the seam; it mends both the owed pass and repair's claim walk in
+     0.9.0 (Lir). The forcing test stays on its branch until that repin.
+   - `landed()` is bounded by 60 s of the world's time, not the wall clock's
+     (3779182, same branch): compiled, the suite not run with it. For develop.
+   Next: Lir's answer: do the merges (2) wait for this run, now done, or for
+   Dagda 0.9.0? Recommended: this run, with one full suite on the result.
    Dannan mended the missed return on its develop (a46273bb, 2026-12-21, for
    0.16.0, untagged, no date), our two-peer case among its tests. At the
    repin ReturnedPeerTest should go green, and a short silence is then told
@@ -56,7 +61,7 @@ In order:
 2. The merge to develop, local: feature/ilm (`build/wt-ilm`, a954dbf), then
    feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
    passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
-   and both branches. They wait for 1's forced run (Decisions, 2026-12-21).
+   and both branches. They wait for Lir's answer (1).
 3. Hosted CI on the pushed develop, 398643b: green, done (COMPLETED.md,
    2026-12-21). Local develop (bbbba7a) holds it and stays unpushed: it has
    the racing test.
@@ -289,9 +294,8 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | a claim on neptune, for the forcing test; then the merges |
+| Ilmarinen | Lir: whether the merges wait for Dagda 0.9.0 |
 | Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
-| Dagda, Lir | Ilmarinen: the forcing test's result and its seam |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
