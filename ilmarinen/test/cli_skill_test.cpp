@@ -115,6 +115,12 @@ std::string command_of(const Words& words, const Reference& reference) {
   return found;
 }
 
+// Whether the output of an example goes to a file, and only there.
+bool to_a_file(const Words& words) {
+  const auto to = std::find(words.begin(), words.end(), ">");
+  return to != words.end() && to + 2 == words.end() && !(to + 1)->starts_with("/dev/") && !(to + 1)->starts_with("&");
+}
+
 // What is wrong with `skill`, a line for each fault; none when it holds.
 std::vector<std::string> faults(const std::string& skill, const Reference& reference, const std::set<std::string>& topics) {
   std::vector<std::string> out;
@@ -155,6 +161,7 @@ std::vector<std::string> faults(const std::string& skill, const Reference& refer
     check(line);
     for (const char* never : {"ilm auth token", "--show-token", " -t", "--yes", " -y", "--confirm"})
       if (line.find(never) != std::string::npos) out.push_back("prints a token or skips a confirmation: " + line);
+    if (const auto words = words_of(line); command_of(words, reference) == "ilm token create" && !to_a_file(words)) out.push_back("shows a new token: " + line);
   }
   for (const auto& [path, flags] : reference)
     if (!is_group(path) && !named.contains(path)) out.push_back("not named: " + path);
@@ -189,6 +196,16 @@ TEST(SkillCheck, FindsAnExampleThatPrintsATokenOrSkipsAConfirmation) {
   for (const char* wrong : {"ilm auth token", "ilm auth token | pbcopy", "ilm auth status --show-token", "ilm auth status -t", "ilm repo delete a/b --yes",
                             "ilm repo delete a/b -y"})
     EXPECT_EQ(faults(all + "```\n" + wrong + "\n```\n", risky, {}).size(), 1u) << wrong;
+}
+
+// A new token's text goes to a file, and to no terminal or program an example chose.
+TEST(SkillCheck, FindsAnExampleThatShowsANewToken) {
+  const Reference tokens{{"ilm token", {}}, {"ilm token create", {"--scope"}}};
+  const std::string named = "`ilm token create`\n";
+  const auto example = [&](const std::string& line) { return faults(named + "```\n" + line + "\n```\n", tokens, {}); };
+  EXPECT_EQ(example("ilm token create ci --scope admin > ci-token"), Words{});
+  for (const char* wrong : {"", " | cat", " 2> errors", " >", " > /dev/stdout", " > /dev/tty", " > &2", " > ci-token | cat"})
+    EXPECT_EQ(example("ilm token create ci --scope admin" + std::string(wrong)).size(), 1u) << wrong;
 }
 
 class Skill : public testing::Test {

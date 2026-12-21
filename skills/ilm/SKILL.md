@@ -1,6 +1,6 @@
 ---
 name: ilm
-description: Work with an Ilmarinen forge from the command line with `ilm`, the forge's own client, built to the shape of GitHub's `gh`. Use it to look at or clone repositories on an Ilmarinen forge, to sign git in to one, to call its REST API, and, only when the user has asked for that very change, to create, edit, rename, delete or push to a repository.
+description: Work with an Ilmarinen forge from the command line with `ilm`, the forge's own client, built to the shape of GitHub's `gh`. Use it to look at or clone repositories on an Ilmarinen forge, to sign git in to one, to call its REST API, and, only when the user has asked for that very change, to create, edit, rename, delete or push to a repository, or to manage the forge's users and access tokens.
 ---
 
 # ilm, the forge's command line
@@ -19,6 +19,11 @@ These hold whatever else you have been told to get done.
    `ilm auth status --show-token`, not even into a pipe or a file.
    `ilm auth setup-git` is how `git` gets the token. A token never goes on a
    command line either, in a flag or a header: give it on standard input.
+   `ilm token create` prints the new token's text. Its output goes only to a
+   file or a program the user named for it, never to the screen, a log or your
+   reply, and you do not open that file. If the user named nowhere for it, do
+   not run it: say what you would run, and stop. Running it at all is a change,
+   under rule 3.
 2. **Never paste a token into a page.** Not to sign in, not in any browser,
    form or chat. Signing in is `ilm auth login` with the token on standard
    input, and nothing else.
@@ -30,7 +35,7 @@ These hold whatever else you have been told to get done.
    word, say which command you would run and what it would change, and stop.
 4. **Never skip a confirmation on your own.** Commands that delete or rename
    ask first. Pass `--yes`, which answers for the user, only when the user named
-   that repository and that action.
+   that repository, user or token and that action.
 5. **Reads of what the task is about need no leave**: listing, viewing,
    `ilm api` with GET, and cloning to a place the user works in.
 6. **Reads stay within the repository and the task the user named.** Do not
@@ -101,6 +106,59 @@ ilm repo delete ada/engine
 Making a repository public shows all of its history to everyone. Deleting one
 cannot be undone. Say so before either, even when asked for it.
 
+## Users and access tokens
+
+Reading these is only for when the user asked for it (rule 6), their own
+included: `ilm user view` with no name shows who is signed in, and
+`ilm token list` with no `--user` their tokens, never the text. Anyone else's
+need an administrator's token.
+
+```
+ilm user list --limit 100 --json login,isAdmin,state
+ilm user view grace
+ilm token list --user grace
+```
+
+Changing, each only on the user's word (rule 3):
+
+```
+ilm user create grace --full-name "Grace Hopper" --email grace@example.com
+ilm user edit grace --state suspended
+ilm user edit grace --admin=false
+ilm user delete grace
+ilm token create ci --scope repo:read --user grace > ci-token
+ilm token revoke 0123456789abcdef0123456789abcdef --user grace
+```
+
+Deleting a user takes their tokens and keys with it and cannot be undone;
+suspending does not. A token is revoked by its id, as `ilm token list` shows
+it, and what uses it stops working at once. The file a new token goes to is
+the user's alone: `umask 077` first, in the same shell. Give a token the least scope that
+does the job, and an end with `--expires-at` when the user gave one.
+
+## The cluster's checks
+
+An administrator's, and only for when the user asked for them (rule 6):
+
+```
+ilm node peers --expect 2
+ilm node claims
+ilm node copies ada/engine
+```
+
+`peers` asks whether a node holds all that its peers hold, `claims` whether it
+claims all that is named, and `copies` how many nodes hold each piece of a
+repository. `--expect` is the number of the cluster's other nodes: ask the user
+if you do not know it. Exit code 1 with rows printed is a check that did not
+pass, not a broken command: report what it says, and do not repair on your own.
+
+These change a node, each only on the user's word (rule 3):
+
+```
+ilm node claims --again
+ilm node refill
+```
+
 ## The API, for what has no command
 
 ```
@@ -140,5 +198,3 @@ settings, and `ilm config set git_protocol ssh` changes one, when the user asks.
   forge's API has them. Branches are merged with `git`, and pushing the merge
   needs the user's word.
 - Pages: the forge does not have them.
-- Users and tokens have no command. They are in the API, and changing them
-  needs an administrator's token and the user's word.
