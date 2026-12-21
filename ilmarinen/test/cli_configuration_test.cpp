@@ -1,0 +1,198 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+// Where `ilm` keeps its settings and tokens, and which host and token a
+// command uses, as `gh` decides them (TODO/2026-12-14-ilm.md, "Conformance to
+// gh": hosts, configuration).
+
+#include <gtest/gtest.h>
+
+#include "ilmarinen/cli/configuration.h"
+#include "ilmarinen/cli/flags.h"
+#include "ilmarinen/test/cli_fakes.h"
+
+namespace ilmarinen::cli {
+namespace {
+
+dannan::identity::Secret secret(const std::string& text) {
+  return dannan::identity::Secret(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+}
+
+struct CliConfiguration : ::testing::Test {
+  testing::FakeEnvironment environment;
+  testing::FakeFiles files;
+  CliConfiguration() { environment.set["ILM_CONFIG_DIR"] = "/c"; }
+
+  // Read afresh, as the next command reads it.
+  Configuration open() { return {environment, files}; }
+  std::string token(const std::string& host, const std::optional<std::string>& user = std::nullopt) {
+    const auto found = open().token(host, user);
+    if (!found) return "none";
+    const auto bytes = found->text.reveal();
+    return std::string(bytes.begin(), bytes.end()) + " from " + found->source;
+  }
+  std::string refusal(const std::function<void(Configuration&)>& act) {
+    auto configuration = open();
+    try {
+      act(configuration);
+    } catch (const std::runtime_error& error) {
+      return error.what();
+    }
+    return "done";
+  }
+};
+
+TEST_F(CliConfiguration, TheDirectoryIsTheFirstTheEnvironmentNames) {
+  environment.set = {{"ILM_CONFIG_DIR", "/own"}, {"XDG_CONFIG_HOME", "/xdg"}, {"HOME", "/home/ada"}};
+  EXPECT_EQ(open().directory(), "/own");
+  environment.set["ILM_CONFIG_DIR"] = "";
+  EXPECT_EQ(open().directory(), "/xdg/ilm");
+  environment.set.erase("XDG_CONFIG_HOME");
+  EXPECT_EQ(open().directory(), "/home/ada/.config/ilm");
+  environment.set.clear();
+  EXPECT_THROW(open().directory(), std::runtime_error);
+}
+
+TEST_F(CliConfiguration, SigningInIsKeptInHostsYml) {
+  open().sign_in("git.example.org", "ada", secret("ilm_a"));
+  const auto kept = YAML::Load(files.held.at("/c/hosts.yml"));
+  EXPECT_EQ(kept["git.example.org"]["user"].Scalar(), "ada");
+  EXPECT_EQ(kept["git.example.org"]["users"]["ada"]["oauth_token"].Scalar(), "ilm_a");
+  EXPECT_EQ(token("git.example.org"), "ilm_a from /c/hosts.yml");
+  EXPECT_EQ(token("other.example.org"), "none");
+}
+
+TEST_F(CliConfiguration, TheLastAccountSignedInIsTheActiveOne) {
+  open().sign_in("h", "ada", secret("ilm_a"));
+  open().sign_in("h", "bob", secret("ilm_b"));
+  const auto all = open().accounts();
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0].user, "ada");
+  EXPECT_FALSE(all[0].active);
+  EXPECT_EQ(all[1].user, "bob");
+  EXPECT_TRUE(all[1].active);
+  EXPECT_EQ(token("h"), "ilm_b from /c/hosts.yml");
+  EXPECT_EQ(token("h", "ada"), "ilm_a from /c/hosts.yml");
+  EXPECT_TRUE(open().switch_to("h", "ada"));
+  EXPECT_EQ(token("h"), "ilm_a from /c/hosts.yml");
+  EXPECT_FALSE(open().switch_to("h", "eve"));
+}
+
+TEST_F(CliConfiguration, SigningOutLeavesAnotherAccountActiveAndThenNoHost) {
+  open().sign_in("h", "ada", secret("ilm_a"));
+  open().sign_in("h", "bob", secret("ilm_b"));
+  EXPECT_FALSE(open().sign_out("h", "eve"));
+  EXPECT_TRUE(open().sign_out("h", "bob"));
+  EXPECT_EQ(token("h"), "ilm_a from /c/hosts.yml");
+  EXPECT_EQ(token("h", "bob"), "none");
+  EXPECT_TRUE(open().sign_out("h", "ada"));
+  EXPECT_TRUE(open().hosts().empty());
+  EXPECT_EQ(files.held.at("/c/hosts.yml").find("ilm_"), std::string::npos);
+}
+
+TEST_F(CliConfiguration, TheHostIsTheNamedOneElseTheOnlyOne) {
+  EXPECT_EQ(open().default_host(), std::nullopt);
+  open().sign_in("one", "ada", secret("ilm_a"));
+  EXPECT_EQ(open().default_host(), "one");
+  open().sign_in("two", "ada", secret("ilm_b"));
+  EXPECT_EQ(open().default_host(), std::nullopt);
+  environment.set["ILM_HOST"] = "Git.Example.ORG:8443";
+  EXPECT_EQ(open().default_host(), "git.example.org:8443");
+}
+
+TEST_F(CliConfiguration, TheEnvironmentsTokenIsForTheDefaultHostOnly) {
+  open().sign_in("one", "ada", secret("ilm_a"));
+  environment.set["ILM_TOKEN"] = "ilm_env";
+  EXPECT_EQ(token("one"), "ilm_env from ILM_TOKEN");
+  EXPECT_EQ(token("one", "ada"), "ilm_a from /c/hosts.yml");
+  // A command that names another host does not hand it this one's token.
+  EXPECT_EQ(token("evil"), "none");
+  environment.set["ILM_HOST"] = "two";
+  EXPECT_EQ(token("two"), "ilm_env from ILM_TOKEN");
+  EXPECT_EQ(token("one"), "ilm_a from /c/hosts.yml");
+}
+
+TEST_F(CliConfiguration, WithNothingSignedInTheEnvironmentsTokenIsForTheHostNamed) {
+  environment.set["ILM_TOKEN"] = "ilm_env";
+  EXPECT_EQ(token("one"), "ilm_env from ILM_TOKEN");
+  environment.set["ILM_TOKEN"] = "";
+  EXPECT_EQ(token("one"), "none");
+}
+
+TEST_F(CliConfiguration, ASettingIsTheHostsThenTheFilesThenItsDefault) {
+  open().sign_in("h", "ada", secret("ilm_a"));
+  EXPECT_EQ(open().get("git_protocol", "h"), "https");
+  EXPECT_TRUE(open().set("git_protocol", "ssh"));
+  EXPECT_EQ(open().get("git_protocol"), "ssh");
+  EXPECT_EQ(open().get("git_protocol", "h"), "ssh");
+  EXPECT_TRUE(open().set("git_protocol", "https", "h"));
+  EXPECT_EQ(open().get("git_protocol"), "ssh");
+  EXPECT_EQ(open().get("git_protocol", "h"), "https");
+  EXPECT_EQ(token("h"), "ilm_a from /c/hosts.yml");
+  EXPECT_EQ(open().list("h").front(), (std::pair<std::string, std::string>("git_protocol", "https")));
+  // Nothing in hosts.yml but the settings is one.
+  EXPECT_EQ(open().get("users", "h"), std::nullopt);
+  EXPECT_EQ(open().get("user", "h"), std::nullopt);
+}
+
+TEST_F(CliConfiguration, AValueASettingDoesNotTakeIsRefusedInGhsWords) {
+  EXPECT_EQ(refusal([](Configuration& it) { it.set("git_protocol", "carrier-pigeon"); }),
+            "failed to set \"git_protocol\" to \"carrier-pigeon\": valid values are 'https', 'ssh'");
+  EXPECT_EQ(refusal([](Configuration& it) { it.set("git_protocol", "ssh", "nowhere"); }), "not signed in to nowhere");
+  EXPECT_EQ(files.written, 0u);
+}
+
+TEST_F(CliConfiguration, TheLongestAnswerIsANumberAboveNothing) {
+  EXPECT_EQ(open().longest_answer(), uint64_t{64} << 20);
+  EXPECT_TRUE(open().set("api.max_body", "1000"));
+  EXPECT_EQ(open().longest_answer(), 1000u);
+  for (const char* bad : {"", "0", "-1", "1k", "99999999999999999999"})
+    EXPECT_EQ(refusal([&](Configuration& it) { it.set("api.max_body", bad); }),
+              "failed to set \"api.max_body\" to \"" + std::string(bad) + "\": it is a number above 0");
+  // One written by hand is refused where it is used, and can still be mended.
+  files.held["/c/config.yml"] = "api.max_body: lots\n";
+  EXPECT_EQ(refusal([](Configuration& it) { it.longest_answer(); }), "/c/config.yml: api.max_body is not a number above 0");
+  EXPECT_TRUE(open().set("api.max_body", "5"));
+  EXPECT_EQ(open().longest_answer(), 5u);
+}
+
+TEST_F(CliConfiguration, WhatItDoesNotKnowIsKept) {
+  files.held["/c/config.yml"] = "aliases:\n  co: pr checkout\nmine: 3\n";
+  EXPECT_FALSE(open().set("theirs", "4"));
+  EXPECT_TRUE(open().set("pager", "less"));
+  const auto kept = YAML::Load(files.held.at("/c/config.yml"));
+  EXPECT_EQ(kept["aliases"]["co"].Scalar(), "pr checkout");
+  EXPECT_EQ(kept["mine"].Scalar(), "3");
+  EXPECT_EQ(open().get("theirs"), "4");
+  EXPECT_EQ(open().get("nothing"), std::nullopt);
+}
+
+TEST_F(CliConfiguration, AFileThatCannotBeReadIsNamedAndNotQuotedOrReplaced) {
+  const std::string broken = "h:\n  users: {ada: {oauth_token: ilm_secret\n";
+  files.held["/c/hosts.yml"] = broken;
+  const auto why = refusal([](Configuration& it) { it.sign_in("h", "bob", secret("ilm_b")); });
+  EXPECT_NE(why.find("/c/hosts.yml"), std::string::npos) << why;
+  EXPECT_EQ(why.find("ilm_secret"), std::string::npos) << why;
+  EXPECT_EQ(files.held["/c/hosts.yml"], broken);
+  files.held["/c/hosts.yml"] = "- a\n- b\n";
+  EXPECT_EQ(refusal([](Configuration& it) { it.hosts(); }), "/c/hosts.yml is not a map of settings");
+  // A host with nothing under it is a host with no account.
+  files.held["/c/hosts.yml"] = "h:\n";
+  EXPECT_TRUE(open().accounts().empty());
+  EXPECT_EQ(token("h"), "none");
+}
+
+TEST(CliHostName, IsAHostAndMaybeAPort) {
+  EXPECT_EQ(host_name("Git.Example.Org"), "git.example.org");
+  EXPECT_EQ(host_name("localhost:8443"), "localhost:8443");
+  EXPECT_EQ(host_name("[::1]:8443"), "[::1]:8443");
+  for (const char* not_one : {"", "https://h", "h/path", "ada@h", "h:", "h:0", "h:99999", "h x", "h?q", "h#f"})
+    EXPECT_THROW(host_name(not_one), UsageError) << not_one;
+}
+
+}  // namespace
+}  // namespace ilmarinen::cli

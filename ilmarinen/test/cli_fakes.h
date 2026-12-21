@@ -1,0 +1,107 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+#include <deque>
+#include <functional>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "dannan/config/config.h"
+#include "ilmarinen/cli/ports.h"
+
+// The command line's ports, held in memory, for its tests.
+namespace ilmarinen::cli::testing {
+
+struct FakeEnvironment : dannan::config::Environment {
+  std::map<std::string, std::string> set;
+  std::optional<std::string> get(const std::string& name) const override {
+    const auto found = set.find(name);
+    return found == set.end() ? std::nullopt : std::optional(found->second);
+  }
+};
+
+struct FakeFiles : Files {
+  std::map<std::string, std::string> held;
+  size_t written = 0;
+  std::optional<std::string> read(const std::filesystem::path& path, size_t limit) override {
+    const auto found = held.find(path.string());
+    if (found == held.end()) return std::nullopt;
+    if (found->second.size() > limit) throw std::runtime_error(path.string() + " is too long");
+    return found->second;
+  }
+  void replace(const std::filesystem::path& path, std::string_view contents) override {
+    ++written;
+    held[path.string()] = std::string(contents);
+  }
+};
+
+struct FakeTerminal : Terminal {
+  bool in_terminal = false;
+  bool out_terminal = false;
+  std::optional<size_t> columns;
+  std::string input;
+  std::string printed;
+  std::string complained;
+  bool input_is_terminal() const override { return in_terminal; }
+  bool output_is_terminal() const override { return out_terminal; }
+  std::optional<size_t> width() const override { return columns; }
+  void out(std::string_view text) override { printed += text; }
+  void error(std::string_view text) override { complained += text; }
+  std::string read_all(size_t limit) override {
+    if (input.size() > limit) throw std::runtime_error("standard input is too long");
+    return std::exchange(input, {});
+  }
+  std::optional<std::string> read_line(size_t limit) override {
+    if (input.empty()) return std::nullopt;
+    const auto end = input.find('\n');
+    std::string line = input.substr(0, end);
+    if (line.size() > limit) throw std::runtime_error("the line is too long");
+    input.erase(0, end == std::string::npos ? input.size() : end + 1);
+    return line;
+  }
+};
+
+// Answers each request from `answer`, and keeps what was asked.
+struct FakeRequester : Requester {
+  std::function<dannan::contract::Outcome<dannan::http::ClientResponse>(const dannan::http::ClientRequest&)> answer;
+  std::vector<dannan::http::ClientRequest> asked;
+  std::vector<Allowance> allowed;
+  dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) override {
+    asked.push_back(request);
+    allowed.push_back(allowance);
+    return answer(request);
+  }
+};
+
+struct FakeRunner : Runner {
+  std::vector<std::vector<std::string>> ran;
+  std::deque<Ended> answers;
+  int run(const std::vector<std::string>& words) override {
+    ran.push_back(words);
+    return next().status;
+  }
+  Ended capture(const std::vector<std::string>& words, size_t) override {
+    ran.push_back(words);
+    return next();
+  }
+
+ private:
+  Ended next() {
+    if (answers.empty()) return {};
+    auto out = answers.front();
+    answers.pop_front();
+    return out;
+  }
+};
+
+}  // namespace ilmarinen::cli::testing
