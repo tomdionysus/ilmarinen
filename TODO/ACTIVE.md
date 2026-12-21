@@ -36,19 +36,14 @@ In order:
    - The skill (Decisions) is committed there: `skills/ilm/SKILL.md`,
      `test/cli_skill_test.cpp`, 5 passed (neptune, Release). Lir reviews it. It
      grows as each command lands.
-     Lir reviewed it: his three changes (no exception to "never print a
-     token"; reads stay within the repository and task named; a rewrap) are
-     in `build/wt-cli`, uncommitted, their tests running
-     (`build/scratch/skill-one.sh`, `skill-two.log`). Then commit, and send
-     him the commit.
-   - The README call is committed on feature/ilm-readme (`build/wt-readme`,
-     b8d3b85): red 16 failed with search and route stubbed, green 59 passed
-     (README, `Api*`, IoC, OpenAPI; neptune, Release, before clang-format).
-   - `ilm repo view` shows it: written there, uncommitted, not yet compiled:
-     `cli/repo.cpp`, `cli/table.{h,cpp}` (`many_lines`), `api::no_readme`, and
-     tests. Next: `build/scratch/view-two.sh` on one claimed core (red, then
-     green), `build/scratch/fmt.sh wt-readme <files>`, commit, merge into
-     feature/ilm-rest, and mend the skill's "Not there yet" line.
+     Lir's three changes are in, e29fe9b.
+   - The README call (b8d3b85) and `ilm repo view` showing it (6096b59) are
+     committed and merged into feature/ilm-rest (980a0a0). Runs on neptune,
+     Release, before clang-format: the call red 16 failed, green 59 passed;
+     the view red 5 failed, green 260 passed (`Cli*`, `Api*`, IoC, OpenAPI).
+     The skill's lines on it are uncommitted in `build/wt-cli` until
+     `build/scratch/skill-one.sh` (one claimed core, log `merged-ilm.log`)
+     has run the merged, formatted tree; then commit them and tell Lir.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
