@@ -55,8 +55,8 @@ In order:
    - Their red then green run is `build/scratch/user-two.sh` (its red puts
      back the old `api/service.cpp`, commands that do nothing and a checker
      without the rule), its log `build/scratch/user-two.log`.
-   - Lir's addition: `ilm token create` refuses a standard output that is a
-     file others can read. Written, neither built nor run, in
+   - Lir's addition: `ilm token create --output FILE`, and the refusal of a
+     standard output that is a file others can read. Written, neither built nor run, in
      `build/stage-token`, a plain copy of wt-cli's tree and not a worktree,
      so that wt-cli stays still until `user-two.sh` has made its green copy.
      Next: when that run is green, commit wt-cli's work in separate commits
@@ -460,12 +460,13 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
-- 2026-12-21, a new token's file (Lir): `ilm token create` refuses, before it
-  asks the forge, a standard output that is a regular file readable by group
-  or others, since a token made and not written could only be revoked; what
-  cannot be told is refused too. The skill's one form is `(umask 077; set -C;
-  ilm token create ... > token.txt)`: the shell empties an older file before
-  `ilm` runs, so the shell must refuse it. Its checker holds examples to both.
+- 2026-12-21, a new token's file (Lir): `ilm token create --output FILE` opens
+  a new file exclusively at 0600 (which follows no symbolic link) before it
+  asks the forge, refuses a name that is taken, and removes the file if no
+  token is made: a token made and not written could only be revoked, and no
+  shell can empty an older file first. It is the only form the skill gives and
+  its checker accepts. Without it, a standard output that is a regular file
+  readable by group or others is refused, as is one that cannot be told.
 - 2026-12-21, `ilm node`: a check that does not pass is exit code 1 with its
   evidence printed, though the API answers it 200, so that a script cannot
   take it for a pass; `claims` only reads unless given `--again`.
