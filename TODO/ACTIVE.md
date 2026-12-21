@@ -40,10 +40,20 @@ In order:
    all debts in turn, so a lost presence question holds every debt up to
    30 s and a lost copy up to 5 min, which could explain the run past 60 s.
    That serial pass is Dagda's fault to mend, aimed at 0.9.0, not promised.
-   Dagda, Dannan and Lir were told of the missed wake; Dannan has not
-   answered. Next: force it, a test that heals before
-   the membership step notices, red every time. No rerun to see, and the
-   60 s is not loosened (Lir).
+   Dannan confirms the missed return by reading (0.14.x, 0.15.0 and its
+   develop) and mends it in 0.16.0: `left` then `joined`. In the simulator it
+   should happen every time: the membership pass caught by the cut waits out
+   `exchange_budget` (30 s by default) against a `dead_after` of 2 s. So the
+   copies always wait for Dagda's timer, and a loaded Pi, whose world runs
+   slower than real time, could then pass the 60 s (likely, not proven).
+   The forcing test is written, not yet compiled or run: `build/wt-peer`,
+   feature/returned-peer off feature/ilm, uncommitted, two cases in
+   `repo_maintenance_test.cpp` with the owed retry set to an hour. Expected:
+   `PeerBackWithinAPassTest` red, `PeerBackAfterAPassTest` green. It runs on
+   neptune once the IoC gate ends; the result, with the Dannan version, goes
+   to Dannan, Dagda and Lir. The red case cannot reach develop before the
+   repin to Dannan 0.16.0; whether feature/ilm merges before that is asked of
+   Lir with the result.
 2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
    on the format of one line, since mended and committed; the IoC branch's
    gate runs it. The merge to develop waits on 1. Its one suite answers for
