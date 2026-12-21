@@ -2,6 +2,53 @@
 
 The record, newest first.
 
+## 2026-12-21: The 30 s wait, forced
+
+Moved from ACTIVE.md, as it stood that day.
+
+1. **One failure in feature/ilm's suite** (2026-12-21, neptune, Release,
+   Dagda 0.8.6: 735 passed, 1 skipped, 1 failed):
+   `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
+   After the heal the owed copies did not all land in the fixture's 60 s. It
+   has passed since, in 30.6 s. There are two faults, and only the first is proven:
+   - **The missed return, proven** (Dannan 0.14.2; feature/returned-peer in
+     `build/wt-peer`, not for develop before the repin to Dannan 0.16.0; run
+     once 2026-12-21, log `build/scratch/returned-peer.log`).
+     `PeerBackWithinAPassTest` is red: node 2 went and came back and node 0's
+     watcher was told nothing. Node 1 was told `left` then `joined`. By
+     reading: `Node::observe_direct` (Dannan `node.cpp:1314`) compares with a
+     stale `_told`, so the first peer back is told as neither, and the peer
+     still absent then is told `left`, then `joined` on its return. Dannan
+     mends it in 0.16.0.
+   - **The 30 s wait, found** (the diagnostic, run once 2026-12-21, neptune;
+     log `build/scratch/which-wait.log`, its source beside it). `make()`'s push
+     still owed one DATA copy when the cut fell, so Dagda's owed pass had a
+     `have_object` in flight across it, never answered. With `control_call` at
+     11 s, `control_no_progress` 17 s, `prompt_retry` 23 s and `owed_retry` an
+     hour, that call left at 1000302, the peers were back at 1007503, and the
+     copies landed from 1011364: `control_call` after the call, not after the
+     return. By reading (Dagda 0.8.6 `distributed_store.cpp`): `settle_owed`
+     2116, `has_on` 3020 waits `control_call` (30 s by default), one check at a
+     time on the one thread of `owed_loop` 2155, every DATA debt before any
+     CONTROL one. Two such calls in turn would pass 60 s; that this is what the
+     one failure was is inferred, not seen.
+   - **Forced, red** (2026-12-21, neptune, each case run once, log
+     `build/scratch/owed-copies.log`; `OwedCopiesTest`, df12d4c on
+     feature/returned-peer, local): one check held, the owed copy lands 11,032
+     ms after the return (`control_call` 11 s); none held, 33 ms. The peer whose
+     check went unanswered was then sent the whole object (`put_object`, answered
+     in 16 ms). Not exercised: a peer silent to the put as well. Dagda has the
+     result and the seam; it mends both the owed pass and repair's claim walk in
+     0.9.0 (Lir). The forcing test stays on its branch until that repin.
+   - `landed()` is bounded by 60 s of the world's time, not the wall clock's
+     (3779182, same branch): compiled, the suite not run with it. For develop.
+   Next: Lir's answer: do the merges (2) wait for this run, now done, or for
+   Dagda 0.9.0? Recommended: this run, with one full suite on the result.
+   Dannan mended the missed return on its develop (a46273bb, 2026-12-21, for
+   0.16.0, untagged, no date), our two-peer case among its tests. At the
+   repin ReturnedPeerTest should go green, and a short silence is then told
+   as `left` then `joined` where nothing was told before.
+
 ## 2026-12-21: develop pushed, and hosted CI green
 
 398643b, the published 1a8be56 plus the clang mend of the memory spool's

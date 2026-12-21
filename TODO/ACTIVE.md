@@ -16,55 +16,31 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
 In order:
-1. **One failure in feature/ilm's suite** (2026-12-21, neptune, Release,
-   Dagda 0.8.6: 735 passed, 1 skipped, 1 failed):
-   `MaintenanceTest.APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`.
-   After the heal the owed copies did not all land in the fixture's 60 s. It
-   has passed since, in 30.6 s. There are two faults, and only the first is proven:
-   - **The missed return, proven** (Dannan 0.14.2; feature/returned-peer in
-     `build/wt-peer`, not for develop before the repin to Dannan 0.16.0; run
-     once 2026-12-21, log `build/scratch/returned-peer.log`).
-     `PeerBackWithinAPassTest` is red: node 2 went and came back and node 0's
-     watcher was told nothing. Node 1 was told `left` then `joined`. By
-     reading: `Node::observe_direct` (Dannan `node.cpp:1314`) compares with a
-     stale `_told`, so the first peer back is told as neither, and the peer
-     still absent then is told `left`, then `joined` on its return. Dannan
-     mends it in 0.16.0.
-   - **The 30 s wait, found** (the diagnostic, run once 2026-12-21, neptune;
-     log `build/scratch/which-wait.log`, its source beside it). `make()`'s push
-     still owed one DATA copy when the cut fell, so Dagda's owed pass had a
-     `have_object` in flight across it, never answered. With `control_call` at
-     11 s, `control_no_progress` 17 s, `prompt_retry` 23 s and `owed_retry` an
-     hour, that call left at 1000302, the peers were back at 1007503, and the
-     copies landed from 1011364: `control_call` after the call, not after the
-     return. By reading (Dagda 0.8.6 `distributed_store.cpp`): `settle_owed`
-     2116, `has_on` 3020 waits `control_call` (30 s by default), one check at a
-     time on the one thread of `owed_loop` 2155, every DATA debt before any
-     CONTROL one. Two such calls in turn would pass 60 s; that this is what the
-     one failure was is inferred, not seen.
-   - **Forced, red** (2026-12-21, neptune, each case run once, log
-     `build/scratch/owed-copies.log`; `OwedCopiesTest`, df12d4c on
-     feature/returned-peer, local): one check held, the owed copy lands 11,032
-     ms after the return (`control_call` 11 s); none held, 33 ms. The peer whose
-     check went unanswered was then sent the whole object (`put_object`, answered
-     in 16 ms). Not exercised: a peer silent to the put as well. Dagda has the
-     result and the seam; it mends both the owed pass and repair's claim walk in
-     0.9.0 (Lir). The forcing test stays on its branch until that repin.
-   - `landed()` is bounded by 60 s of the world's time, not the wall clock's
-     (3779182, same branch): compiled, the suite not run with it. For develop.
-   Next: Lir's answer: do the merges (2) wait for this run, now done, or for
-   Dagda 0.9.0? Recommended: this run, with one full suite on the result.
-   Dannan mended the missed return on its develop (a46273bb, 2026-12-21, for
-   0.16.0, untagged, no date), our two-peer case among its tests. At the
-   repin ReturnedPeerTest should go green, and a short silence is then told
-   as `left` then `joined` where nothing was told before.
-2. The merge to develop, local: feature/ilm (`build/wt-ilm`, a954dbf), then
-   feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
-   passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
-   and both branches. They wait for Lir's answer (1).
-3. Hosted CI on the pushed develop, 398643b: green, done (COMPLETED.md,
-   2026-12-21). Local develop (bbbba7a) holds it and stays unpushed: it has
-   the racing test.
+1. **The racing test, settled** (Lir, 2026-12-21; the cause and the forced
+   run's numbers: COMPLETED.md, 2026-12-21, "The 30 s wait, forced"). No test
+   that can fail by chance goes onto develop. In `build/wt-ilm`, uncommitted,
+   formatted, not compiled:
+   - `APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers` waits until
+     nothing is owed (`landed({}, {})`) before it cuts, so no check is lost.
+   - `OwedCopiesTest`, the seam: `ArePaidWhenTheOthersAreBack` enabled;
+     `DISABLED_ArePaidThoughOneCheckIsNeverAnswered` until Dagda 0.9.0.
+     Changed from df12d4c so that neither turns on speed: the bound is 15 s of
+     world time against a `control_call` of 30 s, and the cut heals only once
+     node 0's watchers were told both peers left.
+   - `landed()`'s 60 s of the world's time (3779182), and `SimRepositories`'
+     `configure` argument (from 68c7290).
+   Next: commit it on feature/ilm (the `landed()` bound apart from the tests);
+   on a claim, run `OwedCopiesTest.*` and the push test once,
+   `--gtest_also_run_disabled_tests` for the disabled one, expected red at
+   about 30 s.
+2. The merge to develop, local (Lir's word, 2026-12-21): feature/ilm
+   (`build/wt-ilm`), then feature/ioc-check (`build/wt-ioc`, 0260e85, which
+   holds feature/ilm as it was: merge it again), then `tools/ci.sh check` and
+   one full suite on the result, counts to Lir. No push without Tom's yes.
+   feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
+   then put on develop anew, as its other parts are there already.
+3. Local develop (bbbba7a) stays unpushed; the pushed one, 398643b, is green
+   on hosted CI.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
@@ -93,6 +69,11 @@ from it; the hosted ranges go. `piece_cache_owner`
 (`ilmarinen/repo/pack_store.h:132`, today `hosted_first + 16`) becomes a
 named owner, by the API Dannan sends once it is built. Ilmarinen sends no
 Dannan message types of its own, so nothing else moves.
+
+**At the repin to Dagda 0.9.0, enable**
+`OwedCopiesTest.DISABLED_ArePaidThoughOneCheckIsNeverAnswered`: it must pass
+(the owed pass and repair's claim walk ask all peers at once, each call with
+its own deadline).
 
 **At the repin to Dagda 0.9.0** (layout v20; Tom, 2026-12-21, through Lir):
 holders keep the references, a space says when it ends, and a claim names
@@ -294,7 +275,7 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Lir: whether the merges wait for Dagda 0.9.0 |
+| Ilmarinen | two cores on neptune (in line), for 1, then the merged suite |
 | Ilmarinen | Dannan 0.16.0 (the missed return), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
@@ -473,6 +454,11 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-21, Lir, on Ilmarinen's recommendation: the merges to local develop
+  wait for the forced run (done), not for Dagda 0.9.0. The in-flight case goes
+  on develop as `DISABLED_`, naming the owed pass's mend, and is enabled at
+  the repin to 0.9.0, when it must pass. Reason: the cause is known and is
+  Dagda's, and no test that can fail by chance goes onto develop.
 - 2026-12-21, Tom (through Lir): what is pushed as develop is 398643b, the
   published develop plus the clang mend alone. Reason: hosted CI goes green
   without publishing a test known to fail on a loaded machine.
