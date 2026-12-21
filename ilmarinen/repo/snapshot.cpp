@@ -178,11 +178,16 @@ class Loader : public std::enable_shared_from_this<Loader> {
     dannan::contract::Lock lock(_mutex);
     while (_failed.empty() && _next < _wanted.size() && _next - _loaded < _limits.indexes_in_flight) {
       const size_t at = _next++;
-      const auto left = remaining();
-      if (!left) {
+      const bool multi = _wanted[at].second;
+      auto left = remaining();
+      if (!left && !multi) {
+        --_next;
         _failed = "loading the repository's indexes: past its deadline";
         break;
       }
+      // Out of time, a multi-pack index is still asked for, for a moment: it
+      // comes from the cache or is skipped, never failing the load.
+      if (multi) left = std::min(left.value_or(std::chrono::milliseconds(1)), _limits.multi_load);
       _packs->index(_wanted[at].first, *left, _executor, [self = shared_from_this(), at](IndexRead got) { self->loaded(at, std::move(got)); });
     }
     if (!_failed.empty() && _next == _loaded) fail(_failed);
@@ -197,12 +202,17 @@ class Loader : public std::enable_shared_from_this<Loader> {
       ++_loaded;
       const auto& [id, multi] = _wanted[at];
       if (_failed.empty()) {
+        std::string why;
         if (!got.finished) {
-          _failed = got.why;
+          why = got.why;
         } else if (got.index->multi() != multi) {
-          _failed = "the index " + dagda::store::to_string(id) + (multi ? " is not a multi-pack index" : " is a multi-pack index, named as a pack");
+          why = "the index " + dagda::store::to_string(id) + (multi ? " is not a multi-pack index" : " is a multi-pack index, named as a pack");
         } else if (got.index->format() != _meta.format) {
-          _failed = "the index " + dagda::store::to_string(id) + " is of another object format than the repository";
+          why = "the index " + dagda::store::to_string(id) + " is of another object format than the repository";
+        }
+        if (!why.empty()) {
+          // The packs' own indexes say all a multi-pack index does.
+          (multi ? _multi_why : _failed) = std::move(why);
         } else if (multi) {
           _multi_by_name[name_of(id)] = got.index;
           _multi_indexes.push_back(std::move(got.index));
@@ -226,7 +236,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
       return made();
     }
     if (_multi_by_name.empty()) {
-      _reach_why = "the reachability index is built with a multi-pack index the repository does not name";
+      _reach_why = _multi_why.empty() ? "the reachability index is built with a multi-pack index the repository does not name"
+                                      : "the reachability index is built with a multi-pack index that could not be used: " + _multi_why;
       return made();
     }
     const auto left = remaining();
@@ -298,6 +309,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
   std::string _failed DANNAN_GUARDED_BY(_mutex);
   // Written under the lock while the indexes load; only the steps before the
   // first and after the last touch them without it.
+  // Why a multi-pack index was skipped, the last of them.
+  std::string _multi_why;
   std::vector<std::shared_ptr<const git::PackIndex>> _pack_indexes;
   std::vector<std::shared_ptr<const git::PackIndex>> _multi_indexes;
   // Once every index is loaded, no lock: the reachability index's steps.

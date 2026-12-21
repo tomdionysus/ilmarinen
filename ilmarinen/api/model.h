@@ -72,6 +72,16 @@ struct NewUser {
   bool operator==(const NewUser&) const = default;
 };
 
+// PATCH /api/v1/users/{id}: what it names is replaced, the rest kept.
+struct UserChange {
+  std::optional<std::string> name;
+  std::optional<std::string> full_name;
+  std::optional<std::string> email;
+  std::optional<bool> admin;
+  std::optional<directory::UserState> state;
+  bool operator==(const UserChange&) const = default;
+};
+
 // POST /api/v1/users/{id}/tokens.
 struct NewToken {
   std::string name;
@@ -93,17 +103,32 @@ struct NewRepo {
   bool operator==(const NewRepo&) const = default;
 };
 
+// PATCH /api/v1/repos/{id}: what it names is replaced, the rest kept.
+struct RepoChange {
+  std::optional<std::string> name;
+  std::optional<directory::Visibility> visibility;
+  std::optional<std::string> description;
+  std::optional<std::string> default_branch;
+  bool operator==(const RepoChange&) const = default;
+};
+
 template <class T>
 using Read = std::variant<T, Problem>;
 
 // The bodies: `name` (required), `full_name`, `email`, `admin`.
 Read<NewUser> read_new_user(std::string_view body);
+// `name`, `full_name`, `email` and `admin`, each as read_new_user takes it,
+// and `state` ("active" or "suspended"), none required.
+Read<UserChange> read_user_change(std::string_view body);
 // `name` (required), `scopes` (required, at least one, each known and once),
 // `expires_at` (a time, or null).
 Read<NewToken> read_new_token(std::string_view body);
 // `owner` and `name` (required), `visibility` ("private" or "public"),
 // `description`, `default_branch`, `object_format` ("sha1" or "sha256").
 Read<NewRepo> read_new_repo(std::string_view body);
+// `name`, `visibility`, `description` and `default_branch`, each as
+// read_new_repo takes it, none required.
+Read<RepoChange> read_repo_change(std::string_view body);
 
 // A time as RFC 3339 in UTC to the second; nanoseconds past it are dropped.
 std::string rfc3339(int64_t ns);
@@ -168,6 +193,23 @@ json::value refill_json(const dannan::identity::NodeId& node, const std::vector<
 // The `expect` of a peer check's query: how many peers to compare with, 1 to
 // 1000 in decimal digits.
 Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& query);
+
+// A list's page as its query asks for it: `per_page`, page_default unless
+// given and never more than page_max, and `after`, the cursor of the page
+// before. What a cursor says is the list's own.
+inline constexpr size_t page_default = 30;
+inline constexpr size_t page_max = 100;
+struct PageAsked {
+  size_t per_page = page_default;
+  std::optional<std::string> after;
+  bool operator==(const PageAsked&) const = default;
+};
+Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query);
+// The Link field (RFC 8288) to the page after `after` of the list at `path`,
+// absolute with a public URL. `path` and `after` are sent as they are: names
+// the directory holds and ids, which need no encoding.
+std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after);
+
 // {"error": {"code", "message"}}.
 json::value error_json(const Problem& problem);
 

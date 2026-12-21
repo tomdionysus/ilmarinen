@@ -60,7 +60,7 @@ struct Entry {
   dagda::heads::RegisterVersion version;
 };
 
-// A user or organisation, and whether its name's register still names it.
+// A user, organisation or repository, and whether its name's register still names it.
 template <class T>
 struct Named {
   Entry<T> entry;
@@ -88,6 +88,19 @@ struct Listed {
   bool complete = false;
   std::optional<std::string> next;
   dannan::sched::Stop stopped = dannan::sched::Stop::end;
+  std::string why;
+};
+
+// What users own that is found through an index of theirs.
+enum class Owned : uint8_t { ssh_key, token };
+
+// A page of the walk that writes the index: how many entries it wrote, and as
+// a listing, whether it reached the end and where to go on from.
+struct Indexed {
+  bool finished = false;
+  size_t written = 0;
+  bool complete = false;
+  std::optional<std::string> next;
   std::string why;
 };
 
@@ -119,18 +132,36 @@ class Directory {
   // directory, or none and why not. `context` outlives the directory.
   static void open(dagda::Context& context, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
 
-  // Users. create_user writes the user and claims its name; rename_user
-  // moves it to a new name, on condition that the user is as `read` found
-  // it, and releases the old name if the user held it.
+  // Users. create_user writes the user and claims its name.
   void create_user(const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // The user and its first token, in one commit: neither stands without the
   // other. Throws std::invalid_argument for a token of another user.
   void create_user(const User& user, const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void user(const UserId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<User>> done) const;
-  void rename_user(const Named<User>& read, std::string name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
-  // Replaces the user's record, keeping its id and name, on condition that
-  // it is as `read` found it.
-  void update_user(const Entry<User>& read, const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Replaces the user's record, on condition that it is as `read` found it.
+  // Another name is claimed, and the old one released if it was held: a
+  // conflict when someone has it. The id and the time it was made are kept:
+  // throws std::invalid_argument when one differs, or for a name GitHub would
+  // refuse.
+  void change_user(const Named<User>& read, const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Removes the user, its name if it held it, and every token and key its
+  // index names, in one commit, on condition that each is as it was read: the
+  // index must be whole (index_owned). A conflict naming a repository's name
+  // register when the user owns one. `deadline` bounds each page read and the
+  // commit. What is made for the user on another node meanwhile outlives it
+  // and signs no one in; its memberships and access records name an id no one
+  // has again.
+  void delete_user(const Named<User>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+
+  // Listings. Each is one page: at most `limit` registers after `after`, read
+  // at one head, an item's other registers with it. A page may hold fewer
+  // items than `limit` and still not be the last (`complete`): a removed
+  // register is visited and not listed. `next` is what to give as `after`.
+  //
+  // The users in id order (their `next` an id's text), whether or not each
+  // still holds its name.
+  void users(std::optional<UserId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             Page<Named<User>> done) const;
 
   // Who holds an owner name: none when no one does.
   void owner(std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Owner> done) const;
@@ -151,9 +182,38 @@ class Directory {
   // under its owner.
   void create_repo(const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Entry<Repo>> done) const;
+  // The repository, and whether its name under its owner is still its own.
+  void named_repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<Repo>> done) const;
+  // Replaces the repository's record, on condition that it is as `read` found
+  // it. Another name is claimed, and the old one released if it was held: a
+  // conflict when another repository of the owner has it. The id, the owner,
+  // the object format and the time it was made are kept: throws
+  // std::invalid_argument when one differs, or for a name GitHub would refuse.
+  void update_repo(const Named<Repo>& read, const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Removes the repository, on condition that it is as `read` found it, frees
+  // its name if it held it, and marks it deleted at `deleted_ns`: no read
+  // here finds it again. What it holds in its shard, and its access records,
+  // are left to the purge its marker asks for.
+  void delete_repo(const Named<Repo>& read, int64_t deleted_ns, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The markers of deleted repositories, in id order (`next` an id's text);
+  // and one's removal, on condition that it is as it was read.
+  void deleted_repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                     Page<Entry<DeletedRepo>> done) const;
+  // One repository's marker: none when it was not deleted, or its marker is
+  // forgotten.
+  void deleted_repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Entry<DeletedRepo>> done) const;
+  void forget_deleted_repo(const Entry<DeletedRepo>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // `/<owner>/<name>`, both read at one head: none when either name is free.
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     Read<Entry<Repo>> done) const;
+
+  // Every repository in id order (`next` an id's text), and an owner's in
+  // order of folded name (`next` a folded name). A name whose repository is
+  // gone is not listed.
+  void repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             Page<Entry<Repo>> done) const;
+  void repos_of(const Owner& owner, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                Page<Entry<Repo>> done) const;
 
   // Access a user is given to a repository.
   void set_access(const RepoId& repo, const UserId& user, Access access, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
@@ -161,15 +221,39 @@ class Directory {
   void remove_access(const RepoId& repo, const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void access(const RepoId& repo, const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Access> done) const;
 
-  // SSH keys, each held once: adding a key another user holds is a conflict.
-  void add_key(const SshKey& key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
-  void key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<SshKey> done) const;
-  void remove_key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The users given access to a repository, in id order (`next` an id's text);
+  // and the removal of some of them in one commit: throws
+  // std::invalid_argument for none.
+  void accesses(const RepoId& repo, std::optional<UserId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                Page<std::pair<UserId, Access>> done) const;
+  void remove_accesses(const RepoId& repo, const std::vector<UserId>& users, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                       Wrote done) const;
 
-  // Personal access tokens.
+  // SSH keys, each held once: adding a key another user holds is a conflict,
+  // and so is removing one that is not as it was read. A user's, in
+  // fingerprint order (`after` and `next` a fingerprint's hex digits).
+  void add_key(const SshKey& key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void key(const std::array<uint8_t, 32>& fingerprint, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+           Read<Entry<SshKey>> done) const;
+  void remove_key(const Entry<SshKey>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void keys_of(const UserId& user, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+               Page<Entry<SshKey>> done) const;
+
+  // Personal access tokens; a user's, in id order (`next` an id's text).
   void add_token(const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Token> done) const;
-  void remove_token(const TokenId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  void remove_token(const Token& token, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+
+  void tokens_of(const UserId& user, std::optional<TokenId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 Page<Entry<Token>> done) const;
+
+  // The index keys_of and tokens_of read is written with each key and token,
+  // but not by a build before 0.1.2. This reads a page of every user's and
+  // writes each entry that is missing; what is there is not written again.
+  // Until a walk of every page, those lists may leave out what such a build
+  // wrote. An entry whose key or token is gone stands for nothing.
+  void index_owned(Owned what, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                   std::function<void(Indexed)> done) const;
 
   // The cluster's shard count, written once: a conflict on shards_key()
   // when it was already set, whatever to.

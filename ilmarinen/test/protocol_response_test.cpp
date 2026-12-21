@@ -59,6 +59,23 @@ TEST(LsRefs, OnlyRefsUnderARequestedPrefix) {
   EXPECT_EQ(encode_ls_refs(refs(), arguments), encode_data(a + " HEAD\n") + encode_data(b + " refs/tags/v1\n") + encode_flush());
 }
 
+// Whichever order they come in, and where one begins another or is there twice.
+TEST(LsRefs, ARefIsListedWhenAnyPrefixBeginsItsName) {
+  std::vector<LsRefsEntry> entries;
+  for (const char* name : {"HEAD", "refs/heads/a", "refs/heads/ab", "refs/heads/ac", "refs/heads/b", "refs/heads/b/c", "refs/tags/v1"})
+    entries.push_back({name, id(a), std::nullopt, std::nullopt});
+  const auto listed = [&](std::vector<std::string> prefixes) {
+    LsRefsArguments arguments;
+    arguments.prefixes = std::move(prefixes);
+    return encode_ls_refs(entries, arguments);
+  };
+  const auto line = [](const std::string& name) { return encode_data(a + " " + name + "\n"); };
+  EXPECT_EQ(listed({"refs/heads/b", "refs/heads/a", "refs/heads/ab", "refs/heads/a"}),
+            line("refs/heads/a") + line("refs/heads/ab") + line("refs/heads/ac") + line("refs/heads/b") + line("refs/heads/b/c") + encode_flush());
+  EXPECT_EQ(listed({"refs/heads/ab", "refs/heads/b/", "HEADS", "refs/tags/v10"}), line("refs/heads/ab") + line("refs/heads/b/c") + encode_flush());
+  EXPECT_EQ(listed({"refs/zzz", ""}), listed({}));
+}
+
 TEST(LsRefs, AnUnbornHeadOnlyWhenAsked) {
   const std::vector<LsRefsEntry> empty{{"HEAD", std::nullopt, "refs/heads/main", std::nullopt}};
   EXPECT_EQ(encode_ls_refs(empty, {}), encode_flush());

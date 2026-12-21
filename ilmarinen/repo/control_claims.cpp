@@ -72,9 +72,11 @@ ControlNames shard_names(const dagda::heads::Tree<Entry>& tree, const ShardHead&
           for (const auto& candidate : pack->candidates)
             if (candidate.value) out.add(candidate.dot, *id);
         } else if (const auto* multi = std::get_if<MidxSlot>(&entry.slot)) {
-          for (const auto& candidate : multi->candidates) out.add(candidate.dot, candidate.value);
+          for (const auto& candidate : multi->candidates)
+            if (candidate.value != ObjectId{}) out.add(candidate.dot, candidate.value);
         } else if (const auto* reach = std::get_if<ReachSlot>(&entry.slot)) {
-          for (const auto& candidate : reach->candidates) out.add(candidate.dot, candidate.value.index);
+          for (const auto& candidate : reach->candidates)
+            if (candidate.value.index != ObjectId{}) out.add(candidate.dot, candidate.value.index);
         }
       },
       pause, &read);

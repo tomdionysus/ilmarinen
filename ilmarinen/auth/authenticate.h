@@ -32,6 +32,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "dannan/identity/secure_memory.h"
 #include "ilmarinen/directory/directory.h"
@@ -64,6 +65,8 @@ struct Authenticated {
   std::optional<directory::AccessLevel> scope;
   // The user is an administrator and the token's scopes hold `admin`.
   bool administer = false;
+  // With `user`: the token's scopes, as its record names them.
+  std::vector<std::string> scopes;
   std::string why;
 };
 

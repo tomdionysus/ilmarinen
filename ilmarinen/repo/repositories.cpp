@@ -149,7 +149,9 @@ void Repositories::slot(const RepoId& repo, std::string key, std::optional<dagda
                               out.finished = true;
                             } else if (auto* held = std::get_if<S>(&got.value->slot)) {
                               out.finished = true;
-                              out.value = std::move(*held);
+                              // A deleted ref is read as its deletion, which a push is
+                              // compared with; a deletion of any other kind as none.
+                              if (std::is_same_v<S, RefSlot> || live(*got.value)) out.value = std::move(*held);
                             } else {
                               out.why = "a repository entry not of its key's kind: " + key;
                             }
@@ -194,6 +196,18 @@ void Repositories::refs(const RepoId& repo, std::optional<std::string> from, siz
                                                                           if (!held) return std::nullopt;
                                                                           return std::pair{std::move(name), std::move(*held)};
                                                                         }));
+                        });
+}
+
+void Repositories::live_keys(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
+                             std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::string> done) const {
+  if (limit == 0) throw std::invalid_argument("repositories: a page of no keys");
+  auto prefix = repo_prefix(repo);
+  _context.heads().list(_owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, std::move(executor),
+                        [self = shared_from_this(), prefix, meta = meta_key(repo), done = std::move(done)](dagda::HeadListing<Entry> got) {
+                          std::erase_if(got.page.items, [&](const auto& item) { return item.first == meta || !live(item.second); });
+                          done(page_of<std::string>(std::move(got), prefix,
+                                                    [&prefix](const std::string& name, const Entry&) { return std::optional<std::string>(prefix + name); }));
                         });
 }
 

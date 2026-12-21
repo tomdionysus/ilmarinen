@@ -128,6 +128,10 @@ struct Meta {
   bool operator==(const Meta&) const = default;
 };
 
+// HEAD's target in the meta of a deleted repository: a name no repository's
+// HEAD is given.
+inline constexpr std::string_view deleted_head = "refs/ilmarinen/deleted";
+
 // A ref's value; none is a deletion.
 using RefValue = std::optional<git::ObjectId>;
 // A pack's presence; false is a removal.
@@ -139,6 +143,7 @@ using PackSlot = Slot<PackValue>;
 // The multi-pack index. Two repacks made apart leave two candidates; any one
 // serves a lookup, since the present packs it does not name are searched
 // after it, and the next repack supersedes them all.
+// The zero id, which no object has, is a deletion.
 using MidxSlot = Slot<PackId>;
 // A Git LFS object's id: the SHA-256 of its content.
 using LfsOid = std::array<uint8_t, 32>;
@@ -147,11 +152,14 @@ using LfsOid = std::array<uint8_t, 32>;
 // nodes storing one object apart leave two candidates; any one serves, the
 // bytes being the same by their hash.
 using LfsValue = git::PackBytes;
+// An LFS object's deletion: one byte in one piece, the zero object id. Length
+// zero is the empty object's own value.
+LfsValue deleted_lfs();
 using LfsSlot = Slot<LfsValue>;
 // The reachability index (design 4.5): its control object, built with one
 // multi-pack index, which it names. Two builds made apart leave two
 // candidates; one naming a multi-pack index the record does not name, or
-// a pack no longer present, is not used.
+// a pack no longer present, is not used. The zero id is a deletion.
 struct ReachValue {
   PackId index;
   bool operator==(const ReachValue&) const = default;
@@ -215,6 +223,12 @@ std::vector<T> values(const Slot<T>& slot);
 bool conflicted(const RefSlot& ref) noexcept;
 // A ref whose every candidate is a deletion: it does not exist.
 bool deleted(const RefSlot& ref) noexcept;
+// A repository whose meta has a deletion among its candidates: a HEAD moved
+// on the other side of a split does not undo it.
+bool deleted(const MetaSlot& meta) noexcept;
+// Whether the entry holds something: a meta not deleted, or a slot with a
+// candidate that is no deletion.
+bool live(const Entry& entry) noexcept;
 // Whether a push whose old value is `old` (git's null id for "create") may
 // move `ref` (none: never written): `old` is one of its candidates, a
 // deletion standing for the null id.
@@ -222,8 +236,8 @@ bool expects(const std::optional<RefSlot>& ref, const git::ObjectId& old) noexce
 // A pack is present while any candidate says so: a pack wrongly kept costs
 // space until the next repack, a pack wrongly dropped loses objects.
 bool present(const PackSlot& pack) noexcept;
-// A slot holding only a removal (a deleted ref, a removed pack) whose newest
-// candidate is older than the deletion window at `now_ns`.
+// An entry no longer live (a deleted ref, a removed pack, whatever a deleted
+// repository held) whose newest candidate is older than the deletion window at `now_ns`.
 bool lapsed(const Entry& entry, int64_t now_ns) noexcept;
 // Whether `bytes` names the pieces its length takes: none for length zero
 // (and a piece size of zero), otherwise a piece size and length / piece
