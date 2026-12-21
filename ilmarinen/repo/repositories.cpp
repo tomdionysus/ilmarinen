@@ -8,11 +8,11 @@
 #include "ilmarinen/repo/repositories.h"
 
 #include <algorithm>
-#include <mutex>
 #include <stdexcept>
 #include <type_traits>
 #include <variant>
 
+#include "dannan/contract/thread_safety.h"
 #include "dannan/encoding/base.h"
 
 namespace ilmarinen::repo {
@@ -24,10 +24,11 @@ const RepoId& repo_of(const Operation& operation) {
 
 // The shard spaces' opens, gathered: the last to complete answers.
 struct Opening {
-  std::mutex mutex;
-  std::vector<dagda::heads::SpaceId> spaces;
-  size_t pending = 0;
-  std::string why;
+  explicit Opening(uint32_t shards) : spaces(shards), pending(shards) {}
+  dannan::contract::Mutex mutex;
+  std::vector<dagda::heads::SpaceId> spaces DANNAN_GUARDED_BY(mutex);
+  size_t pending DANNAN_GUARDED_BY(mutex);
+  std::string why DANNAN_GUARDED_BY(mutex);
 };
 
 // A page of `prefix`'s entries as items, each kept only when `item` gives
@@ -66,25 +67,25 @@ dannan::sched::Cursor<std::string> cursor(const std::string& prefix, const std::
 void Repositories::open(dagda::Context& context, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done) {
   if (shards == 0) throw std::invalid_argument("repositories: no shards");
   auto owner = std::make_shared<const ShardOwner>();
-  auto opening = std::make_shared<Opening>();
-  opening->spaces.resize(shards);
-  opening->pending = shards;
+  auto opening = std::make_shared<Opening>(shards);
   auto finished = std::make_shared<Opened>(std::move(done));
   for (uint32_t shard = 0; shard < shards; ++shard) {
     context.heads().open(owner->spec(shard), deadline, executor, [&context, owner, opening, finished, shard](dagda::SpaceOpened opened) {
-      bool last = false;
+      std::vector<dagda::heads::SpaceId> spaces;
+      std::string why;
       {
-        std::lock_guard lock(opening->mutex);
+        dannan::contract::Lock lock(opening->mutex);
         opening->spaces[shard] = opened.space;
         if (!opened.opened && opening->why.empty()) opening->why = shard_name(shard) + ": " + opened.why;
-        last = --opening->pending == 0;
+        if (--opening->pending != 0) return;
+        spaces = std::move(opening->spaces);
+        why = std::move(opening->why);
       }
-      if (!last) return;
-      if (!opening->why.empty()) {
-        (*finished)(nullptr, opening->why);
+      if (!why.empty()) {
+        (*finished)(nullptr, why);
         return;
       }
-      (*finished)(std::make_shared<const Repositories>(context, std::move(opening->spaces), owner), {});
+      (*finished)(std::make_shared<const Repositories>(context, std::move(spaces), owner), {});
     });
   }
 }
