@@ -20,13 +20,21 @@ reachability indexes need the majority a rolled pack's index has
 (`repo/maintenance.cpp`, `build()` and `read_packs()`); a multi-pack index
 that cannot be used is skipped by a load (`repo/snapshot.cpp`, `loaded()`);
 a push's index stays at one holder, its residual case stated in `docs/` and
-at `repo/pack_store.h`. State (all uncommitted): eight
-tests in `test/repo_maintenance_test.cpp`, the code and the install guide's
-words are written; nothing has been built. The nodes' installed Dagda is
-0.8.5 and the tree pins 0.8.6, so the build takes the released packages
-unpacked in Ilmarinen's own directory on the node, by CMAKE_PREFIX_PATH.
-Next: the red run of the new tests on the code as it was, green on the code
-as it is, then check and the full suite. Then the counts go to Lir. No tag, deploy or push to
+at `repo/pack_store.h`. State (all uncommitted in
+`build/wt-index`): eight tests in `test/repo_maintenance_test.cpp`, the code
+and the words in `docs/install.md` are written. No valid red or green has
+been seen: the first run's build in the test hung and crashed, by the test's
+own fault (the simulated network ends a call to a node it cut away only at
+its whole deadline, minutes for Dagda's offer), so a test now waits until
+the cut-off node counts no other as there. The node's copy holds the new
+test file over the old code; the red run writes `build/index-red.log` there.
+The nodes' installed Dagda is 0.8.5 and the tree pins 0.8.6, so
+`build-ci/release` on neptune is configured with CMAKE_PREFIX_PATH at the
+released packages unpacked in Ilmarinen's own `dagda-0.8.6/usr`; the run
+itself is `index-tests.sh <jobs> <filter> <log>` beside it. Next: read the
+red, sync the code, green, clang-format, check and the full suite, commit.
+To be said plainly to Lir: the cut-off push test pins what already holds,
+and is not seen red. Then the counts go to Lir. No tag, deploy or push to
 the live nodes without Tom's fresh yes.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
@@ -539,6 +547,12 @@ and any push to the live nodes, are Tom's. Questions go by AskUserQuestion.
   directly). Reason: any site's HAProxy falls back to any node with a
   public :8443.
 
+- **2026-12-21: what "cannot be read" covers** (mine, within Tom's answer).
+  A multi-pack index is skipped when no node supplies it, when it is of the
+  wrong kind or object format, or when it is not read within 10 s
+  (`SnapshotLimits::multi_load`): the packs' own indexes say all it does. A
+  pack's own index still fails the load. `repack.index_holders` now governs
+  every index maintenance names, not the rolled pack's alone.
 - **2026-12-16: `ilm repo`, where gh's way does not fit** (mine). With
   `git_protocol` ssh, `create --clone` and `--source` refuse before anything
   is made, since 0.1.2 serves no SSH; plain `create` works. `set-default`
