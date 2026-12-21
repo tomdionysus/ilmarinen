@@ -28,6 +28,7 @@ add_executable(ilmarinen_tests
   node_counters_test.cpp
   node_figures_test.cpp
   node_init_test.cpp
+  node_ioc_check_test.cpp
   node_peer_check_test.cpp
   node_refusals_log_test.cpp
   node_service_drain_test.cpp
