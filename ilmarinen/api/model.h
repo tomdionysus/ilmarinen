@@ -55,11 +55,14 @@ struct Problem {
 };
 
 // The codes.
-inline constexpr std::string_view code_malformed = "malformed";                 // 400: not one JSON object
-inline constexpr std::string_view code_invalid = "invalid";                     // 422: a member is wrong
-inline constexpr std::string_view code_unauthenticated = "unauthenticated";     // 401
-inline constexpr std::string_view code_forbidden = "forbidden";                 // 403
-inline constexpr std::string_view code_not_found = "not_found";                 // 404
+inline constexpr std::string_view code_malformed = "malformed";              // 400: not one JSON object
+inline constexpr std::string_view code_invalid = "invalid";                  // 422: a member is wrong
+inline constexpr std::string_view code_unauthenticated = "unauthenticated";  // 401
+inline constexpr std::string_view code_forbidden = "forbidden";              // 403
+inline constexpr std::string_view code_not_found = "not_found";              // 404
+// Its message where the repository and the ref are there and hold no README:
+// `ilm` tells by it that one is missing from every other 404.
+inline constexpr std::string_view no_readme = "README not found";
 inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
 inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
 inline constexpr std::string_view code_damaged = "damaged";                     // 500: stored objects are not what they should be

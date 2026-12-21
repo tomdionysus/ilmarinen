@@ -1036,6 +1036,10 @@ TEST_F(ApiReadmeTest, IsReadAtABranchATagOrAnObject) {
   EXPECT_EQ(path_at("bare"), "404 not_found");
   EXPECT_EQ(path_at("gone"), "404 not_found");
   EXPECT_EQ(path_at(std::string(40, 'f')), "404 not_found");
+  // The two are told apart by what they say, which `ilm repo view` reads.
+  const auto said_at = [&](const std::string& ref) { return get(readme("ada/engine", ref)).value().at("error").at("message").as_string(); };
+  EXPECT_EQ(said_at("bare"), "README not found");
+  EXPECT_EQ(said_at("gone"), "ref not found");
   EXPECT_EQ(path_at("v1&ref=both"), "422 invalid");
   EXPECT_EQ(get("/api/v1/repos/ada/engine/readme?ref=").status, 422u);
   EXPECT_EQ(damage.load(), 0u);

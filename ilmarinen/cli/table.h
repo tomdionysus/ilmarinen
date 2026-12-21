@@ -39,6 +39,10 @@ class Table {
 // at the ends, and a control character is shown ("^[") in place of being sent.
 std::string one_line(std::string_view text);
 
+// Text of many lines as it is, but for a control character other than a line's
+// end or a tab, which is shown as one_line shows it.
+std::string many_lines(std::string_view text);
+
 // The columns a terminal draws UTF-8 text in.
 size_t shown_width(std::string_view text);
 

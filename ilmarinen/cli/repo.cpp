@@ -17,10 +17,13 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/encoding/base.h"
+#include "dannan/encoding/percent.h"
 #include "dannan/json/json.h"
 #include "ilmarinen/api/model.h"
 #include "ilmarinen/cli/git.h"
 #include "ilmarinen/cli/json_output.h"
+#include "ilmarinen/cli/printing.h"
 #include "ilmarinen/cli/prompt.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/table.h"
@@ -245,21 +248,65 @@ int list(const Session& session, const Arguments& arguments) {
   return 0;
 }
 
+// A repository's README, or why it is not here to show; neither when the
+// repository has none.
+struct Readme {
+  std::optional<std::string> text;
+  std::string why;
+};
+
+Readme fetch_readme(const Session& session, const Repository& which, const std::optional<std::string>& branch) {
+  Forge::Ask ask;
+  ask.host = which.host;
+  ask.path = "repos/" + which.path() + "/readme" + (branch ? "?ref=" + dannan::encoding::percent_encode(*branch) : "");
+  const auto answer = session.forge.ask(ask);
+  if (answer.status == 404) {
+    const auto said = error_message(answer);
+    if (said == api::no_readme) return {};
+    // No answer of the API's own: a forge that has no such call.
+    if (said.empty()) return {std::nullopt, which.host + " does not serve READMEs"};
+  }
+  if (answer.status > 299) throw HttpFailure(answer);
+  const std::runtime_error not_one(which.host + " answered with something that is not a README");
+  const auto read = json::parse(answer.body);
+  const auto* const object = read ? read->if_object() : nullptr;
+  const auto member = [&](const char* name) {
+    const auto* const value = object ? object->if_contains(name) : nullptr;
+    if (!value) throw not_one;
+    return *value;
+  };
+  const auto encoding = member("encoding"), content = member("content"), name = member("name"), size = member("size");
+  if (!encoding.is_string() || !content.is_string() || !name.is_string()) throw not_one;
+  if (encoding.as_string() == "none")
+    return {std::nullopt,
+            std::string(name.as_string()) + " is " + json_text(size) + " bytes, more than " + which.host + " sends: clone the repository to read it"};
+  auto text = encoding.as_string() == "base64" ? dannan::encoding::base64_decode<std::string>(std::string_view(content.as_string())) : std::nullopt;
+  if (!text) throw not_one;
+  return {std::move(text), ""};
+}
+
 int view(const Session& session, const Arguments& arguments) {
   const auto output = JsonOutput::asked(arguments, repo_fields());
-  const auto repo = fetch(session, meant(session, arguments));
+  const auto which = meant(session, arguments);
+  const auto repo = fetch(session, which);
   auto& terminal = session.terminal;
   if (output) {
     output->print(exported(repo, output->fields()), terminal);
     return 0;
   }
+  const auto readme = fetch_readme(session, which, arguments.value("branch"));
   const auto name = one_line(repo.path());
   const auto description = one_line(repo.description);
   if (!terminal.output_is_terminal()) {
     terminal.out("name:\t" + name + "\ndescription:\t" + description + "\n");
+    if (readme.text) terminal.out("--\n" + *readme.text + "\n");
+    if (!readme.why.empty()) terminal.error(one_line(readme.why) + "\n");
     return 0;
   }
-  terminal.out(name + "\n" + (description.empty() ? "No description provided" : description) + "\n");
+  terminal.out(name + "\n" + (description.empty() ? "No description provided" : description) + "\n\n");
+  auto shown = readme.text ? many_lines(*readme.text) : readme.why.empty() ? "This repository does not have a README" : one_line(readme.why);
+  shown.erase(shown.find_last_not_of('\n') + 1);
+  terminal.out(shown + "\n");
   if (repo.clone_url) terminal.out("\nClone this repository: " + one_line(*repo.clone_url) + "\n");
   return 0;
 }
@@ -747,10 +794,10 @@ Command repo_command(Forge& forge, Configuration& configuration, const dannan::c
   Command views;
   views.name = "view";
   views.summary = "View a repository";
-  views.description = "Display the description of a repository. With no argument, the repository of the current directory is displayed.";
+  views.description = "Display the description and the README of a repository. With no argument, the repository of the current directory is displayed.";
   views.operands = "[<repository>]";
   views.most = 1;
-  views.flags = with_json({});
+  views.flags = with_json({{"branch", 'b', value, "string", "View the README of a specific branch of the repository"}});
   views.json_fields = repo_fields();
   views.run = [session](const Arguments& arguments) { return view(session, arguments); };
   out.commands.push_back(std::move(views));

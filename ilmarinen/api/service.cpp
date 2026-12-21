@@ -117,6 +117,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     exchange->respond(std::move(response));
   }
   void not_found(std::string what) { problem(Status::not_found, code_not_found, std::move(what) + " not found"); }
+  void readme_missing() { problem(Status::not_found, code_not_found, std::string(no_readme)); }
   void forbidden(std::string what) { problem(Status::forbidden, code_forbidden, std::move(what)); }
 
   // `work`, a completion this request continues on: what it throws ends this
@@ -519,7 +520,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                           if (!loaded.finished) return self->unavailable(loaded.why);
                           if (!loaded.snapshot) return self->not_found("repository");
                           const auto at = ref ? named_by(*ref, target.format, *loaded.snapshot) : loaded.snapshot->resolve(loaded.snapshot->meta.head);
-                          if (!at) return self->not_found(ref ? "ref" : "README");
+                          if (!at) return ref ? self->not_found("ref") : self->readme_missing();
                           auto reading = std::make_shared<ReadmeRead>(target, packs, std::move(loaded.snapshot), *at);
                           reading->end = packs->time().now() + self->options().readme;
                           self->find_readme(reading);
@@ -545,7 +546,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         self->find_readme(reading);
       });
     const auto& readme = reading->search.found();
-    if (!readme) return not_found("README");
+    if (!readme) return readme_missing();
     if (readme->size > options().readme_content) return send(Status::ok, readme_json(*readme, std::nullopt));
     read_object(reading, readme->id, true, [self = shared_from_this(), reading](const std::optional<repo::Looked>& looked) {
       if (!looked) return self->damaged(reading->id, "a README's content is not there");

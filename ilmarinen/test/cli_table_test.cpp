@@ -74,6 +74,16 @@ TEST(CliTable, AValueIsOneLineOfText) {
             "^[[1m");
 }
 
+// Text of many lines keeps them and its tabs, and nothing else that would do
+// more to a terminal than be read.
+TEST(CliTable, ManyLinesKeepTheirLinesAlone) {
+  EXPECT_EQ(many_lines("# A\r\n\n\tb  c\n"), "# A\n\n\tb  c\n");
+  EXPECT_EQ(many_lines("ab\rc\x1b[2J\x08\x7f"), "ab^Mc^[[2J^H^?");
+  EXPECT_EQ(many_lines("\xc2\x9b"
+                       "1m\xff\xe6\x97\xa5"),
+            "^[[1m\xef\xbf\xbd\xe6\x97\xa5");
+}
+
 TEST(CliTable, HowLongAgoIsInGhsWords) {
   EXPECT_EQ(how_long_ago(59s), "less than a minute ago");
   EXPECT_EQ(how_long_ago(-5min), "less than a minute ago");
