@@ -10,6 +10,24 @@ add_executable(ilmarinen_tests
   api_model_test.cpp
   api_service_test.cpp
   auth_token_test.cpp
+  cli_api_test.cpp
+  cli_auth_test.cpp
+  cli_command_test.cpp
+  cli_config_test.cpp
+  cli_configuration_test.cpp
+  cli_fields_test.cpp
+  cli_flags_test.cpp
+  cli_forge_test.cpp
+  cli_jq_test.cpp
+  cli_git_test.cpp
+  cli_json_output_test.cpp
+  cli_printing_test.cpp
+  cli_prompt_test.cpp
+  cli_repo_test.cpp
+  cli_repository_test.cpp
+  cli_root_test.cpp
+  cli_system_test.cpp
+  cli_table_test.cpp
   directory_index_walk_test.cpp
   directory_records_test.cpp
   directory_test.cpp
@@ -73,6 +91,7 @@ add_executable(ilmarinen_tests
   repo_v0_fetch_command_test.cpp
   repo_walk_graph_test.cpp
   repo_walk_test.cpp
+  tools_ilm_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
 )
@@ -81,9 +100,10 @@ foreach(format ${ILMARINEN_FUZZ_TARGETS})
   target_sources(ilmarinen_tests PRIVATE ../fuzz/${format}_fuzz.cpp)
 endforeach()
 target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing dagda::test_fixtures GTest::gtest_main ilmarinen_warnings)
-# The process tests run the real daemon.
-add_dependencies(ilmarinen_tests ilmarinend)
-target_compile_definitions(ilmarinen_tests PRIVATE ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
+# The process tests run the real programs.
+add_dependencies(ilmarinen_tests ilm ilmarinend)
+target_compile_definitions(ilmarinen_tests PRIVATE ILM_BINARY="$<TARGET_FILE:ilm>"
+  ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
   ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
   # The IoC check reads the library's and the daemon's sources.
   ILMARINEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
