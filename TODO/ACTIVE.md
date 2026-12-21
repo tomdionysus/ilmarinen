@@ -484,8 +484,11 @@ they should, now"):
   repair sends no claims, and our merge claims no index. It then gets a copy
   only when it loads the repository while a holder is reachable, so the
   window has no bound; if the last holder is lost in it, the repository does
-  not load (a reachability index alone is skipped). Dagda says 0.8.6 records
-  a short offer and pays it as nodes return.
+  not load (a reachability index alone is skipped). Dagda confirms no
+  later resend at 0.7.0. At 0.8.6 an offer short of the whole roster, absent
+  nodes included, is recorded and paid as they return; but the offering node
+  keeps the debt, so it is paid only while that node is up, and a node it
+  never met is not counted (Dagda, by reading).
   Recommended: the maintenance indexes need a majority of the agreed members
   before they are named (a build that falls short names nothing and loses
   nothing), and an unreadable multi-pack index is skipped, as the
