@@ -1,0 +1,92 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+#include <boost/asio/io_context.hpp>
+#include <functional>
+#include <string>
+
+#include "dannan/contract/time_source.h"
+#include "dannan/dns/resolver.h"
+#include "dannan/http/client.h"
+#include "dannan/storage/file_system.h"
+#include "ilmarinen/cli/ports.h"
+
+namespace ilmarinen::cli {
+
+// The real side of each port (cli/ports.h), made by the program's root alone.
+
+// Over Dannan's HTTP client, which checks a certificate against the system's
+// roots. The resolver is asked for at the first request, so that a command
+// that sends none needs no DNS settings. The context must be run by nothing
+// else. All must outlive it.
+class HttpRequester : public Requester {
+ public:
+  HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, dannan::http::ClientOptions options,
+                const dannan::contract::TimeSource& time);
+  dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) override;
+
+ private:
+  boost::asio::io_context& _context;
+  std::function<dannan::dns::Resolver&()> _resolver;
+  dannan::http::ClientOptions _options;
+  const dannan::contract::TimeSource& _time;
+};
+
+// A file that is a symbolic link is replaced where it points, so one kept
+// elsewhere stays linked. `files` must outlive it.
+class DiskFiles : public Files {
+ public:
+  explicit DiskFiles(dannan::storage::FileSystem& files);
+  std::optional<std::string> read(const std::filesystem::path& path, size_t limit) override;
+  void replace(const std::filesystem::path& path, std::string_view contents) override;
+
+ private:
+  dannan::storage::FileSystem& _files;
+};
+
+// Over three open descriptors, which stay their owner's. Nothing is held back
+// on the way out. What could not be written to the output throws
+// std::runtime_error; to the error stream it is let go, there being nowhere
+// left to say so.
+class StreamTerminal : public Terminal {
+ public:
+  StreamTerminal(int input, int output, int error);
+  bool input_is_terminal() const override;
+  bool output_is_terminal() const override;
+  std::optional<size_t> width() const override;
+  void out(std::string_view text) override;
+  void error(std::string_view text) override;
+  std::string read_all(size_t limit) override;
+  std::optional<std::string> read_line(size_t limit) override;
+
+ private:
+  // Takes in what there is; false at the end of input.
+  bool fill();
+
+  int _input;
+  int _output;
+  int _error;
+  // Read and not yet asked for.
+  std::string _read;
+};
+
+// Finds the program on the PATH. A program ended by a signal has the status a
+// shell gives it, 128 and the signal. Its error stream is always this
+// program's own. Throws std::runtime_error when it cannot be run.
+class ProcessRunner : public Runner {
+ public:
+  int run(const std::vector<std::string>& words) override;
+  Ended capture(const std::vector<std::string>& words, size_t limit) override;
+};
+
+// This program's own path, for git to run it by; `name`, what it was started
+// as, where the system does not say.
+std::string program_path(const std::string& name);
+
+}  // namespace ilmarinen::cli

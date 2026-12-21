@@ -1,0 +1,48 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ilmarinen::cli {
+
+// A list as `gh` writes one: columns under headings for a terminal, the widest
+// cut with "..." until a row fits; otherwise every value whole, tab-separated,
+// with no headings, for a program to read. Pure; thread-safe for distinct
+// tables.
+class Table {
+ public:
+  explicit Table(std::vector<std::string> headings);
+
+  // As many values as there are headings; each is put through one_line.
+  void row(std::vector<std::string> values);
+
+  // `width` is the terminal's columns; nothing when it is not for a terminal.
+  std::string text(std::optional<size_t> width) const;
+
+ private:
+  // The headings first.
+  std::vector<std::vector<std::string>> _rows;
+};
+
+// Text that stays where it is put: each run of white space is one space, none
+// at the ends, and a control character is shown ("^[") in place of being sent.
+std::string one_line(std::string_view text);
+
+// The columns a terminal draws UTF-8 text in.
+size_t shown_width(std::string_view text);
+
+// "about 2 days ago".
+std::string how_long_ago(std::chrono::seconds ago);
+
+}  // namespace ilmarinen::cli

@@ -1,0 +1,84 @@
+//
+// Ilmarinen - The Forge
+//
+// Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+// Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+//
+
+#pragma once
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "dannan/contract/completion.h"
+#include "dannan/http/client.h"
+
+namespace ilmarinen::cli {
+
+// What `ilm` reaches outside itself, each with one real adapter beside the
+// program's root and a fake in the tests. The environment is Dannan's
+// (dannan/config/config.h). A command runs on one thread and does one thing at
+// a time, so each call here waits for its answer; none is thread-safe.
+
+// The forge's HTTP API. Follows no redirect: a token is for the host it was
+// given for. Waits on the network, at most the deadline.
+class Requester {
+ public:
+  struct Allowance {
+    std::chrono::milliseconds deadline;
+    // The longest answer taken, in bytes.
+    uint64_t answer;
+  };
+  virtual ~Requester() = default;
+  virtual dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) = 0;
+};
+
+// The configuration files. Waits on the disk. Failures are
+// std::runtime_error, naming the path and never what is in it.
+class Files {
+ public:
+  virtual ~Files() = default;
+  // All of a file; nothing when there is none. One longer than `limit` fails.
+  virtual std::optional<std::string> read(const std::filesystem::path& path, size_t limit) = 0;
+  // The whole file at once or not at all, its owner's alone to read.
+  virtual void replace(const std::filesystem::path& path, std::string_view contents) = 0;
+};
+
+// The standard streams.
+class Terminal {
+ public:
+  virtual ~Terminal() = default;
+  virtual bool input_is_terminal() const = 0;
+  virtual bool output_is_terminal() const = 0;
+  // Columns; nothing when standard output is no terminal.
+  virtual std::optional<size_t> width() const = 0;
+  virtual void out(std::string_view text) = 0;
+  virtual void error(std::string_view text) = 0;
+  // Standard input to its end. More than `limit` fails (std::runtime_error).
+  virtual std::string read_all(size_t limit) = 0;
+  // A line of it, without its end; nothing at the end of input.
+  virtual std::optional<std::string> read_line(size_t limit) = 0;
+};
+
+// Another program, which is git. Its arguments are passed as they are, never
+// through a shell.
+class Runner {
+ public:
+  struct Ended {
+    int status = 0;
+    std::string out;
+  };
+  virtual ~Runner() = default;
+  // Runs it on this program's own streams, as `ilm repo clone` runs git.
+  virtual int run(const std::vector<std::string>& words) = 0;
+  // Runs it and takes its output, at most `limit` bytes.
+  virtual Ended capture(const std::vector<std::string>& words, size_t limit) = 0;
+};
+
+}  // namespace ilmarinen::cli
