@@ -11,29 +11,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**In hand: the three index changes for 0.1.2** (Tom, 2026-12-21, through
-Lir; the one job resumed, all else stays stopped). Branch
-`feature/index-holders` off local develop, worktree `build/wt-index`. The
-finding is under "Open items", the choice under "Decisions". In order, each
-test-first and seen red on a claimed node: maintenance's multi-pack and
-reachability indexes need the majority a rolled pack's index has
-(`repo/maintenance.cpp`, `build()` and `read_packs()`); a multi-pack index
-that cannot be used is skipped by a load (`repo/snapshot.cpp`, `loaded()`);
-a push's index stays at one holder, its residual case stated in `docs/` and
-at `repo/pack_store.h`. State (uncommitted in `build/wt-index`), run on
-neptune, Release, against the released Dagda 0.8.6, `MaintenanceTest.*`:
-red, 20 run, 13 passed, 7 failed, each for its reason; green on the new code,
-20 passed, 0 failed. The seventh red is an older fault the tests found: a
-load whose deadline passed while it was asking for the packs' indexes never
-answered at all; mended in the same function. Since that green the sources
-are clang-formatted and the deadline test's own deadline is 1 s, not seen run
-yet. Next: check, the release build and the full suite (waiting in the queue
-for three cores on neptune), commit tests then code, the counts to Lir. To be
-said plainly to Lir: the cut-off push test pins what already holds, and was
-never red. The nodes' installed Dagda is 0.8.5, so `build-ci/release` there is
-configured with CMAKE_PREFIX_PATH at the packages unpacked in Ilmarinen's own
-`dagda-0.8.6/usr`; `index-tests.sh <jobs> <filter> <log>` beside it builds and
-runs. No tag, deploy or push to the live nodes without Tom's fresh yes.
+**The three index changes for 0.1.2 are done** (Tom, 2026-12-21, through
+Lir; `COMPLETED.md`), committed on `feature/index-holders` off local develop
+(worktree `build/wt-index`), local. Next: merged to develop and pushed with
+feature/ilm's suite, once the stop lifts. No tag, deploy or push to the live
+nodes without Tom's fresh yes. Everything else stays stopped.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
@@ -61,12 +43,13 @@ Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
 
-**Stopped, 2026-12-16 about 17:10Z, but for the job in hand above**: Tom's
+**Stopped, 2026-12-16 about 17:10Z**: Tom's
 "Stop everything", passed on by Lir. Nothing else is started, pushed or merged until Tom says otherwise. My three
 jobs were killed, nothing of ours runs on the nodes, and no claim or wait is
 held. No full suite has passed on the tree to be pushed. Uncommitted work,
 whole on disk: `build/wt-ioc` and `build/wt-cli`. Local and unpushed:
-develop 1a8be56, feature/ilm abb24a3, and this plan's branch. On his word,
+develop 1a8be56, feature/index-holders, feature/ilm abb24a3, and this plan's
+branch. On his word,
 in this order: the full suite of feature/ilm (item 6), the clang pass of the
 IoC check (item 2), `ilm`'s command line from its red (item 6).
 
@@ -497,23 +480,6 @@ they should, now"):
   over the roster, dead nodes included, so a node cut off alone cannot meet
   it; a wiped node whose roster holds only itself can, so `met` is not to be
   trusted after a wipe until the roster holds the agreed members (Dagda).
-- **An index may be named with one holder** (found 2026-12-21, by reading
-  the live commit and Dagda 0.7.0; nothing run; being changed in 0.1.2,
-  "Resume here"). `index_holders` is 1 (`repo/pack_store.h:87`).
-  `write_index` offers the index to every active node before the commit
-  names it, so with peers reachable the copies come first. A peer the offer
-  missed is sent it once more, just after the commit, before the head
-  (Dagda `heads/exchange.cpp:1373`). One that misses both takes the head
-  later without the index: accepting a head checks tree nodes only, head
-  repair sends no claims, and our merge claims no index. It then gets a copy
-  only when it loads the repository while a holder is reachable, so the
-  window has no bound; if the last holder is lost in it, the repository does
-  not load (a reachability index alone is skipped). Dagda confirms no
-  later resend at 0.7.0. At 0.8.6 an offer short of the whole roster, absent
-  nodes included, is recorded and paid as they return; but the offering node
-  keeps the debt, so it is paid only while that node is up, and a node it
-  never met is not counted (Dagda, by reading).
-  What is changed and what stays is under "Decisions", 2026-12-21.
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).

@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-21: indexes a majority holds, on feature/index-holders
+
+Tom's answer through Lir, for 0.1.2. Maintenance's multi-pack and
+reachability indexes need a majority of the agreed members before a commit
+names them; a load skips a multi-pack index it cannot use, or read within
+10 s; a push's index stays at one holder, with the residual case in
+`docs/install.md` and `repo/pack_store.h`. The tests found an older fault,
+mended with them: a load whose deadline passed while it was asking for the
+packs' indexes never answered. On neptune, Release, against the released
+Dagda 0.8.6: `MaintenanceTest.*` on the old code 20 run, 13 passed, 7 failed,
+each for its reason; on the new, 20 passed. Check passed; the full suite 670
+passed, 2 skipped, 0 failed. `APushOnACutOffNodeIsAcceptedAndItsIndexReachesTheOthers`
+pins what already held and was never red. No sanitizer or clang build ran.
+
 ## 2026-12-19/20: ramaroja joins the cluster as a fourth node
 
 Tom's request; Lir's go for this task alone. The live build (opt-new12,
