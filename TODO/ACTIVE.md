@@ -34,7 +34,14 @@ In order:
    The 60 s is wall-clock: `run_paced` (Dagda's fixture) steps the world no
    faster than real time, since Dagda's threads run in real time. A bound in
    world time can be had in our fixture.
-   Next: tell Dagda, Dannan and Lir; then force it, a test that heals before
+   Dagda's answer (from reading 0.8.6): on the real transport a silent
+   route's calls end at about `dead_after`; the simulator never ends a lost
+   call before its watch or deadline (Dannan's to decide). One thread pays
+   all debts in turn, so a lost presence question holds every debt up to
+   30 s and a lost copy up to 5 min, which could explain the run past 60 s.
+   That serial pass is Dagda's fault to mend, aimed at 0.9.0, not promised.
+   Dagda, Dannan and Lir were told of the missed wake; Dannan has not
+   answered. Next: force it, a test that heals before
    the membership step notices, red every time. No rerun to see, and the
    60 s is not loosened (Lir).
 2. feature/ilm (`build/wt-ilm`, a954dbf, develop merged in): `check` failed
