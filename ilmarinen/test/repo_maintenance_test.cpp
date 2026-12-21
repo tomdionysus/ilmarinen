@@ -292,6 +292,41 @@ TEST_F(MaintenanceTest, AMultiPackIndexNoNodeHoldsIsSkipped) {
   expect_skipped(dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'}));
 }
 
+// Two packs, the multi-pack index over both withheld from every node: a load
+// finds every object of both all the same, each where a load that has it does.
+TEST_F(MaintenanceTest, WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAndObject) {
+  make();
+  const auto c4 = push_c4(0);
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 2u);
+  ASSERT_EQ(whole->multis.size(), 1u);
+  ASSERT_EQ(whole->multis.front()->pack_names().size(), 2u);
+  std::vector<git::ObjectId> ids{c4};
+  for (const auto& [type, content] : r.objects)
+    ids.push_back(git::object_id(sha1, type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size())));
+
+  ASSERT_TRUE(commit(0, {SetMultiPackIndex{a_repo(), dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'})}}).done());
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto without = loaded(i);
+    ASSERT_TRUE(without) << "node " << i;
+    EXPECT_TRUE(without->multis.empty()) << "node " << i;
+    ASSERT_EQ(without->packs.size(), 2u) << "node " << i;
+    std::set<git::PackName> searched;
+    for (const auto& id : ids) {
+      const auto there = whole->locator().find(id);
+      ASSERT_TRUE(there) << id.hex();
+      const auto found = without->locator().find(id);
+      ASSERT_TRUE(found) << "node " << i << " lost " << id.hex();
+      EXPECT_EQ(*found, *there) << "node " << i << ": " << id.hex();
+      searched.insert(found->pack);
+    }
+    EXPECT_EQ(searched.size(), 2u) << "node " << i;
+    EXPECT_EQ(without->resolve("refs/heads/main"), c4) << "node " << i;
+  }
+}
+
 // The multi-pack index's read never ends: the load does not wait its whole
 // deadline for it, and does not fail.
 TEST_F(MaintenanceTest, AMultiPackIndexNotReadInTimeIsSkipped) {

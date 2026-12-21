@@ -165,8 +165,7 @@ class MemorySpool final : public Spool {
     Input(MemorySpool& spool, std::filesystem::path path) : _spool(spool), _path(std::move(path)) {}
     std::vector<uint8_t> read(uint64_t offset, size_t length) override {
       dannan::contract::Lock lock(_spool._mutex);
-      const auto& failing = _spool._fail_reads;
-      if (failing && _path.filename().string().ends_with(failing->suffix) && offset + length > failing->offset) {
+      if (_spool._fail_reads && _path.filename().string().ends_with(_spool._fail_reads->suffix) && offset + length > _spool._fail_reads->offset) {
         ++_spool._failed_reads;
         throw std::runtime_error("the spool " + _path.string() + " could not be read");
       }
