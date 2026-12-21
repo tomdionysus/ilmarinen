@@ -53,8 +53,10 @@ In order:
    asked). (iii) Bound our wait in world time in our own fixture: the 60 s is
    wall-clock (`run_paced`, Dagda's) and is not loosened. The returned peer
    test's name says "paid at once" and nothing measures it: bound or rename it.
-   Dannan's mend of the missed return is written and building (2026-12-21),
-   with our two-peer case as its test; it tells us when it lands.
+   Dannan mended the missed return on its develop (a46273bb, 2026-12-21, for
+   0.16.0, untagged, no date), our two-peer case among its tests. At the
+   repin ReturnedPeerTest should go green, and a short silence is then told
+   as `left` then `joined` where nothing was told before.
 2. The merge to develop, local: feature/ilm (`build/wt-ilm`, a954dbf), then
    feature/ioc-check (`build/wt-ioc`, 0260e85, which holds it). Its gate
    passed (COMPLETED.md, 2026-12-21) and answers for develop, the 0.8.6 pin
@@ -66,8 +68,8 @@ In order:
    push: proposed instead 398643b (feature/clang-mend, `build/wt-mend`),
    origin's 1a8be56 plus the one-file clang mend. It merges into local develop
    changing no file. Its suite runs on neptune (log `build/mend-398643b.log`
-   there; release the claim when it ends). Waits on: the suite, and Lir's
-   word that the yes covers this commit. Then push it as develop to origin,
+   there; release the claim when it ends). Tom confirmed this commit, through
+   Lir, 2026-12-21, once its suite passes. Then push it as develop to origin,
    then forge, merge it into local develop, and report the id and CI's result.
 4. `ilm`'s command line (item 6, `build/wt-cli`).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
