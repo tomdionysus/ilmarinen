@@ -11,21 +11,45 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**The three index changes for 0.1.2 are done** (Tom, 2026-12-21, through
-Lir; `COMPLETED.md`), committed on `feature/index-holders` off local develop
-(worktree `build/wt-index`), local. Next: merged to develop and pushed with
-feature/ilm's suite, once the stop lifts. No tag, deploy or push to the live
-nodes without Tom's fresh yes. Everything else stays stopped.
+**In hand: the rest of 0.1.2** (Tom, 2026-12-21, through Lir: "carry on with
+0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
+builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
+In order:
+1. Lir's condition on a skipped multi-pack index: a load is slower, never
+   incomplete. `WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAndObject`
+   (`test/repo_maintenance_test.cpp`, written in `build/wt-index`,
+   uncommitted): two packs, every node, every object where a whole load finds
+   it. Red on the old loader, then green: `build/scratch/withheld.sh`, run on
+   neptune, needs the old `snapshot.cpp` (as in `build/wt-pin`) at the
+   node's `build/old-snapshot.cpp`. Then commit, merge into develop
+   (`build/wt-main`), and the answer to Lir with the counts.
+2. Merge develop into feature/ilm (`build/wt-ilm`; it merges with no
+   conflict) and run check and one full suite there: that tree is develop
+   whole (the 0.8.6 pin and the index changes) plus ilm, so it answers for
+   the pin's suite too. Then merge to develop.
+3. The Dannan Mutex and the IoC check (item 2 (e), `build/wt-ioc`): the clang
+   pass. Hosted CI's clang job on develop is red (runs of 2026-12-16): the
+   thread-safety pass refuses `test/fixtures/memory_spool.h:169`, which reads
+   `_fail_reads` without its mutex. Not mended yet; develop's gcc build
+   cannot see it.
+4. `ilm`'s command line (item 6, `build/wt-cli`).
+5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2; then Tom's yes.
+
+**Pushed 2026-12-21** (Tom: "push everything"), to origin and forge: develop
+1a8be56, feature/ilm abb24a3, feature/index-holders 599fc81,
+feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
+naming addresses were squashed first. Local since: develop's merge of
+feature/index-holders, and what follows. The uncommitted work in
+`build/wt-ioc` and `build/wt-cli` was not pushed. Hosted CI runs on develop
+1a8be56; read it when it ends.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
-`TODO/COMPLETED.md`). Stopped again on Lir's word. Waiting: its
+`TODO/COMPLETED.md`). Waiting: its
 git.tomcully.com record, Manannan-managed, after Manannan's F3 fix (Lir
-says when; F3 is stopped by Tom). For when the stop
-lifts: install.md makes no DATA directory, and says nothing of running the
+says when; F3 is stopped by Tom). To do:
+install.md makes no DATA directory, and says nothing of running the
 certbot deploy hook by hand on the first issue; the cold first read of a
-large index past its deadline over wifi (one 503). Before this branch is
-pushed, squash 9ceabc3 to d3c0fbe: they name lab addresses and the
-repository is public.
+large index past its deadline over wifi (one 503).
 
 **At the repin to Dannan 0.16.0** (Tom, 2026-12-20, through Lir): memory
 owners widen to 64 bits and are registered by name, the number hashed
@@ -42,16 +66,6 @@ outside the tests, `repo::ControlClaims` (`tools/ilmarinend.cpp:182`).
 Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
-
-**Stopped, 2026-12-16 about 17:10Z**: Tom's
-"Stop everything", passed on by Lir. Nothing else is started, pushed or merged until Tom says otherwise. My three
-jobs were killed, nothing of ours runs on the nodes, and no claim or wait is
-held. No full suite has passed on the tree to be pushed. Uncommitted work,
-whole on disk: `build/wt-ioc` and `build/wt-cli`. Local and unpushed:
-develop 1a8be56, feature/index-holders, feature/ilm abb24a3, and this plan's
-branch. On his word,
-in this order: the full suite of feature/ilm (item 6), the clang pass of the
-IoC check (item 2), `ilm`'s command line from its red (item 6).
 
 **P0, 0.1.2: repack, and no request's failure may reach the event loop**
 (the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's

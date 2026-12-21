@@ -2,6 +2,13 @@
 
 The record, newest first.
 
+## 2026-12-21: a forge repository for Anghammarad's phone app
+
+On Tom's yes, asked directly: tomdionysus/anghammarad-rn-mobile, private and
+empty, and a `repo:write` token for its session beside the others. Checked:
+the token's ls-remote answers, an anonymous one is refused. It is pushed to
+as a second remote.
+
 ## 2026-12-21: indexes a majority holds, on feature/index-holders
 
 Tom's answer through Lir, for 0.1.2. Maintenance's multi-pack and
