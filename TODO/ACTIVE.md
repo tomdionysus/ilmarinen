@@ -23,38 +23,28 @@ In order:
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
 4. **Now**, on feature/ilm-rest (`build/wt-cli`):
-   - The repack's test 4, uncommitted in `build/wt-cli`. Run once
-     (2026-12-21, neptune, Release, `build/scratch/lease-three.sh`): red with
-     a commit that never names the roll-up; with the pieces only `persisted`,
-     `ARunWhoseNodeCannotReachTheOthersCommitsNothing` is red by its new check
-     of the reason, as it should be; but
-     `ANodeLostAfterItsCommitLeavesEveryObjectReadable` is **red on the real
-     tree too**, the same way, so it proves nothing yet. Every object read on
-     every node. The test cuts node 0 off when its own head shows the commit,
-     before the commit has spread (`repo/repositories.h`: a commit is
-     acknowledged in its node's head), so the others name the four sources and
-     node 1 rolls them. It is now two cases (Decisions), Lir's conditions in
-     both: `ANodeLostBeforeItsCommitSpreadsLeavesTheSourcesReadable` (the
-     others still name the four sources; every object read on every node,
-     before and after the heal) and
-     `ANodeLostAfterItsCommitSpreadsLeavesTheRollUpReadable` (cut only once
-     the other nodes name the roll-up). `lease-three.sh` was started on them
-     and the skill's tests, one run of each tree, on one claimed core of
-     neptune (2026-12-21 19:12Z; `build/scratch/lease-three.log`). When it
-     ends: release the claim; two commits (the repack's test, the skill); the
-     counts, the skill's path and commit to Lir.
+   - The repack's lost-node tests are committed there. One run of each tree
+     (2026-12-21, neptune, Release, `RepackLeaseTest.*`): the real tree 7
+     passed, 0 failed, 1 disabled. A commit that never names the roll-up: 4
+     failed, both lost-node tests among them. Pieces only `persisted`: only
+     `ARunWhoseNodeCannotReachTheOthersCommitsNothing` failed, by its check of
+     the reason. The lost-node tests do not see that fault: they prove what
+     the others name and that objects are read, not how the pieces were made
+     durable.
    - The skill (Tom, 2026-12-21, through Lir; Decisions): written, uncommitted
-     in `build/wt-cli`: `skills/ilm/SKILL.md`, `test/cli_skill_test.cpp`. Lir
-     reviews it. It grows as each command lands.
+     in `build/wt-cli`: `skills/ilm/SKILL.md`, `test/cli_skill_test.cpp`. The
+     skill's own two tests pass, as do two of the checker's three; the third,
+     `FindsAnExampleThatPrintsATokenOrSkipsAConfirmation`, failed on every
+     tree because its small reference left out the groups (`ilm auth`,
+     `ilm repo`) the real one lists. Mended, not run again yet. Then commit,
+     and its path and commit to Lir, who reviews it. It grows as each command
+     lands.
    - The README call: branch feature/ilm-readme (`build/wt-readme`, from
-     eb6087b, uncommitted): `repo/readme.{h,cpp}` and `repo_readme_test.cpp`
-     are written and have not been built; red is still to be shown. Then the
-     route, for which the code has been read: `ApiService::serve_repositories`
-     gains the `PackStore`, `Call::get_readme` resolves access as `show_named`
-     does, loads as `http/git_service.cpp`'s `load`, and drives the search
-     with `read_objects`; `/repos/{owner}/{repo}/readme` is added after
-     `/repos/{owner}/{repo}`; its test follows
-     `ARepositorysCopyCensusIsAnAdministratorsOnly`. Then `repo view`.
+     eb6087b, uncommitted): the search, the route, `docs/api.md`,
+     `openapi.json` and their tests (`repo_readme_test.cpp`, `ApiReadmeTest`)
+     are written; **none of it has been compiled**. Next: red with the search
+     and the route stubbed, then green, on a claimed core; clang-format on the
+     node. Then `repo view` shows it.
    - Then the rest of item 6, test first, in this order: the user, token and
      node commands; `--template`; the Debian package `ilm`; fuzz targets; docs.
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
