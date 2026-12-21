@@ -22,21 +22,14 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now, on neptune** (`build/scratch/ilm-build.sh <log>` on the node, logs
-   `ilm-red`, then `ilm-green`; two cores claimed, released when they end):
-   - `ilm`'s command line (item 6, `build/wt-cli`, feature/ilm-cli, one local
-     WIP commit e20dc67 on develop 67ec232, to be split into tests then code;
-     never compiled before). The red first: `cli/` from
-     `build/scratch/red-cli3-src`, the IoC check before its fix from
-     `build/scratch/red-overlay`. Then the green from `build/wt-cli`.
-   - The IoC check there: `strip_comments` knows a character literal, and
-     `tools/ilm.cpp` and `cli/system.{h,cpp}` are exempt (uncommitted).
-   - The lease test split (Decisions, 2026-12-21), uncommitted in
-     `build/wt-cli`. Its enabled half is to be seen red once on
-     `build/scratch/red-overlay/maintenance.cpp`, whose commit never names
-     the roll-up (Lir: send that line with the counts), then green, then
-     its own commit on feature/ilm-cli (develop takes only a branch whose full
-     suite has passed).
+4. **Now, on neptune** (two cores claimed, released when it ends):
+   `tools/ci.sh check` and the full Release suite on feature/ilm-cli
+   (81a730e: the lease test in two, the IoC check's character literals,
+   `ilm`'s tests, `ilm`; its log is `build/scratch/ilm-gate.log`). Green, it is
+   merged into local develop, its counts go to Lir and to COMPLETED.md, and
+   the rest of item 6 follows on a new branch, test first.
+   Before it, filtered, each seen red first: 206 passed, 0 failed, 1
+   disabled (the lease refusal, E9).
 5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (Lir), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
@@ -47,7 +40,7 @@ feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
 naming addresses were squashed first. Local since: develop's merges of
 feature/index-holders and the fixture's mend (167f123), and develop's merge
 into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70 and 0260e85.
-The uncommitted work in `build/wt-cli` was not pushed. 398643b followed the same day, on
+feature/ilm-cli has not been pushed. 398643b followed the same day, on
 its own yes.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
