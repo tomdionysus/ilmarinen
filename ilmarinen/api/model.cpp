@@ -505,6 +505,14 @@ Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& 
   return value;
 }
 
+Read<std::optional<std::string>> read_ref(const std::multimap<std::string, std::string>& query) {
+  const auto given = query.count("ref");
+  if (given == 0) return std::optional<std::string>();
+  const auto& text = query.find("ref")->second;
+  if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "ref must be given once: a branch, a tag or an object's id"};
+  return std::optional<std::string>(text);
+}
+
 Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) {
   PageAsked out;
   if (const auto given = query.count("per_page"); given != 0) {
@@ -527,6 +535,16 @@ Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) 
 
 std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after) {
   return "<" + public_url.value_or("") + std::string(path) + "?per_page=" + std::to_string(per_page) + "&after=" + std::string(after) + ">; rel=\"next\"";
+}
+
+json::value readme_json(const repo::Readme& readme, const std::optional<std::vector<uint8_t>>& content) {
+  return json::object{{"type", "file"},
+                      {"name", readme.path.substr(readme.path.rfind('/') + 1)},
+                      {"path", readme.path},
+                      {"sha", readme.id.hex()},
+                      {"size", readme.size},
+                      {"encoding", content ? "base64" : "none"},
+                      {"content", content ? dannan::encoding::base64(*content) : std::string()}};
 }
 
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }

@@ -91,6 +91,7 @@ add_library(ilmarinen STATIC
   repo/reach_select.cpp
   repo/reach_view.cpp
   repo/ready_check.cpp
+  repo/readme.cpp
   repo/received_pack.cpp
   repo/records.cpp
   repo/refill.cpp

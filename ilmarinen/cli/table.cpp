@@ -111,29 +111,48 @@ std::vector<size_t> widths_of(const std::vector<std::vector<std::string>>& rows,
 
 std::string counted(int64_t count, const std::string& unit) { return "about " + std::to_string(count) + " " + unit + (count == 1 ? "" : "s") + " ago"; }
 
+// `text` without what a control character would do to a terminal.
+void show(std::string& out, std::string_view text, const Character& what) {
+  const auto code = what.code;
+  if (code < 0x20 || code == 0x7f)
+    out += {'^', static_cast<char>(code ^ 0x40)};
+  else if (code >= 0x80 && code < 0xa0)
+    // The one character form of an escape and the one after it.
+    out += {'^', '[', static_cast<char>(code - 0x40)};
+  else if (code == 0xfffd)
+    out += "\xef\xbf\xbd";
+  else
+    out += text;
+}
+
 }  // namespace
 
 std::string one_line(std::string_view text) {
   std::string out;
   bool space = false;
   for (size_t at = 0; at < text.size();) {
-    const auto [code, length] = character_at(text, at);
-    if (code == ' ' || (code >= '\t' && code <= '\r')) {
+    const auto next = character_at(text, at);
+    if (const auto code = next.code; code == ' ' || (code >= '\t' && code <= '\r')) {
       space = !out.empty();
     } else {
       if (space) out += ' ';
       space = false;
-      if (code < 0x20 || code == 0x7f)
-        out += {'^', static_cast<char>(code ^ 0x40)};
-      else if (code >= 0x80 && code < 0xa0)
-        // The one character form of an escape and the one after it.
-        out += {'^', '[', static_cast<char>(code - 0x40)};
-      else if (code == 0xfffd)
-        out += "\xef\xbf\xbd";
-      else
-        out += text.substr(at, length);
+      show(out, text.substr(at, next.length), next);
     }
-    at += length;
+    at += next.length;
+  }
+  return out;
+}
+
+std::string many_lines(std::string_view text) {
+  std::string out;
+  for (size_t at = 0; at < text.size();) {
+    const auto next = character_at(text, at);
+    if (next.code == '\n' || next.code == '\t')
+      out += text[at];
+    else if (!text.substr(at).starts_with("\r\n"))
+      show(out, text.substr(at, next.length), next);
+    at += next.length;
   }
   return out;
 }
