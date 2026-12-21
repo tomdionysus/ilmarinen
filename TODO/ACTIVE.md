@@ -469,17 +469,39 @@ they should, now"):
   the active list, so a node cut off alone can take one the others also
   hold, and a holder never renews. The index build under it is safe twice;
   the repack withdraws packs, and by reading two at once leave duplicates,
-  not losses, untested. Asked of Dagda, unanswered: whether a peer holds a
-  commit's CONTROL objects before it takes the commit (an index is named on
-  one holder, and an unreadable multi-pack index fails the load), and
-  whether `Durability::replicated` counts the active list.
+  not losses, untested. `Durability::replicated` counts the replication set
+  over the roster, dead nodes included, so a node cut off alone cannot meet
+  it; a wiped node whose roster holds only itself can, so `met` is not to be
+  trusted after a wipe until the roster holds the agreed members (Dagda).
+- **An index may be named with one holder** (found 2026-12-21, by reading
+  the live commit and Dagda 0.7.0; nothing run; Lir is putting it to Tom as
+  a possible 0.1.x patch). `index_holders` is 1 (`repo/pack_store.h:87`).
+  `write_index` offers the index to every active node before the commit
+  names it, so with peers reachable the copies come first. A peer the offer
+  missed is sent it once more, just after the commit, before the head
+  (Dagda `heads/exchange.cpp:1373`). One that misses both takes the head
+  later without the index: accepting a head checks tree nodes only, head
+  repair sends no claims, and our merge claims no index. It then gets a copy
+  only when it loads the repository while a holder is reachable, so the
+  window has no bound; if the last holder is lost in it, the repository does
+  not load (a reachability index alone is skipped). Dagda says 0.8.6 records
+  a short offer and pays it as nodes return.
+  Recommended: the maintenance indexes need a majority of the agreed members
+  before they are named (a build that falls short names nothing and loses
+  nothing), and an unreadable multi-pack index is skipped, as the
+  reachability index is; a push's index stays at one holder with 0.8.6's
+  recorded debt, since its pieces are at `persisted` too (design 4.4) and a
+  majority would refuse pushes on a cut-off node. No code until the stop
+  lifts.
 - **Dannan 0.16.0's `SimNetwork::hold`** (hold by message type), then a
   pin move: enable the DISABLED_ repack test 4 (piece replication held,
   the commit let through, the node cut off) (Ilmarinen).
 
 ## Waiting on Tom
 
-Nothing open; every question goes by AskUserQuestion.
+Through Lir: whether the one-holder index (above, "Open items") is patched in a
+0.1.x of its own or goes in 0.1.2. Any other question goes by
+AskUserQuestion.
 
 ## Decisions
 
