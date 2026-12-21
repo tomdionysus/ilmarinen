@@ -69,7 +69,7 @@ struct CliToken : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(token_command(forge, configuration, terminal, wall));
+    root.commands.push_back(token_command(forge, configuration, files, terminal, wall));
     return dispatch(root, words, terminal);
   }
   // The requests that were not a GET.
@@ -115,10 +115,58 @@ TEST_F(CliToken, ANewTokensTextIsPrintedAloneAndOnce) {
   EXPECT_EQ(terminal.complained, "Created token ci (" + id + ") for @grace. It is not shown again:\n");
 }
 
+// Refused before the forge is asked: a token made and not written would be one
+// that nobody can use and somebody must revoke.
+TEST_F(CliToken, ANewTokenIsNotWrittenToAFileOthersCanRead) {
+  pages["POST https://h/api/v1/users/0c/tokens"] = "{" + token + R"(,"expires_at":null,"token":"ilm_made"})";
+  terminal.out_exposed = true;
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace"}), 1);
+  EXPECT_TRUE(requester.asked.empty());
+  EXPECT_EQ(terminal.printed, "");
+  EXPECT_NE(terminal.complained.find("--output"), std::string::npos) << terminal.complained;
+}
+
+// Whether standard output is a file others can read is then nothing to it.
+TEST_F(CliToken, ANewTokenGoesToTheFileNamedAndNowhereElse) {
+  pages["POST https://h/api/v1/users/0c/tokens"] = "{" + token + R"(,"expires_at":null,"token":"ilm_made"})";
+  terminal.out_exposed = true;
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace", "--output", "token.txt"}), 0) << terminal.complained;
+  EXPECT_EQ(files.held["token.txt"], "ilm_made\n");
+  EXPECT_EQ(terminal.printed + terminal.complained, "");
+  terminal.out_terminal = true;
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace", "-o", "other.txt"}), 0) << terminal.complained;
+  EXPECT_EQ(files.held["other.txt"], "ilm_made\n");
+  EXPECT_EQ(terminal.printed, "");
+  EXPECT_EQ(terminal.complained, "Created token ci (" + id + ") for @grace. It is not shown again, and is in other.txt\n");
+}
+
+TEST_F(CliToken, ANameThatIsTakenIsLeftAndNoTokenIsMade) {
+  pages["POST https://h/api/v1/users/0c/tokens"] = "{" + token + R"(,"expires_at":null,"token":"ilm_made"})";
+  files.held["token.txt"] = "ilm_working\n";
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace", "--output", "token.txt"}), 1);
+  EXPECT_TRUE(requester.asked.empty());
+  EXPECT_EQ(files.held["token.txt"], "ilm_working\n");
+  EXPECT_NE(terminal.complained.find("no token was created"), std::string::npos) << terminal.complained;
+}
+
+TEST_F(CliToken, WhatFailsAfterTheFileIsMadeLeavesNoFile) {
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace", "--output", "token.txt"}), 1);
+  EXPECT_NE(changed(), "") << "the forge was to refuse it";
+  EXPECT_FALSE(files.held.contains("token.txt"));
+  // Made, and its text lost: which one to revoke is all there is left to say.
+  pages["POST https://h/api/v1/users/0c/tokens"] = "{" + token + R"(,"expires_at":null,"token":"ilm_made"})";
+  files.full = true;
+  EXPECT_EQ(run({"create", "ci", "--scope", "repo:read", "--user", "grace", "--output", "token.txt"}), 1);
+  EXPECT_NE(terminal.complained.find(id), std::string::npos) << terminal.complained;
+  EXPECT_EQ(terminal.complained.find("ilm_made"), std::string::npos) << terminal.complained;
+  EXPECT_FALSE(files.held.contains("token.txt"));
+}
+
 TEST_F(CliToken, WhatCannotBeMeantIsRefusedBeforeAnythingIsAsked) {
   using Words = std::vector<std::string>;
   for (const auto& wrong : {Words{"create"}, Words{"create", "ci"}, Words{"create", "ci", "--scope", "all"}, Words{"create", "ci", "--scope", ""},
-                            Words{"create", "ci", "--scope", "admin", "--expires-at", "tomorrow"}, Words{"revoke"}, Words{"revoke", "ci", "--yes"},
+                            Words{"create", "ci", "--scope", "admin", "--expires-at", "tomorrow"}, Words{"create", "ci", "--scope", "admin", "--output", ""},
+                            Words{"create", "ci", "--scope", "admin", "--output", "-"}, Words{"revoke"}, Words{"revoke", "ci", "--yes"},
                             Words{"revoke", "../0123456789abcdef0123456789ab", "--yes"}, Words{"revoke", id}}) {
     EXPECT_NE(run(wrong), 0) << wrong.back();
     EXPECT_TRUE(requester.asked.empty()) << wrong.back();

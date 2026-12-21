@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -39,7 +40,16 @@ class Requester {
   virtual dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) = 0;
 };
 
-// The configuration files. Waits on the disk. Failures are
+// A file just made, empty, and its owner's alone. Unless it is kept it is
+// removed when this ends, so that what failed leaves nothing in the way.
+class NewFile {
+ public:
+  virtual ~NewFile() = default;
+  // Writes all of it, on the disk when this returns. Once.
+  virtual void keep(std::string_view contents) = 0;
+};
+
+// The files a command reads and writes. Waits on the disk. Failures are
 // std::runtime_error, naming the path and never what is in it.
 class Files {
  public:
@@ -48,6 +58,9 @@ class Files {
   virtual std::optional<std::string> read(const std::filesystem::path& path, size_t limit) = 0;
   // The whole file at once or not at all, its owner's alone to read.
   virtual void replace(const std::filesystem::path& path, std::string_view contents) = 0;
+  // A new file. Fails when anything has the name, a symbolic link included, and
+  // leaves that as it is.
+  virtual std::unique_ptr<NewFile> create(const std::filesystem::path& path) = 0;
 };
 
 // The standard streams.
@@ -56,6 +69,9 @@ class Terminal {
   virtual ~Terminal() = default;
   virtual bool input_is_terminal() const = 0;
   virtual bool output_is_terminal() const = 0;
+  // Whether standard output is a file that others than its owner can read, so
+  // that no secret is put there. Throws std::runtime_error when it cannot be told.
+  virtual bool output_is_exposed() const = 0;
   // Columns; nothing when standard output is no terminal.
   virtual std::optional<size_t> width() const = 0;
   virtual void out(std::string_view text) = 0;

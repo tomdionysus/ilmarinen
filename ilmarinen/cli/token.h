@@ -17,8 +17,8 @@ namespace ilmarinen::cli {
 
 // `ilm token`: the access tokens of the user signed in, or for an
 // administrator of any (TODO/2026-12-14-ilm.md, "Administration"). A new
-// token's text is printed once, on standard output and nowhere else; the forge
-// keeps none. All that it is given must outlive the command.
-Command token_command(Forge& forge, Configuration& configuration, Terminal& terminal, const dannan::contract::WallClock& wall);
+// token's text is given once, in the new file `--output` names or else on
+// standard output, and nowhere else; the forge keeps none. All that it is given must outlive the command.
+Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const dannan::contract::WallClock& wall);
 
 }  // namespace ilmarinen::cli

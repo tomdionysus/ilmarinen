@@ -71,7 +71,7 @@ int main(int argc, char** argv) try {
   commands.push_back(cli::config_command(configuration, terminal));
   commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, dannan::contract::system_wall_clock(), self));
   commands.push_back(cli::user_command(forge, configuration, terminal, dannan::contract::system_wall_clock()));
-  commands.push_back(cli::token_command(forge, configuration, terminal, dannan::contract::system_wall_clock()));
+  commands.push_back(cli::token_command(forge, configuration, files, terminal, dannan::contract::system_wall_clock()));
   commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner));
   const auto root = cli::root_command(version, std::move(commands), terminal);
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);

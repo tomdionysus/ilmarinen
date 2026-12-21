@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -31,6 +32,7 @@ namespace json = dannan::json;
 struct Session {
   Forge& forge;
   Configuration& configuration;
+  Files& files;
   Terminal& terminal;
   const dannan::contract::WallClock& wall;
 };
@@ -160,6 +162,21 @@ int create(const Session& session, const Arguments& arguments) {
     body["expires_at"] = *given;
   }
 
+  const auto output = arguments.value("output");
+  if (output && (output->empty() || *output == "-")) throw UsageError("`--output` is the name of a new file: leave it out for standard output");
+
+  // Before the forge is asked: a token made and not written helps nobody.
+  std::unique_ptr<NewFile> file;
+  if (output) {
+    try {
+      file = session.files.create(*output);
+    } catch (const std::runtime_error& e) {
+      throw std::runtime_error("no token was created: " + std::string(e.what()) + ". Give a new name");
+    }
+  } else if (session.terminal.output_is_exposed()) {
+    throw std::runtime_error("no token was created: standard output is a file that others can read. Name a new file with `--output` instead");
+  }
+
   Forge::Ask ask;
   ask.host = session.forge.host(std::nullopt);
   const auto user = meant(session, ask.host, arguments);
@@ -173,10 +190,19 @@ int create(const Session& session, const Arguments& arguments) {
   const auto* const text = read->as_object().if_contains("token");
   if (!text || !text->is_string()) throw std::runtime_error(ask.host + " made token " + made.id + " but did not give its text: revoke it");
   auto& terminal = session.terminal;
+  const auto text_line = one_line(std::string(text->as_string())) + "\n";
+  if (file) {
+    try {
+      file->keep(text_line);
+    } catch (const std::runtime_error& e) {
+      throw std::runtime_error("token " + one_line(made.id) + " was created and its text is lost: revoke it. " + e.what());
+    }
+  }
   // Standard output is the token alone, so that it can be piped to where it is kept.
   if (terminal.output_is_terminal())
-    terminal.error("Created token " + one_line(made.name) + " (" + one_line(made.id) + ") for @" + one_line(user.name) + ". It is not shown again:\n");
-  terminal.out(one_line(std::string(text->as_string())) + "\n");
+    terminal.error("Created token " + one_line(made.name) + " (" + one_line(made.id) + ") for @" + one_line(user.name) + ". It is not shown again" +
+                   (file ? ", and is in " + one_line(*output) : ":") + "\n");
+  if (!file) terminal.out(text_line);
   return 0;
 }
 
@@ -200,16 +226,18 @@ int revoke(const Session& session, const Arguments& arguments) {
 
 }  // namespace
 
-Command token_command(Forge& forge, Configuration& configuration, Terminal& terminal, const dannan::contract::WallClock& wall) {
+Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const dannan::contract::WallClock& wall) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, terminal, wall};
+  const Session session{forge, configuration, files, terminal, wall};
   const Flag user{"user", 'u', value, "name", "Another user's tokens; needs an administrator's token"};
 
   Command out;
   out.name = "token";
   out.summary = "Manage access tokens";
   out.description = "Work with the access tokens of the user you are signed in as, or with `--user` of another. The one ilm itself uses is `ilm auth token`.";
-  out.examples = "$ ilm token list\n$ ilm token create ci --scope repo:read --user grace\n$ ilm token revoke 0123456789abcdef0123456789abcdef";
+  out.examples =
+      "$ ilm token list\n$ ilm token create ci --scope repo:read --user grace --output token.txt\n$ ilm token revoke "
+      "0123456789abcdef0123456789abcdef";
 
   Command lists;
   lists.name = "list";
@@ -227,14 +255,16 @@ Command token_command(Forge& forge, Configuration& configuration, Terminal& term
   creates.aliases = {"new"};
   creates.summary = "Create an access token";
   creates.description =
-      "Create an access token and print its text, once: it cannot be read again. Standard output is the text alone, to be piped to where it is kept. Only an "
-      "administrator's token with the admin scope may create one.";
+      "Create an access token and give its text, once: it cannot be read again. `--output` puts it in a new file that is yours alone to read, and refuses "
+      "a name that is taken. Without it, standard output is the text alone, to be piped to where it is kept; a file that others can read is refused. "
+      "Only an administrator's token with the admin scope may create one.";
   creates.operands = "<name>";
   creates.most = 1;
   creates.flags = {{"expires-at", 0, value, "time", "When the token stops working, like 2027-01-31T00:00:00Z (default never)"},
+                   {"output", 'o', value, "file", "Write the token's text to this new file, not to standard output"},
                    {"scope", 's', Flag::Kind::list, "strings", "What the token may do: {repo:read|repo:write|admin}"},
                    user};
-  creates.examples = "$ ilm token create ci --scope repo:read --user grace > token-file";
+  creates.examples = "$ ilm token create ci --scope repo:read --user grace --output token.txt";
   creates.run = [session](const Arguments& arguments) { return create(session, arguments); };
   out.commands.push_back(std::move(creates));
 

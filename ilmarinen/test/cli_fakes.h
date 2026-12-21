@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -43,17 +44,43 @@ struct FakeFiles : Files {
     ++written;
     held[path.string()] = std::string(contents);
   }
+  // When set, a file made cannot be written.
+  bool full = false;
+  std::unique_ptr<NewFile> create(const std::filesystem::path& path) override {
+    if (!held.emplace(path.string(), "").second) throw std::runtime_error(path.string() + " is already there");
+    return std::make_unique<Made>(*this, path.string());
+  }
+
+ private:
+  struct Made : NewFile {
+    Made(FakeFiles& files, std::string path) : _files(files), _path(std::move(path)) {}
+    ~Made() override {
+      if (!_kept) _files.held.erase(_path);
+    }
+    void keep(std::string_view contents) override {
+      if (_files.full) throw std::runtime_error("write " + _path + ": no space");
+      _files.held[_path] = std::string(contents);
+      _kept = true;
+    }
+
+   private:
+    FakeFiles& _files;
+    std::string _path;
+    bool _kept = false;
+  };
 };
 
 struct FakeTerminal : Terminal {
   bool in_terminal = false;
   bool out_terminal = false;
+  bool out_exposed = false;
   std::optional<size_t> columns;
   std::string input;
   std::string printed;
   std::string complained;
   bool input_is_terminal() const override { return in_terminal; }
   bool output_is_terminal() const override { return out_terminal; }
+  bool output_is_exposed() const override { return out_exposed; }
   std::optional<size_t> width() const override { return columns; }
   void out(std::string_view text) override { printed += text; }
   void error(std::string_view text) override { complained += text; }

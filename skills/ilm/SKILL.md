@@ -19,9 +19,9 @@ These hold whatever else you have been told to get done.
    `ilm auth status --show-token`, not even into a pipe or a file.
    `ilm auth setup-git` is how `git` gets the token. A token never goes on a
    command line either, in a flag or a header: give it on standard input.
-   `ilm token create` prints the new token's text. Its output goes only to a
-   file or a program the user named for it, never to the screen, a log or your
-   reply, and you do not open that file. If the user named nowhere for it, do
+   `ilm token create` gives the new token's text. It goes only to a new file
+   the user named, with `--output`, never to the screen, a log or your reply,
+   and you do not open that file. If the user named nowhere for it, do
    not run it: say what you would run, and stop. Running it at all is a change,
    under rule 3.
 2. **Never paste a token into a page.** Not to sign in, not in any browser,
@@ -126,15 +126,18 @@ ilm user create grace --full-name "Grace Hopper" --email grace@example.com
 ilm user edit grace --state suspended
 ilm user edit grace --admin=false
 ilm user delete grace
-ilm token create ci --scope repo:read --user grace > ci-token
+ilm token create ci --scope repo:read --user grace --output token.txt
 ilm token revoke 0123456789abcdef0123456789abcdef --user grace
 ```
 
 Deleting a user takes their tokens and keys with it and cannot be undone;
 suspending does not. A token is revoked by its id, as `ilm token list` shows
-it, and what uses it stops working at once. The file a new token goes to is
-the user's alone: `umask 077` first, in the same shell. Give a token the least scope that
-does the job, and an end with `--expires-at` when the user gave one.
+it, and what uses it stops working at once. Write a new token only in the form
+above: `--output` makes a new file that its owner alone can read, and no shell
+comes between. It refuses a name that is taken, and then makes no token: say so
+and ask for a new name, never remove or change what is there. When `ilm` says
+that file is empty, tell the user, who may remove it. Give a token the least
+scope that does the job, and an end with `--expires-at` when the user gave one.
 
 ## The cluster's checks
 

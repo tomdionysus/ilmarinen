@@ -10,7 +10,9 @@
 // without a shell, and one HTTP exchange that follows no redirect
 // (TODO/2026-12-14-ilm.md, "Ports").
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -22,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "dannan/contract/time_source.h"
 #include "dannan/storage/file_system.h"
@@ -97,6 +100,65 @@ TEST(CliDiskFiles, ALinkedFileIsReplacedWhereItPoints) {
   EXPECT_EQ(files.read(kept, 100), "new");
 }
 
+TEST(CliDiskFiles, ANewFileIsItsOwnersAloneAndHoldsWhatWasKept) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto path = directory.path() / "token.txt";
+  auto made = files.create(path);
+  EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read | fs::perms::owner_write) << "before anything is in it";
+  made->keep("ilm_made\n");
+  made.reset();
+  EXPECT_EQ(files.read(path, 100), "ilm_made\n");
+  EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+  EXPECT_THROW(files.create(directory.path() / "none" / "token.txt"), std::runtime_error);
+}
+
+TEST(CliDiskFiles, ANewFileNeverTakesANameThatIsTaken) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto held = directory.path() / "held", link = directory.path() / "link", dangling = directory.path() / "dangling";
+  files.replace(held, "ilm_working\n");
+  fs::create_symlink(held, link);
+  fs::create_symlink(directory.path() / "nowhere", dangling);
+  for (const auto& taken : {held, link, dangling}) EXPECT_THROW(files.create(taken), std::runtime_error) << taken;
+  EXPECT_EQ(files.read(held, 100), "ilm_working\n");
+  EXPECT_TRUE(fs::is_symlink(link));
+  EXPECT_TRUE(fs::is_symlink(dangling));
+  EXPECT_FALSE(fs::exists(directory.path() / "nowhere")) << "made through the link";
+}
+
+// An interrupted command leaves one behind, which only its user may remove.
+TEST(CliDiskFiles, ATakenNameIsSaidToBeEmptyOnlyWhenItIs) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto empty = directory.path() / "one", held = directory.path() / "two", below = directory.path() / "three";
+  files.replace(empty, "");
+  files.replace(held, "ilm_working\n");
+  fs::create_directory(below);
+  const auto refusal = [&](const fs::path& path) -> std::string {
+    try {
+      files.create(path);
+    } catch (const std::runtime_error& e) {
+      return e.what();
+    }
+    return "made";
+  };
+  EXPECT_NE(refusal(empty).find("it is empty"), std::string::npos) << refusal(empty);
+  EXPECT_NE(refusal(empty).find("you may remove it"), std::string::npos) << refusal(empty);
+  EXPECT_TRUE(fs::exists(empty));
+  for (const auto& path : {held, below}) {
+    EXPECT_NE(refusal(path).find("already there"), std::string::npos) << refusal(path);
+    EXPECT_EQ(refusal(path).find("empty"), std::string::npos) << refusal(path);
+  }
+}
+
+TEST(CliDiskFiles, ANewFileNotKeptIsRemoved) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  files.create(directory.path() / "token.txt").reset();
+  EXPECT_FALSE(fs::exists(directory.path() / "token.txt"));
+}
+
 TEST(CliStreamTerminal, APipeIsNoTerminalAndHasNoWidth) {
   Pipe in;
   Pipe out;
@@ -104,6 +166,22 @@ TEST(CliStreamTerminal, APipeIsNoTerminalAndHasNoWidth) {
   EXPECT_FALSE(terminal.input_is_terminal());
   EXPECT_FALSE(terminal.output_is_terminal());
   EXPECT_EQ(terminal.width(), std::nullopt);
+}
+
+// A pipe or a terminal is no file: who reads those is not told by a mode.
+TEST(CliStreamTerminal, AFileThatGroupOrOthersCanReadIsExposed) {
+  dannan::test::TempDir directory;
+  const int file = ::open((directory.path() / "out").c_str(), O_WRONLY | O_CREAT, 0600);
+  ASSERT_GE(file, 0);
+  const StreamTerminal terminal(-1, file, -1);
+  for (const auto& [mode, exposed] : {std::pair<mode_t, bool>{0600, false}, {0640, true}, {0604, true}, {0644, true}, {0622, false}}) {
+    ASSERT_EQ(::fchmod(file, mode), 0);
+    EXPECT_EQ(terminal.output_is_exposed(), exposed) << std::oct << mode;
+  }
+  ::close(file);
+  Pipe out;
+  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1).output_is_exposed());
+  EXPECT_THROW(StreamTerminal(-1, -1, -1).output_is_exposed(), std::runtime_error) << "what cannot be told is not taken for safe";
 }
 
 TEST(CliStreamTerminal, LinesAndThenTheRestAreRead) {

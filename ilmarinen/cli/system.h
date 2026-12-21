@@ -9,6 +9,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "dannan/contract/time_source.h"
@@ -45,6 +46,7 @@ class DiskFiles : public Files {
   explicit DiskFiles(dannan::storage::FileSystem& files);
   std::optional<std::string> read(const std::filesystem::path& path, size_t limit) override;
   void replace(const std::filesystem::path& path, std::string_view contents) override;
+  std::unique_ptr<NewFile> create(const std::filesystem::path& path) override;
 
  private:
   dannan::storage::FileSystem& _files;
@@ -59,6 +61,7 @@ class StreamTerminal : public Terminal {
   StreamTerminal(int input, int output, int error);
   bool input_is_terminal() const override;
   bool output_is_terminal() const override;
+  bool output_is_exposed() const override;
   std::optional<size_t> width() const override;
   void out(std::string_view text) override;
   void error(std::string_view text) override;

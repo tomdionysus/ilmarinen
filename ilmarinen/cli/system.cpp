@@ -11,11 +11,13 @@
 #include <poll.h>
 #include <spawn.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <csignal>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -116,6 +118,32 @@ int wait_for_end(pid_t child) {
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+// Named by its path: Dannan's file system removes by name.
+class NewDiskFile : public NewFile {
+ public:
+  NewDiskFile(dannan::storage::FileSystem& files, std::filesystem::path path, std::unique_ptr<dannan::storage::File> file)
+      : _files(files), _path(std::move(path)), _file(std::move(file)) {}
+  ~NewDiskFile() override {
+    // One that cannot be removed is let go: the failure that led here is what is told.
+    if (!_kept) static_cast<void>(_files.remove(_path));
+  }
+  void keep(std::string_view contents) override {
+    const auto check = [](const auto& result) {
+      if (!result) throw std::runtime_error(dannan::storage::describe(result.error()));
+    };
+    check(_file->append({reinterpret_cast<const uint8_t*>(contents.data()), contents.size()}));
+    check(_file->sync());
+    check(_file->close());
+    _kept = true;
+  }
+
+ private:
+  dannan::storage::FileSystem& _files;
+  std::filesystem::path _path;
+  std::unique_ptr<dannan::storage::File> _file;
+  bool _kept = false;
+};
+
 }  // namespace
 
 HttpRequester::HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, dannan::http::ClientOptions options,
@@ -160,11 +188,36 @@ void DiskFiles::replace(const std::filesystem::path& path, std::string_view cont
   dannan::identity::durable_replace_file(ignored ? path : real, contents, _files, 0700, 0600);
 }
 
+// Opened exclusively, which follows no symbolic link. Its name is made durable
+// here, so that keep() has only the contents left to fail on.
+std::unique_ptr<NewFile> DiskFiles::create(const std::filesystem::path& path) {
+  auto opened = _files.open(path, dannan::storage::OpenMode::creating(true));
+  if (!opened) {
+    if (opened.error().kind == dannan::storage::ErrorClass::exists) {
+      const auto there = _files.stat(path);
+      const bool empty = there && there.value().type == dannan::storage::EntryType::file && there.value().size == 0;
+      throw std::runtime_error(path.string() + " is already there, and is left as it was" +
+                               (empty ? ": it is empty, as an interrupted command leaves it, and you may remove it if nothing is still writing it" : ""));
+    }
+    throw std::runtime_error(dannan::storage::describe(opened.error()));
+  }
+  auto out = std::make_unique<NewDiskFile>(_files, path, std::move(opened).value());
+  const auto directory = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+  if (const auto synced = _files.sync_directory(directory); !synced) throw std::runtime_error(dannan::storage::describe(synced.error()));
+  return out;
+}
+
 StreamTerminal::StreamTerminal(int input, int output, int error) : _input(input), _output(output), _error(error) {}
 
 bool StreamTerminal::input_is_terminal() const { return ::isatty(_input) == 1; }
 
 bool StreamTerminal::output_is_terminal() const { return ::isatty(_output) == 1; }
+
+bool StreamTerminal::output_is_exposed() const {
+  struct stat found{};
+  if (::fstat(_output, &found) != 0) throw std::runtime_error("cannot write to standard output: " + reason(errno));
+  return S_ISREG(found.st_mode) && (found.st_mode & (S_IRGRP | S_IROTH)) != 0;
+}
 
 std::optional<size_t> StreamTerminal::width() const {
   if (!output_is_terminal()) return std::nullopt;
