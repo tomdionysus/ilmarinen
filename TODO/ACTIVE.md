@@ -34,6 +34,17 @@ In order:
      SKILL.md and `ilm help reference`); then the Debian package `ilm`;
      fuzz targets (jq, template, config files, API answers, credential
      input); docs.
+   - The wiring, as read 2026-12-22: `JsonOutput` (`cli/json_output.{h,cpp}`)
+     takes an optional `Template` beside its `Jq`; `print` gains the
+     clock. Callers: `auth.cpp:201`, `node.cpp:171,192,210,229`,
+     `repo.cpp:178,260`, `token.cpp:101`, `user.cpp:111,139`; repo, token
+     and user have a `WallClock` in their Session, auth, node and api need
+     one. `cli/api.cpp:167-214` runs `--jq` per page. `Terminal`
+     (`cli/ports.h:67`) gains `colour()`; `StreamTerminal`
+     (`cli/system.h:59`) is given the Environment, by gh's rule:
+     CLICOLOR_FORCE set and not "0" colours; else NO_COLOR non-empty or
+     CLICOLOR "0" refuses; else whether output is a terminal. One fake,
+     `test/cli_fakes.h:73`. Help text in `cli/root.cpp:62-100`.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
 5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
