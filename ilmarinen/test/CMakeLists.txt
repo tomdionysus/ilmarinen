@@ -32,6 +32,7 @@ add_executable(ilmarinen_tests
   cli_skill_test.cpp
   cli_system_test.cpp
   cli_table_test.cpp
+  cli_template_test.cpp
   directory_index_walk_test.cpp
   directory_records_test.cpp
   directory_test.cpp
