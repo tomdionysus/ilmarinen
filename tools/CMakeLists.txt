@@ -16,8 +16,12 @@ target_link_libraries(ilm PRIVATE ilmarinen ilmarinen_warnings)
 target_link_options(ilm PRIVATE "LINKER:--as-needed")
 
 # Installed only against the installed Dannan and Dagda, as a Debian build has it
-# (debian/rules): the daemon, its service and the example configuration.
+# (debian/rules): the daemon, its service and the example configuration; ilm and
+# its Claude skill, which a user links into ~/.claude/skills (a package writes no
+# home directory).
 if(ILMARINEN_SYSTEM_DEPENDENCIES)
+  install(TARGETS ilm RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES ${PROJECT_SOURCE_DIR}/skills/ilm/SKILL.md DESTINATION ${CMAKE_INSTALL_DATADIR}/ilm/skills/ilm)
   set(ILMARINEND_BINARY "${CMAKE_INSTALL_FULL_BINDIR}/ilmarinend")
   set(ILMARINEN_CONFDIR "${CMAKE_INSTALL_FULL_SYSCONFDIR}/ilmarinen")
   configure_file(${PROJECT_SOURCE_DIR}/deploy/ilmarinen.service.in ${PROJECT_BINARY_DIR}/ilmarinen.service @ONLY)
