@@ -54,8 +54,24 @@ In order:
      libdagda.so.0.8.6, exit 1. Cause, read from the objects: the CLI's
      only outside symbol is `api::parse_rfc3339` (`api/model.cpp`); that
      object pulls in `directory/records.cpp` and `repo/copy_census.cpp`,
-     which reach Dagda. Fix: the time text into its own unit the CLI and
-     the API share, with no Dagda, then green. Then the fuzz
+     which reach Dagda. Fix committed in wt-cli: 3755fdc (the ci.sh step),
+     3b0d48f (`api/times.{h,cpp}`), 9b2e8f9 (build-deb.sh refuses a build
+     with no ilm package or one depending on Dagda: its red is to be seen at
+     9b2e8f9), 45a3974 (the `ilm` package: debian/control, debian/ilm.install,
+     CMake installs of ilm and SKILL.md). Green owed on neptune:
+     `build/scratch/ilm-green.sh` (suite filter, then `ci.sh ilm-alone`),
+     run under the red-two claim once that ends; the deb red and green need a
+     node with dpkg-dev, debhelper and the Dagda packages (0.1.1's arm64 debs
+     were built on one): find it under a claim.
+   - **Manual pages, in progress, uncommitted in wt-cli**: `manual_pages`
+     and the hidden `manuals_command` (`cli/command.{h,cpp}`), test
+     `test/cli_manual_test.cpp` (5 tests); red stub
+     `build/scratch/red-manual/command.cpp`. Next: red, green, then wire
+     `manuals_command` into tools/ilm.cpp (root made non-const), a CMake
+     custom command `ilm manuals <bindir>/man` with install to
+     share/man/man1, `usr/share/man/man1/ilm*.1` in debian/ilm.install, and
+     `ilmarinend.8` written by hand. Then all of jq, then the designs of
+     release, pr, issue and workflow (to Tom before building). Then the fuzz
      targets (jq, template, config files, API answers, credential input);
      docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
