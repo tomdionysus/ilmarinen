@@ -48,7 +48,14 @@ In order:
      depends on no Dagda package. The packages are built by
      `tools/build-deb.sh`; lintian fails on any warning, and ilm has no
      manual page (ilmarinend's is let through for 0.1.1 only), so one is
-     needed or the exception widened: ask Tom if it blocks. Then the fuzz
+     needed or the exception widened: ask Tom if it blocks.
+     **Red seen 2026-12-22**: `ci.sh ilm-alone release` (`ilm_alone()`,
+     uncommitted in wt-cli) on neptune's build: `ilm` NEEDS
+     libdagda.so.0.8.6, exit 1. Cause, read from the objects: the CLI's
+     only outside symbol is `api::parse_rfc3339` (`api/model.cpp`); that
+     object pulls in `directory/records.cpp` and `repo/copy_census.cpp`,
+     which reach Dagda. Fix: the time text into its own unit the CLI and
+     the API share, with no Dagda, then green. Then the fuzz
      targets (jq, template, config files, API answers, credential input);
      docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
