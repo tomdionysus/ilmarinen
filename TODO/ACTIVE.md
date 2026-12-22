@@ -63,17 +63,21 @@ In order:
      run under the red-two claim once that ends; the deb red and green need a
      node with dpkg-dev, debhelper and the Dagda packages (0.1.1's arm64 debs
      were built on one): find it under a claim.
-   - **Manual pages, in progress, uncommitted in wt-cli**: `manual_pages`
-     and the hidden `manuals_command` (`cli/command.{h,cpp}`), test
-     `test/cli_manual_test.cpp` (5 tests); red stub
-     `build/scratch/red-manual/command.cpp`. Next: red, green, then wire
-     `manuals_command` into tools/ilm.cpp (root made non-const), a CMake
-     custom command `ilm manuals <bindir>/man` with install to
-     share/man/man1, `usr/share/man/man1/ilm*.1` in debian/ilm.install, and
-     `ilmarinend.8` written by hand. Then all of jq, then the designs of
-     release, pr, issue and workflow (to Tom before building). Then the fuzz
-     targets (jq, template, config files, API answers, credential input);
-     docs.
+   - **Manual pages, written, uncommitted in wt-cli, unbuilt**:
+     `manual_pages` and the hidden `ilm manuals <dir>` (`cli/command.{h,cpp}`),
+     wired into tools/ilm.cpp; test `test/cli_manual_test.cpp` (5 tests);
+     a CMake custom command writes `<bindir>/man/*.1` at build time and
+     installs them to share/man/man1 (`usr/share/man/man1/ilm*.1` in
+     debian/ilm.install). `man/ilmarinend.8` is hand-written from
+     `ilmarinend --help` and docs/install.md, installed to share/man/man8
+     and listed in debian/ilmarinen.install; packages.yml's 0.1.1-only
+     lintian exception stays (it names that tag alone). Next, under the
+     red-two claim: `build/scratch/manual-red-green.sh` (red with the stub
+     `build/scratch/red-manual/command.cpp`, then the green filter and
+     `ci.sh ilm-alone release`), then commit, then the deb red and green
+     with lintian. Then all of jq, then the designs of release, pr, issue
+     and workflow (to Tom before building). Then the fuzz targets (jq,
+     template, config files, API answers, credential input); docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
      (tableprinter's isTTY is a literal true), at the terminal's width or
      80 off one (iostreams DefaultWidth); Flush draws what tablerender
