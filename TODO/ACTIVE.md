@@ -72,8 +72,16 @@ In order:
      ilm-alone release` exit 0 (the times move, 3b0d48f, is the green of
      the ilm-alone red); `man --warnings` clean on all 42 pages.
      packages.yml's 0.1.1-only lintian exception stays (it names that tag).
-   - Next: the deb red (at 9b2e8f9) and green with lintian, on a node with
-     dpkg-dev, debhelper and the Dagda packages, under a claim. Then all of
+   - **Finding, 2026-12-22**: the Dagda 0.8.6 pin (1a8be56, pushed) left
+     debian/control's Build-Depends at libdagda-dev (>= 0.8.5), (<< 0.8.6~)
+     while CMake finds Dagda 0.8.6 EXACT: no deb builds from develop. Fix
+     after its red: (>= 0.8.6), (<< 0.8.7~). The deb build is the test.
+     neptune alone has debhelper, dpkg-dev and lintian, with libdagda-dev
+     0.8.5 installed; the green needs 0.8.6's -dev there (from
+     /home/tom/ilmarinen/debs-0.8.6). Asked LDC whether any session builds
+     against the installed 0.8.5; waiting for its word.
+   - Next: the deb red (at 9b2e8f9) and green with lintian, on neptune,
+     under a claim. Then all of
      jq, then the designs of release, pr, issue and workflow (to Tom before
      building). Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
