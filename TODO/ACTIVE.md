@@ -80,8 +80,13 @@ In order:
      0.8.5 installed; the green needs 0.8.6's -dev there (from
      /home/tom/ilmarinen/debs-0.8.6). Asked LDC whether any session builds
      against the installed 0.8.5; waiting for its word.
-   - Next: the deb red (at 9b2e8f9) and green with lintian, on neptune,
-     under a claim. Then all of
+   - **All of jq: designed** in `TODO/2026-12-22-jq.md` (reference gojq
+     v0.12.20, what gh embeds; seven steps, each test first; the limits
+     table). Next: step 1, the language (def, reduce, foreach, label,
+     destructuring), test first in `test/cli_jq_test.cpp`. Integers past
+     64 bits are a Dannan json cap: tell LDC.
+   - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
+     neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
      jq, then the designs of release, pr, issue and workflow (to Tom before
      building). Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
