@@ -48,6 +48,7 @@ struct Jq::Node {
     either,
     compare,
     arithmetic,
+    assign,   // path, value; name: the operator
     attempt,  // body, catch or none
     choose,   // condition, then, else or none
     bind,     // source, patterns, body
@@ -282,11 +283,8 @@ value index(const value& of, const value& key) {
   throw JqError("cannot index " + std::string(type_of(of)) + " with " + named(key));
 }
 
-value slice(const value& of, const value& from, const value& to) {
-  if (of.is_null()) return nullptr;
-  if (!of.is_array() && !of.is_string()) expected("an array or a string", of);
-  const auto bounds = of.is_string() ? characters(view(of)) : std::vector<size_t>{};
-  const size_t size = of.is_string() ? bounds.size() - 1 : of.get_array().size();
+// Where a slice of `size` items begins and ends.
+std::pair<size_t, size_t> bounds_in(size_t size, const value& from, const value& to) {
   const auto place = [size](const value& given, size_t none, bool up) {
     if (given.is_null()) return none;
     double at = up ? std::ceil(number_of(given)) : std::floor(number_of(given));
@@ -294,10 +292,121 @@ value slice(const value& of, const value& from, const value& to) {
     return static_cast<size_t>(std::clamp(at, 0.0, static_cast<double>(size)));
   };
   const size_t begin = place(from, 0, false);
-  const size_t end = std::max(begin, place(to, size, true));
+  return {begin, std::max(begin, place(to, size, true))};
+}
+
+value slice(const value& of, const value& from, const value& to) {
+  if (of.is_null()) return nullptr;
+  if (!of.is_array() && !of.is_string()) expected("an array or a string", of);
+  const auto bounds = of.is_string() ? characters(view(of)) : std::vector<size_t>{};
+  const size_t size = of.is_string() ? bounds.size() - 1 : of.get_array().size();
+  const auto [begin, end] = bounds_in(size, from, to);
   if (of.is_string()) return value(view(of).substr(bounds[begin], bounds[end] - bounds[begin]));
   array out;
   for (size_t i = begin; i < end; ++i) out.push_back(of.get_array()[i]);
+  return out;
+}
+
+// --- Paths ---
+
+// The highest index an assignment makes an array reach: gojq's bound, which
+// keeps one assignment from asking for gigabytes of nulls.
+constexpr double index_max = 536870911;
+
+std::ptrdiff_t offset(size_t at) { return static_cast<std::ptrdiff_t>(at); }
+
+value part_of(const value& key, std::string_view name) {
+  const auto* held = key.get_object().if_contains(name);
+  return held ? *held : value(nullptr);
+}
+
+// One step along a path: a key, an index, or a slice as `{start, end}`.
+value step(const value& of, const value& key) {
+  if (key.is_object()) return slice(of, part_of(key, "start"), part_of(key, "end"));
+  return index(of, key);
+}
+
+value getpath_of(const value& from, const array& path) {
+  value at = from;
+  for (const auto& key : path) {
+    if (at.is_null()) return nullptr;
+    at = step(at, key);
+  }
+  return at;
+}
+
+// Where a number puts an index into `size` items, for an assignment.
+size_t placed(const value& key, size_t size) {
+  double at = std::floor(as_double(key));
+  if (at < 0) at += static_cast<double>(size);
+  if (at < 0) throw JqError("out of bounds negative array index");
+  if (at > index_max) throw JqError("array index too large: " + plain(key));
+  return static_cast<size_t>(at);
+}
+
+value setpath_of(const value& from, const array& path, size_t at, const value& to) {
+  if (at == path.size()) return to;
+  const value& key = path[at];
+  if (key.is_string()) {
+    if (!from.is_null() && !from.is_object()) expected("an object", from);
+    object out = from.is_null() ? object() : from.get_object();
+    const auto* held = out.if_contains(view(key));
+    value next = setpath_of(held ? *held : value(nullptr), path, at + 1, to);
+    out[view(key)] = std::move(next);
+    return out;
+  }
+  if (!key.is_number() && !key.is_object()) throw JqError("invalid path component: " + named(key));
+  if (!from.is_null() && !from.is_array()) expected("an array", from);
+  array out = from.is_null() ? array() : from.get_array();
+  if (key.is_number()) {
+    const size_t i = placed(key, out.size());
+    if (i >= out.size()) out.resize(i + 1);
+    out[i] = setpath_of(out[i], path, at + 1, to);
+    return out;
+  }
+  const auto [begin, end] = bounds_in(out.size(), part_of(key, "start"), part_of(key, "end"));
+  const value made = setpath_of(array(out.begin() + offset(begin), out.begin() + offset(end)), path, at + 1, to);
+  if (!made.is_array()) throw JqError("a slice of an array can only be assigned another array");
+  out.erase(out.begin() + offset(begin), out.begin() + offset(end));
+  out.insert(out.begin() + offset(begin), made.get_array().begin(), made.get_array().end());
+  return out;
+}
+
+value delpath_of(const value& from, const array& path, size_t at) {
+  if (from.is_null() || at == path.size()) return nullptr;
+  const value& key = path[at];
+  if (at + 1 < path.size()) {
+    const value inner = step(from, key);
+    if (inner.is_null()) return from;
+    array one;
+    one.push_back(key);
+    return setpath_of(from, one, 0, delpath_of(inner, path, at + 1));
+  }
+  if (key.is_string()) {
+    if (!from.is_object()) expected("an object", from);
+    object out = from.get_object();
+    out.erase(view(key));
+    return out;
+  }
+  if (!key.is_number() && !key.is_object()) throw JqError("invalid path component: " + named(key));
+  array out = array_of(from);
+  if (key.is_object()) {
+    const auto [begin, end] = bounds_in(out.size(), part_of(key, "start"), part_of(key, "end"));
+    out.erase(out.begin() + offset(begin), out.begin() + offset(end));
+    return out;
+  }
+  double i = std::floor(as_double(key));
+  if (i < 0) i += static_cast<double>(out.size());
+  if (i >= 0 && i < static_cast<double>(out.size())) out.erase(out.begin() + offset(static_cast<size_t>(i)));
+  return out;
+}
+
+// Deepest and last first, so no deletion moves a path still to come.
+value delpaths_of(const value& from, const array& paths) {
+  std::vector<value> order(paths.begin(), paths.end());
+  std::sort(order.begin(), order.end(), [](const value& a, const value& b) { return less(b, a); });
+  value out = from;
+  for (const auto& path : order) out = delpath_of(out, array_of(path), 0);
   return out;
 }
 
@@ -558,15 +667,25 @@ struct Deeper {
 
 bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit);
 
-// Runs `body`, letting what goes wrong past `emit`, which is not the body's
-// failure, through untouched.
-template <class OnError>
-bool guarded(const Node& body, const value& in, const Scope* scope, const Emit& emit, const OnError& on_error) {
+// A value with the path that reached it, as `path(f)` follows them.
+struct Located {
+  value at;
+  array path;
+};
+using Trace = std::function<bool(const Located&)>;
+
+// Runs `node` for the paths it names rather than the values it makes.
+bool trace(const Node& node, const Located& in, const Scope* scope, const Trace& emit);
+
+// Runs what `start` gives on, letting what goes wrong past `emit`, which is
+// not the body's failure, through untouched.
+template <class Item, class Start, class OnError>
+bool sheltered(const Start& start, const std::function<bool(const Item&)>& emit, const OnError& on_error) {
   std::exception_ptr past;
   bool more = true;
   std::optional<JqError> failed;
   try {
-    (void)run(body, in, scope, [&](const value& v) {
+    (void)start([&](const Item& v) {
       try {
         more = emit(v);
       } catch (...) {
@@ -580,6 +699,11 @@ bool guarded(const Node& body, const value& in, const Scope* scope, const Emit& 
   }
   if (past) std::rethrow_exception(past);
   return failed && more ? on_error(*failed) : more;
+}
+
+template <class OnError>
+bool guarded(const Node& body, const value& in, const Scope* scope, const Emit& emit, const OnError& on_error) {
+  return sheltered<value>([&](const Emit& then) { return run(body, in, scope, then); }, emit, on_error);
 }
 
 array collected(const Node& node, const value& in, const Scope* scope) {
@@ -623,6 +747,70 @@ bool each_item(const value& of, const Emit& emit) {
 bool descend(const value& v, const Emit& emit) {
   if (!emit(v)) return false;
   return (!v.is_array() && !v.is_object()) || each_item(v, [&emit](const value& each) { return descend(each, emit); });
+}
+
+Located along(const Located& from, const value& key, value at) {
+  array path = from.path;
+  path.push_back(key);
+  return {std::move(at), std::move(path)};
+}
+
+bool each_located(const Located& of, const Trace& emit) {
+  if (of.at.is_array()) {
+    const auto& items = of.at.get_array();
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (!emit(along(of, static_cast<int64_t>(i), items[i]))) return false;
+    }
+    return true;
+  }
+  if (!of.at.is_object()) throw JqError("cannot iterate over: " + named(of.at));
+  const auto keys = keys_of(of.at.get_object());
+  return std::all_of(keys.begin(), keys.end(), [&](std::string_view key) { return emit(along(of, value(key), of.at.get_object().at(key))); });
+}
+
+bool descend_paths(const Located& from, const Trace& emit) {
+  if (!emit(from)) return false;
+  return (!from.at.is_array() && !from.at.is_object()) || each_located(from, [&emit](const Located& each) { return descend_paths(each, emit); });
+}
+
+array located_paths(const Node& node, const value& in, const Scope* scope) {
+  array out;
+  (void)trace(node, {in, array()}, scope, [&out](const Located& each) {
+    out.push_back(each.path);
+    return true;
+  });
+  return out;
+}
+
+// What makes values rather than paths, refused as gojq refuses it when it
+// gives one.
+bool untraced(const Node& node, const value& in, const Scope* scope) {
+  return run(node, in, scope, [](const value& v) -> bool { throw JqError("invalid path against: " + named(v)); });
+}
+
+// `tostream`'s events: each leaf with its path, and after a container with
+// items in it, its last item's path alone.
+bool streamed(const Located& at, const Emit& emit) {
+  const bool filled = (at.at.is_array() && !at.at.get_array().empty()) || (at.at.is_object() && !at.at.get_object().empty());
+  array event;
+  if (!filled) {
+    event.push_back(at.path);
+    event.push_back(at.at);
+    return emit(event);
+  }
+  value last;
+  if (!each_located(at, [&](const Located& each) {
+        last = each.path;
+        return streamed(each, emit);
+      }))
+    return false;
+  event.push_back(last);
+  return emit(event);
+}
+
+const array& event_path(const value& event) {
+  if (array_of(event).empty()) expected("a stream event", event);
+  return array_of(event.get_array().front());
 }
 
 value entries(const value& in) {
@@ -762,6 +950,8 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"ascii_upcase/0", simple([](const value& in) { return cased(in, 'a', 'A'); })},
       {"booleans/0", only([](const value& v) { return v.is_bool(); })},
       {"ceil/0", simple([](const value& in) { return number(std::ceil(number_of(in))); })},
+      {"del/1", [](const Call& c) { return c.emit(delpaths_of(c.in, located_paths(c.argument(0), c.in, c.scope))); }},
+      {"delpaths/1", simple([](const value& in, const value& paths) { return delpaths_of(in, array_of(paths)); })},
       {"contains/1", simple([](const value& in, const value& what) { return value(contains(in, what)); })},
       {"empty/0", [](const Call&) { return true; }},
       {"endswith/1", simple([](const value& in, const value& by) { return value(string_of(in).ends_with(string_of(by))); })},
@@ -780,8 +970,25 @@ const std::map<std::string, Function, std::less<>>& functions() {
          return value(out);
        })},
       {"floor/0", simple([](const value& in) { return number(std::floor(number_of(in))); })},
+      {"fromstream/1",
+       [](const Call& c) {
+         value made = nullptr;
+         bool whole = false;
+         return c.with(0, [&](const value& event) {
+           if (std::exchange(whole, false)) made = nullptr;
+           const auto& path = event_path(event);
+           if (event.get_array().size() >= 2) {
+             whole = path.empty();
+             made = setpath_of(made, path, 0, event.get_array()[1]);
+           } else {
+             whole = path.size() == 1;
+           }
+           return !whole || c.emit(made);
+         });
+       }},
       {"from_entries/0", simple([](const value& in) { return from_entries(in); })},
       {"fromjson/0", simple([](const value& in) { return parsed(string_of(in)); })},
+      {"getpath/1", simple([](const value& in, const value& path) { return getpath_of(in, array_of(path)); })},
       {"group_by/1",
        [](const Call& c) {
          array out;
@@ -856,6 +1063,20 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"nulls/0", only([](const value& v) { return v.is_null(); })},
       {"numbers/0", only([](const value& v) { return v.is_number(); })},
       {"objects/0", only([](const value& v) { return v.is_object(); })},
+      {"path/1", [](const Call& c) { return trace(c.argument(0), {c.in, array()}, c.scope, [&](const Located& each) { return c.emit(each.path); }); }},
+      {"paths/0", [](const Call& c) { return descend_paths({c.in, array()}, [&](const Located& each) { return each.path.empty() || c.emit(each.path); }); }},
+      {"paths/1",
+       [](const Call& c) {
+         return descend_paths({c.in, array()}, [&](const Located& each) {
+           return each.path.empty() || run(c.argument(0), each.at, c.scope, [&](const value& v) { return !truthy(v) || c.emit(each.path); });
+         });
+       }},
+      {"pick/1",
+       [](const Call& c) {
+         value out = nullptr;
+         for (const auto& path : located_paths(c.argument(0), c.in, c.scope)) out = setpath_of(out, path.get_array(), 0, getpath_of(c.in, path.get_array()));
+         return c.emit(out);
+       }},
       {"range/1", [](const Call& c) { return c.with(0, [&](const value& to) { return range(c, 0, number_of(to), 1); }); }},
       {"range/2",
        [](const Call& c) {
@@ -889,6 +1110,10 @@ const std::map<std::string, Function, std::less<>>& functions() {
        })},
       {"scalars/0", only([](const value& v) { return !v.is_array() && !v.is_object(); })},
       {"select/1", [](const Call& c) { return c.with(0, [&](const value& wanted) { return !truthy(wanted) || c.emit(c.in); }); }},
+      {"setpath/2",
+       [](const Call& c) {
+         return c.with(0, [&](const value& path) { return c.with(1, [&](const value& to) { return c.emit(setpath_of(c.in, array_of(path), 0, to)); }); });
+       }},
       {"sort/0", sorted()},
       {"sort_by/1", sorted()},
       {"split/1", simple([](const value& in, const value& by) { return arithmetic('/', value(string_of(in)), value(string_of(by))); })},
@@ -902,8 +1127,19 @@ const std::map<std::string, Function, std::less<>>& functions() {
          if (!got || !got->is_number()) throw JqError("cannot be read as a number: " + named(in));
          return *got;
        })},
+      {"tostream/0", [](const Call& c) { return streamed({c.in, array()}, c.emit); }},
       {"tostring/0", simple([](const value& in) { return value(plain(in)); })},
       {"trim/0", simple([](const value& in) { return value(trim(string_of(in), true, true)); })},
+      {"truncate_stream/1",
+       [](const Call& c) {
+         (void)number_of(c.in);
+         return run(c.argument(0), nullptr, c.scope, [&](const value& event) {
+           if (static_cast<double>(event_path(event).size()) <= as_double(c.in)) return true;
+           array out = event.get_array();
+           out[0] = slice(out[0], c.in, nullptr);
+           return c.emit(out);
+         });
+       }},
       {"type/0", simple([](const value& in) { return value(type_of(in)); })},
       {"unique/0", unique()},
       {"unique_by/1", unique()},
@@ -941,8 +1177,9 @@ bool fill(const Node& node, size_t at, const std::string& made, const value& in,
 // --- Patterns ---
 
 using Bound = std::function<bool(const Scope*)>;
-// What runs where a pattern has bound its variables, giving its results to `emit`.
-using Body = std::function<bool(const Scope*, const Emit&)>;
+// What runs where a pattern has bound its variables, giving its results on.
+template <class Item>
+using Body = std::function<bool(const Scope*, const std::function<bool(const Item&)>&)>;
 
 bool destructure(const Node& pattern, const value& v, const value& in, const Scope* scope, const Bound& then);
 
@@ -980,19 +1217,23 @@ bool destructure(const Node& pattern, const value& v, const value& in, const Sco
 // With alternatives, every variable of every one is bound, null until its own
 // pattern binds it, and each is tried while the one before fails, in its
 // pattern or its body, before a result of its own has gone on.
-bool alternatives(const Node& patterns, size_t at, const value& none, const value& v, const value& in, const Scope* scope, const Body& body, const Emit& emit) {
+template <class Item>
+bool alternatives(const Node& patterns, size_t at, const value& none, const value& v, const value& in, const Scope* scope, const Body<Item>& body,
+                  const std::function<bool(const Item&)>& emit) {
   if (at < patterns.parts.size()) {
     const Scope bound = variable(patterns.parts[at], none, scope);
-    return alternatives(patterns, at + 1, none, v, in, &bound, body, emit);
+    return alternatives<Item>(patterns, at + 1, none, v, in, &bound, body, emit);
   }
   for (size_t i = 0;; ++i) {
-    const auto attempt = [&](const Emit& then) { return destructure(*patterns.kids[i], v, in, scope, [&](const Scope* inner) { return body(inner, then); }); };
+    const auto attempt = [&](const std::function<bool(const Item&)>& then) {
+      return destructure(*patterns.kids[i], v, in, scope, [&](const Scope* inner) { return body(inner, then); });
+    };
     if (i + 1 == patterns.kids.size()) return attempt(emit);
     std::exception_ptr past;
     bool more = true;
     bool failed = false;
     try {
-      (void)attempt([&](const value& result) {
+      (void)attempt([&](const Item& result) {
         try {
           more = emit(result);
         } catch (...) {
@@ -1009,9 +1250,11 @@ bool alternatives(const Node& patterns, size_t at, const value& none, const valu
   }
 }
 
-bool bind_patterns(const Node& patterns, const value& v, const value& in, const Scope* scope, const Body& body, const Emit& emit) {
+template <class Item>
+bool bind_patterns(const Node& patterns, const value& v, const value& in, const Scope* scope, const Body<Item>& body,
+                   const std::function<bool(const Item&)>& emit) {
   const value none = nullptr;
-  return alternatives(patterns, 0, none, v, in, scope, body, emit);
+  return alternatives<Item>(patterns, 0, none, v, in, scope, body, emit);
 }
 
 // --- Definitions ---
@@ -1019,13 +1262,13 @@ bool bind_patterns(const Node& patterns, const value& v, const value& in, const 
 // Binds a definition's parameters, each argument to run where it was
 // written, and runs its body; a `$` parameter is also bound to each value of
 // its argument, in order.
-bool enter(const Node& def, const Node& call, size_t at, const Scope* inner, const value& in, const Scope* caller, const Emit& emit) {
-  if (at == call.kids.size()) return run(*def.kids[0], in, inner, emit);
+bool enter(const Node& def, const Node& call, size_t at, const Scope* inner, const value& in, const Scope* caller, const Bound& then) {
+  if (at == call.kids.size()) return then(inner);
   const Scope filter{def.parts[2 * at], nullptr, nullptr, call.kids[at].get(), caller, inner, inner->machine};
-  if (def.parts[2 * at + 1].empty()) return enter(def, call, at + 1, &filter, in, caller, emit);
+  if (def.parts[2 * at + 1].empty()) return enter(def, call, at + 1, &filter, in, caller, then);
   return run(*call.kids[at], in, caller, [&](const value& v) {
     const Scope bound = variable(def.parts[2 * at + 1], v, &filter);
-    return enter(def, call, at + 1, &bound, in, caller, emit);
+    return enter(def, call, at + 1, &bound, in, caller, then);
   });
 }
 
@@ -1036,6 +1279,44 @@ bool holds(std::string_view op, const value& a, const value& b) {
   if (op == "<") return order < 0;
   if (op == "<=") return order <= 0;
   return op == ">" ? order > 0 : order >= 0;
+}
+
+// `=` and `op=` set each path to what their right side, run on the input,
+// gives, one result for each of its values; `|=` runs its right side on each
+// path's value and keeps its first result, deleting a path it gives none.
+bool assign(const Node& node, const value& in, const Scope* scope, const Emit& emit) {
+  const std::string_view op = node.name;
+  if (op == "|=") {
+    value out = in;
+    for (const auto& path : located_paths(*node.kids[0], in, scope)) {
+      std::optional<value> made;
+      (void)run(*node.kids[1], getpath_of(out, path.get_array()), scope, [&made](const value& v) {
+        made = v;
+        return false;
+      });
+      array one;
+      one.push_back(path);
+      out = made ? setpath_of(out, path.get_array(), 0, *made) : delpaths_of(out, one);
+    }
+    return emit(out);
+  }
+  std::optional<array> paths;
+  return run(*node.kids[1], in, scope, [&](const value& given) {
+    if (!paths) paths = located_paths(*node.kids[0], in, scope);
+    value out = in;
+    for (const auto& each : *paths) {
+      const auto& path = each.get_array();
+      value to = given;
+      if (op == "//=") {
+        value now = getpath_of(out, path);
+        if (truthy(now)) to = std::move(now);
+      } else if (op != "=") {
+        to = arithmetic(op[0], getpath_of(out, path), given);
+      }
+      out = setpath_of(out, path, 0, to);
+    }
+    return emit(out);
+  });
 }
 
 bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit) {
@@ -1101,6 +1382,8 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
     case Kind::arithmetic:
       return run(kid(1), in, scope,
                  [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(arithmetic(node.name[0], a, b)); }); });
+    case Kind::assign:
+      return assign(node, in, scope, emit);
     case Kind::attempt:
       return guarded(kid(0), in, scope, emit, [&](const JqError& error) { return !node.kids[1] || run(kid(1), error.value, scope, emit); });
     case Kind::choose:
@@ -1110,7 +1393,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       });
     case Kind::bind:
       return run(kid(0), in, scope, [&](const value& v) {
-        return bind_patterns(kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(2), in, inner, then); }, emit);
+        return bind_patterns<value>(kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(2), in, inner, then); }, emit);
       });
     case Kind::call:
       return functions().at(node.name)({node, in, scope, emit});
@@ -1118,7 +1401,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       const Scope& named_here = found(scope, node.name);
       const Deeper deeper(*scope->machine);
       if (!named_here.def) return run(*named_here.body, in, named_here.closure, emit);
-      return enter(*named_here.def, node, 0, &named_here, in, scope, emit);
+      return enter(*named_here.def, node, 0, &named_here, in, scope, [&](const Scope* inner) { return run(*named_here.def->kids[0], in, inner, emit); });
     }
     case Kind::define: {
       Scope defined{node.name, nullptr, &node, &kid(0), nullptr, scope, scope->machine};
@@ -1142,7 +1425,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
         value state = start;
         (void)run(kid(0), in, scope, [&](const value& v) {
           value next = nullptr;
-          (void)bind_patterns(
+          (void)bind_patterns<value>(
               kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(3), state, inner, then); },
               [&](const value& made) {
                 next = made;
@@ -1159,7 +1442,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       return run(kid(2), in, scope, [&](const value& start) {
         value state = start;
         return run(kid(0), in, scope, [&](const value& v) {
-          return bind_patterns(
+          return bind_patterns<value>(
               kid(1), v, in, scope,
               [&](const Scope* inner, const Emit& then) {
                 const value current = state;
@@ -1179,6 +1462,125 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       break;  // taken apart by bind_patterns, never run
   }
   return true;
+}
+
+// What `path(f)` follows: the filters that name a place in their input. Any
+// other gives values, which are refused as paths.
+bool trace(const Node& node, const Located& in, const Scope* scope, const Trace& emit) {
+  const auto kid = [&](size_t i) -> const Node& { return *node.kids[i]; };
+  switch (node.kind) {
+    case Kind::identity:
+      return emit(in);
+    case Kind::everything:
+      return descend_paths(in, emit);
+    case Kind::index:
+      return trace(kid(0), in, scope,
+                   [&](const Located& of) { return run(kid(1), in.at, scope, [&](const value& key) { return emit(along(of, key, index(of.at, key))); }); });
+    case Kind::slice: {
+      const auto bound = [&](size_t i, const Emit& then) { return node.kids[i] ? run(kid(i), in.at, scope, then) : then(nullptr); };
+      return trace(kid(0), in, scope, [&](const Located& of) {
+        return bound(2, [&](const value& to) {
+          return bound(1, [&](const value& from) { return emit(along(of, object{{"start", from}, {"end", to}}, slice(of.at, from, to))); });
+        });
+      });
+    }
+    case Kind::iterate:
+      return trace(kid(0), in, scope, [&](const Located& of) { return each_located(of, emit); });
+    case Kind::pipe:
+      return trace(kid(0), in, scope, [&](const Located& v) { return trace(kid(1), v, scope, emit); });
+    case Kind::comma:
+      return trace(kid(0), in, scope, emit) && trace(kid(1), in, scope, emit);
+    case Kind::otherwise: {
+      bool any = false;
+      const bool more = sheltered<Located>([&](const Trace& then) { return trace(kid(0), in, scope, then); },
+                                           [&](const Located& v) {
+                                             if (!truthy(v.at)) return true;
+                                             any = true;
+                                             return emit(v);
+                                           },
+                                           [](const JqError&) { return true; });
+      return any ? more : trace(kid(1), in, scope, emit);
+    }
+    case Kind::attempt:
+      return sheltered<Located>([&](const Trace& then) { return trace(kid(0), in, scope, then); }, emit,
+                                [&](const JqError& error) { return !node.kids[1] || untraced(kid(1), error.value, scope); });
+    case Kind::choose:
+      return run(kid(0), in.at, scope, [&](const value& v) {
+        if (truthy(v)) return trace(kid(1), in, scope, emit);
+        return node.kids[2] ? trace(kid(2), in, scope, emit) : emit(in);
+      });
+    case Kind::bind:
+      return run(kid(0), in.at, scope, [&](const value& v) {
+        return bind_patterns<Located>(kid(1), v, in.at, scope, [&](const Scope* inner, const Trace& then) { return trace(kid(2), in, inner, then); }, emit);
+      });
+    case Kind::call: {
+      if (node.name == "empty/0") return true;
+      if (node.name == "recurse/0") return descend_paths(in, emit);
+      if (node.name == "select/1") return run(kid(0), in.at, scope, [&](const value& wanted) { return !truthy(wanted) || emit(in); });
+      if (node.name == "getpath/1") {
+        return run(kid(0), in.at, scope, [&](const value& path) {
+          Located out = in;
+          for (const auto& key : array_of(path)) out = along(out, key, out.at.is_null() ? value(nullptr) : step(out.at, key));
+          return emit(out);
+        });
+      }
+      const auto take = [&](double most, const Node& from) {
+        if (most <= 0) return true;
+        bool more = true;
+        double count = 0;
+        (void)trace(from, in, scope, [&](const Located& v) {
+          more = emit(v);
+          return more && ++count < most;
+        });
+        return more;
+      };
+      if (node.name == "first/1") return take(1, kid(0));
+      if (node.name == "limit/2") return run(kid(0), in.at, scope, [&](const value& most) { return take(number_of(most), kid(1)); });
+      return untraced(node, in.at, scope);
+    }
+    case Kind::invoke: {
+      const Scope& named_here = found(scope, node.name);
+      const Deeper deeper(*scope->machine);
+      if (!named_here.def) return trace(*named_here.body, in, named_here.closure, emit);
+      return enter(*named_here.def, node, 0, &named_here, in.at, scope, [&](const Scope* inner) { return trace(*named_here.def->kids[0], in, inner, emit); });
+    }
+    case Kind::define: {
+      Scope defined{node.name, nullptr, &node, &kid(0), nullptr, scope, scope->machine};
+      defined.closure = &defined;
+      return trace(kid(1), in, &defined, emit);
+    }
+    case Kind::label: {
+      const Scope label{node.name, nullptr, nullptr, nullptr, nullptr, scope, scope->machine};
+      try {
+        return trace(kid(0), in, &label, emit);
+      } catch (const Broken& broken) {
+        if (broken.label != &label) throw;
+        return true;
+      }
+    }
+    case Kind::breaking:
+      throw Broken{&found(scope, node.name)};
+    case Kind::literal:
+    case Kind::variable:
+    case Kind::text:
+    case Kind::format:
+    case Kind::collect:
+    case Kind::build:
+    case Kind::negate:
+    case Kind::both:
+    case Kind::either:
+    case Kind::compare:
+    case Kind::arithmetic:
+    case Kind::assign:
+    case Kind::reduce:
+    case Kind::foreach:
+    case Kind::patterns:
+    case Kind::pattern_variable:
+    case Kind::pattern_array:
+    case Kind::pattern_object:
+      break;
+  }
+  return untraced(node, in.at, scope);
 }
 
 // --- Reading ---
@@ -1229,9 +1631,6 @@ class Reader {
   [[noreturn]] void unexpected() const {
     if (_at >= _text.size()) fail("unexpected end of the expression");
     const auto name = word();
-    for (const std::string_view op : {"|=", "+=", "-=", "*=", "/=", "%=", "//=", "="}) {
-      if (_text.substr(_at).starts_with(op) && !_text.substr(_at).starts_with("==")) fail("assignment, `" + std::string(op) + "`, is not supported");
-    }
     fail("unexpected token \"" + (name.empty() ? std::string(1, _text[_at]) : std::string(name)) + "\"");
   }
 
@@ -1310,11 +1709,23 @@ class Reader {
     return out;
   }
   NodePtr otherwise() {
-    auto left = either();
+    auto left = assignment();
     if (!take_operator("//")) return left;
     const Level level(*this);
     auto right = otherwise();
     return make(Kind::otherwise, {}, std::move(left), std::move(right));
+  }
+  // `path op value`: below `//`, above `or`, and never chained.
+  NodePtr assignment() {
+    auto left = either();
+    for (const std::string_view op : {"|=", "+=", "-=", "*=", "/=", "%=", "//=", "="}) {
+      if (!_text.substr(_at).starts_with(op) || _text.substr(_at).starts_with("==")) continue;
+      (void)take(op);
+      const Level level(*this);
+      auto right = either();
+      return make(Kind::assign, std::string(op), std::move(left), std::move(right));
+    }
+    return left;
   }
   NodePtr either() {
     auto out = both();

@@ -22,9 +22,10 @@ namespace ilmarinen::cli {
 // `..`, pipes, commas, `?`, `try`, `if`, `//`, and, or, comparison,
 // arithmetic, strings with `\( )`, arrays, objects, the `@` formats,
 // definitions with filter and `$` parameters, `reduce`, `foreach`, `label`
-// and `break`, patterns that take a value apart, with `?//` alternatives, and
-// the functions that jq_functions names. What it has not yet (assignment,
-// regular expressions, dates) is refused by name when the filter is read,
+// and `break`, patterns that take a value apart, with `?//` alternatives,
+// `path(f)` and every assignment operator, and the functions that
+// jq_functions names. What it has not yet (regular expressions, dates) is
+// refused by name when the filter is read,
 // before a request is made; so are modules, as gh gives a filter no library.
 //
 // A filter is the user's own text, bounded at 64 KiB and 256 levels of
