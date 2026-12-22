@@ -84,13 +84,10 @@ In order:
      v0.12.20, what gh embeds; seven steps, each test first; the limits
      table). Step 1, the language: its tests are written in wt-cli
      (`CliJq.DefinitionsReductionsLabelsAndPatterns`, and the refusals it
-     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), committed in
-     wt-cli at 049709b; the code (closures through a Scope chain with a
-     per-run Machine, `enter`, `bind_patterns`, `reduction`, `definition`,
-     `labelled`) is written in wt-cli's `cli/jq.{h,cpp}`, uncommitted.
-     Next: the red on an export of 049709b
-     (`build/scratch/red-tree`), then the green with the code, on neptune
-     with 1 core (queued behind Manannan); then step 2. Integers past
+     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), 3944540, and
+     the code, done in wt-cli. Red on neptune 2026-12-22: those 2 failed,
+     13 passed; green, `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`: 355 passed, 0
+     failed. Next: step 2, paths and assignment, test first. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
