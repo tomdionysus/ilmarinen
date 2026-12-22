@@ -17,14 +17,18 @@
 
 namespace ilmarinen::cli {
 
-// --jq: a filter in jq's language, written by hand and a part of it. It has
-// paths, iteration, slices, `..`, pipes, commas, `?`, `try`, `as $name`, `if`,
-// `//`, and, or, comparison, arithmetic, strings with `\( )`, arrays, objects,
-// the `@` formats and the functions that jq_functions names. Anything else in
-// jq (definitions, reduce, assignment, regular expressions, dates) is refused
-// by name when the filter is read, before a request is made.
+// --jq: a filter in jq's language, written by hand, as gojq v0.12.20, the jq
+// gh runs, has it (TODO/2026-12-22-jq.md). It has paths, iteration, slices,
+// `..`, pipes, commas, `?`, `try`, `if`, `//`, and, or, comparison,
+// arithmetic, strings with `\( )`, arrays, objects, the `@` formats,
+// definitions with filter and `$` parameters, `reduce`, `foreach`, `label`
+// and `break`, patterns that take a value apart, with `?//` alternatives, and
+// the functions that jq_functions names. What it has not yet (assignment,
+// regular expressions, dates) is refused by name when the filter is read,
+// before a request is made; so are modules, as gh gives a filter no library.
 //
-// A filter is the user's own text, bounded at 64 KiB and 256 levels.
+// A filter is the user's own text, bounded at 64 KiB and 256 levels of
+// nesting; a definition may call itself 1000 levels deep.
 
 // What is wrong with a filter, or went wrong in one as it ran; `value` is what
 // `catch` is given.

@@ -50,8 +50,18 @@ struct Jq::Node {
     arithmetic,
     attempt,  // body, catch or none
     choose,   // condition, then, else or none
-    bind,     // source, body
-    call,
+    bind,     // source, patterns, body
+    call,     // a function of jq's own
+    invoke,   // a definition or a parameter, by name/arity
+    define,   // body, then what follows; parts: each parameter's function, then its variable or nothing
+    label,    // body
+    breaking,
+    reduce,            // source, patterns, start, update
+    foreach,           // source, patterns, start, update, extract or none
+    patterns,          // each alternative; parts: every variable, when there are several
+    pattern_variable,  // $name
+    pattern_array,     // each element's pattern
+    pattern_object,    // key, variable or none, pattern or none, and so on
   };
   Kind kind;
   std::string name;  // the operator, function, variable or format
@@ -69,6 +79,9 @@ using Kind = Node::Kind;
 
 constexpr size_t filter_max = 64 * 1024;
 constexpr size_t depth_max = 256;
+// A definition calls itself on the C++ stack, where gojq's are made jumps:
+// bounded, and refused past the bound before the stack is (TODO/2026-12-22-jq.md).
+constexpr size_t calls_max = 1000;
 
 // --- Values ---
 
@@ -501,10 +514,46 @@ std::string formatted(std::string_view name, const value& v) {
 // False to stop: whoever asked has enough.
 using Emit = std::function<bool(const value&)>;
 
+// What one run counts as it goes.
+struct Machine {
+  size_t calls = 0;
+};
+
+// What a name means where it is used: a variable's value, a definition or a
+// parameter with the scope it runs in, or a label. Each lives on the stack of
+// the run that made it, which outlasts every use of it.
 struct Scope {
   std::string_view name;
-  const value& held;
-  const Scope* outer;
+  const value* held = nullptr;
+  const Node* def = nullptr;       // a definition; none for a parameter
+  const Node* body = nullptr;      // what calling the name runs
+  const Scope* closure = nullptr;  // where the body runs
+  const Scope* outer = nullptr;
+  Machine* machine = nullptr;
+};
+
+Scope variable(std::string_view name, const value& held, const Scope* outer) { return {name, &held, nullptr, nullptr, nullptr, outer, outer->machine}; }
+
+const Scope& found(const Scope* scope, std::string_view name) {
+  while (scope->name != name) scope = scope->outer;
+  return *scope;
+}
+
+// `break $name` on its way to the label it names: not an error, so no `try`
+// or `?` stops it.
+struct Broken {
+  const Scope* label;
+};
+
+struct Deeper {
+  explicit Deeper(Machine& machine) : _machine(machine) {
+    if (_machine.calls == calls_max) throw JqError("a definition called past 1000 levels");
+    ++_machine.calls;
+  }
+  ~Deeper() { --_machine.calls; }
+  Deeper(const Deeper&) = delete;
+  Deeper& operator=(const Deeper&) = delete;
+  Machine& _machine;
 };
 
 bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit);
@@ -889,6 +938,97 @@ bool fill(const Node& node, size_t at, const std::string& made, const value& in,
   return run(*node.kids[at], in, scope, [&](const value& v) { return fill(node, at + 1, so_far + formatted(node.name, v), in, scope, emit); });
 }
 
+// --- Patterns ---
+
+using Bound = std::function<bool(const Scope*)>;
+// What runs where a pattern has bound its variables, giving its results to `emit`.
+using Body = std::function<bool(const Scope*, const Emit&)>;
+
+bool destructure(const Node& pattern, const value& v, const value& in, const Scope* scope, const Bound& then);
+
+bool elements(const Node& pattern, size_t at, const value& v, const value& in, const Scope* scope, const Bound& then) {
+  if (at == pattern.kids.size()) return then(scope);
+  if (!v.is_array() && !v.is_null()) throw JqError("cannot index " + std::string(type_of(v)) + " with number");
+  const value item = index(v, static_cast<int64_t>(at));
+  return destructure(*pattern.kids[at], item, in, scope, [&](const Scope* inner) { return elements(pattern, at + 1, v, in, inner, then); });
+}
+
+// A key's filter runs on the value the pattern was given to take apart, and
+// sees the variables bound before it.
+bool fields(const Node& pattern, size_t at, const value& v, const value& in, const Scope* scope, const Bound& then) {
+  if (at == pattern.kids.size()) return then(scope);
+  return run(*pattern.kids[at], in, scope, [&](const value& key) {
+    if (!key.is_string()) throw JqError("cannot index " + std::string(type_of(v)) + " with " + named(key));
+    const value item = index(v, key);
+    const auto rest = [&](const Scope* inner) {
+      const Bound next = [&](const Scope* after) { return fields(pattern, at + 3, v, in, after, then); };
+      return pattern.kids[at + 2] ? destructure(*pattern.kids[at + 2], item, in, inner, next) : next(inner);
+    };
+    if (!pattern.kids[at + 1]) return rest(scope);
+    const Scope bound = variable(pattern.kids[at + 1]->name, item, scope);
+    return rest(&bound);
+  });
+}
+
+bool destructure(const Node& pattern, const value& v, const value& in, const Scope* scope, const Bound& then) {
+  if (pattern.kind == Kind::pattern_array) return elements(pattern, 0, v, in, scope, then);
+  if (pattern.kind == Kind::pattern_object) return fields(pattern, 0, v, in, scope, then);
+  const Scope bound = variable(pattern.name, v, scope);
+  return then(&bound);
+}
+
+// With alternatives, every variable of every one is bound, null until its own
+// pattern binds it, and each is tried while the one before fails, in its
+// pattern or its body, before a result of its own has gone on.
+bool alternatives(const Node& patterns, size_t at, const value& none, const value& v, const value& in, const Scope* scope, const Body& body, const Emit& emit) {
+  if (at < patterns.parts.size()) {
+    const Scope bound = variable(patterns.parts[at], none, scope);
+    return alternatives(patterns, at + 1, none, v, in, &bound, body, emit);
+  }
+  for (size_t i = 0;; ++i) {
+    const auto attempt = [&](const Emit& then) { return destructure(*patterns.kids[i], v, in, scope, [&](const Scope* inner) { return body(inner, then); }); };
+    if (i + 1 == patterns.kids.size()) return attempt(emit);
+    std::exception_ptr past;
+    bool more = true;
+    bool failed = false;
+    try {
+      (void)attempt([&](const value& result) {
+        try {
+          more = emit(result);
+        } catch (...) {
+          past = std::current_exception();
+          more = false;
+        }
+        return more;
+      });
+    } catch (const JqError&) {
+      failed = !past;
+    }
+    if (past) std::rethrow_exception(past);
+    if (!failed || !more) return more;
+  }
+}
+
+bool bind_patterns(const Node& patterns, const value& v, const value& in, const Scope* scope, const Body& body, const Emit& emit) {
+  const value none = nullptr;
+  return alternatives(patterns, 0, none, v, in, scope, body, emit);
+}
+
+// --- Definitions ---
+
+// Binds a definition's parameters, each argument to run where it was
+// written, and runs its body; a `$` parameter is also bound to each value of
+// its argument, in order.
+bool enter(const Node& def, const Node& call, size_t at, const Scope* inner, const value& in, const Scope* caller, const Emit& emit) {
+  if (at == call.kids.size()) return run(*def.kids[0], in, inner, emit);
+  const Scope filter{def.parts[2 * at], nullptr, nullptr, call.kids[at].get(), caller, inner, inner->machine};
+  if (def.parts[2 * at + 1].empty()) return enter(def, call, at + 1, &filter, in, caller, emit);
+  return run(*call.kids[at], in, caller, [&](const value& v) {
+    const Scope bound = variable(def.parts[2 * at + 1], v, &filter);
+    return enter(def, call, at + 1, &bound, in, caller, emit);
+  });
+}
+
 bool holds(std::string_view op, const value& a, const value& b) {
   const int order = compare(a, b);
   if (op == "==") return order == 0;
@@ -908,8 +1048,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
     case Kind::literal:
       return emit(node.held);
     case Kind::variable:
-      while (scope->name != node.name) scope = scope->outer;
-      return emit(scope->held);
+      return emit(*found(scope, node.name).held);
     case Kind::text:
       return fill(node, 0, "", in, scope, emit);
     case Kind::format:
@@ -971,11 +1110,73 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       });
     case Kind::bind:
       return run(kid(0), in, scope, [&](const value& v) {
-        const Scope inner{node.name, v, scope};
-        return run(kid(1), in, &inner, emit);
+        return bind_patterns(kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(2), in, inner, then); }, emit);
       });
     case Kind::call:
       return functions().at(node.name)({node, in, scope, emit});
+    case Kind::invoke: {
+      const Scope& named_here = found(scope, node.name);
+      const Deeper deeper(*scope->machine);
+      if (!named_here.def) return run(*named_here.body, in, named_here.closure, emit);
+      return enter(*named_here.def, node, 0, &named_here, in, scope, emit);
+    }
+    case Kind::define: {
+      Scope defined{node.name, nullptr, &node, &kid(0), nullptr, scope, scope->machine};
+      defined.closure = &defined;
+      return run(kid(1), in, &defined, emit);
+    }
+    case Kind::label: {
+      const Scope label{node.name, nullptr, nullptr, nullptr, nullptr, scope, scope->machine};
+      try {
+        return run(kid(0), in, &label, emit);
+      } catch (const Broken& broken) {
+        if (broken.label != &label) throw;
+        return true;
+      }
+    }
+    case Kind::breaking:
+      throw Broken{&found(scope, node.name)};
+    case Kind::reduce:
+      // Each update's last result is the state; one with none leaves null.
+      return run(kid(2), in, scope, [&](const value& start) {
+        value state = start;
+        (void)run(kid(0), in, scope, [&](const value& v) {
+          value next = nullptr;
+          (void)bind_patterns(
+              kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(3), state, inner, then); },
+              [&](const value& made) {
+                next = made;
+                return true;
+              });
+          state = std::move(next);
+          return true;
+        });
+        return emit(state);
+      });
+    case Kind::foreach:
+      // Each update's every result is the state in turn, and is given on, or
+      // what the extract makes of it.
+      return run(kid(2), in, scope, [&](const value& start) {
+        value state = start;
+        return run(kid(0), in, scope, [&](const value& v) {
+          return bind_patterns(
+              kid(1), v, in, scope,
+              [&](const Scope* inner, const Emit& then) {
+                const value current = state;
+                return run(kid(3), current, inner, [&](const value& made) {
+                  state = made;
+                  const value now = state;
+                  return node.kids[4] ? run(kid(4), now, inner, then) : then(now);
+                });
+              },
+              emit);
+        });
+      });
+    case Kind::patterns:
+    case Kind::pattern_variable:
+    case Kind::pattern_array:
+    case Kind::pattern_object:
+      break;  // taken apart by bind_patterns, never run
   }
   return true;
 }
@@ -1028,8 +1229,6 @@ class Reader {
   [[noreturn]] void unexpected() const {
     if (_at >= _text.size()) fail("unexpected end of the expression");
     const auto name = word();
-    if (name == "def" || name == "reduce" || name == "foreach" || name == "label" || name == "import" || name == "include")
-      fail("`" + std::string(name) + "` is not supported");
     for (const std::string_view op : {"|=", "+=", "-=", "*=", "/=", "%=", "//=", "="}) {
       if (_text.substr(_at).starts_with(op) && !_text.substr(_at).starts_with("==")) fail("assignment, `" + std::string(op) + "`, is not supported");
     }
@@ -1165,17 +1364,153 @@ class Reader {
       const Level level(*this);
       return make(Kind::negate, {}, unary());
     }
+    if (word() == "def") return definition();
+    if (word() == "label") return labelled();
     auto out = postfix();
     if (!take_word("as")) return out;
-    if (peek() == '[' || peek() == '{') fail("taking a value apart after `as` is not supported");
+    const size_t outer = _variables.size();
+    auto patterns = patterns_of();
+    need("|");
+    auto body = pipe();
+    _variables.resize(outer);
+    return make(Kind::bind, {}, std::move(out), std::move(patterns), std::move(body));
+  }
+
+  // `def name(f; $v): body; what follows`. The body sees the definition
+  // itself, its parameters and what was defined before it; what follows sees
+  // the definition.
+  NodePtr definition() {
+    need_word("def");
+    const std::string name(word());
+    for (const std::string_view reserved : {"true",    "false", "null",  "def",   "if",     "then",    "elif",   "else", "end", "as",    "reduce",
+                                            "foreach", "try",   "catch", "label", "import", "include", "module", "and",  "or",  "break", "__loc__"}) {
+      if (name == reserved) unexpected();
+    }
+    (void)taken_word();
+    std::vector<std::string> parts;
+    if (take("(")) {
+      do {
+        const bool held = take("$");
+        const std::string parameter = taken_word();
+        parts.push_back(parameter + "/0");
+        parts.push_back(held ? parameter : "");
+      } while (take(";"));
+      need(")");
+    }
+    need(":");
+    const std::string full = name + "/" + std::to_string(parts.size() / 2);
+    const size_t defined = _defined.size();
+    const size_t variables = _variables.size();
+    _defined.push_back(full);
+    for (size_t i = 0; i < parts.size(); i += 2) {
+      _defined.push_back(parts[i]);
+      if (!parts[i + 1].empty()) _variables.push_back(parts[i + 1]);
+    }
+    std::vector<NodePtr> kids;
+    kids.push_back(pipe());
+    need(";");
+    _defined.resize(defined + 1);
+    _variables.resize(variables);
+    kids.push_back(pipe());
+    _defined.resize(defined);
+    return make_of(Kind::define, full, std::move(kids), nullptr, std::move(parts));
+  }
+
+  NodePtr labelled() {
+    need_word("label");
     if (peek() != '$') unexpected();
     ++_at;
     const std::string name = taken_word();
     need("|");
-    _variables.push_back(name);
+    _labels.push_back(name);
     auto body = pipe();
-    _variables.pop_back();
-    return make(Kind::bind, name, std::move(out), std::move(body));
+    _labels.pop_back();
+    return make(Kind::label, "*" + name, std::move(body));
+  }
+
+  // Patterns, with `?//` between alternatives; their variables are left
+  // defined for what follows.
+  NodePtr patterns_of() {
+    const size_t first = _variables.size();
+    std::vector<NodePtr> each;
+    do {
+      each.push_back(pattern());
+    } while (take("?//"));
+    std::vector<std::string> all;
+    if (each.size() > 1) {
+      for (size_t i = first; i < _variables.size(); ++i) {
+        if (std::find(all.begin(), all.end(), _variables[i]) == all.end()) all.push_back(_variables[i]);
+      }
+    }
+    return make_of(Kind::patterns, {}, std::move(each), nullptr, std::move(all));
+  }
+  NodePtr pattern() {
+    const Level level(*this);
+    if (take("$")) {
+      const std::string name = taken_word();
+      _variables.push_back(name);
+      return make(Kind::pattern_variable, name);
+    }
+    std::vector<NodePtr> kids;
+    if (take("[")) {
+      do {
+        kids.push_back(pattern());
+      } while (take(","));
+      need("]");
+      return make_of(Kind::pattern_array, {}, std::move(kids));
+    }
+    need("{");
+    do {
+      NodePtr key;
+      NodePtr bound;
+      NodePtr held;
+      if (take("$")) {
+        const std::string name = taken_word();
+        key = literal(value(name));
+        bound = make(Kind::pattern_variable, name);
+        _variables.push_back(name);
+        if (take(":")) held = pattern();
+      } else {
+        if (peek() == '"') {
+          key = text("");
+        } else if (take("(")) {
+          key = pipe();
+          need(")");
+        } else {
+          key = literal(value(taken_word()));
+        }
+        need(":");
+        held = pattern();
+      }
+      kids.push_back(std::move(key));
+      kids.push_back(std::move(bound));
+      kids.push_back(std::move(held));
+    } while (take(","));
+    need("}");
+    return make_of(Kind::pattern_object, {}, std::move(kids));
+  }
+
+  // `reduce source as patterns (start; update)` and `foreach ... (start;
+  // update; extract)`: the start does not see the patterns' variables.
+  NodePtr reduction(bool each) {
+    auto source = postfix();
+    need_word("as");
+    const size_t outer = _variables.size();
+    auto patterns = patterns_of();
+    const std::vector<std::string> bound(_variables.begin() + static_cast<std::ptrdiff_t>(outer), _variables.end());
+    _variables.resize(outer);
+    need("(");
+    std::vector<NodePtr> kids;
+    kids.push_back(std::move(source));
+    kids.push_back(std::move(patterns));
+    kids.push_back(pipe());
+    need(";");
+    _variables.insert(_variables.end(), bound.begin(), bound.end());
+    kids.push_back(pipe());
+    if (each) kids.push_back(take(";") ? pipe() : NodePtr());
+    need(")");
+    _variables.resize(outer);
+    return make_of(each ? Kind::foreach : Kind::reduce, {}, std::move(kids));
   }
 
   NodePtr postfix() {
@@ -1381,9 +1716,22 @@ class Reader {
   NodePtr words() {
     const size_t at = _at;
     const auto name = std::string(word());
-    for (const std::string_view keyword :
-         {"then", "elif", "else", "end", "as", "and", "or", "catch", "def", "reduce", "foreach", "label", "import", "include"}) {
+    if (name == "import" || name == "include" || name == "module") fail("modules are not supported");
+    for (const std::string_view keyword : {"then", "elif", "else", "end", "as", "and", "or", "catch", "def", "label"}) {
       if (name == keyword) unexpected();
+    }
+    if (take_word("reduce")) return reduction(false);
+    if (take_word("foreach")) return reduction(true);
+    if (take_word("break")) {
+      const size_t named_at = _at;
+      if (peek() != '$') unexpected();
+      ++_at;
+      const std::string label = taken_word();
+      if (std::find(_labels.begin(), _labels.end(), label) == _labels.end()) {
+        _at = named_at;
+        fail("label not defined: $" + label);
+      }
+      return make(Kind::breaking, "*" + label);
     }
     if (take_word("if")) return choice();
     if (take_word("try")) {
@@ -1405,6 +1753,7 @@ class Reader {
       need(")");
     }
     const std::string full = name + "/" + std::to_string(given.size());
+    if (std::find(_defined.rbegin(), _defined.rend(), full) != _defined.rend()) return make_of(Kind::invoke, full, std::move(given));
     if (!functions().contains(full)) {
       _at = at;
       fail("function not defined: " + full);
@@ -1430,6 +1779,8 @@ class Reader {
   size_t _at = 0;
   size_t _level = 0;
   std::vector<std::string> _variables;
+  std::vector<std::string> _defined;  // definitions and parameters, as name/arity
+  std::vector<std::string> _labels;
 };
 
 }  // namespace
@@ -1440,7 +1791,9 @@ Jq::Jq(Jq&&) noexcept = default;
 Jq& Jq::operator=(Jq&&) noexcept = default;
 
 void Jq::run(const value& input, const std::function<void(const value&)>& each) const {
-  (void)cli::run(*_root, input, nullptr, [&each](const value& v) {
+  Machine machine;
+  const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
+  (void)cli::run(*_root, input, &root, [&each](const value& v) {
     each(v);
     return true;
   });
