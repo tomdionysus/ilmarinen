@@ -90,12 +90,20 @@ from it; the hosted ranges go. `piece_cache_owner`
 named owner, by the API Dannan sends once it is built. Ilmarinen sends no
 Dannan message types of its own, so nothing else moves.
 
-**At the repin to Dagda 0.9.0, enable**
+**Dagda's releases, renumbered (Lir, 2026-12-22, by Tom's choices):** 0.9.0
+is DurableStore, on Dannan 0.15.0, with wrap/2, P0 stage 1 and owed-alone.
+The v20 layout and P0 stages 2 to 4 are 0.10.0, one-way. The replace-disk
+command, the lease-epoch-fenced heads commit (E9), the owed pass not stalled
+by one silent check, and the offer deadline each land in whichever release
+their branch merges in; Lir tells each as it lands. Below, "0.9.0" for those
+four means "when it lands".
+
+**When Dagda's owed pass not stalled by one silent check lands (Lir tells each branch as it merges), enable**
 `OwedCopiesTest.DISABLED_ArePaidThoughOneCheckIsNeverAnswered`: it must pass
 (the owed pass and repair's claim walk ask all peers at once, each call with
 its own deadline).
 
-**At the repin to Dagda 0.9.0** (layout v20; Tom, 2026-12-21, through Lir):
+**At the repin to Dagda 0.10.0** (layout v20, one-way; Tom, 2026-12-21, through Lir; renumbered from 0.9.0 on 2026-12-22):
 holders keep the references, a space says when it ends, and a claim names
 its space. The contract change came 2026-12-21, designed, not built:
 `Claims::retain(type, ids, SpaceName, dot, writer, deadline, ..., scope)`,
@@ -106,12 +114,12 @@ must not mix the two. It fits. Ours to change, together: the one claim in
 `tools/ilmarinend.cpp:192`, whose claimer must be given the space's name
 (`repo::ControlClaims` has it as `held->spec().name`), and the tests' `retain`
 calls (api_service_test, repo_control_claims_test). No production code calls
-the other two. Effects: claims written before 0.9.0 are kept until their node
-has all its spaces open; a node that has written a claim on 0.9.0 cannot go
+the other two. Effects: claims written before 0.10.0 are kept until their node
+has all its spaces open; a node that has written a claim on 0.10.0 cannot go
 back below it. Dagda's answers (2026-12-21): the directory's name is a valid
-SpaceName; and any commit writes claims, on its author and on each 0.9.0 peer
+SpaceName; and any commit writes claims, on its author and on each 0.10.0 peer
 that claims for it, so a node's rollback ends almost at once after its
-upgrade: **the deploy to 0.9.0 is one-way**, and its plan must say so to Tom
+upgrade: **the deploy to 0.10.0 is one-way**, and its plan must say so to Tom
 before he is asked for it (an older Dagda refuses the claims ledger at
 opening). A `retain` for a space not open here ends with `finished` false,
 which `ControlClaims::Run::make` already treats as a failed run.
