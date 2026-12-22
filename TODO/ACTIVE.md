@@ -84,9 +84,13 @@ In order:
      v0.12.20, what gh embeds; seven steps, each test first; the limits
      table). Step 1, the language: its tests are written in wt-cli
      (`CliJq.DefinitionsReductionsLabelsAndPatterns`, and the refusals it
-     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), not yet
-     committed or seen red. Next: red on neptune (1 core), then the reader
-     and runner in `cli/jq.cpp`, green. Integers past
+     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), committed in
+     wt-cli at 049709b; the code (closures through a Scope chain with a
+     per-run Machine, `enter`, `bind_patterns`, `reduction`, `definition`,
+     `labelled`) is written in wt-cli's `cli/jq.{h,cpp}`, uncommitted.
+     Next: the red on an export of 049709b
+     (`build/scratch/red-tree`), then the green with the code, on neptune
+     with 1 core (queued behind Manannan); then step 2. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
@@ -515,6 +519,12 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-22, mine: a jq definition may call itself 1000 levels deep and
+  is refused past that ("a definition called past 1000 levels"), because
+  each level is C++ stack where gojq makes tail calls jumps. It is listed
+  as a limit below gojq's in `TODO/2026-12-22-jq.md`. `while`, `until`,
+  `repeat` and `recurse/1` are to be loops, not definitions, so they never
+  meet it.
 - 2026-12-22, mine: `--jq`'s reference is gojq v0.12.20, the jq gh embeds,
   where it differs from jq (sorted keys, code-point strings, its builtin
   list and arities, its formats); regular expressions are RE2's syntax by a
