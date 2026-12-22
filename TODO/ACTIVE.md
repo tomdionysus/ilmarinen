@@ -62,21 +62,21 @@ In order:
      run under the red-two claim once that ends; the deb red and green need a
      node with dpkg-dev, debhelper and the Dagda packages (0.1.1's arm64 debs
      were built on one): find it under a claim.
-   - **Manual pages, written, uncommitted in wt-cli, unbuilt**:
-     `manual_pages` and the hidden `ilm manuals <dir>` (`cli/command.{h,cpp}`),
-     wired into tools/ilm.cpp; test `test/cli_manual_test.cpp` (5 tests);
-     a CMake custom command writes `<bindir>/man/*.1` at build time and
-     installs them to share/man/man1 (`usr/share/man/man1/ilm*.1` in
-     debian/ilm.install). `man/ilmarinend.8` is hand-written from
-     `ilmarinend --help` and docs/install.md, installed to share/man/man8
-     and listed in debian/ilmarinen.install; packages.yml's 0.1.1-only
-     lintian exception stays (it names that tag alone). Next, under the
-     red-two claim: `build/scratch/manual-red-green.sh` (red with the stub
-     `build/scratch/red-manual/command.cpp`, then the green filter and
-     `ci.sh ilm-alone release`), then commit, then the deb red and green
-     with lintian. Then all of jq, then the designs of release, pr, issue
-     and workflow (to Tom before building). Then the fuzz targets (jq,
-     template, config files, API answers, credential input); docs.
+   - **Manual pages, done** (wt-cli edb0ac6, f33584f, 2d9943a, not
+     pushed): the hidden `ilm manuals <dir>` writes a roff page per command
+     and topic from the command tree at build time (41 pages), installed to
+     share/man/man1 by the ilm package; `man/ilmarinend.8` is hand-written
+     and installed by the ilmarinen package. Seen 2026-12-22 on neptune:
+     red 5 of 5 failed against the stub; green, filter
+     `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`, 354 passed, 0 failed; `ci.sh
+     ilm-alone release` exit 0 (the times move, 3b0d48f, is the green of
+     the ilm-alone red); `man --warnings` clean on all 42 pages.
+     packages.yml's 0.1.1-only lintian exception stays (it names that tag).
+   - Next: the deb red (at 9b2e8f9) and green with lintian, on a node with
+     dpkg-dev, debhelper and the Dagda packages, under a claim. Then all of
+     jq, then the designs of release, pr, issue and workflow (to Tom before
+     building). Then the fuzz targets (jq, template, config files, API
+     answers, credential input); docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
      (tableprinter's isTTY is a literal true), at the terminal's width or
      80 off one (iostreams DefaultWidth); Flush draws what tablerender
