@@ -8,6 +8,7 @@
 #include "ilmarinen/cli/jq.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -929,6 +930,335 @@ Function limited(bool first) {
   };
 }
 
+// --- The remaining builtins ---
+
+// `index`, for where a parameter of that name hides it.
+value jq_index(const value& of, const value& key) { return index(of, key); }
+
+[[noreturn]] void cannot(const char* name, const value& v) { throw JqError(std::string(name) + " cannot be applied to: " + named(v)); }
+
+double real(const char* name, const value& v) {
+  if (!v.is_number()) cannot(name, v);
+  return as_double(v);
+}
+
+std::string_view text_for(const char* name, const value& v) {
+  if (!v.is_string()) cannot(name, v);
+  return view(v);
+}
+
+// The C library's mathematics, as gojq gives it: one number in, one out, and
+// with two or three arguments, for each of their values, the first changing
+// fastest.
+Function math(const char* name, double (*f)(double)) {
+  return [name, f](const Call& c) { return c.emit(number(f(real(name, c.in)))); };
+}
+Function math(const char* name, double (*f)(double, double)) {
+  return [name, f](const Call& c) {
+    return c.with(1, [&](const value& b) {
+      return c.with(0, [&](const value& a) {
+        if (!a.is_number() || !b.is_number()) throw JqError(std::string(name) + " cannot be applied to: " + named(a) + ", " + named(b));
+        return c.emit(number(f(as_double(a), as_double(b))));
+      });
+    });
+  };
+}
+
+// An exponent as the C library takes one, held where every double is already
+// past it.
+int exponent(double e) { return static_cast<int>(std::clamp(e, -100000.0, 100000.0)); }
+
+// The cube root as Go's math.Cbrt, which gojq uses, takes it (from FreeBSD's
+// s_cbrt.c): within 0.667 ulp, so a perfect cube's root is whole, where the C
+// library's may be an ulp off.
+double cbrt_of(double x) {
+  if (x == 0 || !std::isfinite(x)) return x;
+  constexpr uint64_t b1 = 715094163;
+  constexpr uint64_t b2 = 696219795;
+  constexpr double c = 5.42857142857142815906e-01;
+  constexpr double d = -7.05306122448979611050e-01;
+  constexpr double e = 1.41428571428571436819e+00;
+  constexpr double f = 1.60714285714285720630e+00;
+  constexpr double g = 3.57142857142857150787e-01;
+  const bool negative = x < 0;
+  if (negative) x = -x;
+  double t = std::bit_cast<double>(std::bit_cast<uint64_t>(x) / 3 + (b1 << 32));
+  if (x < std::numeric_limits<double>::min()) {
+    t = static_cast<double>(uint64_t{1} << 54) * x;
+    t = std::bit_cast<double>(std::bit_cast<uint64_t>(t) / 3 + (b2 << 32));
+  }
+  double r = t * t / x;
+  double s = c + r * t;
+  t *= g + f / (s + e + d / s);
+  t = std::bit_cast<double>((std::bit_cast<uint64_t>(t) & (uint64_t{0xFFFFFFFFC} << 28)) + (uint64_t{1} << 30));
+  s = t * t;
+  r = x / s;
+  const double w = t + t;
+  r = (r - t) / (w + r);
+  t = t + t * r;
+  return negative ? -t : t;
+}
+
+double significand_of(double x) {
+  if (x == 0 || !std::isfinite(x)) return x;
+  int e = 0;
+  return std::frexp(x, &e) * 2;
+}
+
+value abs_of(const value& v) {
+  if (v.is_int64()) {
+    const int64_t i = v.get_int64();
+    return i == std::numeric_limits<int64_t>::min() ? number(-static_cast<double>(i)) : value(i < 0 ? -i : i);
+  }
+  if (v.is_uint64()) return v;
+  return number(std::fabs(real("abs", v)));
+}
+
+uint32_t code_point(std::string_view one) {
+  const auto lead = static_cast<unsigned char>(one[0]);
+  if (lead < 0x80) return lead;
+  const size_t more = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : 1;
+  uint32_t out = lead & (0x3Fu >> more);
+  for (size_t i = 1; i <= more && i < one.size(); ++i) out = (out << 6) | (static_cast<unsigned char>(one[i]) & 0x3Fu);
+  return out;
+}
+
+void put_code_point(std::string& out, uint32_t c) {
+  if (c < 0x80) {
+    out += static_cast<char>(c);
+  } else if (c < 0x800) {
+    out += static_cast<char>(0xC0 | (c >> 6));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else if (c < 0x10000) {
+    out += static_cast<char>(0xE0 | (c >> 12));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (c >> 18));
+    out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  }
+}
+
+value explode_of(const value& in) {
+  const auto text = text_for("explode", in);
+  const auto bounds = characters(text);
+  array out;
+  for (size_t i = 0; i + 1 < bounds.size(); ++i) out.emplace_back(static_cast<int64_t>(code_point(text.substr(bounds[i], bounds[i + 1] - bounds[i]))));
+  return out;
+}
+
+value implode_of(const value& in) {
+  if (!in.is_array()) cannot("implode", in);
+  std::string out;
+  for (const auto& each : in.get_array()) {
+    const double c = each.is_number() ? as_double(each) : -1;
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF) || std::trunc(c) != c) cannot("implode", in);
+    put_code_point(out, static_cast<uint32_t>(c));
+  }
+  return value(out);
+}
+
+value toboolean_of(const value& in) {
+  if (in.is_bool()) return in;
+  if (in.is_string() && (view(in) == "true" || view(in) == "false")) return value(view(in) == "true");
+  cannot("toboolean", in);
+}
+
+// Where `x` stands in the input: code points into a string, places in an
+// array, as gojq counts them, overlapping.
+value indices_of(const value& in, const value& x) {
+  if (in.is_null()) return nullptr;
+  array out;
+  if (in.is_string()) {
+    const auto text = view(in);
+    const auto part = text_for("indices", x);
+    if (part.empty()) return nullptr;
+    const auto bounds = characters(text);
+    for (size_t i = 0; i + 1 < bounds.size(); ++i) {
+      if (text.substr(bounds[i]).starts_with(part)) out.emplace_back(static_cast<int64_t>(i));
+    }
+    return out;
+  }
+  const auto& items = array_of(in);
+  if (x.is_array()) {
+    const auto& part = x.get_array();
+    if (part.empty()) return nullptr;
+    for (size_t i = 0; i + part.size() <= items.size(); ++i) {
+      bool all = true;
+      for (size_t j = 0; all && j < part.size(); ++j) all = compare(items[i + j], part[j]) == 0;
+      if (all) out.emplace_back(static_cast<int64_t>(i));
+    }
+    return out;
+  }
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (compare(items[i], x) == 0) out.emplace_back(static_cast<int64_t>(i));
+  }
+  return out;
+}
+
+value one_index(const value& in, const value& x, bool last) {
+  const value all = indices_of(in, x);
+  if (all.is_null() || all.get_array().empty()) return nullptr;
+  return last ? all.get_array().back() : all.get_array().front();
+}
+
+value bsearch_of(const value& in, const value& target) {
+  const auto& items = array_of(in);
+  size_t low = 0;
+  size_t high = items.size();
+  while (low < high) {
+    const size_t mid = low + (high - low) / 2;
+    const auto order = compare(items[mid], target);
+    if (order == 0) return static_cast<int64_t>(mid);
+    if (order < 0)
+      low = mid + 1;
+    else
+      high = mid;
+  }
+  return -1 - static_cast<int64_t>(low);
+}
+
+value transposed(const value& in) {
+  size_t most = 0;
+  for (const auto& row : array_of(in)) most = std::max(most, array_of(row).size());
+  array out;
+  for (size_t j = 0; j < most; ++j) {
+    array column;
+    for (const auto& row : in.get_array()) column.push_back(j < row.get_array().size() ? row.get_array()[j] : value(nullptr));
+    out.emplace_back(std::move(column));
+  }
+  return out;
+}
+
+// Every choice of one item from each, the last changing fastest, counted
+// rather than recursed, so many lists are no deeper.
+bool combined(const array& lists, const Emit& emit) {
+  std::vector<array> choices;
+  for (const auto& each : lists) {
+    array items;
+    (void)each_item(each, [&items](const value& v) {
+      items.push_back(v);
+      return true;
+    });
+    if (items.empty()) return true;
+    choices.push_back(std::move(items));
+  }
+  std::vector<size_t> at(choices.size(), 0);
+  for (;;) {
+    array made;
+    for (size_t i = 0; i < choices.size(); ++i) made.push_back(choices[i][at[i]]);
+    if (!emit(made)) return false;
+    size_t i = choices.size();
+    while (i > 0 && ++at[i - 1] == choices[i - 1].size()) at[--i] = 0;
+    if (i == 0) return true;
+  }
+}
+
+// `walk(f)`: f on each value once what it holds has been walked; an object's
+// value keeps f's first result, or goes when f gives none.
+bool walk_over(const Node& f, const value& v, const Scope* scope, const Emit& emit) {
+  value made = v;
+  if (v.is_object()) {
+    object out;
+    for (const auto& each : v.get_object()) {
+      (void)walk_over(f, each.value(), scope, [&](const value& r) {
+        out[each.key()] = r;
+        return false;
+      });
+    }
+    made = std::move(out);
+  } else if (v.is_array()) {
+    array out;
+    for (const auto& each : v.get_array()) {
+      (void)walk_over(f, each, scope, [&](const value& r) {
+        out.push_back(r);
+        return true;
+      });
+    }
+    made = std::move(out);
+  }
+  return run(f, made, scope, emit);
+}
+
+// A step of a loop: a value to give, a value to visit, or what went wrong
+// where the loop stood, raised in its place.
+struct Step {
+  value v;
+  bool give = false;
+  std::exception_ptr failed;
+};
+using Visit = std::function<void(const value&, std::vector<Step>&)>;
+
+// The filters jq defines by recursion on their own results (recurse, repeat,
+// while, until), run as a loop over a stack of steps, so a long one is no
+// deeper. Each visit lists what it gives and what it visits next, in order.
+bool looped(const value& start, const Visit& visit, const Emit& emit) {
+  std::vector<Step> stack;
+  stack.push_back({start, false, nullptr});
+  std::vector<Step> made;
+  while (!stack.empty()) {
+    Step at = std::move(stack.back());
+    stack.pop_back();
+    if (at.failed) std::rethrow_exception(at.failed);
+    if (at.give) {
+      if (!emit(at.v)) return false;
+      continue;
+    }
+    made.clear();
+    visit(at.v, made);
+    for (auto each = made.rbegin(); each != made.rend(); ++each) stack.push_back(std::move(*each));
+  }
+  return true;
+}
+
+// Each result of `node` on `in` to `each`; what goes wrong stops it there,
+// to be raised after what came before it.
+void gathered(const Node& node, const value& in, const Scope* scope, std::vector<Step>& out, const std::function<void(const value&)>& each) {
+  try {
+    (void)run(node, in, scope, [&each](const value& v) {
+      each(v);
+      return true;
+    });
+  } catch (...) {
+    out.push_back({nullptr, false, std::current_exception()});
+  }
+}
+
+void visit_next(const value& v, std::vector<Step>& out) { out.push_back({v, false, nullptr}); }
+
+bool counted(const Call& c, const char* name, const std::function<bool(double, const Node&)>& then) {
+  return c.with(0, [&](const value& n) {
+    const double count = number_of(n);
+    if (count < 0)
+      throw JqError(std::string(name) + (std::string_view(name) == "nth" ? " doesn't support negative indices" : " doesn't support negative count"));
+    return then(count, c.argument(1));
+  });
+}
+
+// `any(gen; cond)` and `all(gen; cond)`, stopping at the first that settles it.
+bool any_or_all_of(const Call& c, bool any) {
+  bool found = false;
+  (void)c.with(0, [&](const value& each) {
+    (void)run(c.argument(1), each, c.scope, [&](const value& v) {
+      found = truthy(v) == any;
+      return !found;
+    });
+    return !found;
+  });
+  return c.emit(found == any);
+}
+
+bool joined(const Call& c, const value& index, const value& row, const Emit& then) {
+  return run(c.argument(2), row, c.scope, [&](const value& key) {
+    array pair;
+    pair.push_back(row);
+    pair.push_back(jq_index(index, key));
+    return then(pair);
+  });
+}
+
 const std::map<std::string, Function, std::less<>>& functions() {
   static const std::map<std::string, Function, std::less<>> all{
       {"add/0",
@@ -1152,6 +1482,267 @@ const std::map<std::string, Function, std::less<>>& functions() {
            for (auto& made : collected(c.argument(0), each, c.scope)) out.push_back(std::move(made));
          return c.emit(from_entries(out));
        }},
+      // The C library's mathematics.
+      {"acos/0", math("acos", [](double x) { return std::acos(x); })},
+      {"acosh/0", math("acosh", [](double x) { return std::acosh(x); })},
+      {"asin/0", math("asin", [](double x) { return std::asin(x); })},
+      {"asinh/0", math("asinh", [](double x) { return std::asinh(x); })},
+      {"atan/0", math("atan", [](double x) { return std::atan(x); })},
+      {"atanh/0", math("atanh", [](double x) { return std::atanh(x); })},
+      {"cbrt/0", math("cbrt", cbrt_of)},
+      {"cos/0", math("cos", [](double x) { return std::cos(x); })},
+      {"cosh/0", math("cosh", [](double x) { return std::cosh(x); })},
+      {"erf/0", math("erf", [](double x) { return std::erf(x); })},
+      {"erfc/0", math("erfc", [](double x) { return std::erfc(x); })},
+      {"exp/0", math("exp", [](double x) { return std::exp(x); })},
+      {"exp10/0", math("exp10", [](double x) { return std::pow(10.0, x); })},
+      {"exp2/0", math("exp2", [](double x) { return std::exp2(x); })},
+      {"expm1/0", math("expm1", [](double x) { return std::expm1(x); })},
+      {"fabs/0", math("fabs", [](double x) { return std::fabs(x); })},
+      {"gamma/0", math("gamma", [](double x) { return std::lgamma(x); })},
+      {"j0/0", math("j0", [](double x) { return ::j0(x); })},
+      {"j1/0", math("j1", [](double x) { return ::j1(x); })},
+      {"lgamma/0", math("lgamma", [](double x) { return std::lgamma(x); })},
+      {"log/0", math("log", [](double x) { return std::log(x); })},
+      {"log10/0", math("log10", [](double x) { return std::log10(x); })},
+      {"log1p/0", math("log1p", [](double x) { return std::log1p(x); })},
+      {"log2/0", math("log2", [](double x) { return std::log2(x); })},
+      {"logb/0", math("logb", [](double x) { return std::logb(x); })},
+      {"nearbyint/0", math("nearbyint", [](double x) { return std::nearbyint(x); })},
+      {"rint/0", math("rint", [](double x) { return std::rint(x); })},
+      {"significand/0", math("significand", significand_of)},
+      {"sin/0", math("sin", [](double x) { return std::sin(x); })},
+      {"sinh/0", math("sinh", [](double x) { return std::sinh(x); })},
+      {"sqrt/0", math("sqrt", [](double x) { return std::sqrt(x); })},
+      {"tan/0", math("tan", [](double x) { return std::tan(x); })},
+      {"tanh/0", math("tanh", [](double x) { return std::tanh(x); })},
+      {"tgamma/0", math("tgamma", [](double x) { return std::tgamma(x); })},
+      {"trunc/0", math("trunc", [](double x) { return std::trunc(x); })},
+      {"y0/0", math("y0", [](double x) { return ::y0(x); })},
+      {"y1/0", math("y1", [](double x) { return ::y1(x); })},
+      {"atan2/2", math("atan2", [](double y, double x) { return std::atan2(y, x); })},
+      {"copysign/2", math("copysign", [](double x, double y) { return std::copysign(x, y); })},
+      {"drem/2", math("drem", [](double x, double y) { return std::remainder(x, y); })},
+      {"fdim/2", math("fdim", [](double x, double y) { return std::fdim(x, y); })},
+      {"fmax/2", math("fmax", [](double x, double y) { return std::fmax(x, y); })},
+      {"fmin/2", math("fmin", [](double x, double y) { return std::fmin(x, y); })},
+      {"fmod/2", math("fmod", [](double x, double y) { return std::fmod(x, y); })},
+      {"hypot/2", math("hypot", [](double x, double y) { return std::hypot(x, y); })},
+      {"jn/2", math("jn", [](double n, double x) { return ::jn(exponent(n), x); })},
+      {"ldexp/2", math("ldexp", [](double x, double e) { return std::ldexp(x, exponent(e)); })},
+      {"nextafter/2", math("nextafter", [](double x, double y) { return std::nextafter(x, y); })},
+      {"nexttoward/2", math("nexttoward", [](double x, double y) { return std::nexttoward(x, static_cast<long double>(y)); })},
+      {"pow/2", math("pow", [](double x, double y) { return std::pow(x, y); })},
+      {"remainder/2", math("remainder", [](double x, double y) { return std::remainder(x, y); })},
+      {"scalb/2", math("scalb", [](double x, double e) { return std::ldexp(x, exponent(e)); })},
+      {"scalbln/2", math("scalbln", [](double x, double e) { return std::ldexp(x, exponent(e)); })},
+      {"yn/2", math("yn", [](double n, double x) { return ::yn(exponent(n), x); })},
+      {"fma/3",
+       [](const Call& c) {
+         return c.with(2, [&](const value& z) {
+           return c.with(1, [&](const value& y) {
+             return c.with(0, [&](const value& x) { return c.emit(number(std::fma(real("fma", x), real("fma", y), real("fma", z)))); });
+           });
+         });
+       }},
+      {"frexp/0", simple([](const value& in) {
+         int e = 0;
+         const double m = std::frexp(real("frexp", in), &e);
+         array out;
+         out.push_back(number(m));
+         out.push_back(value(static_cast<int64_t>(e)));
+         return value(out);
+       })},
+      {"modf/0", simple([](const value& in) {
+         double whole = 0;
+         const double part = std::modf(real("modf", in), &whole);
+         array out;
+         out.push_back(number(part));
+         out.push_back(number(whole));
+         return value(out);
+       })},
+      {"abs/0", simple(abs_of)},
+      {"infinite/0", [](const Call& c) { return c.emit(value(std::numeric_limits<double>::infinity())); }},
+      {"nan/0", [](const Call& c) { return c.emit(value(std::numeric_limits<double>::quiet_NaN())); }},
+      {"isinfinite/0", simple([](const value& in) { return value(std::isinf(real("isinfinite", in))); })},
+      {"isnan/0", simple([](const value& in) { return value(std::isnan(real("isnan", in))); })},
+      {"isnormal/0", simple([](const value& in) { return value(std::isnormal(real("isnormal", in))); })},
+      {"isfinite/0", simple([](const value& in) { return value(!std::isinf(real("isfinite", in))); })},
+      {"finites/0", [](const Call& c) {
+         const double x = real("isinfinite", c.in);
+         return std::isinf(x) || std::isnan(x) || c.emit(c.in);
+       }},
+      {"normals/0", [](const Call& c) { return !std::isnormal(real("isnormal", c.in)) || c.emit(c.in); }},
+      // The loops.
+      {"recurse/1", [](const Call& c) {
+         return looped(c.in, [&](const value& v, std::vector<Step>& out) {
+           out.push_back({v, true, nullptr});
+           gathered(c.argument(0), v, c.scope, out, [&](const value& next) { visit_next(next, out); });
+         }, c.emit);
+       }},
+      {"recurse/2", [](const Call& c) {
+         return looped(c.in, [&](const value& v, std::vector<Step>& out) {
+           out.push_back({v, true, nullptr});
+           gathered(c.argument(0), v, c.scope, out, [&](const value& next) {
+             (void)run(c.argument(1), next, c.scope, [&](const value& wanted) {
+               if (truthy(wanted)) visit_next(next, out);
+               return true;
+             });
+           });
+         }, c.emit);
+       }},
+      {"repeat/1", [](const Call& c) {
+         return looped(c.in, [&](const value& v, std::vector<Step>& out) {
+           out.push_back({v, true, nullptr});
+           gathered(c.argument(0), v, c.scope, out, [&](const value& next) { visit_next(next, out); });
+         }, c.emit);
+       }},
+      {"while/2", [](const Call& c) {
+         return looped(c.in, [&](const value& v, std::vector<Step>& out) {
+           gathered(c.argument(0), v, c.scope, out, [&](const value& holds) {
+             if (!truthy(holds)) return;
+             out.push_back({v, true, nullptr});
+             gathered(c.argument(1), v, c.scope, out, [&](const value& next) { visit_next(next, out); });
+           });
+         }, c.emit);
+       }},
+      {"until/2", [](const Call& c) {
+         return looped(c.in, [&](const value& v, std::vector<Step>& out) {
+           gathered(c.argument(0), v, c.scope, out, [&](const value& done) {
+             if (truthy(done)) {
+               out.push_back({v, true, nullptr});
+               return;
+             }
+             gathered(c.argument(1), v, c.scope, out, [&](const value& next) { visit_next(next, out); });
+           });
+         }, c.emit);
+       }},
+      // Streams.
+      {"skip/2", [](const Call& c) {
+         return counted(c, "skip", [&](double count, const Node& from) {
+           double seen = 0;
+           return run(from, c.in, c.scope, [&](const value& v) { return seen++ < count || c.emit(v); });
+         });
+       }},
+      {"nth/2", [](const Call& c) {
+         return counted(c, "nth", [&](double at, const Node& from) {
+           bool more = true;
+           double seen = 0;
+           (void)run(from, c.in, c.scope, [&](const value& v) {
+             if (seen++ < at) return true;
+             more = c.emit(v);
+             return false;
+           });
+           return more;
+         });
+       }},
+      {"nth/1", simple([](const value& in, const value& at) { return jq_index(in, at); })},
+      {"last/1", [](const Call& c) {
+         std::optional<value> last;
+         (void)c.with(0, [&last](const value& v) {
+           last = v;
+           return true;
+         });
+         return !last || c.emit(*last);
+       }},
+      {"isempty/1", [](const Call& c) {
+         bool any = false;
+         (void)c.with(0, [&any](const value&) {
+           any = true;
+           return false;
+         });
+         return c.emit(!any);
+       }},
+      {"all/2", [](const Call& c) { return any_or_all_of(c, false); }},
+      {"any/2", [](const Call& c) { return any_or_all_of(c, true); }},
+      {"walk/1", [](const Call& c) { return walk_over(c.argument(0), c.in, c.scope, c.emit); }},
+      {"combinations/0", [](const Call& c) { return combined(array_of(c.in), c.emit); }},
+      {"combinations/1", [](const Call& c) {
+         return c.with(0, [&](const value& n) {
+           array lists;
+           for (double i = 0; i < number_of(n); ++i) lists.push_back(c.in);
+           return combined(lists, c.emit);
+         });
+       }},
+      {"transpose/0", simple(transposed)},
+      // Search.
+      {"bsearch/1", simple(bsearch_of)},
+      {"indices/1", simple(indices_of)},
+      {"index/1", simple([](const value& in, const value& x) { return one_index(in, x, false); })},
+      {"rindex/1", simple([](const value& in, const value& x) { return one_index(in, x, true); })},
+      // The SQL-like ones.
+      {"IN/1", [](const Call& c) {
+         bool found = false;
+         (void)c.with(0, [&](const value& v) { return !(found = compare(v, c.in) == 0); });
+         return c.emit(found);
+       }},
+      {"IN/2", [](const Call& c) {
+         bool found = false;
+         (void)c.with(0, [&](const value& a) {
+           (void)c.with(1, [&](const value& b) { return !(found = compare(a, b) == 0); });
+           return !found;
+         });
+         return c.emit(found);
+       }},
+      {"INDEX/1", [](const Call& c) {
+         object out;
+         (void)each_item(c.in, [&](const value& row) {
+           return run(c.argument(0), row, c.scope, [&](const value& key) {
+             out[plain(key)] = row;
+             return true;
+           });
+         });
+         return c.emit(out);
+       }},
+      {"INDEX/2", [](const Call& c) {
+         object out;
+         (void)c.with(0, [&](const value& row) {
+           return run(c.argument(1), row, c.scope, [&](const value& key) {
+             out[plain(key)] = row;
+             return true;
+           });
+         });
+         return c.emit(out);
+       }},
+      {"JOIN/2", [](const Call& c) {
+         return c.with(0, [&](const value& index) {
+           array out;
+           (void)each_item(c.in, [&](const value& row) {
+             return run(c.argument(1), row, c.scope, [&](const value& key) {
+               array pair;
+               pair.push_back(row);
+               pair.push_back(jq_index(index, key));
+               out.emplace_back(std::move(pair));
+               return true;
+             });
+           });
+           return c.emit(out);
+         });
+       }},
+      {"JOIN/3", [](const Call& c) {
+         return c.with(0, [&](const value& index) {
+           return c.with(1, [&](const value& row) { return joined(c, index, row, c.emit); });
+         });
+       }},
+      {"JOIN/4", [](const Call& c) {
+         return c.with(0, [&](const value& index) {
+           return c.with(1, [&](const value& row) {
+             return joined(c, index, row, [&](const value& pair) { return run(c.argument(3), pair, c.scope, c.emit); });
+           });
+         });
+       }},
+      // The strings'.
+      {"utf8bytelength/0", simple([](const value& in) { return value(static_cast<int64_t>(text_for("utf8bytelength", in).size())); })},
+      {"explode/0", simple(explode_of)},
+      {"implode/0", simple(implode_of)},
+      {"toboolean/0", simple(toboolean_of)},
+      {"trimstr/1", simple([](const value& in, const value& by) {
+         if (!in.is_string() || !by.is_string()) return in;
+         std::string_view text = view(in);
+         if (text.starts_with(view(by))) text.remove_prefix(view(by).size());
+         if (text.ends_with(view(by))) text.remove_suffix(view(by).size());
+         return value(text);
+       })},
   };
   return all;
 }
