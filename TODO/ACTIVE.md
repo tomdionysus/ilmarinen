@@ -22,29 +22,18 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`, 814c6d4, not pushed): the
+4. **Now**, on feature/ilm-rest (`build/wt-cli`, 193b55b, not pushed): the
    repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
-   with its `--output`, `ilm node`, and `--template`'s engine
-   (`cli/template.cpp`, 4bfe986 and 814c6d4) are committed. Lir accepted the
-   skill at 50b6bb8. `--template`: red 40 failed, 8 passed; green 334 passed,
-   0 failed (filter `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`, 2026-12-22).
-   - Next, test first: the wiring of `--template`/`-t` (json_flags, the api
-     command, colour from the terminal through Dannan's Environment, ESC
-     shown as `^[` in a value before a template sees it, its help topic,
-     SKILL.md and `ilm help reference`); then the Debian package `ilm`;
-     fuzz targets (jq, template, config files, API answers, credential
-     input); docs.
-   - **In progress** (uncommitted in `build/wt-cli`, formatted, not yet
-     built): the wiring and its tests are written: `colour_wanted` and
-     `StreamTerminal(..., environment)`, `escapes_shown` in printing,
-     `JsonOutput`'s template, api's `--template` (per page, the table
-     drawn after the last; the forge's escapes refused unless
-     `--allow-escape-sequences`), the clock passed to every command's
-     print, `tools/ilm.cpp`, and the help topics (formatting: the template
-     functions and limits; environment: NO_COLOR, CLICOLOR,
-     CLICOLOR_FORCE). The red tree is `build/scratch/red-wiring/`, the run
-     `build/scratch/wiring-run.sh` (neptune; queued for 1 core). Left:
-     the red and green runs, the commit.
+   with its `--output`, `ilm node`, `--template`'s engine (4bfe986,
+   814c6d4) and its wiring (193b55b) are committed. Lir accepted the skill
+   at 50b6bb8 and the engine. The wiring: red 15 failed, 48 passed; green
+   349 passed, 0 failed (filter `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`,
+   2026-12-22). The nesting bound's test (4b6ae19) was seen red once with
+   the bound lifted by hand (stopped by the call bound instead, wrong
+   message, no stack overflow), then green, template suite 38 of 38.
+   - Next, test first: the Debian package `ilm` (no Dagda library, ships
+     the skill); fuzz targets (jq, template, config files, API answers,
+     credential input); docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
      (tableprinter's isTTY is a literal true), at the terminal's width or
      80 off one (iostreams DefaultWidth); Flush draws what tablerender
