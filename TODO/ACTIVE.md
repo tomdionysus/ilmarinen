@@ -22,27 +22,18 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`, 50b6bb8, not pushed): the
+4. **Now**, on feature/ilm-rest (`build/wt-cli`, 814c6d4, not pushed): the
    repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
-   with its `--output`, and `ilm node` are committed (COMPLETED.md,
-   2026-12-21). Lir accepted the skill at 50b6bb8.
-   - Next: the rest of item 6, test first, in this order: `--template`
-     (designed, `TODO/2026-12-14-ilm.md`, its last section; `cli/template.h`
-     and `test/cli_template_test.cpp` are written in wt-cli, uncommitted, not
-     yet built; `cli/template.cpp` is being written in parts under
-    `build/scratch/template/`, all five written (`1-parse`, `2-tree`,
-    `3-values`, `4-gh`, `5-run`), joined into `wt-cli/ilmarinen/cli/template.cpp`
-    (uncommitted, not yet compiled), with both CMake entries; `laid_out`
-    prints a bare line per row for a table of no columns. The table changes are made in wt-cli,
-    uncommitted: `shown_width` skips escapes, `cut_to_width` closes a
-    colour or link it cuts, `laid_out` is Table's terminal layout, with
-    three new `cli_table_test` tests. Then CMake (cli/template.cpp beside
-    cli/jq, cli_template_test beside cli_jq_test), the format, and the red
-    and green run. Two test rows
-    were corrected to Go before any run: range's `$i, $e =` needs `$e`
-    declared, and `%.10000000f` prints `%!(BADPREC)1.000000`. Then the
-    wiring and the red run);
-     the Debian package `ilm`; fuzz targets; docs.
+   with its `--output`, `ilm node`, and `--template`'s engine
+   (`cli/template.cpp`, 4bfe986 and 814c6d4) are committed. Lir accepted the
+   skill at 50b6bb8. `--template`: red 40 failed, 8 passed; green 334 passed,
+   0 failed (filter `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`, 2026-12-22).
+   - Next, test first: the wiring of `--template`/`-t` (json_flags, the api
+     command, colour from the terminal through Dannan's Environment, ESC
+     shown as `^[` in a value before a template sees it, its help topic,
+     SKILL.md and `ilm help reference`); then the Debian package `ilm`;
+     fuzz targets (jq, template, config files, API answers, credential
+     input); docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
 5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
