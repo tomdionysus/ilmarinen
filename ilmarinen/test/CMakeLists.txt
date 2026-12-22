@@ -19,6 +19,7 @@ add_executable(ilmarinen_tests
   cli_flags_test.cpp
   cli_forge_test.cpp
   cli_jq_test.cpp
+  cli_manual_test.cpp
   cli_git_test.cpp
   cli_json_output_test.cpp
   cli_printing_test.cpp

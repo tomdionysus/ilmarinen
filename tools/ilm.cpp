@@ -74,7 +74,8 @@ int main(int argc, char** argv) try {
   commands.push_back(cli::user_command(forge, configuration, terminal, wall));
   commands.push_back(cli::token_command(forge, configuration, files, terminal, wall));
   commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, wall));
-  const auto root = cli::root_command(version, std::move(commands), terminal);
+  auto root = cli::root_command(version, std::move(commands), terminal);
+  root.commands.push_back(cli::manuals_command(root, version, files));
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);
 } catch (const std::exception& e) {
   std::fprintf(stderr, "ilm: %s\n", e.what());
