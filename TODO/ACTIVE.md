@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-21. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-22. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -11,10 +11,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**In hand: the rest of 0.1.2** (Tom, 2026-12-21, through Lir: "carry on with
+**In hand: the rest of 0.1.2** (Tom, 2026-12-21, through LDC, the
+coordinating session: "carry on with
 0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
-The scheduler serves Ilmarinen fifth (Tom, through Lir, 2026-12-21).
+The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
 In order:
 1. Local develop is eb6087b, with feature/ilm, feature/ioc-check and
    feature/ilm-cli merged and its suite green (COMPLETED.md, 2026-12-21).
@@ -25,7 +26,7 @@ In order:
 4. **Now**, on feature/ilm-rest (`build/wt-cli`, 193b55b, not pushed): the
    repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
    with its `--output`, `ilm node`, `--template`'s engine (4bfe986,
-   814c6d4) and its wiring (193b55b) are committed. Lir accepted the skill
+   814c6d4) and its wiring (193b55b) are committed. LDC accepted the skill
    at 50b6bb8 and the engine. The wiring: red 15 failed, 48 passed; green
    349 passed, 0 failed (filter `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`,
    2026-12-22). The nesting bound's test (4b6ae19) was seen red once with
@@ -80,7 +81,7 @@ In order:
      0.8.5 installed; the green needs 0.8.6's -dev there (from
      /home/tom/ilmarinen/debs-0.8.6). Asked LDC whether any session builds
      against the installed 0.8.5; waiting for its word.
-   - **All of jq: designed** in `TODO/2026-12-22-jq.md` (reference gojq
+   - **Now: all of jq** (Tom, 2026-12-22: all of it in 0.1.2), designed in `TODO/2026-12-22-jq.md` (reference gojq
      v0.12.20, what gh embeds; seven steps, each test first; the limits
      table). Step 1, the language: its tests are written in wt-cli
      (`CliJq.DefinitionsReductionsLabelsAndPatterns`, and the refusals it
@@ -101,29 +102,14 @@ In order:
      and deletes a path that gives none; gojq's 536870912 index bound. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
-     neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
-     jq, then the designs of release, pr, issue and workflow (to Tom before
+     neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. After
+     jq, the designs of release, pr, issue and workflow (to Tom before
      building). Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
-   - Read from go-gh 2026-12-22: a template's table is always in columns
-     (tableprinter's isTTY is a literal true), at the terminal's width or
-     80 off one (iostreams DefaultWidth); Flush draws what tablerender
-     did not.
-   - The wiring, as read 2026-12-22: `JsonOutput` (`cli/json_output.{h,cpp}`)
-     takes an optional `Template` beside its `Jq`; `print` gains the
-     clock. Callers: `auth.cpp:201`, `node.cpp:171,192,210,229`,
-     `repo.cpp:178,260`, `token.cpp:101`, `user.cpp:111,139`; repo, token
-     and user have a `WallClock` in their Session, auth, node and api need
-     one. `cli/api.cpp:167-214` runs `--jq` per page. `Terminal`
-     (`cli/ports.h:67`) gains `colour()`; `StreamTerminal`
-     (`cli/system.h:59`) is given the Environment, by gh's rule:
-     CLICOLOR_FORCE set and not "0" colours; else NO_COLOR non-empty or
-     CLICOLOR "0" refuses; else whether output is a terminal. One fake,
-     `test/cli_fakes.h:73`. Help text in `cli/root.cpp:62-100`.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
 5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
-   green on the develop 0.1.2 is cut from (Lir), so another push of develop,
+   green on the develop 0.1.2 is cut from (LDC), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
 **Pushed 2026-12-21** (Tom: "push everything"), to origin and forge: develop
