@@ -101,17 +101,10 @@ In order:
      associative, right side `either()`); `|=` takes the first result
      and deletes a path that gives none; gojq's 536870912 index bound.
      Step 3 (the remaining builtins but regular expressions, dates,
-     format/1 and the environment): tests at wt-cli d8663b1
-     (TheRemainingBuiltins); code written, uncommitted
-     (`build/scratch/jq3-edit.py`): the C library's mathematics, recurse/1,2,
-     repeat, while and until as one loop over a stack of steps (`looped`),
-     skip, nth, last/1, isempty, any/2, all/2, walk, combinations,
-     transpose, bsearch, indices, index, rindex, IN, INDEX, JOIN,
-     utf8bytelength, explode, implode, trimstr, toboolean. Next: export
-     d8663b1 to `build/scratch/red-tree`, copy jq2-red-green.sh to
-     jq3-red-green.sh with logs jq3-red and jq3-green, claim 1 core on
-     neptune (or `claim-board wait`), run, release; fix compile errors;
-     commit; record counts; tell LDC; then step 4, regular expressions. Integers past
+     format/1 and the environment) green at wt-cli's code commit: red at
+     d8663b1, TheRemainingBuiltins failed, 16 passed; first green found
+     glibc's cbrt an ulp off (Decisions), fixed; green 357 passed, 0 failed.
+     Next: step 4, regular expressions (RE2 Pike VM), tests first. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. After
