@@ -375,6 +375,66 @@ TEST(CliJq, PathsAndAssignment) {
   });
 }
 
+// gojq v0.12.20's remaining builtins, at their arity (TODO/2026-12-22-jq.md,
+// step 3): the C library's mathematics, the loops, search, the SQL-like ones
+// and the strings'.
+TEST(CliJq, TheRemainingBuiltins) {
+  expect({
+      {"[16 | sqrt], [27 | cbrt], [8 | log2], [100 | log10], [3 | exp2], [1 | exp10]", "null", "[4]\n[3]\n[3]\n[2]\n[8]\n[10]\n"},
+      {"[0 | sin, cos, tan, asin, atan, sinh, cosh, tanh, asinh, atanh, erf, erfc, expm1, log1p, exp]", "null", "[0,1,0,0,0,0,1,0,0,0,0,1,0,0,1]\n"},
+      {"[1 | acos, acosh, log, lgamma, gamma, j1 * 0], [0 | j0, j1]", "null", "[0,0,0,0,0,0]\n[1,0]\n"},
+      {"[-1.5 | fabs, trunc, abs], [2.5 | rint, nearbyint], [1.5 | trunc]", "null", "[1.5,-1,1.5]\n[2,2]\n[1]\n"},
+      {"[-5 | abs], [5 | tgamma], [8 | frexp, logb, significand], [3.5 | modf]", "null", "[5]\n[24]\n[[0.5,4],3,1]\n[[0.5,3]]\n"},
+      {"[pow(2; 10), atan2(0; 1), copysign(1; -2), drem(10; 3), remainder(10; 4), fdim(5; 3), fmax(1; 2), fmin(1; 2), fmod(7; 3), hypot(3; 4)]", "null",
+       "[1024,0,-1,1,2,2,2,1,1,5]\n"},
+      {"[ldexp(3; 2), scalb(3; 2), scalbln(3; 2), fma(2; 3; 4), jn(0; 0), (nextafter(1; 2) > 1), (nexttoward(1; 0) < 1), (yn(1; 1) < 0)]", "null",
+       "[12,12,12,10,1,true,true,true]\n"},
+      {"[1 | y0, y1 | . < 1]", "null", "[true,true]\n"},
+      {"[nan], [nan | isnan], [1 | isnan], [infinite > 1e308], [infinite, -infinite, 1 | isinfinite]", "null",
+       "[null]\n[true]\n[false]\n[true]\n[true,true,false]\n"},
+      {"[1 | isfinite], [infinite | isfinite], [0, 1, infinite | isnormal]", "null", "[true]\n[false]\n[false,true,false]\n"},
+      {"[.[] | finites], [.[] | normals]", "[1,0]", "[1,0]\n[1]\n"},
+      {"\"a\" | sqrt", "null", "! sqrt cannot be applied to: string (\"a\")"},
+      {"\"a\" | abs", "null", "! abs cannot be applied to: string (\"a\")"},
+      // The loops, which run as loops, so a long one is no deeper.
+      {"[recurse(if . < 8 then . * 2 else empty end)]", "2", "[2,4,8]\n"},
+      {"[recurse(. * 2; . < 10)]", "2", "[2,4,8]\n"},
+      {"[while(. < 8; . * 2)]", "1", "[1,2,4]\n"},
+      {"until(. > 8; . * 2)", "1", "16\n"},
+      {"[limit(3; repeat(. * 2))]", "1", "[1,2,4]\n"},
+      {"[limit(1; 0 | until(. == 100000; . + 1))]", "null", "[100000]\n"},
+      {"[while(. < 100000; . + 1)] | length", "0", "100000\n"},
+      {"last(range(100000))", "null", "99999\n"},
+      {"[skip(2; 1, 2, 3)], [nth(1; 1, 2, 3)], [nth(5; 1, 2)], [last(1, 2, 3)], [last(empty)]", "null", "[3]\n[2]\n[]\n[3]\n[]\n"},
+      {"nth(1)", "[1,2,3]", "2\n"},
+      {"try skip(-1; 1) catch \"refused\", try nth(-1; 1) catch \"refused\"", "null", "refused\nrefused\n"},
+      {"isempty(empty), isempty(1, error(\"x\"))", "null", "true\nfalse\n"},
+      {"all(.[]; . > 0), any(.[]; . > 1), all(.[]; . > 1), any(.[]; . > 2)", "[1,2]", "true\ntrue\nfalse\nfalse\n"},
+      {"walk(if type == \"number\" then . + 1 else . end)", R"([1,{"a":2}])", "[2,{\"a\":3}]\n"},
+      {"[combinations]", "[[1,2],[3,4]]", "[[1,3],[1,4],[2,3],[2,4]]\n"},
+      {"[combinations(2)]", "[0,1]", "[[0,0],[0,1],[1,0],[1,1]]\n"},
+      {"transpose", "[[1],[2,3]]", "[[1,2],[null,3]]\n"},
+      // Search.
+      {"bsearch(0), bsearch(2), bsearch(4)", "[1,2,3]", "-1\n1\n-4\n"},
+      {"index(\", \"), rindex(\", \"), indices(\", \")", R"("a,b, cd, efg")", "3\n7\n[3,7]\n"},
+      {"indices(1), indices([1,2]), index(1), rindex(1)", "[0,1,2,1,3,1,2]", "[1,3,5]\n[1,5]\n1\n5\n"},
+      {"index(\"é\")", "\"aé\"", "1\n"},
+      // The SQL-like ones.
+      {"IN(1, 2), IN(3)", "2", "true\nfalse\n"},
+      {"IN(.[]; 2, 3), IN(.[]; 5)", "[1,2]", "true\nfalse\n"},
+      {"INDEX(.id)", R"([{"id":"a"},{"id":"b"}])", "{\"a\":{\"id\":\"a\"},\"b\":{\"id\":\"b\"}}\n"},
+      {"INDEX(.[]; .id)", R"([{"id":"a"}])", "{\"a\":{\"id\":\"a\"}}\n"},
+      {"JOIN({\"a\": 1}; .)", R"(["a","b"])", "[[\"a\",1],[\"b\",null]]\n"},
+      {"[JOIN({\"a\": 1}; .[]; .)], [JOIN({\"a\": \"1\"}; .[]; .; add)]", R"(["a"])", "[[\"a\",1]]\n[\"a1\"]\n"},
+      // The strings'.
+      {"utf8bytelength", "\"aé\"", "3\n"},
+      {"1 | utf8bytelength", "null", "! utf8bytelength cannot be applied to: number (1)"},
+      {"explode, (explode | implode)", "\"aé\"", "[97,233]\naé\n"},
+      {"trimstr(\"x\")", R"("xax")", "a\n"},
+      {"[.[] | toboolean]", R"(["true","false",true])", "[true,false,true]\n"},
+  });
+}
+
 TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   const auto why = [](const std::string& filter) {
     try {
