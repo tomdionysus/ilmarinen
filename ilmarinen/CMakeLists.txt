@@ -19,6 +19,7 @@ add_library(ilmarinen STATIC
   access/access.cpp
   api/model.cpp
   api/service.cpp
+  api/times.cpp
   auth/authenticate.cpp
   auth/token.cpp
   cli/api.cpp
