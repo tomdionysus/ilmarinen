@@ -530,7 +530,12 @@ Questions go by AskUserQuestion.
   each level is C++ stack where gojq makes tail calls jumps. It is listed
   as a limit below gojq's in `TODO/2026-12-22-jq.md`. `while`, `until`,
   `repeat` and `recurse/1` are to be loops, not definitions, so they never
-  meet it.
+  meet it (done at step 3: `looped`, a stack of steps).
+- 2026-12-22, mine: jq's mathematics is the C library's, except `cbrt`,
+  which is Go's math.Cbrt by hand, because glibc on arm64 gives
+  `27 | cbrt` as 3.0000000000000004 where gojq gives 3. Other functions may
+  differ from Go's in the last place; each such case found is ported as
+  cbrt was, not tolerated in a test.
 - 2026-12-22, mine: `--jq`'s reference is gojq v0.12.20, the jq gh embeds,
   where it differs from jq (sorted keys, code-point strings, its builtin
   list and arities, its formats); regular expressions are RE2's syntax by a
