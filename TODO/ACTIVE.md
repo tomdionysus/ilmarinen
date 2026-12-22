@@ -87,7 +87,18 @@ In order:
      changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), 3944540, and
      the code, done in wt-cli. Red on neptune 2026-12-22: those 2 failed,
      13 passed; green, `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`: 355 passed, 0
-     failed. Next: step 2, paths and assignment, test first. Integers past
+     failed (24b6689). Step 2, paths and assignment: tests committed in
+     wt-cli (3786058, `CliJq.PathsAndAssignment`; the four assignment
+     refusals became features). Next: its red (export 3786058 to
+     `build/scratch/red-tree`, `jq1-red-green.sh` with new log names),
+     then the code: a path-tracing runner beside `run` (identity, `..`,
+     index, slice, iterate, pipe, comma, `//`, if, `?`, bind, define,
+     invoke, label, and the builtins empty, error, select, recurse,
+     first, limit, getpath), then getpath, setpath, delpaths (deepest
+     first), del, paths, pick, tostream, fromstream, truncate_stream, and
+     the assignments at jq's precedence (below `//`, above `or`, non-
+     associative, right side `either()`); `|=` takes the first result
+     and deletes a path that gives none; gojq's 536870912 index bound. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
