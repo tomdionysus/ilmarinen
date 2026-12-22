@@ -31,9 +31,26 @@ In order:
    2026-12-22). The nesting bound's test (4b6ae19) was seen red once with
    the bound lifted by hand (stopped by the call bound instead, wrong
    message, no stack overflow), then green, template suite 38 of 38.
-   - Next, test first: the Debian package `ilm` (no Dagda library, ships
-     the skill); fuzz targets (jq, template, config files, API answers,
-     credential input); docs.
+   - Lir asked (2026-12-22) that every new test that passed in the red run
+     be seen red by hand. Two did: `CliJsonOutput.AFilterIsUsedBeforeATemplate`
+     and `CliApi.AFailureIsNotPutThroughTheTemplate`; the other 46 passes
+     were tests already there. Running (queued, 1 core on neptune):
+     `build/scratch/red-two.sh`, with the breaks in `build/scratch/red-two/`
+     (json_output: `if (_filter && !_template)`; api: `if (run)` for a
+     failed answer), then the two green. Then record both reds in the plan,
+     and tell Lir.
+   - Next, test first: the Debian package `ilm`. Plan: a check in
+     `tools/ci.sh release` that the built `ilm` NEEDS no libdagda (readelf
+     -d), red before any change; a second binary package `ilm` in
+     `debian/control` (`debian/ilm.install`: usr/bin/ilm and the skill at
+     usr/share/ilm/skills/ilm/SKILL.md), the CMake install of both under
+     ILMARINEN_SYSTEM_DEPENDENCIES, and a check that the built ilm .deb
+     depends on no Dagda package. The packages are built by
+     `tools/build-deb.sh`; lintian fails on any warning, and ilm has no
+     manual page (ilmarinend's is let through for 0.1.1 only), so one is
+     needed or the exception widened: ask Tom if it blocks. Then the fuzz
+     targets (jq, template, config files, API answers, credential input);
+     docs.
    - Read from go-gh 2026-12-22: a template's table is always in columns
      (tableprinter's isTTY is a literal true), at the terminal's width or
      80 off one (iostreams DefaultWidth); Flush draws what tablerender
@@ -496,6 +513,10 @@ Questions go by AskUserQuestion.
   repository is said to lack a README that has one. For a program the text is
   as stored, as gh gives it; on a terminal it is not rendered, and its control
   characters are shown, not sent.
+- 2026-12-22, mine: the ilm package installs the skill at
+  /usr/share/ilm/skills/ilm/SKILL.md. Reason: Claude Code reads skills from a
+  user's ~/.claude/skills, which a system package must not write; the package
+  description says to link it there.
 - 2026-12-21, the skill for `ilm` (Tom, through Lir): `skills/ilm/SKILL.md`
   here, shipped in ilm's package. Its rules: never paste a token into a page or
   print one; what changes the forge (merge, delete, create a token or user,
