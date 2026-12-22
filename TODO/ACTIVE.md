@@ -92,7 +92,11 @@ Dannan message types of its own, so nothing else moves.
 
 **Dagda's releases, renumbered (Lir, 2026-12-22, by Tom's choices):** 0.9.0
 is DurableStore, on Dannan 0.15.0, with wrap/2, P0 stage 1 and owed-alone.
-The v20 layout and P0 stages 2 to 4 are 0.10.0, one-way. The replace-disk
+0.9.0 is one-way (Dagda's correction, same day): wrap/2 has
+no wrap/1 path and Dannan 0.15.0 moves custody to v2, so a node on 0.8.x
+cannot read what 0.9.0 wraps; the move to it stops the whole cluster and
+cannot be undone, and its deploy plan must say so to Tom. The v20 layout and
+P0 stages 2 to 4 are 0.10.0, a second one-way move after it. The replace-disk
 command, the lease-epoch-fenced heads commit (E9), the owed pass not stalled
 by one silent check, and the offer deadline each land in whichever release
 their branch merges in; Lir tells each as it lands. Below, "0.9.0" for those
