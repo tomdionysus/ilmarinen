@@ -82,8 +82,11 @@ In order:
      against the installed 0.8.5; waiting for its word.
    - **All of jq: designed** in `TODO/2026-12-22-jq.md` (reference gojq
      v0.12.20, what gh embeds; seven steps, each test first; the limits
-     table). Next: step 1, the language (def, reduce, foreach, label,
-     destructuring), test first in `test/cli_jq_test.cpp`. Integers past
+     table). Step 1, the language: its tests are written in wt-cli
+     (`CliJq.DefinitionsReductionsLabelsAndPatterns`, and the refusals it
+     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), not yet
+     committed or seen red. Next: red on neptune (1 core), then the reader
+     and runner in `cli/jq.cpp`, green. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. Then all of
