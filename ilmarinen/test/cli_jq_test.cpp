@@ -324,6 +324,57 @@ TEST(CliJq, DefinitionsReductionsLabelsAndPatterns) {
   });
 }
 
+// Paths, and assignment through them (TODO/2026-12-22-jq.md, step 2), as
+// gojq v0.12.20 gives them.
+TEST(CliJq, PathsAndAssignment) {
+  expect({
+      {"path(.a[0].b)", "null", "[\"a\",0,\"b\"]\n"},
+      {"[path(..)]", R"({"a":1})", "[[],[\"a\"]]\n"},
+      {"path(.a[1:2])", "null", "[\"a\",{\"end\":2,\"start\":1}]\n"},
+      {"[path(.a, .b?, .[\"c\"])]", "{}", "[[\"a\"],[\"b\"],[\"c\"]]\n"},
+      {"path(.a | select(.b == 1))", R"({"a":{"b":1}})", "[\"a\"]\n"},
+      {"[path(if .a then .b else .c end)]", R"({"a":true})", "[[\"b\"]]\n"},
+      {"path(first(.a, .b))", "null", "[\"a\"]\n"},
+      {"path(.a // .b)", R"({"b":1})", "[\"b\"]\n"},
+      {"path(getpath([\"a\", \"b\"]))", "null", "[\"a\",\"b\"]\n"},
+      {"[paths]", R"({"a":[1]})", "[[\"a\"],[\"a\",0]]\n"},
+      {"[paths(type == \"number\")]", R"({"a":[1]})", "[[\"a\",0]]\n"},
+      {"path(1)", "null", "! invalid path against: number (1)"},
+      {"path(.a | tostring)", R"({"a":1})", "! invalid path against: string (\"1\")"},
+      {"getpath([\"a\", \"b\"])", R"({"a":{"b":1}})", "1\n"},
+      {"getpath([\"x\", \"y\"])", "{}", "\n"},
+      {"setpath([\"a\", 1]; 5)", "null", "{\"a\":[null,5]}\n"},
+      {"delpaths([[\"a\"], [\"b\", 0]])", R"({"a":1,"b":[1,2]})", "{\"b\":[2]}\n"},
+      {"del(.a, .b)", R"({"a":1,"b":2,"c":3})", "{\"c\":3}\n"},
+      {"del(.[1, 2])", "[1,2,3,4]", "[1,4]\n"},
+      {"del(.. | select(. == null))", R"([1,null,{"a":null}])", "[1,{}]\n"},
+      {"pick(.a.b)", R"({"a":{"b":1,"c":2},"d":3})", "{\"a\":{\"b\":1}}\n"},
+      {"[tostream]", R"({"a":[1,2]})", "[[[\"a\",0],1],[[\"a\",1],2],[[\"a\",1]],[[\"a\"]]]\n"},
+      {"fromstream(tostream)", R"({"a":[1,{"b":2}]})", "{\"a\":[1,{\"b\":2}]}\n"},
+      {"[1 | truncate_stream([[0], 1], [[1, 0], 2], [[1, 0]], [[1]])]", "null", "[[[0],2],[[0]]]\n"},
+      // Assignment: `=` sets each path to each value of its right side, which
+      // runs on the input; `|=` runs its right side on each path's value.
+      {".a = 1", R"({"a":0})", "{\"a\":1}\n"},
+      {".a = (1, 2)", "{}", "{\"a\":1}\n{\"a\":2}\n"},
+      {"(.a, .b) = 1", "{}", "{\"a\":1,\"b\":1}\n"},
+      {".a = .b", R"({"b":2})", "{\"a\":2,\"b\":2}\n"},
+      {".a |= . + 1", R"({"a":1})", "{\"a\":2}\n"},
+      {".[] |= . * 2", "[1,2]", "[2,4]\n"},
+      {".a |= (1, 2)", "{}", "{\"a\":1}\n"},
+      {".[] += 1", "[1,2]", "[2,3]\n"},
+      {".a += .b", R"({"a":1,"b":2})", "{\"a\":3,\"b\":2}\n"},
+      {".a -= 1 | .b *= 2 | .c /= 2 | .d %= 2", R"({"a":1,"b":2,"c":3,"d":5})", "{\"a\":0,\"b\":4,\"c\":1.5,\"d\":1}\n"},
+      {".a //= 3", "{}", "{\"a\":3}\n"},
+      {".a //= 3", R"({"a":1})", "{\"a\":1}\n"},
+      {".a[1:3] = [\"x\"]", R"({"a":[1,2,3,4]})", "{\"a\":[1,\"x\",4]}\n"},
+      {".[-1] = 5", "[1,2]", "[1,5]\n"},
+      {".a.b.c = 1", "null", "{\"a\":{\"b\":{\"c\":1}}}\n"},
+      {".a = 1 | .a", "null", "1\n"},
+      {"[.[] | .x = 1]", "[{},{}]", "[{\"x\":1},{\"x\":1}]\n"},
+      {".[536870912] = 1", "null", "! array index too large: 536870912"},
+  });
+}
+
 TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   const auto why = [](const std::string& filter) {
     try {
@@ -336,12 +387,10 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   EXPECT_EQ(why(".a | test(\"x\")"), "failed to parse jq expression (line 1, column 6)\n    .a | test(\"x\")\n         ^  function not defined: test/1");
   EXPECT_EQ(why(".a\n| $x"), "failed to parse jq expression (line 2, column 3)\n    | $x\n      ^  variable not defined: $x");
   for (const auto& [filter, named] : std::vector<std::pair<std::string, std::string>>{
-           {".a = 1", "assignment, `=`, is not supported"},
-           {".a |= 1", "assignment, `|=`, is not supported"},
-           {".a += 1", "assignment, `+=`, is not supported"},
-           {".a //= 1", "assignment, `//=`, is not supported"},
            {"@base32", "format not defined: @base32"},
            {"$ENV", "variable not defined: $ENV"},
+           {".a = ", "unexpected end"},
+           {".a == = 1", "unexpected token \"=\""},
            {"break $out", "label not defined: $out"},
            {"label $a | break $b", "label not defined: $b"},
            {"def f: 1; f(2)", "function not defined: f/1"},
