@@ -209,6 +209,13 @@ TEST(CliTemplate, ATemplateThatCallsItselfForEverIsStopped) {
   EXPECT_NE(refusal(R"({{define "T"}}{{template "T"}}{{end}}{{template "T"}})").find("exceeded maximum template depth"), std::string::npos);
 }
 
+// Calls and control structures nested together are bounded too, before the
+// calls alone reach theirs: three levels a call reach 2000 at about 667 calls.
+TEST(CliTemplate, NestingDeeperThanTheBoundIsStoppedCleanly) {
+  EXPECT_NE(refusal(R"({{define "T"}}{{with 1}}{{with 1}}{{template "T"}}{{end}}{{end}}{{end}}{{template "T"}})").find("exceeded maximum nesting (2000)"),
+            std::string::npos);
+}
+
 TEST(CliTemplate, APipelinePassesItsResultLast) {
   each({
       {R"({{"output" | printf "%s-%s" "a"}})", "null", "a-output"},
