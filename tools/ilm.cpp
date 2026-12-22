@@ -50,7 +50,8 @@ int main(int argc, char** argv) try {
     return *resolver;
   };
 
-  cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO);
+  const auto& wall = dannan::contract::system_wall_clock();
+  cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
   cli::HttpRequester requester(context, resolve, {}, dannan::contract::steady_time_source());
@@ -66,13 +67,13 @@ int main(int argc, char** argv) try {
 
   std::vector<cli::Command> commands;
   const auto self = cli::program_path(argc > 0 ? argv[0] : "ilm");
-  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, self));
-  commands.push_back(cli::api_command(forge, files, terminal, placeholder));
+  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, wall, self));
+  commands.push_back(cli::api_command(forge, files, terminal, wall, placeholder));
   commands.push_back(cli::config_command(configuration, terminal));
-  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, dannan::contract::system_wall_clock(), self));
-  commands.push_back(cli::user_command(forge, configuration, terminal, dannan::contract::system_wall_clock()));
-  commands.push_back(cli::token_command(forge, configuration, files, terminal, dannan::contract::system_wall_clock()));
-  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner));
+  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, wall, self));
+  commands.push_back(cli::user_command(forge, configuration, terminal, wall));
+  commands.push_back(cli::token_command(forge, configuration, files, terminal, wall));
+  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, wall));
   const auto root = cli::root_command(version, std::move(commands), terminal);
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);
 } catch (const std::exception& e) {

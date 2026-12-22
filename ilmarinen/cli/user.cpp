@@ -118,7 +118,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : users) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal);
+    output->print(all, terminal, session.wall);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -140,7 +140,7 @@ int view(const Session& session, const Arguments& arguments) {
   const auto host = session.forge.host(std::nullopt);
   const auto user = arguments.positional().empty() ? signed_in_user(session.forge, host) : find_user(session.forge, host, arguments.positional().front());
   if (output) {
-    output->print(exported(user, output->fields()), session.terminal);
+    output->print(exported(user, output->fields()), session.terminal, session.wall);
     return 0;
   }
   session.terminal.out("name:\t" + one_line(user.name) + "\nfull name:\t" + one_line(user.full_name) + "\nemail:\t" + one_line(user.email) + "\ninfo:\t" +

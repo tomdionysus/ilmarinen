@@ -200,7 +200,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : found.repos) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal);
+    output->print(all, terminal, session.wall);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -262,7 +262,7 @@ int view(const Session& session, const Arguments& arguments) {
   const auto repo = fetch(session, which);
   auto& terminal = session.terminal;
   if (output) {
-    output->print(exported(repo, output->fields()), terminal);
+    output->print(exported(repo, output->fields()), terminal, session.wall);
     return 0;
   }
   const auto readme = fetch_readme(session, which, arguments.value("branch"));

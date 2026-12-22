@@ -207,7 +207,15 @@ std::unique_ptr<NewFile> DiskFiles::create(const std::filesystem::path& path) {
   return out;
 }
 
-StreamTerminal::StreamTerminal(int input, int output, int error) : _input(input), _output(output), _error(error) {}
+bool colour_wanted(const dannan::config::Environment& environment, bool to_terminal) {
+  if (const auto forced = environment.get("CLICOLOR_FORCE"); forced && *forced != "0") return true;
+  if (const auto refused = environment.get("NO_COLOR"); refused && !refused->empty()) return false;
+  if (environment.get("CLICOLOR") == "0") return false;
+  return to_terminal;
+}
+
+StreamTerminal::StreamTerminal(int input, int output, int error, const dannan::config::Environment& environment)
+    : _input(input), _output(output), _error(error), _environment(environment) {}
 
 bool StreamTerminal::input_is_terminal() const { return ::isatty(_input) == 1; }
 
@@ -226,6 +234,8 @@ std::optional<size_t> StreamTerminal::width() const {
   if (::ioctl(_output, TIOCGWINSZ, &size) != 0 || size.ws_col == 0) return 80;
   return size.ws_col;
 }
+
+bool StreamTerminal::colour() const { return colour_wanted(_environment, output_is_terminal()); }
 
 void StreamTerminal::out(std::string_view text) {
   if (const int failed = write_all(_output, text); failed != 0) throw std::runtime_error("cannot write to standard output: " + reason(failed));

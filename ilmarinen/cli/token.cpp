@@ -109,7 +109,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : tokens) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal);
+    output->print(all, terminal, session.wall);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();

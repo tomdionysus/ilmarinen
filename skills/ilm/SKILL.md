@@ -185,6 +185,9 @@ applies to that answer.
 Commands that list or show take `--json` with field names, and `--jq` with a
 filter; `--json` with no names lists the fields there are. `ilm` has its own
 `jq`, which is part of the language: `ilm help formatting` says which part.
+`--template` with `--json` formats the JSON with a Go template, as gh's does:
+`ilm repo list --json name,visibility --template '{{range .}}{{tablerow .name .visibility}}{{end}}'`.
+`ilm api` takes `--jq` or `--template` on its own.
 
 Exit codes: 0 done, 1 failed, 2 cancelled, 4 not signed in
 (`ilm help exit-codes`). On 4, tell the user to sign in; do not look for a

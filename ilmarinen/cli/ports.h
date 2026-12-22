@@ -74,6 +74,8 @@ class Terminal {
   virtual bool output_is_exposed() const = 0;
   // Columns; nothing when standard output is no terminal.
   virtual std::optional<size_t> width() const = 0;
+  // Whether what is printed may be coloured.
+  virtual bool colour() const = 0;
   virtual void out(std::string_view text) = 0;
   virtual void error(std::string_view text) = 0;
   // Standard input to its end. More than `limit` fails (std::runtime_error).

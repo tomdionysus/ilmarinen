@@ -30,9 +30,13 @@
 #include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "ilmarinen/cli/system.h"
+#include "ilmarinen/test/cli_fakes.h"
 
 namespace ilmarinen::cli {
 namespace {
+
+// An environment that sets nothing.
+const testing::FakeEnvironment unset;
 
 namespace fs = std::filesystem;
 using boost::asio::ip::tcp;
@@ -162,7 +166,7 @@ TEST(CliDiskFiles, ANewFileNotKeptIsRemoved) {
 TEST(CliStreamTerminal, APipeIsNoTerminalAndHasNoWidth) {
   Pipe in;
   Pipe out;
-  StreamTerminal terminal(in.ends[0], out.ends[1], out.ends[1]);
+  StreamTerminal terminal(in.ends[0], out.ends[1], out.ends[1], unset);
   EXPECT_FALSE(terminal.input_is_terminal());
   EXPECT_FALSE(terminal.output_is_terminal());
   EXPECT_EQ(terminal.width(), std::nullopt);
@@ -173,20 +177,20 @@ TEST(CliStreamTerminal, AFileThatGroupOrOthersCanReadIsExposed) {
   dannan::test::TempDir directory;
   const int file = ::open((directory.path() / "out").c_str(), O_WRONLY | O_CREAT, 0600);
   ASSERT_GE(file, 0);
-  const StreamTerminal terminal(-1, file, -1);
+  const StreamTerminal terminal(-1, file, -1, unset);
   for (const auto& [mode, exposed] : {std::pair<mode_t, bool>{0600, false}, {0640, true}, {0604, true}, {0644, true}, {0622, false}}) {
     ASSERT_EQ(::fchmod(file, mode), 0);
     EXPECT_EQ(terminal.output_is_exposed(), exposed) << std::oct << mode;
   }
   ::close(file);
   Pipe out;
-  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1).output_is_exposed());
-  EXPECT_THROW(StreamTerminal(-1, -1, -1).output_is_exposed(), std::runtime_error) << "what cannot be told is not taken for safe";
+  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1, unset).output_is_exposed());
+  EXPECT_THROW(StreamTerminal(-1, -1, -1, unset).output_is_exposed(), std::runtime_error) << "what cannot be told is not taken for safe";
 }
 
 TEST(CliStreamTerminal, LinesAndThenTheRestAreRead) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("one\r\n\nthree\nfour\nfive");
   in.finish();
   EXPECT_EQ(terminal.read_line(5), "one");
@@ -199,7 +203,7 @@ TEST(CliStreamTerminal, LinesAndThenTheRestAreRead) {
 
 TEST(CliStreamTerminal, ALastLineNeedsNoEnd) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("last");
   in.finish();
   EXPECT_EQ(terminal.read_line(5), "last");
@@ -208,12 +212,12 @@ TEST(CliStreamTerminal, ALastLineNeedsNoEnd) {
 
 TEST(CliStreamTerminal, MoreThanTheLimitFails) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("sixsix\nmore");
   in.finish();
   EXPECT_THROW(terminal.read_line(5), std::runtime_error);
   Pipe other;
-  StreamTerminal second(other.ends[0], -1, -1);
+  StreamTerminal second(other.ends[0], -1, -1, unset);
   other.write("sixsix");
   other.finish();
   EXPECT_THROW(second.read_all(5), std::runtime_error);
@@ -222,7 +226,7 @@ TEST(CliStreamTerminal, MoreThanTheLimitFails) {
 TEST(CliStreamTerminal, EachStreamIsWrittenAsItIsGiven) {
   Pipe out;
   Pipe error;
-  StreamTerminal terminal(-1, out.ends[1], error.ends[1]);
+  StreamTerminal terminal(-1, out.ends[1], error.ends[1], unset);
   terminal.out(std::string_view("a\0b", 3));
   terminal.error("why\n");
   // Both ends closed, so a stream nothing was written to ends the read below.
@@ -235,8 +239,32 @@ TEST(CliStreamTerminal, EachStreamIsWrittenAsItIsGiven) {
   EXPECT_EQ(std::string(read, 4), "why\n");
 }
 
+// gh's rule: CLICOLOR_FORCE colours whatever else is set; NO_COLOR and CLICOLOR=0
+// refuse it; otherwise a terminal has colour and anything else none.
+TEST(CliStreamTerminal, ColourIsAsTheEnvironmentAndTheOutputSay) {
+  testing::FakeEnvironment environment;
+  EXPECT_FALSE(colour_wanted(environment, false));
+  EXPECT_TRUE(colour_wanted(environment, true));
+  environment.set = {{"NO_COLOR", "1"}};
+  EXPECT_FALSE(colour_wanted(environment, true));
+  environment.set = {{"NO_COLOR", ""}};
+  EXPECT_TRUE(colour_wanted(environment, true));
+  environment.set = {{"CLICOLOR", "0"}};
+  EXPECT_FALSE(colour_wanted(environment, true));
+  environment.set = {{"CLICOLOR", "1"}};
+  EXPECT_FALSE(colour_wanted(environment, false));
+  environment.set = {{"CLICOLOR_FORCE", "1"}, {"NO_COLOR", "1"}};
+  EXPECT_TRUE(colour_wanted(environment, false));
+  environment.set = {{"CLICOLOR_FORCE", "0"}};
+  EXPECT_FALSE(colour_wanted(environment, false));
+  Pipe out;
+  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1, unset).colour());
+  environment.set = {{"CLICOLOR_FORCE", "1"}};
+  EXPECT_TRUE(StreamTerminal(-1, out.ends[1], -1, environment).colour());
+}
+
 TEST(CliStreamTerminal, OutputThatCannotBeWrittenFails) {
-  StreamTerminal terminal(-1, -1, -1);
+  StreamTerminal terminal(-1, -1, -1, unset);
   EXPECT_THROW(terminal.out("lost"), std::runtime_error);
   EXPECT_NO_THROW(terminal.error("lost"));
 }
@@ -306,7 +334,7 @@ class OneAnswer {
   std::thread _thread;
 };
 
-class CliHttpRequester : public testing::Test {
+class CliHttpRequester : public ::testing::Test {
  protected:
   boost::asio::io_context context;
   std::optional<dannan::dns::Resolver> resolver;

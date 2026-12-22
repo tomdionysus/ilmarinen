@@ -197,7 +197,7 @@ dannan::json::object object_of(const std::string& host, const Entry& entry, bool
   return out;
 }
 
-int status(Forge& forge, Configuration& configuration, Terminal& terminal, const Arguments& arguments) {
+int status(Forge& forge, Configuration& configuration, Terminal& terminal, const dannan::contract::WallClock& wall, const Arguments& arguments) {
   const auto json = JsonOutput::asked(arguments, {"hosts"});
   auto hosts = configuration.hosts();
   // One that only the environment signs in to.
@@ -225,7 +225,7 @@ int status(Forge& forge, Configuration& configuration, Terminal& terminal, const
   if (json) {
     dannan::json::object whole;
     whole["hosts"] = std::move(all);
-    json->print(whole, terminal);
+    json->print(whole, terminal, wall);
     return 0;
   }
   if (hosts.empty()) {
@@ -344,7 +344,8 @@ int git_credential(Configuration& configuration, Terminal& terminal, const Argum
 
 }  // namespace
 
-Command auth_command(Forge& forge, Configuration& configuration, Terminal& terminal, Runner& runner, const std::string& self) {
+Command auth_command(Forge& forge, Configuration& configuration, Terminal& terminal, Runner& runner, const dannan::contract::WallClock& wall,
+                     const std::string& self) {
   using enum Flag::Kind;
   const Flag hostname{"hostname", 'h', value, "string", "The hostname of the forge"};
   const Flag user{"user", 'u', value, "string", "The account to use"};
@@ -366,7 +367,7 @@ Command auth_command(Forge& forge, Configuration& configuration, Terminal& termi
 
   auto state = make("status", "Display active account and authentication state on each known host",
                     {{"active", 'a', toggle, "", "Display the active account only"}, hostname, {"show-token", 't', toggle, "", "Display the auth token"}},
-                    [&](const Arguments& arguments) { return status(forge, configuration, terminal, arguments); });
+                    [&](const Arguments& arguments) { return status(forge, configuration, terminal, wall, arguments); });
   for (auto& each : json_flags(false)) state.flags.push_back(std::move(each));
   state.json_fields = {"hosts"};
 

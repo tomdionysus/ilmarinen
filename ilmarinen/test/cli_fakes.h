@@ -18,10 +18,16 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/contract/time_source.h"
 #include "ilmarinen/cli/ports.h"
 
 // The command line's ports, held in memory, for its tests.
 namespace ilmarinen::cli::testing {
+
+// 2026-12-16T12:00:00Z.
+struct FakeWall final : dannan::contract::WallClock {
+  uint64_t unix_ms() const noexcept override { return 1797422400000; }
+};
 
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;
@@ -74,6 +80,7 @@ struct FakeTerminal : Terminal {
   bool in_terminal = false;
   bool out_terminal = false;
   bool out_exposed = false;
+  bool colours = false;
   std::optional<size_t> columns;
   std::string input;
   std::string printed;
@@ -81,6 +88,7 @@ struct FakeTerminal : Terminal {
   bool input_is_terminal() const override { return in_terminal; }
   bool output_is_terminal() const override { return out_terminal; }
   bool output_is_exposed() const override { return out_exposed; }
+  bool colour() const override { return colours; }
   std::optional<size_t> width() const override { return columns; }
   void out(std::string_view text) override { printed += text; }
   void error(std::string_view text) override { complained += text; }

@@ -28,6 +28,7 @@ struct CliApi : ::testing::Test {
   testing::FakeFiles files;
   testing::FakeRequester requester;
   testing::FakeTerminal terminal;
+  testing::FakeWall wall;
   // What the forge answers, in turn; then an empty array.
   std::deque<dannan::http::ClientResponse> answers;
 
@@ -60,7 +61,7 @@ struct CliApi : ::testing::Test {
     Command root;
     root.name = "ilm";
     root.summary = "The forge";
-    root.commands.push_back(api_command(forge, files, terminal, [](const std::string& name) -> std::string {
+    root.commands.push_back(api_command(forge, files, terminal, wall, [](const std::string& name) -> std::string {
       if (name == "branch") throw std::runtime_error("no branch");
       return name == "owner" ? "ada" : "engine";
     }));
@@ -270,6 +271,52 @@ TEST_F(CliApi, AFilterDoesNotLetEscapesThrough) {
   EXPECT_EQ(terminal.printed, "a\x1b]0;b\n");
 }
 
+// gh's api: the template runs on each page, and its table is drawn once, after
+// the last.
+TEST_F(CliApi, ATemplateRunsOnEachPageAndItsTableIsDrawnAtTheEnd) {
+  answers = {page(R"([{"name":"ada"},{"name":"bob"}])", "/api/v1/users?after=2"), page(R"([{"name":"cyrus"}])", "")};
+  EXPECT_EQ(run({"users", "--paginate", "-t", "{{range .}}{{tablerow .name \"x\"}}{{end}}"}), 0);
+  EXPECT_EQ(terminal.printed, "ada    x\nbob    x\ncyrus  x\n");
+  terminal.printed.clear();
+  answers = {page("[1]", "/api/v1/users?after=1"), page("[2]", "")};
+  EXPECT_EQ(run({"users", "--paginate", "--template", "{{range .}}<{{.}}>{{end}}"}), 0);
+  EXPECT_EQ(terminal.printed, "<1><2>");
+}
+
+TEST_F(CliApi, ATemplateThatCannotBeReadIsToldOfBeforeAnythingIsAsked) {
+  EXPECT_EQ(run({"users", "-X", "DELETE", "-t", "{{.name"}), 1);
+  EXPECT_TRUE(terminal.complained.starts_with("template: line 1: ")) << terminal.complained;
+  EXPECT_TRUE(requester.asked.empty());
+}
+
+TEST_F(CliApi, AFailureIsNotPutThroughTheTemplate) {
+  answers = {answer(R"({"error":{"code":"not_found","message":"no such user"}})", 404)};
+  EXPECT_EQ(run({"users/x", "-t", "{{.name}}"}), 1);
+  EXPECT_EQ(terminal.printed, R"({"error":{"code":"not_found","message":"no such user"}})");
+  EXPECT_EQ(terminal.complained, "ilm: no such user (HTTP 404)\n");
+}
+
+TEST_F(CliApi, AnAnswerThatIsNotJsonCannotGoThroughATemplate) {
+  answers = {answer("<html>", 200, "text/html")};
+  EXPECT_EQ(run({"x", "-t", "{{.}}"}), 1);
+  EXPECT_EQ(terminal.complained, "the response is not JSON, so `--template` cannot be used on it\n");
+}
+
+// The forge's escapes are refused, as everywhere in api; the template's own
+// colours are not the forge's.
+TEST_F(CliApi, ATemplateDoesNotLetTheForgesEscapesThrough) {
+  const auto hidden = answer(R"({"name":"a\u001b]0;b"})");
+  answers = {hidden, hidden, answer(R"({"name":"a"})")};
+  EXPECT_EQ(run({"x", "-t", "{{.name}}"}), 1);
+  EXPECT_EQ(terminal.printed, "");
+  EXPECT_EQ(terminal.complained, "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n");
+  EXPECT_EQ(run({"x", "-t", "{{.name}}", "--allow-escape-sequences"}), 0);
+  EXPECT_EQ(terminal.printed, "a\x1b]0;b");
+  terminal.printed.clear();
+  EXPECT_EQ(run({"x", "-t", "{{color \"red\" .name}}"}), 0);
+  EXPECT_EQ(terminal.printed, "\x1b[0;31ma\x1b[0m");
+}
+
 TEST_F(CliApi, AHeaderIsSentAsGiven) {
   run({"users", "-H", "Accept: text/plain", "-H", "X-One:  a b "});
   EXPECT_EQ(last().headers[field::accept], "text/plain");
@@ -310,6 +357,10 @@ TEST_F(CliApi, WhatDoesNotGoTogetherIsRefusedInGhsWords) {
       {{"users", "--jq", ".", "--verbose"}, "only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used"},
       {{"users", "--jq", ".", "--silent"}, "only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used"},
       {{"users", "--paginate", "--slurp", "--jq", "."}, "the `--slurp` option is not supported with `--jq` or `--template`"},
+      {{"users", "--paginate", "--slurp", "-t", "{{.}}"}, "the `--slurp` option is not supported with `--jq` or `--template`"},
+      {{"users", "-t", "{{.}}", "--jq", "."}, "only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used"},
+      {{"users", "-t", "{{.}}", "--silent"}, "only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used"},
+      {{"users", "-t", "{{.}}", "--verbose"}, "only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used"},
       {{"users", "-X", "FETCH"}, "not an HTTP method: \"FETCH\""},
   };
   for (const auto& [words, why] : refused) {

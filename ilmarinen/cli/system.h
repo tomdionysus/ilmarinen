@@ -12,6 +12,7 @@
 #include <memory>
 #include <string>
 
+#include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
 #include "dannan/http/client.h"
@@ -52,17 +53,23 @@ class DiskFiles : public Files {
   dannan::storage::FileSystem& _files;
 };
 
-// Over three open descriptors, which stay their owner's. Nothing is held back
-// on the way out. What could not be written to the output throws
+// Whether output may be coloured, by gh's rule: CLICOLOR_FORCE, unless "0",
+// colours it whatever else is set; a non-empty NO_COLOR or CLICOLOR=0 refuses
+// it; otherwise it is coloured where it goes to a terminal.
+bool colour_wanted(const dannan::config::Environment& environment, bool to_terminal);
+
+// Over three open descriptors, which stay their owner's, and the environment,
+// which must outlive it, for colour. Nothing is held back on the way out. What could not be written to the output throws
 // std::runtime_error; to the error stream it is let go, there being nowhere
 // left to say so.
 class StreamTerminal : public Terminal {
  public:
-  StreamTerminal(int input, int output, int error);
+  StreamTerminal(int input, int output, int error, const dannan::config::Environment& environment);
   bool input_is_terminal() const override;
   bool output_is_terminal() const override;
   bool output_is_exposed() const override;
   std::optional<size_t> width() const override;
+  bool colour() const override;
   void out(std::string_view text) override;
   void error(std::string_view text) override;
   std::string read_all(size_t limit) override;
@@ -75,6 +82,7 @@ class StreamTerminal : public Terminal {
   int _input;
   int _output;
   int _error;
+  const dannan::config::Environment& _environment;
   // Read and not yet asked for.
   std::string _read;
 };
