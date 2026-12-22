@@ -34,6 +34,21 @@ In order:
      SKILL.md and `ilm help reference`); then the Debian package `ilm`;
      fuzz targets (jq, template, config files, API answers, credential
      input); docs.
+   - **In progress** (uncommitted in `build/wt-cli`, not yet built): the
+     wiring's tests are written (json_output, api, system, printing, fakes)
+     and most of the code is done: `colour_wanted` and
+     `StreamTerminal(..., environment)`, `escapes_shown` in printing,
+     `JsonOutput`'s template, api's `--template` (per page, the table
+     drawn after the last; the forge's escapes refused unless
+     `--allow-escape-sequences`), and the clock passed to auth, api and
+     node. Left: `print(..., wall)` in repo.cpp, token.cpp and user.cpp;
+     `tools/ilm.cpp` (the Environment to StreamTerminal, the clock to
+     auth, api and node); `test/cli_system_test.cpp`'s `unset` placement;
+     the help topic; then the red and green runs.
+   - Read from go-gh 2026-12-22: a template's table is always in columns
+     (tableprinter's isTTY is a literal true), at the terminal's width or
+     80 off one (iostreams DefaultWidth); Flush draws what tablerender
+     did not.
    - The wiring, as read 2026-12-22: `JsonOutput` (`cli/json_output.{h,cpp}`)
      takes an optional `Template` beside its `Jq`; `print` gains the
      clock. Callers: `auth.cpp:201`, `node.cpp:171,192,210,229`,
