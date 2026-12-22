@@ -31,14 +31,13 @@ In order:
    2026-12-22). The nesting bound's test (4b6ae19) was seen red once with
    the bound lifted by hand (stopped by the call bound instead, wrong
    message, no stack overflow), then green, template suite 38 of 38.
-   - Lir asked (2026-12-22) that every new test that passed in the red run
-     be seen red by hand. Two did: `CliJsonOutput.AFilterIsUsedBeforeATemplate`
-     and `CliApi.AFailureIsNotPutThroughTheTemplate`; the other 46 passes
-     were tests already there. Running (queued, 1 core on neptune):
-     `build/scratch/red-two.sh`, with the breaks in `build/scratch/red-two/`
-     (json_output: `if (_filter && !_template)`; api: `if (run)` for a
-     failed answer), then the two green. Then record both reds in the plan,
-     and tell Lir.
+   - LDC asked (2026-12-22) that every new test that passed in the red run
+     be seen red by hand. Two did; the other 46 passes were tests already
+     there. Both seen red 2026-12-22 (neptune, `build/scratch/red-two.sh`):
+     `CliJsonOutput.AFilterIsUsedBeforeATemplate` with the filter skipped
+     under a template (printed "a!"), and
+     `CliApi.AFailureIsNotPutThroughTheTemplate` with a failed answer
+     templated ("<no value>" printed, exit 0); then 2 of 2 green. LDC told.
    - Next, test first: the Debian package `ilm`. Plan: a check in
      `tools/ci.sh release` that the built `ilm` NEEDS no libdagda (readelf
      -d), red before any change; a second binary package `ilm` in
