@@ -283,10 +283,8 @@ releases: the token scheme, the Lugh plugin and the plugin's step 5
 (Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
 (Dannan 0.16.0), the staged hold (Dagda's release with it).
 
-**Open questions.** For Tom, when `ilm`'s first four steps are done:
-whether `release`, `pr`, `issue` and `workflow`, each a forge feature with
-no design yet, are in 0.1.2 too; and the jq subset or all of jq. (CLAUDE.md took the capability
-principle on Tom's yes, 2026-12-13.)
+**Open questions.** None for Tom; his rulings of 2026-12-22 are under
+Decisions.
 
 **After the rehearsal** (Lir, 2026-12-13): audit the plan, designs and
 code for every limit or missing capability that exists only because of
@@ -482,6 +480,13 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-22, Tom (AskUserQuestion): `release`, `pr`, `issue` and `workflow`
+  are all in 0.1.2, each a forge feature with its design, its server work
+  and its `ilm` commands; all of jq is in 0.1.2 (definitions, `reduce`,
+  `foreach`, paths, formats), its limits configurable at jq's own; and
+  lintian passes 0.1.2 with no exception: `ilm`'s manual pages generated
+  from its own help at build time, as `gh` does, and `ilmarinend.8`
+  written by hand now (brought forward from 0.2.0).
 - 2026-12-21, `--template` nests template calls and control structures
   together to 2000, and calls alone to 1000 (Go's own allows 100000), as
   each is a frame of the C++ stack where Go's stack grows: a limit below
