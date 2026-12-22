@@ -90,16 +90,20 @@ In order:
      13 passed; green, `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`: 355 passed, 0
      failed (24b6689). Step 2, paths and assignment: tests committed in
      wt-cli (3786058, `CliJq.PathsAndAssignment`; the four assignment
-     refusals became features). Next: its red (export 3786058 to
-     `build/scratch/red-tree`, `jq1-red-green.sh` with new log names),
-     then the code: a path-tracing runner beside `run` (identity, `..`,
+     refusals became features). The code is written in wt-cli,
+     uncommitted and formatted (`build/scratch/jq2-edit.py` made it): a
+     path-tracing runner beside `run` (identity, `..`,
      index, slice, iterate, pipe, comma, `//`, if, `?`, bind, define,
      invoke, label, and the builtins empty, error, select, recurse,
      first, limit, getpath), then getpath, setpath, delpaths (deepest
      first), del, paths, pick, tostream, fromstream, truncate_stream, and
      the assignments at jq's precedence (below `//`, above `or`, non-
      associative, right side `either()`); `|=` takes the first result
-     and deletes a path that gives none; gojq's 536870912 index bound. Integers past
+     and deletes a path that gives none; gojq's 536870912 index bound.
+     Next: export 3786058 to `build/scratch/red-tree`, then
+     `build/scratch/jq2-red-green.sh` under a 1-core claim on neptune (logs
+     jq2-red, jq2-green); a compile error is mine to fix; then commit the
+     code, record the counts, tell LDC, and go on to step 3, builtins. Integers past
      64 bits are a Dannan json cap: tell LDC.
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. After
