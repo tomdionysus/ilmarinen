@@ -512,6 +512,17 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-22, mine: `--jq`'s reference is gojq v0.12.20, the jq gh embeds,
+  where it differs from jq (sorted keys, code-point strings, its builtin
+  list and arities, its formats); regular expressions are RE2's syntax by a
+  hand-written Pike VM, linear in the input, as gojq uses Go's regexp and
+  a backtracking engine would let a pattern stall the command.
+- 2026-12-22, mine: `ilm`'s manual pages come from a hidden `ilm manuals
+  <dir>` run at build time over the real command tree (gh's gen-docs), so a
+  page cannot say what the help does not; no date in `.TH`, for
+  reproducible builds. The skill is installed at
+  /usr/share/ilm/skills/ilm/SKILL.md, as a system package must not write
+  into a user's ~/.claude.
 - 2026-12-22, Tom (AskUserQuestion): `release`, `pr`, `issue` and `workflow`
   are all in 0.1.2, each a forge feature with its design, its server work
   and its `ilm` commands; all of jq is in 0.1.2 (definitions, `reduce`,
