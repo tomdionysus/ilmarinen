@@ -257,6 +257,73 @@ TEST(CliJq, Functions) {
   });
 }
 
+// The language beyond the first subset (TODO/2026-12-22-jq.md, step 1), as
+// gojq v0.12.20, the jq gh runs, gives it.
+TEST(CliJq, DefinitionsReductionsLabelsAndPatterns) {
+  expect({
+      // def: filter parameters are closures run where they are used, on the
+      // input there; $parameters bind each value; scope is where it is written.
+      {"def f: . + 1; 3 | f", "null", "4\n"},
+      {"def f: 1; f", "null", "1\n"},
+      {"def f(g): [g, g]; f(.a)", R"({"a":1})", "[1,1]\n"},
+      {"def f($a; $b): $a + $b; f(1; 2)", "null", "3\n"},
+      {"def f($a): $a * 10; f(1, 2)", "null", "10\n20\n"},
+      {"def f($a): a + $a; f(.b)", R"({"b":3})", "6\n"},
+      {"def f(g): 10 | g; 1 | f(. + 1)", "null", "11\n"},
+      {"def f(x): x | x; 2 | f(. * 3)", "null", "18\n"},
+      {"def fac: if . <= 1 then 1 else . * (. - 1 | fac) end; 5 | fac", "null", "120\n"},
+      {"1 as $x | def f: $x; 2 as $x | f", "null", "1\n"},
+      {"def length: 7; [1] | length", "null", "7\n"},
+      {"def f: def g: 3; g * 2; f", "null", "6\n"},
+      {"def f: 1; def f(a): 2; [f, f(0)]", "null", "[1,2]\n"},
+      {"def f: 1; def g: f; def f: 2; [f, g]", "null", "[2,1]\n"},
+      {"def r(f): def r2: ., (f | r2); r2; [limit(3; 1 | r(. * 2))]", "null", "[1,2,4]\n"},
+      {"[.[] | def d: . * 2; d]", "[1,2]", "[2,4]\n"},
+      // A definition that calls itself is bounded, and refused cleanly past
+      // the bound, never by the stack (TODO/2026-12-22-jq.md, "Limits").
+      {"def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; f(999)", "null", "999\n"},
+      {"def f: f; f", "null", "! a definition called past 1000 levels"},
+      // reduce and foreach.
+      {"reduce .[] as $x (0; . + $x)", "[1,2,3]", "6\n"},
+      {"reduce .[] as [$a, $b] (0; . + $a * $b)", "[[1,2],[3,4]]", "14\n"},
+      {"reduce empty as $x (5; . + 1)", "null", "5\n"},
+      {"reduce range(4) as $x ([]; . + [$x * 2])", "null", "[0,2,4,6]\n"},
+      {"[foreach .[] as $x (0; . + $x)]", "[1,2,3]", "[1,3,6]\n"},
+      {"[foreach .[] as $x (0; . + $x; [$x, .])]", "[1,2]", "[[1,1],[2,3]]\n"},
+      {"[foreach range(5) as $x (0; . + 1; select(. % 2 == 0))]", "null", "[2,4]\n"},
+      {"[foreach .[] as {a: $a} (0; . + $a)]", R"([{"a":1},{"a":2}])", "[1,3]\n"},
+      // label and break: break stops the label's filter, and nothing outside it.
+      {"[label $out | .[] | if . > 2 then ., break $out else . end]", "[1,2,3,4]", "[1,2,3]\n"},
+      {"[label $f | range(10) | ., (select(. == 2) | break $f)]", "null", "[0,1,2]\n"},
+      {"[(label $f | 1, break $f), 2]", "null", "[1,2]\n"},
+      {"[label $a | label $b | 1, break $a, 2]", "null", "[1]\n"},
+      // Taking a value apart, and ?// alternatives (each binds every variable
+      // of every pattern, null where its own pattern has none).
+      {". as [$a, $b] | $a + $b", "[1,2]", "3\n"},
+      {". as [$a] | $a", "[]", "\n"},
+      {". as {a: $x, b: [$y]} | [$x, $y]", R"({"a":1,"b":[2]})", "[1,2]\n"},
+      {". as {$a} | $a", R"({"a":5})", "5\n"},
+      {". as {$a, b: [$c]} | [$a, $c]", R"({"a":1,"b":[2]})", "[1,2]\n"},
+      {R"(. as {"b c": $x} | $x)", R"({"b c":3})", "3\n"},
+      {". as {(.k): $v} | $v", R"({"k":"z","z":8})", "8\n"},
+      {". as [$a, [$b]] | {a: $a, b: $b}", "[1,[2]]", "{\"a\":1,\"b\":2}\n"},
+      {".[] as [$a] ?// $a | $a", "[[1],2]", "1\n2\n"},
+      {".[] as [$a] ?// $b | [$a, $b]", "[[1],2]", "[1,null]\n[null,2]\n"},
+      {". as [$a] ?// $a | $a", "[[3]]", "[3]\n"},
+      // Objects: shorthands, keys from strings with filters, keywords as keys,
+      // and a value that is a pipe.
+      {"1 as $x | {$x}", "null", "{\"x\":1}\n"},
+      {"{a}", R"({"a":1,"b":2})", "{\"a\":1}\n"},
+      {R"({"x"})", R"({"x":3})", "{\"x\":3}\n"},
+      {R"jq({"a\(1)": 2})jq", "null", "{\"a1\":2}\n"},
+      {"{(.k): 1}", R"({"k":"z"})", "{\"z\":1}\n"},
+      {"{a: 1 | . + 1}", "null", "{\"a\":2}\n"},
+      {"{if: 1, end: 2, reduce: 3}", "null", "{\"end\":2,\"if\":1,\"reduce\":3}\n"},
+      // Comments run to the end of their line.
+      {"1 # one\n+ 1", "null", "2\n"},
+  });
+}
+
 TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   const auto why = [](const std::string& filter) {
     try {
@@ -269,16 +336,22 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   EXPECT_EQ(why(".a | test(\"x\")"), "failed to parse jq expression (line 1, column 6)\n    .a | test(\"x\")\n         ^  function not defined: test/1");
   EXPECT_EQ(why(".a\n| $x"), "failed to parse jq expression (line 2, column 3)\n    | $x\n      ^  variable not defined: $x");
   for (const auto& [filter, named] : std::vector<std::pair<std::string, std::string>>{
-           {"def f: 1; f", "`def` is not supported"},
-           {"reduce .[] as $x (0; . + $x)", "`reduce` is not supported"},
-           {"foreach .[] as $x (0; 1)", "`foreach` is not supported"},
            {".a = 1", "assignment, `=`, is not supported"},
            {".a |= 1", "assignment, `|=`, is not supported"},
            {".a += 1", "assignment, `+=`, is not supported"},
            {".a //= 1", "assignment, `//=`, is not supported"},
-           {". as [$a] | $a", "taking a value apart"},
            {"@base32", "format not defined: @base32"},
            {"$ENV", "variable not defined: $ENV"},
+           {"break $out", "label not defined: $out"},
+           {"label $a | break $b", "label not defined: $b"},
+           {"def f: 1; f(2)", "function not defined: f/1"},
+           {"def f(a): a; f", "function not defined: f/0"},
+           {"def f: g; def g: 1; f", "function not defined: g/0"},
+           {"import \"m\" as m; 1", "modules are not supported"},
+           {"include \"m\"; 1", "modules are not supported"},
+           {"$__loc__", "variable not defined: $__loc__"},
+           {"reduce .[] as $x (0)", "unexpected token \")\""},
+           {"def true: 1; true", "unexpected token \"true\""},
            {"length(1)", "function not defined: length/1"},
            {".a.", "unexpected end"},
            {".a b", "unexpected token \"b\""},
