@@ -13,6 +13,8 @@ empty. Then, on Tom's yes asked directly (my permission check refused it
 on LDC's relay), Hearth's repo:write token, in a 0600 file beside the
 others; Hearth told the path only. LDC asked for hearth.git only: the forge
 has no per-repository scope, so it covers tomdionysus like every session's.
+Epona needs no token: LDC reports its session pushed develop the same day, on
+Tom's word to it, with the credential already on the machine.
 
 ## 2026-12-23: jq's dates (step 5)
 
