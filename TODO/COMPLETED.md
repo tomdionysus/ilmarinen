@@ -2,6 +2,24 @@
 
 The record, newest first.
 
+## 2026-12-23: the admin screens as a page and as a Tir Admin plugin
+
+478f52e on feature/admin-plugin, local. `admin/` is on route objects and
+`tir-admin-ui` 0.1.7, without React Router's framework mode, @lugh/admin-ui
+or `tools/fetch-admin-ui.sh`. One route table (`app/screens.tsx`), two roots:
+the page (`app/main.tsx`) and the plugin (`app/plugin.tsx`), built to
+`build/page` and `build/plugin` with `tir-admin.json`.
+
+`tools/ci.sh admin` on a Pi, from a clean `npm ci`: typecheck clean, 9 passed,
+0 failed. Against a plugin that draws nothing, 6 of the 9 failed; the
+manifest's case and the page's two passed at once, their code being written
+already. The case for taking the plugin away was then made to count what
+follows the address, and fails without `router.dispose()`. The build also
+passes on Node 20.19.2; the tests need 22.12 or later. `npm audit`: 0
+vulnerabilities before and after. All direct dependencies are at their
+latest but react-router (7.18.8; tir-admin-ui's range holds 7). The C++ suite
+was not run: nothing it builds changed.
+
 ## 2026-12-23: jq's environment, error stream and halting (step 7)
 
 feature/ilm-rest (wt-cli, not pushed): 8e0812e, env and $ENV, debug, stderr,

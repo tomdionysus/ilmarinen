@@ -12,44 +12,16 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-23; Decisions):
-1. **The Tir Admin plugin, what is available now**, on a feature branch from
-   develop: **feature/admin-plugin (`build/wt-plugin`), made from eb6087b,
-   nothing written yet**. `admin/` leaves React Router's framework mode and
-   @lugh/admin-ui for route objects and `tir-admin-ui` 0.1.7 (installed with
-   `npm install --save-exact github:tomdionysus/tir-admin-ui#0.1.7`;
-   react-router stays on 7), with two entries on one route table, the
-   standalone page and the plugin module, and the library's `Overview` and
-   `dannanRoutes` as the first screens, tested against a stand-in shaped as
-   `tir-admin/docs/admin-api.md` says. The pattern: `tir-admin/spike/service/`,
-   `tir-admin/docs/plugins.md`, `tir-admin-ui/docs/using.md`. With it go
-   `tools/fetch-admin-ui.sh` and its mentions in CONTRIBUTING.md, README.md
-   and `tools/ci.sh admin`.
-   How it is to be built, tests first:
-   - `admin/index.html`, `app/main.tsx` (standalone root), `app/plugin.tsx`
-     (plugin root), `app/screens.tsx` (the one route table, `embedded` and
-     `copy` handed in) and `app/api.ts` (our `ApiClient`); no framework mode,
-     no @react-router packages, no isbot, no vendor/.
-   - Vite builds twice: the page, then the plugin as one ES module with a
-     content-hashed name, `process.env.NODE_ENV` defined, nothing external,
-     and `tir-admin.json` beside it (contract 1, the version read from
-     CMakeLists.txt's `project()`, the module's path).
-   - Tests, by vitest and playwright's chromium over the built files, with a
-     stand-in of the API as `tir-admin/docs/admin-api.md` has it on one origin
-     and a small host page on another: the module loads by its manifest;
-     draws only in the shadow root, under the host's base path; sends the
-     bearer token; a 401 calls `reauthenticate`, with the challenge's level;
-     unmounting leaves nothing; a section without its scope is not shown;
-     the standalone page shows the same screens. Each seen red first.
-   - Versions as tir-admin's package.json has them (vite 8.4.5, vitest 5.1.2,
-     react 19.3.1, react-router 7.18.8, playwright 1.66.1, typescript 7.1.2),
-     which also brings `admin/` up to date; check that the build still runs
-     on Debian's Node 20. The nodes have Node 24 and playwright's chromium.
-   - `tools/ci.sh admin` runs npm ci, typecheck, build and the tests, and the
-     hosted admin job installs chromium first.
-   - The built module's commit goes to Tir Admin, who mounts it in the console
-     and reports. Louhi's plugin is a worked example on 0.1.7.
-   - Open: at which path `ilmarinend` serves the page, beside the
-     repositories' own paths (step 4; look in the design first).
+1. **The Tir Admin plugin, what is available now: built**, on
+   feature/admin-plugin (`build/wt-plugin`), 478f52e, local, from develop
+   eb6087b (COMPLETED.md, 2026-12-23). Tir Admin mounts it in the console
+   over the tests' stand-in (`admin/test/stand.ts`) and reports. Then it is
+   squashed onto develop with the suite's counts. Hosted CI has not run it.
+   - Open, for step 4: the path `ilmarinend` serves the page and the module
+     at. The design names none. Both are built for `/admin/`
+     (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
+     owner's name (reserved owner names, 0.2.0 list) or shown not to clash
+     with `/<owner>/<repository>`.
 2. The rest of 0.1.2, below: jq's limits, its fuzz target, then on.
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
@@ -415,7 +387,7 @@ first; the copy census reading LFS files; a maintenance run without a
 lease saying why (`repo/maintenance.cpp`); the refill's lists capped as
 claims caps `unclaimed_ids`; SSH on feature/ssh (`TODO/2026-12-07-ssh.md`,
 done to `ssh::Sessions`, 45ee637); reserved owner names. Held for their
-releases: the token scheme, the Lugh plugin and the plugin's step 5
+releases: the token scheme and the Lugh plugin
 (Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
 (Dannan 0.16.0), the staged hold (Dagda's release with it).
 
@@ -467,8 +439,10 @@ necessary, interactive questions when one is needed.
   - In scope: admin/'s npm tree, and the GitHub Actions, each pinned by SHA.
   - Out of scope: Dannan and Dagda, which move by the plan. The Pis' system
     packages (GoogleTest, Boost and OpenSSL) and the live hosts are LDC's and
-    Tom's. @lugh/admin-ui is Lugh's to move. third_party/unicode is 17.0.0,
-    the latest.
+    Tom's. React Router 8 is not taken: tir-admin-ui's range holds 7.
+    third_party/unicode is 17.0.0, the latest.
+  - Done: the Actions (feature/deps, 59f2b82, not yet run on hosted CI).
+    admin/'s npm tree moves with the plugin.
   - The steps: feature/deps; npm audit before and after, on a claimed Pi; the
     admin build and the whole suite; CVEs fixed recorded; the report to LDC.
     A fixed CVE reachable in something deployed goes to LDC at once.
@@ -482,9 +456,8 @@ they should, now"):
 
 - the admin kit's token scheme (Dannan 0.16.0);
 - **Dagda v20** (the Dagda release after 0.9.0);
-- **The optional Lugh plugin** and step 5 of the Tir Admin plugin, the
-  API's CORS and Lugh bearer tokens (Dannan 0.16.0). Steps 1 to 4 and 6
-  stay in 0.2.0.
+- **The optional Lugh plugin** (Dannan 0.16.0). The Tir Admin plugin is
+  0.1.2's (Resume here; its item below).
 
 - **Post-quantum in 0.2.0** (Tom via Lir, 2026-12-13: "move all encryption that we control both ends of, and all certs we run, to PQE ASAP with minimal fallbacks, then retire the fallbacks"), on Dannan 0.15.0 and Dagda 0.9.0. Inventory, read from the code on 2026-12-13, goes to Lir after 0.1.1's gate counts:
   - Node to node, and the Dagda store at rest: both ends ours, all Dannan's and Dagda's; it goes post-quantum with their 0.15.0 and 0.9.0, and Ilmarinen has no crypto of its own there.
@@ -492,7 +465,6 @@ they should, now"):
   - SSH (feature/ssh, not yet released): the clients are standard OpenSSH. Key exchange is mlkem768x25519-sha256 only; user keys are the users' Ed25519 or ECDSA; the host key is Ed25519 under the host CA, because OpenSSH has no ML-DSA host keys: an external case until it does.
   - Not encryption, so not in scope: token digests (SHA-256), git object ids (SHA-1 or SHA-256, git's format), push certificates (refused).
 - **ilmarinend.8** (Ilmarinen, 0.2.0): a hand-written manual page from `--help`, installed by the package, so lintian is clean again.
-- **admin/ as a Tir Admin plugin** (Ilmarinen, 0.2.0; Lir 2026-12-13): admin/ onto tir-admin-ui in the common shape (`lir-develop-cluster/TODO/2026-12-13-admin-plugins.md`); the admin API's auth through Dannan's port, `ilm_` tokens kept for git, 401's code from unauthenticated to unauthorized.
 - **The first cluster, left** (Ilmarinen). A push taken by a node alone,
   that node then down, cloned from another: check 7, Dagda 0.8.0. The name
   on Manannan with each node's own ECDSA certificate by DNS-01:
@@ -556,43 +528,28 @@ they should, now"):
   the forge's records in its own Dagda spaces; the shard layout moved to
   the git side; repository founding out of `api/service.cpp`.
 - **The REST API in full and the admin frontend** (`admin/`, on
-  `@lugh/admin-ui` at Lugh 0.7.0): public and private repositories, pull
+  `tir-admin-ui`): public and private repositories, pull
   requests and issues, approximating GitHub's interface (its own name and
   look). New nouns get a design section sent to Tom first.
-- **The admin UI split into a Tir Admin plugin**, still working standalone
-  (Tom's order to every suitable project, through Lir, 2026-12-11;
-  Ilmarinen). Nothing starts before 0.1.1 is deployed. `admin/` has two
-  screens today (`Home`, `NotFound`), so this comes before the screens of the
-  item above, which are then written once for both. Detail: `docs/plugins.md`
-  and `spike/service/` in tir-admin; `docs/using.md`, `components.md` and
-  `moving-from-lugh-admin-ui.md` in tir-admin-ui.
-  1. `tir-admin-ui` from GitHub at an exact tag (0.1.5 is the newest) in
-     place of the `@lugh/admin-ui` that `tools/fetch-admin-ui.sh` fetches
-     into `admin/vendor/`; the script goes, and `CONTRIBUTING.md`,
-     `README.md` and `tools/ci.sh admin` with it. Only what is Ilmarinen's
-     own stays here; what another service would use is offered to the
-     library.
-  2. The screens in one table of route objects, without React Router's
-     framework mode (`react-router.config.ts`, `app/routes.ts` and
-     `@react-router/dev` go), the API client and the event source handed in
-     at the root.
-  3. Two entries on that table: the standalone page, and a plugin built as
-     one self-contained ES module.
-  4. `ilmarinend` serves `/.well-known/tir-admin.json` and the module.
+- **The admin UI as a Tir Admin plugin**, still working standalone, in 0.1.2
+  (Tom, 2026-12-23; Decisions). Detail: `docs/plugins.md`, `docs/admin-api.md`
+  and `spike/service/` in tir-admin; `docs/using.md` and `components.md` in
+  tir-admin-ui. Steps 1 to 3 and 6 (the library, the route table, the two
+  entries, the tests) are in hand (Resume here).
+  4. `ilmarinend` serves the page, `/.well-known/tir-admin.json` and the
+     module.
   5. The API: CORS for the console's origin, Lugh bearer tokens, its own
-     scope required on every route, step-up by RFC 9470. CORS is Tom's rule
-     for every API and comes from Dannan's HTTP core, never written here.
-     Waits on Dannan 0.16.0 (CORS and bearer tokens) and on Lugh's plugin
-     working in the real console. The tokens are part of the optional Lugh
-     plugin below: without Lugh, Ilmarinen still builds and serves, and the
-     standalone page signs on with its own accounts.
-  6. Tests: the same screens standalone and mounted as a plugin.
+     scope required on every route, step-up by RFC 9470, the common errors
+     (`unauthorized` in place of `unauthenticated`), whoami, cluster and node.
+     It comes from Dannan 0.16.0's kit, never written here. Without Lugh,
+     Ilmarinen still builds and serves, and the standalone page signs on with
+     its own accounts; `ilm_` tokens stay for git.
 
-  Steps 1 to 3 need nothing from the server. The plugin has the
-  administrator's screens only; the forge's own pages (repositories, pull
-  requests, issues) stay on the standalone site, since the console
-  administers services and a forge is used by people who administer none
-  (agreed with Lir, 2026-12-11).
+  The plugin has the administrator's screens only; the forge's own pages
+  (repositories, pull requests, issues) stay on the standalone site, since the
+  console administers services and a forge is used by people who administer
+  none (agreed with Lir, 2026-12-11). What another service would use is
+  offered to the library.
 - **LFS onto the shared pieces** (Dagda's G1 and G2, Dannan's D3 and D1):
   large objects written and read as streams, the writer refusing before
   commit on a SHA-256 mismatch. `../aonbharr/TODO/2026-12-06-requests.md`.
