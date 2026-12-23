@@ -42,7 +42,7 @@ struct CliToken : ::testing::Test {
   FixedWall wall;
   testing::FakeZone zone;
   testing::FakeVariables variables;
-  const testing::FakeStack stack;
+  testing::FakeStack stack;
   Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
