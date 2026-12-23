@@ -116,7 +116,9 @@ In order:
      Pike VM, leftmost-first, gojq's empty-match probe), Unicode 17.0.0
      category and script tables generated at build from vendored
      UnicodeData.txt and Scripts.txt, and the builtins as gojq's builtin.jq
-     defines them. The Dannan JSON integer cap is with Dannan (LDC, 2026-12-23).
+     defines them. The integer cap: Tom, 2026-12-23, Dannan 0.16.0's opt-in refusal of
+     integers past 64 bits is turned on in `--jq` at that repin; exact big
+     integers at Dannan 0.17.0 (the jq design's limits table).
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune under a claim, in a throwaway debian:trixie Docker container
      with debhelper, dpkg-dev, lintian and the 0.8.6 debs installed inside
@@ -162,6 +164,9 @@ from it; the hosted ranges go. `piece_cache_owner`
 (`ilmarinen/repo/pack_store.h:132`, today `hosted_first + 16`) becomes a
 named owner, by the API Dannan sends once it is built. Ilmarinen sends no
 Dannan message types of its own, so nothing else moves.
+Also at that repin: enable `CliJq.DISABLED_CaseIgnoredAsGojqTestsIt`
+(the i flag by `fold_case`), and turn on the JSON parse option refusing
+integers past 64 bits in `--jq`, test first (Tom, 2026-12-23).
 
 **Dagda's releases, renumbered (Lir, 2026-12-22, by Tom's choices):** 0.9.0
 is DurableStore, on Dannan 0.15.0, with wrap/2, P0 stage 1 and owed-alone.
@@ -551,6 +556,10 @@ Questions go by AskUserQuestion.
   copy here (the stack's rule 3). Its rows wait in
   `CliJq.DISABLED_CaseIgnoredAsGojqTestsIt`, enabled at that repin, and
   0.1.2's tag waits for the repin.
+- 2026-12-23, Tom (via LDC): `--jq` turns on Dannan 0.16.0's opt-in JSON
+  parse option refusing an integer past 64 bits, with where it was, so it
+  fails loudly rather than losing digits; exact big integers come in Dannan
+  0.17.0, which lifts the cap (gojq's: arbitrary precision).
 - 2026-12-23, Tom: Unicode categories and scripts for `\p` live in
   Ilmarinen (the lowest project needing them), generated at build from
   vendored Unicode 17.0.0 data, as Dannan's folding is; Go's are 15.0.0,
