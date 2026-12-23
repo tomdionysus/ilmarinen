@@ -144,7 +144,8 @@ In order:
      and every command's wall clock replaced by Clocks, SystemTimeZone in
      cli/system wired at the root, FakeZone in the tests, the date and preview
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
-     written, the calendar shared as cli/civil.h; red running; next then cli/timefmt.{h,cpp} (Go's
+     written, the calendar shared as cli/civil.h, cli/timefmt drafted (the Go
+     time and timefmt-go port); red running; next then cli/timefmt.{h,cpp} (Go's
      time and timefmt ported). Finding, mine from step 1: `named` cuts a value
      at 40 bytes, gojq's Preview at 30 with a tail by type (` ..."`, ` ...]`,
      ` ...}`); no test pinned it; corrected in step 5 with gojq's rows. Detail
