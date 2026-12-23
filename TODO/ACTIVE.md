@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-22. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-23. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -133,6 +133,12 @@ says when; F3 is stopped by Tom). To do:
 install.md makes no DATA directory, and says nothing of running the
 certbot deploy hook by hand on the first issue; the cold first read of a
 large index past its deadline over wifi (one 503).
+
+**At the next Dagda repin** (Dagda, 2026-12-23): leases count a majority
+of Dannan's `Nodes::members()`, departed and stood-down members included
+(feature/lease-majority); register commits still count the active nodes.
+Checked that day: no test here assumes the old count (every split is three
+nodes, {0} against {1,2}); the full suite at the repin shows it.
 
 **At the repin to Dannan 0.16.0** (Tom, 2026-12-20, through Lir): memory
 owners widen to 64 bits and are registered by name, the number hashed
