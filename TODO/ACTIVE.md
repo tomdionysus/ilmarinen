@@ -13,7 +13,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 **The order now** (Tom, 2026-12-23; Decisions):
 1. **The Tir Admin plugin, what is available now**, on a feature branch from
-   develop. Not started. `admin/` leaves React Router's framework mode and
+   develop: **feature/admin-plugin (`build/wt-plugin`), made from eb6087b,
+   nothing written yet**. `admin/` leaves React Router's framework mode and
    @lugh/admin-ui for route objects and `tir-admin-ui` 0.1.7 (installed with
    `npm install --save-exact github:tomdionysus/tir-admin-ui#0.1.7`;
    react-router stays on 7), with two entries on one route table, the
@@ -23,6 +24,32 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `tir-admin/docs/plugins.md`, `tir-admin-ui/docs/using.md`. With it go
    `tools/fetch-admin-ui.sh` and its mentions in CONTRIBUTING.md, README.md
    and `tools/ci.sh admin`.
+   How it is to be built, tests first:
+   - `admin/index.html`, `app/main.tsx` (standalone root), `app/plugin.tsx`
+     (plugin root), `app/screens.tsx` (the one route table, `embedded` and
+     `copy` handed in) and `app/api.ts` (our `ApiClient`); no framework mode,
+     no @react-router packages, no isbot, no vendor/.
+   - Vite builds twice: the page, then the plugin as one ES module with a
+     content-hashed name, `process.env.NODE_ENV` defined, nothing external,
+     and `tir-admin.json` beside it (contract 1, the version read from
+     CMakeLists.txt's `project()`, the module's path).
+   - Tests, by vitest and playwright's chromium over the built files, with a
+     stand-in of the API as `tir-admin/docs/admin-api.md` has it on one origin
+     and a small host page on another: the module loads by its manifest;
+     draws only in the shadow root, under the host's base path; sends the
+     bearer token; a 401 calls `reauthenticate`, with the challenge's level;
+     unmounting leaves nothing; a section without its scope is not shown;
+     the standalone page shows the same screens. Each seen red first.
+   - Versions as tir-admin's package.json has them (vite 8.4.5, vitest 5.1.2,
+     react 19.3.1, react-router 7.18.8, playwright 1.66.1, typescript 7.1.2),
+     which also brings `admin/` up to date; check that the build still runs
+     on Debian's Node 20. The nodes have Node 24 and playwright's chromium.
+   - `tools/ci.sh admin` runs npm ci, typecheck, build and the tests, and the
+     hosted admin job installs chromium first.
+   - The built module's commit goes to Tir Admin, who mounts it in the console
+     and reports. Louhi's plugin is a worked example on 0.1.7.
+   - Open: at which path `ilmarinend` serves the page, beside the
+     repositories' own paths (step 4; look in the design first).
 2. The rest of 0.1.2, below: jq's limits, its fuzz target, then on.
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
