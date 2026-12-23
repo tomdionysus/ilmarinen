@@ -9,6 +9,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -19,6 +20,7 @@
 #include <cerrno>
 #include <csignal>
 #include <ctime>
+#include <exception>
 #include <memory>
 #include <stdexcept>
 #include <system_error>
@@ -334,6 +336,34 @@ TimeZone::Zone SystemTimeZone::at(int64_t unix_seconds) const {
 }
 
 bool SystemTimeZone::knows(std::string_view abbreviation) const { return std::find(_known.begin(), _known.end(), abbreviation) != _known.end(); }
+
+void ThreadStack::run(size_t bytes, const std::function<void()>& body) {
+  struct Task {
+    const std::function<void()>& body;
+    std::exception_ptr thrown;
+  } task{body, nullptr};
+  const auto begin = [](void* given) -> void* {
+    auto& its = *static_cast<Task*>(given);
+    try {
+      its.body();
+    } catch (...) {
+      its.thrown = std::current_exception();
+    }
+    return nullptr;
+  };
+  pthread_attr_t wanted;
+  int failed = ::pthread_attr_init(&wanted);
+  if (failed == 0) {
+    pthread_t thread{};
+    const size_t page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+    failed = ::pthread_attr_setstacksize(&wanted, bytes / page * page + page);
+    if (failed == 0) failed = ::pthread_create(&thread, &wanted, begin, &task);
+    ::pthread_attr_destroy(&wanted);
+    if (failed == 0) failed = ::pthread_join(thread, nullptr);
+  }
+  if (failed != 0) throw std::runtime_error("cannot make a stack of " + std::to_string(bytes) + " bytes: " + reason(failed));
+  if (task.thrown) std::rethrow_exception(task.thrown);
+}
 
 std::string program_path(const std::string& name) {
   std::error_code failed;

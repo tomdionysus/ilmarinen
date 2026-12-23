@@ -117,6 +117,13 @@ class SystemVariables : public Variables {
   std::map<std::string, std::string> all() const override;
 };
 
+// A thread of its own for each body, its stack as large as was asked; the
+// pages of it are the system's until they are used.
+class ThreadStack : public DeepStack {
+ public:
+  void run(size_t bytes, const std::function<void()>& body) override;
+};
+
 // This program's own path, for git to run it by; `name`, what it was started
 // as, where the system does not say.
 std::string program_path(const std::string& name);

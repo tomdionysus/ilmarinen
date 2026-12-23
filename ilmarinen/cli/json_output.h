@@ -33,8 +33,9 @@ class JsonOutput {
  public:
   // Nothing when `--json` was not given. Throws std::runtime_error for a field
   // that is not among `allowed`, a filter or a template that cannot be read,
-  // and `--jq` or `--template` alone.
-  static std::optional<JsonOutput> asked(const Arguments& arguments, const std::vector<std::string>& allowed);
+  // and `--jq` or `--template` alone. A filter's stack, of `surroundings`, must
+  // outlive it.
+  static std::optional<JsonOutput> asked(const Arguments& arguments, const std::vector<std::string>& allowed, const Surroundings& surroundings);
 
   // In order of name, as gh prints them.
   const std::vector<std::string>& fields() const noexcept { return _fields; }

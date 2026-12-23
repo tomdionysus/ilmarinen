@@ -58,6 +58,18 @@ struct FakeVariables final : Variables {
   std::map<std::string, std::string> all() const override { return set; }
 };
 
+// The caller's own stack; `asked` keeps what each run wanted.
+struct FakeStack final : DeepStack {
+  std::vector<size_t> asked;
+  void run(size_t bytes, const std::function<void()>& body) override {
+    asked.push_back(bytes);
+    body();
+  }
+};
+
+// Little enough for the caller's own stack.
+inline JqLimits few_jq_limits() { return {size_t{64} << 10, 100, 100}; }
+
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;
   std::optional<std::string> get(const std::string& name) const override {

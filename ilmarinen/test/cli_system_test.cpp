@@ -306,6 +306,37 @@ TEST(CliSystemVariables, TheyAreAllThisProcessHas) {
   EXPECT_FALSE(SystemVariables().all().contains("ILM_TEST_VARIABLE"));
 }
 
+// More than any main thread is given by default, every page of it written.
+TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
+  constexpr size_t page = 4096;
+  constexpr size_t asked = size_t{64} << 20;
+  size_t reached = 0;
+  const std::function<void(size_t)> down = [&](size_t left) {
+    volatile char here[page];
+    here[0] = here[page - 1] = 1;
+    reached += page;
+    if (left > page) down(left - page);
+    here[0] = 2;
+  };
+  ThreadStack().run(asked, [&] { down(asked / 2); });
+  EXPECT_EQ(reached, asked / 2);
+}
+
+TEST(CliThreadStack, WhatTheBodyThrowsIsHandedOn) {
+  try {
+    ThreadStack().run(size_t{1} << 20, [] { throw std::out_of_range("this one"); });
+    ADD_FAILURE() << "nothing was thrown";
+  } catch (const std::out_of_range& error) {
+    EXPECT_STREQ(error.what(), "this one");
+  }
+}
+
+TEST(CliThreadStack, AStackThatCannotBeHadIsRefusedAndTheBodyNotRun) {
+  bool ran = false;
+  EXPECT_THROW(ThreadStack().run(SIZE_MAX / 2, [&] { ran = true; }), std::runtime_error);
+  EXPECT_FALSE(ran);
+}
+
 TEST(CliStreamTerminal, OutputThatCannotBeWrittenFails) {
   StreamTerminal terminal(-1, -1, -1, unset);
   EXPECT_THROW(terminal.out("lost"), std::runtime_error);

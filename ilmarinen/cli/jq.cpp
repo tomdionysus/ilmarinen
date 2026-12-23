@@ -70,12 +70,27 @@ struct Jq::Node {
     pattern_array,     // each element's pattern
     pattern_object,    // key, variable or none, pattern or none, and so on
   };
-  Kind kind;
+  Kind kind = Kind::identity;
   std::string name;  // the operator, function, variable or format
   value held;
   std::vector<std::string> parts;  // what stands between a text's filters
   std::vector<std::unique_ptr<const Node>> kids;
   size_t depth = 1;
+
+  Node() = default;
+  Node(const Node&) = delete;
+  Node& operator=(const Node&) = delete;
+  // One after another, never one inside another: a filter is freed on
+  // whichever stack its owner has. No Node is made const, only held so.
+  ~Node() {
+    auto waiting = std::move(kids);
+    while (!waiting.empty()) {
+      const auto last = std::move(waiting.back());
+      waiting.pop_back();
+      if (!last) continue;
+      for (auto& kid : const_cast<Node&>(*last).kids) waiting.push_back(std::move(kid));
+    }
+  }
 };
 
 namespace {
@@ -84,11 +99,39 @@ using Node = Jq::Node;
 using NodePtr = std::unique_ptr<const Node>;
 using Kind = Node::Kind;
 
-constexpr size_t filter_max = 64 * 1024;
-constexpr size_t depth_max = 256;
-// A definition calls itself on the C++ stack, where gojq's are made jumps:
-// bounded, and refused past the bound before the stack is (TODO/2026-12-22-jq.md).
-constexpr size_t calls_max = 1000;
+std::string see(const char* setting) { return std::string(" (see ") + setting + " in `ilm config`)"; }
+
+// The stack a filter is given: this for each level it may nest and each call
+// it may make, over what is kept back for work that goes no deeper with it.
+constexpr size_t level_bytes = size_t{8} << 10;
+constexpr size_t call_bytes = size_t{32} << 10;
+constexpr size_t kept_bytes = size_t{8} << 20;
+
+size_t stack_for(const JqLimits& limits) {
+  size_t levels = 0;
+  size_t calls = 0;
+  size_t out = 0;
+  if (__builtin_mul_overflow(limits.depth, level_bytes, &levels) || __builtin_mul_overflow(limits.calls, call_bytes, &calls) ||
+      __builtin_add_overflow(levels, calls, &out) || __builtin_add_overflow(out, 2 * kept_bytes, &out))
+    throw JqError("jq.max_depth and jq.max_calls ask for more stack than there can be (see `ilm config`)");
+  return out;
+}
+
+// How much of its stack a filter has used, from where this was made.
+class Used {
+ public:
+  explicit Used(size_t bytes) : _from(here()), _most(bytes - kept_bytes) {}
+  void check() const {
+    const uintptr_t at = here();
+    if ((at < _from ? _from - at : at - _from) > _most)
+      throw JqError("the filter goes deeper than the stack that jq.max_depth and jq.max_calls give it (see `ilm config`)");
+  }
+
+ private:
+  [[gnu::always_inline]] static uintptr_t here() { return reinterpret_cast<uintptr_t>(__builtin_frame_address(0)); }
+  uintptr_t _from;
+  size_t _most;
+};
 
 // --- Values ---
 
@@ -458,14 +501,19 @@ object merged(object into, const object& from) {
 }
 
 // gojq's repeatString: the count cut to a whole number, null below zero or
-// for NaN, and gojq's bound on the result's size.
-value repeated(const value& text, const value& count) {
-  constexpr double most = 2147483647.0;
+// for NaN, and a bound on the result's size: jq.max_bytes, in gojq's own words
+// where gojq refuses it too.
+value repeated(const value& text, const value& count, size_t most) {
+  constexpr double gojqs = 2147483647.0;
   const double n = as_double(count);
   if (std::isnan(n) || n < 0) return nullptr;
-  const auto times = static_cast<uint64_t>(std::min(n, most));
   const auto part = view(text);
-  if (part.size() * times >= static_cast<uint64_t>(most)) throw JqError("repeat string result too large: " + preview(text) + " * " + preview(count));
+  if (part.empty()) return text;
+  if (std::floor(n) > static_cast<double>(most / part.size())) {
+    const bool ours = std::floor(n) * static_cast<double>(part.size()) < gojqs;
+    throw JqError("repeat string result too large: " + preview(text) + " * " + preview(count) + (ours ? see("jq.max_bytes") : ""));
+  }
+  const auto times = static_cast<uint64_t>(n);
   std::string out;
   out.reserve(part.size() * times);
   for (uint64_t i = 0; i < times; ++i) out += part;
@@ -517,8 +565,6 @@ value arithmetic(char op, const value& a, const value& b) {
     return out;
   }
   if (op == '*' && a.is_object() && b.is_object()) return merged(a.get_object(), b.get_object());
-  if (op == '*' && a.is_string() && b.is_number()) return repeated(a, b);
-  if (op == '*' && a.is_number() && b.is_string()) return repeated(b, a);
   if (op == '/' && a.is_string() && b.is_string()) {
     array out;
     const auto text = view(a);
@@ -624,6 +670,8 @@ using Emit = std::function<bool(const value&)>;
 
 // What one run counts as it goes.
 struct Machine {
+  const JqLimits& limits;
+  Used used;
   size_t calls = 0;
   const Surroundings* surroundings = nullptr;
   const std::function<void(std::string_view)>* complain = nullptr;
@@ -655,9 +703,17 @@ struct Broken {
   const Scope* label;
 };
 
+// An operator of the filter's own: arithmetic, and a string repeated.
+value operated(char op, const value& a, const value& b, const JqLimits& limits) {
+  if (op == '*' && a.is_string() && b.is_number()) return repeated(a, b, limits.bytes);
+  if (op == '*' && a.is_number() && b.is_string()) return repeated(b, a, limits.bytes);
+  return arithmetic(op, a, b);
+}
+
 struct Deeper {
   explicit Deeper(Machine& machine) : _machine(machine) {
-    if (_machine.calls == calls_max) throw JqError("a definition called past 1000 levels");
+    if (_machine.calls == _machine.limits.calls)
+      throw JqError("a definition called past " + std::to_string(_machine.limits.calls) + " levels" + see("jq.max_calls"));
     ++_machine.calls;
   }
   ~Deeper() { --_machine.calls; }
@@ -2418,7 +2474,7 @@ bool assign(const Node& node, const value& in, const Scope* scope, const Emit& e
         value now = getpath_of(out, path);
         if (truthy(now)) to = std::move(now);
       } else if (op != "=") {
-        to = arithmetic(op[0], getpath_of(out, path), given);
+        to = operated(op[0], getpath_of(out, path), given, scope->machine->limits);
       }
       out = setpath_of(out, path, 0, to);
     }
@@ -2427,6 +2483,7 @@ bool assign(const Node& node, const value& in, const Scope* scope, const Emit& e
 }
 
 bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit) {
+  scope->machine->used.check();
   const auto kid = [&](size_t i) -> const Node& { return *node.kids[i]; };
   switch (node.kind) {
     case Kind::identity:
@@ -2488,7 +2545,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       return run(kid(1), in, scope, [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(holds(node.name, a, b)); }); });
     case Kind::arithmetic:
       return run(kid(1), in, scope,
-                 [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(arithmetic(node.name[0], a, b)); }); });
+                 [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(operated(node.name[0], a, b, scope->machine->limits)); }); });
     case Kind::assign:
       return assign(node, in, scope, emit);
     case Kind::attempt:
@@ -2695,10 +2752,10 @@ bool trace(const Node& node, const Located& in, const Scope* scope, const Trace&
 
 class Reader {
  public:
-  explicit Reader(std::string_view text) : _text(text) {}
+  Reader(std::string_view text, const JqLimits& limits, size_t stack) : _text(text), _limits(limits), _used(stack) {}
 
   NodePtr read() {
-    if (_text.size() > filter_max) throw JqError("the jq expression is longer than 64 KiB");
+    if (_text.size() > _limits.bytes) throw JqError("the jq expression is longer than " + std::to_string(_limits.bytes) + " bytes" + see("jq.max_bytes"));
     blank();
     if (_at == _text.size()) return make(Kind::identity);
     auto out = pipe();
@@ -2722,7 +2779,7 @@ class Reader {
     for (const auto& kid : kids) {
       if (kid) out->depth = std::max(out->depth, kid->depth + 1);
     }
-    if (out->depth > depth_max) fail("nested past 256 levels");
+    if (out->depth > _limits.depth) too_deep();
     out->kids = std::move(kids);
     return out;
   }
@@ -2736,6 +2793,7 @@ class Reader {
     throw JqError("failed to parse jq expression (line " + std::to_string(line) + ", column " + std::to_string(_at - begin + 1) + ")\n    " +
                   std::string(shown) + "\n    " + std::string(_at - begin, ' ') + "^  " + why);
   }
+  [[noreturn]] void too_deep() const { fail("nested past " + std::to_string(_limits.depth) + " levels" + see("jq.max_depth")); }
   [[noreturn]] void unexpected() const {
     if (_at >= _text.size()) fail("unexpected end of the expression");
     const auto name = word();
@@ -2793,7 +2851,9 @@ class Reader {
   // Taken wherever the reader may enter itself again, once for each nesting.
   struct Level {
     explicit Level(Reader& reader) : _reader(reader) {
-      if (++_reader._level > depth_max) _reader.fail("nested past 256 levels");
+      if (_reader._level == _reader._limits.depth) _reader.too_deep();
+      _reader._used.check();
+      ++_reader._level;
     }
     ~Level() { --_reader._level; }
     Level(const Level&) = delete;
@@ -3233,7 +3293,6 @@ class Reader {
       kids.push_back(std::move(held));
     } while (take(","));
     need("}");
-    if (kids.size() / 2 > depth_max) fail("an object of more than 256 keys");
     return make_of(Kind::build, {}, std::move(kids));
   }
 
@@ -3302,6 +3361,8 @@ class Reader {
   }
 
   std::string_view _text;
+  const JqLimits& _limits;
+  Used _used;
   size_t _at = 0;
   size_t _level = 0;
   std::vector<std::string> _variables;
@@ -3311,18 +3372,24 @@ class Reader {
 
 }  // namespace
 
-Jq::Jq(std::string_view filter) : _root(Reader(filter).read()) {}
+Jq::Jq(std::string_view filter, const JqLimits& limits, DeepStack& stack) : _limits(limits), _stack(&stack) {
+  const size_t bytes = stack_for(_limits);
+  _stack->run(bytes, [&] { _root = Reader(filter, _limits, bytes).read(); });
+}
 Jq::~Jq() = default;
 Jq::Jq(Jq&&) noexcept = default;
 Jq& Jq::operator=(Jq&&) noexcept = default;
 
 void Jq::run(const value& input, const Surroundings& surroundings, const std::function<void(std::string_view)>& complain,
              const std::function<void(const value&)>& each) const {
-  Machine machine{0, &surroundings, &complain};
-  const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
-  (void)cli::run(*_root, input, &root, [&each](const value& v) {
-    each(v);
-    return true;
+  const size_t bytes = stack_for(_limits);
+  _stack->run(bytes, [&] {
+    Machine machine{_limits, Used(bytes), 0, &surroundings, &complain};
+    const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
+    (void)cli::run(*_root, input, &root, [&each](const value& v) {
+      each(v);
+      return true;
+    });
   });
 }
 

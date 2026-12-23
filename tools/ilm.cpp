@@ -52,7 +52,6 @@ int main(int argc, char** argv) try {
 
   const cli::SystemTimeZone zone;
   const cli::SystemVariables variables;
-  const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables};
   cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
@@ -60,6 +59,8 @@ int main(int argc, char** argv) try {
 
   const std::string version(kVersion);
   cli::Configuration configuration(environment, files);
+  cli::ThreadStack stack;
+  const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables, stack, [&] { return configuration.jq_limits(); }};
   cli::Forge forge(requester, configuration, "ilm/" + version);
   const auto placeholder = [&](const std::string& name) {
     if (name == "branch") return cli::current_branch(runner);

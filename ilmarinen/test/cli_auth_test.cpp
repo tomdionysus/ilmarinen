@@ -30,7 +30,8 @@ struct CliAuth : ::testing::Test {
   testing::FakeWall wall;
   testing::FakeZone zone;
   testing::FakeVariables variables;
-  const Surroundings surroundings{wall, zone, variables};
+  const testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   std::string self = "/usr/bin/ilm";
   // Whose each token is. One that begins "ilm_down" reaches no forge.
   std::map<std::string, std::string> owners{{"ilm_ada", "ada"}, {"ilm_bob", "bob"}, {"ilm_env", "eve"}};

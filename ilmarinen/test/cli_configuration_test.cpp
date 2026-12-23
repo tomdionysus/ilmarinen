@@ -160,6 +160,27 @@ TEST_F(CliConfiguration, TheLongestAnswerIsANumberAboveNothing) {
   EXPECT_EQ(open().longest_answer(), 5u);
 }
 
+TEST_F(CliConfiguration, AFiltersLimitsAreNumbersAboveNothing) {
+  const auto standing = open().jq_limits();
+  EXPECT_EQ(standing.bytes, size_t{16} << 20);
+  EXPECT_GE(standing.depth, 10000u);
+  EXPECT_GE(standing.calls, 10000u);
+  EXPECT_TRUE(open().set("jq.max_bytes", "7"));
+  EXPECT_TRUE(open().set("jq.max_depth", "8"));
+  EXPECT_TRUE(open().set("jq.max_calls", "9"));
+  EXPECT_EQ(open().jq_limits().bytes, 7u);
+  EXPECT_EQ(open().jq_limits().depth, 8u);
+  EXPECT_EQ(open().jq_limits().calls, 9u);
+  for (const std::string key : {"jq.max_bytes", "jq.max_depth", "jq.max_calls"}) {
+    for (const char* bad : {"", "0", "-1", "1k", "99999999999999999999"})
+      EXPECT_EQ(refusal([&](Configuration& it) { it.set(key, bad); }), "failed to set \"" + key + "\" to \"" + bad + "\": it is a number above 0");
+    files.held["/c/config.yml"] = key + ": lots\n";
+    EXPECT_EQ(refusal([](Configuration& it) { (void)it.jq_limits(); }), "/c/config.yml: " + key + " is not a number above 0");
+    EXPECT_TRUE(open().set(key, "5"));
+    EXPECT_NO_THROW((void)open().jq_limits());
+  }
+}
+
 TEST_F(CliConfiguration, WhatItDoesNotKnowIsKept) {
   files.held["/c/config.yml"] = "aliases:\n  co: pr checkout\nmine: 3\n";
   EXPECT_FALSE(open().set("theirs", "4"));

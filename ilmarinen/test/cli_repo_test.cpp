@@ -48,7 +48,8 @@ struct CliRepo : ::testing::Test {
   FixedWall wall;
   testing::FakeZone zone;
   testing::FakeVariables variables;
-  const Surroundings surroundings{wall, zone, variables};
+  const testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   struct Page {
     std::string body;
     std::string next = {};

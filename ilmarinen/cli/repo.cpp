@@ -175,7 +175,7 @@ std::string title(const Listed& found, const std::string& owner, bool filtered) 
 int list(const Session& session, const Arguments& arguments) {
   const auto limit = limit_of(arguments);
   const auto visibility = visibility_of(arguments);
-  const auto output = JsonOutput::asked(arguments, repo_fields());
+  const auto output = JsonOutput::asked(arguments, repo_fields(), session.surroundings);
   const auto host = session.forge.host(std::nullopt);
   const std::string owner = arguments.positional().empty() ? "" : arguments.positional().front();
   if (!arguments.positional().empty()) {
@@ -257,7 +257,7 @@ Readme fetch_readme(const Session& session, const Repository& which, const std::
 }
 
 int view(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, repo_fields());
+  const auto output = JsonOutput::asked(arguments, repo_fields(), session.surroundings);
   const auto which = meant(session, arguments);
   const auto repo = fetch(session, which);
   auto& terminal = session.terminal;

@@ -23,10 +23,11 @@ struct CliJsonOutput : ::testing::Test {
   testing::FakeWall wall;
   testing::FakeZone zone;
   testing::FakeVariables variables;
-  const Surroundings surroundings{wall, zone, variables};
+  testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
 
-  static std::optional<JsonOutput> read(const std::vector<std::string>& words) { return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}); }
-  static std::string refusal(const std::vector<std::string>& words) {
+  std::optional<JsonOutput> read(const std::vector<std::string>& words) { return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}, surroundings); }
+  std::string refusal(const std::vector<std::string>& words) {
     try {
       read(words);
     } catch (const std::runtime_error& error) {

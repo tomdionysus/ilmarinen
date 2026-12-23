@@ -34,7 +34,7 @@ std::vector<Flag> json_flags(bool shorthand) {
 JsonOutput::JsonOutput(std::vector<std::string> fields, std::optional<Jq> filter, std::optional<Template> made)
     : _fields(std::move(fields)), _filter(std::move(filter)), _template(std::move(made)) {}
 
-std::optional<JsonOutput> JsonOutput::asked(const Arguments& arguments, const std::vector<std::string>& allowed) {
+std::optional<JsonOutput> JsonOutput::asked(const Arguments& arguments, const std::vector<std::string>& allowed, const Surroundings& surroundings) {
   if (!arguments.given("json")) {
     if (arguments.given("jq")) throw std::runtime_error("cannot use `--jq` without specifying `--json`");
     if (arguments.given("template")) throw std::runtime_error("cannot use `--template` without specifying `--json`");
@@ -55,7 +55,7 @@ std::optional<JsonOutput> JsonOutput::asked(const Arguments& arguments, const st
   std::sort(fields.begin(), fields.end());
   const auto filter = arguments.value("jq").value_or("");
   const auto made = arguments.value("template").value_or("");
-  return JsonOutput(std::move(fields), filter.empty() ? std::nullopt : std::optional<Jq>(Jq(filter)),
+  return JsonOutput(std::move(fields), filter.empty() ? std::nullopt : std::optional<Jq>(Jq(filter, surroundings.jq_limits(), surroundings.stack)),
                     made.empty() ? std::nullopt : std::optional<Template>(Template(made)));
 }
 

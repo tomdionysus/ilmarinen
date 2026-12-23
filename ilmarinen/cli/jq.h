@@ -30,8 +30,10 @@ namespace ilmarinen::cli {
 // and one input. Where gh leaves `debug`, `stderr` and `halt_error` nowhere to
 // write, they do as gojq's own command does.
 //
-// A filter is the user's own text, bounded at 64 KiB and 256 levels of
-// nesting; a definition may call itself 1000 levels deep.
+// gojq bounds a filter by nothing but its stack, which grows. Here the user
+// sets the bounds (JqLimits), the stack is made to suit them, and what a filter
+// has used of it is measured as it is read and as it runs, so that one going
+// past is refused, by the settings' names, before the stack ends.
 
 // What is wrong with a filter, or went wrong in one as it ran; `value` is what
 // `catch` is given.
@@ -52,7 +54,9 @@ struct JqHalted {
 class Jq {
  public:
   // Throws JqError, with the place in the filter, for one it cannot run.
-  explicit Jq(std::string_view filter);
+  // `stack`, which must outlive it, is what it is read and run on, so what
+  // `run` is given is called on another thread than the caller's, which waits.
+  Jq(std::string_view filter, const JqLimits& limits, DeepStack& stack);
   ~Jq();
   Jq(Jq&&) noexcept;
   Jq& operator=(Jq&&) noexcept;
@@ -68,6 +72,8 @@ class Jq {
   struct Node;
 
  private:
+  JqLimits _limits;
+  DeepStack* _stack;
   std::unique_ptr<const Node> _root;
 };
 

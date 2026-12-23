@@ -98,7 +98,7 @@ User meant(const Session& session, const std::string& host, const Arguments& arg
 
 int list(const Session& session, const Arguments& arguments) {
   const auto limit = limit_of(arguments);
-  const auto output = JsonOutput::asked(arguments, token_fields());
+  const auto output = JsonOutput::asked(arguments, token_fields(), session.surroundings);
   const auto host = session.forge.host(std::nullopt);
   const auto user = meant(session, host, arguments);
   const auto found = listing(session.forge, host, "users/" + user.id + "/tokens", limit, "a token");

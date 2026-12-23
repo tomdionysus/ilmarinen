@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "ilmarinen/cli/jq.h"
+#include "ilmarinen/cli/system.h"
 #include "ilmarinen/test/cli_fakes.h"
 
 namespace ilmarinen::cli {
@@ -38,16 +39,20 @@ dannan::json::value json(const std::string& text) {
   return out.value_or(nullptr);
 }
 
+// Room for every case but those of the limits themselves.
+constexpr JqLimits roomy{size_t{16} << 20, 10000, 10000};
+
 // Every result on its line, then what went wrong, if anything did. Dates are
 // read at 2026-12-16T12:00:00Z, in the zone gojq's own tests run in unless
 // another is given.
-std::string run(const std::string& filter, const std::string& input = "null", const testing::FakeZone& zone = {}) {
+std::string run(const std::string& filter, const std::string& input = "null", const testing::FakeZone& zone = {}, const JqLimits& limits = roomy) {
   std::string out;
   const testing::FakeWall wall;
   const testing::FakeVariables variables;
-  const Surroundings surroundings{wall, zone, variables};
+  ThreadStack stack;
+  const Surroundings surroundings{wall, zone, variables, stack, [] { return roomy; }};
   try {
-    Jq(filter).run(
+    Jq(filter, limits, stack).run(
         json(input), surroundings, [](std::string_view text) { ADD_FAILURE() << "on the error stream: " << text; },
         [&out](const dannan::json::value& v) { out += jq_line(v, false); });
   } catch (const JqError& error) {
@@ -70,14 +75,16 @@ void PrintTo(const Ending& ending, std::ostream* out) {
 }
 
 Ending ending(const std::string& filter, const std::string& input = "null") {
+  const JqLimits& limits = roomy;
   Ending out;
   const testing::FakeWall wall;
   const testing::FakeZone zone;
   testing::FakeVariables variables;
   variables.set = {{"HOME", "/home/ada"}, {"EMPTY", ""}, {"PAIR", "a=b"}};
-  const Surroundings surroundings{wall, zone, variables};
+  ThreadStack stack;
+  const Surroundings surroundings{wall, zone, variables, stack, [] { return roomy; }};
   try {
-    Jq(filter).run(
+    Jq(filter, limits, stack).run(
         json(input), surroundings, [&out](std::string_view text) { out.complained += text; },
         [&out](const dannan::json::value& v) { out.printed += jq_line(v, false); });
   } catch (const JqError& error) {
@@ -827,7 +834,8 @@ abcABC☆★☆ABCabc
 TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   const auto why = [](const std::string& filter) {
     try {
-      (void)Jq(filter);
+      ThreadStack stack;
+      (void)Jq(filter, roomy, stack);
     } catch (const JqError& error) {
       return std::string(error.what());
     }
@@ -871,6 +879,8 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
 }
 
 TEST(CliJq, AFilterPastItsBoundsIsRefused) {
+  constexpr JqLimits old{64 * 1024, 256, 1000};
+  ThreadStack stack;
   const auto repeated = [](const std::string& text, size_t times) {
     std::string out;
     for (size_t i = 0; i < times; ++i) out += text;
@@ -879,13 +889,43 @@ TEST(CliJq, AFilterPastItsBoundsIsRefused) {
   for (const auto& filter :
        {repeated("(", 100000 / 2), repeated("[", 60000), repeated("-", 60000), repeated("if ", 20000), repeated("try ", 15000), "1" + repeated("+1", 30000),
         "." + repeated("[0]", 20000), "1" + repeated("|1", 30000), "1" + repeated("//1", 20000), "." + repeated("?", 60000), repeated("\"\\(", 20000)}) {
-    EXPECT_THROW((void)Jq(filter), JqError) << filter.substr(0, 12);
+    EXPECT_THROW((void)Jq(filter, old, stack), JqError) << filter.substr(0, 12);
   }
-  EXPECT_EQ(run(repeated(" ", 64 * 1024 + 1)), "! the jq expression is longer than 64 KiB");
+  EXPECT_EQ(run(repeated(" ", 64 * 1024 + 1), "null", {}, old), "! the jq expression is longer than 65536 bytes (see jq.max_bytes in `ilm config`)");
   // The filter is a level, and each bracket is one more.
-  EXPECT_EQ(run(repeated("(", 255) + "1" + repeated(")", 255)), "1\n");
-  EXPECT_THROW((void)Jq(repeated("(", 256) + "1" + repeated(")", 256)), JqError);
-  EXPECT_THROW((void)Jq(repeated("{a:", 20000)), JqError);
+  EXPECT_EQ(run(repeated("(", 255) + "1" + repeated(")", 255), "null", {}, old), "1\n");
+  const auto past = run(repeated("(", 256) + "1" + repeated(")", 256), "null", {}, old);
+  EXPECT_NE(past.find("nested past 256 levels (see jq.max_depth in `ilm config`)"), std::string::npos) << past;
+  EXPECT_THROW((void)Jq(repeated("{a:", 20000), old, stack), JqError);
+}
+
+// gojq has none of these limits; what a user may meet is only what they set.
+TEST(CliJq, NoFilterMeetsABoundOfOurOwn) {
+  EXPECT_EQ(run(std::string(200000, ' ') + "1"), "1\n");
+  EXPECT_EQ(run(std::string(5000, '(') + "1" + std::string(5000, ')')), "1\n");
+  std::string wide = "{";
+  for (int i = 0; i < 1000; ++i) wide += (i ? ",k" : "k") + std::to_string(i) + ":" + std::to_string(i);
+  EXPECT_EQ(run(wide + "} | length"), "1000\n");
+  EXPECT_EQ(run("def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; f(5000)"), "5000\n");
+}
+
+TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
+  constexpr JqLimits few{100, 50, 20};
+  const std::string down = "def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; ";
+  EXPECT_EQ(run(down + "f(19)", "null", {}, few), "19\n");
+  EXPECT_EQ(run(down + "f(20)", "null", {}, few), "! a definition called past 20 levels (see jq.max_calls in `ilm config`)");
+  EXPECT_EQ(run("\"abcde\" * 20 | length", "null", {}, few), "100\n");
+  EXPECT_EQ(run("\"abcde\" * 21", "null", {}, few), "! repeat string result too large: \"abcde\" * 21 (see jq.max_bytes in `ilm config`)");
+}
+
+// Each count within its limit and the stack still not enough for both at
+// once: refused as it runs, and never the process's end.
+TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
+  const std::string nested = std::string(4000, '[') + "f" + std::string(4000, ']');
+  const auto out = run("def f: " + nested + "; f");
+  EXPECT_NE(out.find("jq.max_calls"), std::string::npos) << out.substr(0, 200);
+  const auto paths = run("def f: " + std::string(4000, '(') + "f" + std::string(4000, ')') + "; path(f)");
+  EXPECT_NE(paths.find("jq.max_calls"), std::string::npos) << paths.substr(0, 200);
 }
 
 // Step 7, from gojq v0.12.20's cli/test.yaml, "debug/0 function" to "env in

@@ -198,7 +198,7 @@ dannan::json::object object_of(const std::string& host, const Entry& entry, bool
 }
 
 int status(Forge& forge, Configuration& configuration, Terminal& terminal, const Surroundings& surroundings, const Arguments& arguments) {
-  const auto json = JsonOutput::asked(arguments, {"hosts"});
+  const auto json = JsonOutput::asked(arguments, {"hosts"}, surroundings);
   auto hosts = configuration.hosts();
   // One that only the environment signs in to.
   if (const auto its = configuration.default_host(); its && std::find(hosts.begin(), hosts.end(), *its) == hosts.end() && configuration.token(*its))

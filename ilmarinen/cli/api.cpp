@@ -239,7 +239,7 @@ struct Api {
                      given.on("allow-escape-sequences"),
                      paginate,
                      given.on("slurp"),
-                     query.empty() ? std::nullopt : std::optional<Jq>(Jq(query)),
+                     query.empty() ? std::nullopt : std::optional<Jq>(Jq(query, surroundings.jq_limits(), surroundings.stack)),
                      formed.empty() ? std::nullopt : std::optional<Template>(Template(formed))};
 
     Forge::Ask ask;

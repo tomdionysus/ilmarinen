@@ -108,7 +108,7 @@ void say(const Session& session, const std::string& text) {
 
 int list(const Session& session, const Arguments& arguments) {
   const auto limit = limit_of(arguments);
-  const auto output = JsonOutput::asked(arguments, user_fields());
+  const auto output = JsonOutput::asked(arguments, user_fields(), session.surroundings);
   const auto host = session.forge.host(std::nullopt);
   const auto found = listing(session.forge, host, "users", limit, "a user");
   std::vector<User> users;
@@ -136,7 +136,7 @@ int list(const Session& session, const Arguments& arguments) {
 }
 
 int view(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, user_fields());
+  const auto output = JsonOutput::asked(arguments, user_fields(), session.surroundings);
   const auto host = session.forge.host(std::nullopt);
   const auto user = arguments.positional().empty() ? signed_in_user(session.forge, host) : find_user(session.forge, host, arguments.positional().front());
   if (output) {

@@ -29,11 +29,17 @@ struct Known {
   bool number = false;
 };
 constexpr std::string_view max_body = "api.max_body";
-constexpr std::array<Known, 5> known{{{"git_protocol", "https", {"https", "ssh"}},
+constexpr std::string_view jq_bytes = "jq.max_bytes";
+constexpr std::string_view jq_depth = "jq.max_depth";
+constexpr std::string_view jq_calls = "jq.max_calls";
+constexpr std::array<Known, 8> known{{{"git_protocol", "https", {"https", "ssh"}},
                                       {"editor", "", {}},
                                       {"prompt", "enabled", {"enabled", "disabled"}},
                                       {"pager", "", {}},
-                                      {max_body, "67108864", {}, true}}};
+                                      {max_body, "67108864", {}, true},
+                                      {jq_bytes, "16777216", {}, true},
+                                      {jq_depth, "10000", {}, true},
+                                      {jq_calls, "10000", {}, true}}};
 
 // Digits alone, above 0.
 std::optional<uint64_t> number_of(const std::string& text) {
@@ -236,11 +242,15 @@ bool Configuration::set(const std::string& key, const std::string& value, const 
   return found != known.end();
 }
 
-uint64_t Configuration::longest_answer() {
-  const auto out = number_of(get(std::string(max_body)).value_or(""));
-  if (!out) throw std::runtime_error((directory() / "config.yml").string() + ": " + std::string(max_body) + " is not a number above 0");
+uint64_t Configuration::number(std::string_view key) {
+  const auto out = number_of(get(std::string(key)).value_or(""));
+  if (!out) throw std::runtime_error((directory() / "config.yml").string() + ": " + std::string(key) + " is not a number above 0");
   return *out;
 }
+
+uint64_t Configuration::longest_answer() { return number(max_body); }
+
+JqLimits Configuration::jq_limits() { return {number(jq_bytes), number(jq_depth), number(jq_calls)}; }
 
 std::vector<std::pair<std::string, std::string>> Configuration::list(const std::optional<std::string>& host) {
   std::vector<std::pair<std::string, std::string>> out;

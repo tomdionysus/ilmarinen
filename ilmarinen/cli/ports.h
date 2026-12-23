@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -126,12 +127,33 @@ class Variables {
   virtual std::map<std::string, std::string> all() const = 0;
 };
 
-// What a filter or a template may read of where it runs: the wall clock for
-// now, the local zone for the time of day there, and the environment.
+// A stack as deep as what is run on it asks for.
+class DeepStack {
+ public:
+  virtual ~DeepStack() = default;
+  // Runs `body` on a stack of at least `bytes`, waits for it to end and hands
+  // on what it throws. A stack that cannot be had is a std::runtime_error, and
+  // then the body was not run.
+  virtual void run(size_t bytes, const std::function<void()>& body) = 0;
+};
+
+// How far a filter may go before it is refused, each a setting.
+struct JqLimits {
+  size_t bytes = 0;  // its own length, and that of a string it makes by repeating one
+  size_t depth = 0;  // levels of nesting in it
+  size_t calls = 0;  // definitions called one inside another
+};
+
+// Where a filter or a template runs: the wall clock for now, the local zone
+// for the time of day there, the environment, a filter's stack, and its
+// limits, read when a filter is made and not before, so that a setting that
+// cannot be read stops nothing else.
 struct Surroundings {
   const dannan::contract::WallClock& wall;
   const TimeZone& zone;
   const Variables& variables;
+  DeepStack& stack;
+  std::function<JqLimits()> jq_limits;
 };
 
 }  // namespace ilmarinen::cli

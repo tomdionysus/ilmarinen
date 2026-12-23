@@ -169,7 +169,7 @@ int peers(const Session& session, const Arguments& arguments) {
   const auto [end, wrong] = std::from_chars(given->data(), given->data() + given->size(), expect);
   if (wrong != std::errc() || end != given->data() + given->size() || expect == 0)
     throw UsageError("invalid argument \"" + *given + "\" for \"--expect\" flag: a count from 1");
-  const auto output = JsonOutput::asked(arguments, peers_fields());
+  const auto output = JsonOutput::asked(arguments, peers_fields(), session.surroundings);
   Forge::Ask ask;
   ask.host = session.forge.host(arguments.value("hostname"));
   ask.path = "node/peers?expect=" + std::to_string(expect);
@@ -190,7 +190,7 @@ int peers(const Session& session, const Arguments& arguments) {
 }
 
 int claims(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, claims_fields());
+  const auto output = JsonOutput::asked(arguments, claims_fields(), session.surroundings);
   Forge::Ask ask;
   ask.host = session.forge.host(arguments.value("hostname"));
   if (arguments.on("again")) ask.method = dannan::http::Verb::post;
@@ -208,7 +208,7 @@ int claims(const Session& session, const Arguments& arguments) {
 }
 
 int refill(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, refill_fields());
+  const auto output = JsonOutput::asked(arguments, refill_fields(), session.surroundings);
   Forge::Ask ask;
   ask.host = session.forge.host(arguments.value("hostname"));
   ask.method = dannan::http::Verb::post;
@@ -227,7 +227,7 @@ int refill(const Session& session, const Arguments& arguments) {
 }
 
 int copies(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, copies_fields());
+  const auto output = JsonOutput::asked(arguments, copies_fields(), session.surroundings);
   const auto which = find_repository(arguments.positional().empty() ? std::nullopt : std::optional(arguments.positional().front()), session.environment,
                                      session.configuration, session.git);
   Forge::Ask ask;

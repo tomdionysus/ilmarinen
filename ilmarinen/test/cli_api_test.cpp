@@ -31,7 +31,8 @@ struct CliApi : ::testing::Test {
   testing::FakeWall wall;
   testing::FakeZone zone;
   testing::FakeVariables variables;
-  const Surroundings surroundings{wall, zone, variables};
+  const testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   // What the forge answers, in turn; then an empty array.
   std::deque<dannan::http::ClientResponse> answers;
 
