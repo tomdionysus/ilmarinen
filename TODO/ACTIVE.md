@@ -116,15 +116,15 @@ In order:
      with Dannan's license.txt and debian/copyright's Unicode-3.0 stanza;
      tools/unicode_tables.cpp writes generated/ilmarinen/cli/unicode_tables.inc
      (wired in ilmarinen/CMakeLists.txt as Dannan wires case_fold_table). The
-     builtins (match, test, capture, scan, splits, split/2, sub, gsub over
-     gojq's _match) are written in cli/jq.cpp, not committed. First green run
-     (neptune, 2026-12-23): 357 passed, 2 failed, both findings in the change,
-     not the engine; every regex test passed. (1) `ItsFunctionsAreListedForTheHelp`
-     still named test/1 as unlisted (the refusal example was moved to nosuch/1,
-     this one missed): it becomes test/1 listed, nosuch/1 not. (2) The IoC check
-     names tools/unicode_tables.cpp's file reads and write: a build-time program,
-     its own composition root, to be listed beside tools/ilm.cpp. Next: those two
-     fixes, the run again, commit, tell LDC. Until the
+     builtins (match, test, capture, scan, splits, split/2, sub and gsub over
+     gojq's _match) are 2e275cc; 9fc3f5b lists tools/unicode_tables.cpp in the
+     IoC check as a composition root (a build-time generator, never linked into
+     ilm or the node; LDC's wording). First run (subset filter, neptune): 357
+     passed, 2 failed, both in the change (the help list still named test/1 as
+     unlisted; the IoC check named the generator), accepted by LDC as causes.
+     **Step 4 green**, whole suite at 2e275cc, cold build on saturn
+     (2026-12-23): 1066 passed, 0 failed, 4 disabled (CaseIgnoredAsGojqTestsIt
+     until Dannan 0.16.0; the three at the Dagda repin). Next: step 5. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
