@@ -441,9 +441,173 @@ TEST(CliJq, TheRemainingBuiltins) {
 // refusals with Go's words, gojq's flags (g, i and m, which is Go's s; any
 // other refused), offsets and lengths in code points, the empty matches gojq
 // adds after a match, and a pattern a backtracking engine would never finish.
+// What ignores case waits for Dannan's folding: CaseIgnoredAsGojqTestsIt.
 TEST(CliJq, RegularExpressions) {
   expect({
       // gojq: match function.
+      // gojq's rows (cli/test.yaml) with the i flag taken out; the rows
+      // themselves wait for Dannan's fold_case (CaseIgnoredAsGojqTestsIt).
+      {R"j([match("bcd")], [match("☆★"; "g")], (("","g") as $flag | [match("bcd"; $flag)]), [match("ABC.?D.?E"; "mg")], [match("A(?<bar>B(C)(.?D))(?<foo>.?E)")], [match("b(?<foo>c)(d)"; "gm")], [match("bc(c(.*))?d")])j",
+       R"j("abcde☆★abcde☆★ABCDE☆ABC\nD\nE")j",
+       R"j([{"captures":[],"length":3,"offset":1,"string":"bcd"}]
+[{"captures":[],"length":2,"offset":5,"string":"☆★"},{"captures":[],"length":2,"offset":12,"string":"☆★"}]
+[{"captures":[],"length":3,"offset":1,"string":"bcd"}]
+[{"captures":[],"length":3,"offset":1,"string":"bcd"},{"captures":[],"length":3,"offset":8,"string":"bcd"}]
+[{"captures":[],"length":5,"offset":14,"string":"ABCDE"},{"captures":[],"length":7,"offset":20,"string":"ABC\nD\nE"}]
+[{"captures":[{"length":3,"name":"bar","offset":15,"string":"BCD"},{"length":1,"name":null,"offset":16,"string":"C"},{"length":1,"name":null,"offset":17,"string":"D"},{"length":1,"name":"foo","offset":18,"string":"E"}],"length":5,"offset":14,"string":"ABCDE"}]
+[{"captures":[{"length":1,"name":"foo","offset":2,"string":"c"},{"length":1,"name":null,"offset":3,"string":"d"}],"length":3,"offset":1,"string":"bcd"},{"captures":[{"length":1,"name":"foo","offset":9,"string":"c"},{"length":1,"name":null,"offset":10,"string":"d"}],"length":3,"offset":8,"string":"bcd"}]
+[{"captures":[{"length":0,"name":null,"offset":-1,"string":null},{"length":0,"name":null,"offset":-1,"string":null}],"length":3,"offset":1,"string":"bcd"}]
+)j"},
+      {R"j([test("xyz"), test("bcd"), test("efg"), test("☆★")])j", R"j("abcde☆★abcde☆★ABCDEFG")j", "[false,true,false,true]\n"},
+      {R"j(capture("bcd"), capture("b(?<foo>c.?(?<bar>d..))"), [capture("(?<a>b(?<foo>c).?(?<bar>d..))"; "gm")])j", R"j("abcdeABCDEabcde")j",
+       R"j({}
+{"bar":"deA","foo":"cdeA"}
+[{"a":"bcdeA","bar":"deA","foo":"c"}]
+)j"},
+      {R"j([match(["bcd"])], [match(["bcd", "g"])], [test(["bcD"]), test(["bcD", null])], capture(["b(?<foo>c)"]), [capture(["(?<foo>b)c", "g"])])j",
+       R"j("abcdeABCDE")j",
+       R"j([{"captures":[],"length":3,"offset":1,"string":"bcd"}]
+[{"captures":[],"length":3,"offset":1,"string":"bcd"}]
+[false,false]
+{"foo":"c"}
+[{"foo":"b"}]
+)j"},
+      {R"j(scan("abc"), scan("(b(c*)(d*))"))j", R"j("abcdeABCCDDEabcce")j",
+       R"j(abc
+abc
+["bcd","c","d"]
+["bcc","cc",""]
+)j"},
+      {R"j(split("a"), split("a+"), split("a+"; ""), split(""; ""))j", R"j("abaacaAad")j",
+       R"j(["","b","","c","A","d"]
+["abaacaAad"]
+["","b","c","A","d"]
+["","a","b","a","a","c","a","A","a","d",""]
+)j"},
+      {R"j([splits("a")], [splits("a+")], [splits("a+"; "")], [splits(""; "")])j", R"j("abaacaAad")j",
+       R"j(["","b","","c","A","d"]
+["","b","c","A","d"]
+["","b","c","A","d"]
+["","a","b","a","a","c","a","A","a","d",""]
+)j"},
+      {R"j(sub("a"; "b"), sub("aaa"; "b"), sub("a"; "b","c"), sub("a(?<a>.)"; "\(.a)b\(.a)"; "g"), sub("(?<foo>★)"; "\(.foo)☆\(.foo)"), sub("^"; "b"), sub("a"; empty))j",
+       R"j("abc☆★☆ABC")j",
+       R"j(bbc☆★☆ABC
+abc☆★☆ABC
+bbc☆★☆ABC
+cbc☆★☆ABC
+bbbc☆★☆ABC
+abc☆★☆★☆ABC
+babc☆★☆ABC
+abc☆★☆ABC
+)j"},
+      {R"j(gsub("a"; "b"), gsub("a.c"; "b"), gsub("a"; "b","c"), gsub("a(?<a>..)"; "\(.a+.a)"), gsub("(?<foo>★)"; "\(.foo)☆\(.foo)"), gsub("^"; "a"), gsub("a"; empty))j",
+       R"j("abcABC☆★☆ABCabc")j",
+       R"j(bbcABC☆★☆ABCbbc
+bABC☆★☆ABCb
+bbcABC☆★☆ABCbbc
+cbcABC☆★☆ABCcbc
+bcbcABC☆★☆ABCbcbc
+abcABC☆★☆★☆ABCabc
+aabcABC☆★☆ABCabc
+abcABC☆★☆ABCabc
+)j"},
+      {R"j([scan("(x)?a*")], [match("(a|)"; "g") | [.offset, .captures[0].offset]], [scan("[^a]*")])j", R"j("1a-A")j",
+       R"j([[null],[null],[null],[null],[null]]
+[[0,0],[1,1],[2,2],[3,3],[4,4]]
+["1","","-A",""]
+)j"},
+      {R"j(match("x"; "g"))j", "{}", R"j(! match("x"; "g") cannot be applied to: object ({}))j"},
+      {R"j(match("x"; "a"))j", R"j("")j", R"j(! unsupported regular expression flag: "a")j"},
+      {R"j(match("["; "g"))j", R"j("")j", "! invalid regular expression \"[\": error parsing regexp: missing closing ]: `[`"},
+      // gojq: test, capture, the array argument, scan.
+      // gojq: split/2, splits, sub, gsub.
+      // gojq: the empty matches, with assertions, captures and multibyte text.
+      {R"j([match("a*"; "g").offset], [scan("[a-z]*")], gsub("[0-9]*"; "#"), split("-*"; ""), [splits("\\s*")])j", R"j("a1b-c d")j",
+       R"j([0,1,2,3,4,5,6,7]
+["a","","b","","c","","d",""]
+#a##b#-#c# #d#
+["","a","1","b","","c"," ","d",""]
+["","a","1","b","-","c","","d",""]
+)j"},
+      {R"j(gsub("(?m)^a*"; "#"), gsub("\\ba*"; "#"), gsub("(^|-)a*"; "#"), gsub("[a-z]*\\b"; "#"))j", R"j("a-a b")j",
+       R"j(#-a b
+##-## #b#
+## b
+##-## ##
+)j"},
+      {R"j([scan("[☆★]*")], [match("[☆★]*"; "g").offset], gsub("[☆★]*"; "#"))j", R"j("☆★1☆★")j", R"j(["☆★","","☆★",""]
+[0,2,3,5]
+##1##
+)j"},
+      // RE2's syntax, as Go reads it.
+      {R"j([match("(?P<y>\\d+)-(\\d+)").captures[] | .name])j", R"j("2026-12")j", "[\"y\",null]\n"},
+      {R"j([scan("\\w+")], [scan("[[:upper:]]+")], [scan("[[:^alpha:]]")])j", R"j("ab c_dé BC1")j", R"j(["ab","c_d","BC1"]
+["BC"]
+[" ","_","é"," ","1"]
+)j"},
+      {R"j(test("^a.c$"), test("^a.c$"; "m"), [scan("(?m)^\\w")])j", R"j("a\nc")j", "false\ntrue\n[\"a\",\"c\"]\n"},
+      {R"j([scan("a{2,3}")], [scan("a+?")], match("a|ab").string, [match("(a+)(b)?").captures[].string])j", R"j("aaaaaaa")j",
+       R"j(["aaa","aaa"]
+["a","a","a","a","a","a","a"]
+a
+["aaaaaaa",null]
+)j"},
+      {R"j([scan("\\Qa.b\\E")], [scan("[^\\x00-\\x7f]")], test("\\x{e9}"), [scan("\\bfoo\\b")], [scan("\\A.|.\\z")])j", R"j("a.b axb é☆ foo foobar foo")j",
+       R"j(["a.b"]
+["é","☆"]
+true
+["foo","foo"]
+["a","o"]
+)j"},
+      {R"j([scan("(?s:a.)b"), scan("(?U)a+"), scan("[-a-c]+")])j", R"j("AbAB aa-b")j", R"j(["a-b","a","a","b","aa-b"]
+)j"},
+      // Its refusals, with Go's words, the flags gojq put before the pattern
+      // shown in it, quoted as Go's %q quotes.
+      {R"j(test("(a"))j", R"j("")j", "! invalid regular expression \"(a\": error parsing regexp: missing closing ): `(a`"},
+      {R"j(test("a)"))j", R"j("")j", "! invalid regular expression \"a)\": error parsing regexp: unexpected ): `a)`"},
+      {R"j(test("*"))j", R"j("")j", "! invalid regular expression \"*\": error parsing regexp: missing argument to repetition operator: `*`"},
+      {R"j(test("a**"))j", R"j("")j", "! invalid regular expression \"a**\": error parsing regexp: invalid nested repetition operator: `**`"},
+      {R"j(test("(a)\\1"))j", R"j("")j", "! invalid regular expression \"(a)\\\\1\": error parsing regexp: invalid escape sequence: `\\1`"},
+      {R"j(test("(?=a)"))j", R"j("")j", "! invalid regular expression \"(?=a)\": error parsing regexp: invalid or unsupported Perl syntax: `(?=`"},
+      {R"j(test("a{1001}"))j", R"j("")j", "! invalid regular expression \"a{1001}\": error parsing regexp: invalid repeat count: `{1001}`"},
+      {R"j(test("["; "i"))j", R"j("")j", "! invalid regular expression \"(?i)[\": error parsing regexp: missing closing ]: `[`"},
+      {R"j(test("a"; "x"))j", R"j("")j", R"j(! unsupported regular expression flag: "x")j"},
+      {R"j(test("a"; "gs"))j", R"j("")j", R"j(! unsupported regular expression flag: "gs")j"},
+      {R"j(test(1))j", R"j("")j", R"j(! test(1; null) cannot be applied to: string (""))j"},
+      // Linear in the input: patterns that make a backtracking engine take
+      // time exponential in this length finish here.
+      {R"j([range(100000) | "a"] | add | test("(a*)*b"), test("(a|aa)+$"), test("(x+x+)+y"))j", "null", "false\ntrue\nfalse\n"},
+  });
+}
+
+// Step 4's Unicode (Go's regexp/syntax, which gojq inherits): \p and \P
+// with Unicode's categories and scripts (Unicode 17.0.0, as Dannan's
+// folding), and \d and \w ASCII only.
+TEST(CliJq, RegularExpressionsByUnicode) {
+  expect({
+      {R"j([scan("\\p{Greek}+")], [scan("\\pL+")], [scan("\\PL")], [scan("\\p{Nd}")], [scan("\\d")])j", R"j("ab1 αβγ ü٣")j",
+       R"j(["αβγ"]
+["ab","αβγ","ü"]
+["1"," "," ","٣"]
+["1","٣"]
+["1"]
+)j"},
+      {R"j([scan("[\\p{Lu}\\d]+")], [scan("[^\\p{L}\\s]")])j", R"j("AÉb 12 ☆")j", R"j(["AÉ","12"]
+["1","2","☆"]
+)j"},
+      {R"j(test("\\p{Klingon}"))j", R"j("")j",
+       "! invalid regular expression \"\\\\p{Klingon}\": error parsing regexp: invalid character class range: `\\p{Klingon}`"},
+  });
+}
+
+// gojq's rows that ignore case, as cli/test.yaml has them, and Unicode's
+// folding orbits as Go's (?i) folds them (σ, ς and Σ; k, K and the Kelvin
+// sign). Folding is Dannan's encoding::fold_case, released in Dannan 0.16.0;
+// Ilmarinen pins 0.14.2 (Tom, 2026-12-23: wait for it, no copy here). Enabled
+// at that repin, never deleted.
+TEST(CliJq, DISABLED_CaseIgnoredAsGojqTestsIt) {
+  expect({
       {R"j([match("bcd")], [match("☆★"; "g")], (("","g","i","ig") as $flag | [match("bcd"; $flag)]), [match("ABC.?D.?E"; "mg")], [match("A(?<bar>B(C)(.?D))(?<foo>.?E)")], [match("b(?<foo>c)(d)"; "igm")], [match("bc(c(.*))?d")])j",
        R"j("abcde☆★abcde☆★ABCDE☆ABC\nD\nE")j",
        R"j([{"captures":[],"length":3,"offset":1,"string":"bcd"}]
@@ -457,10 +621,6 @@ TEST(CliJq, RegularExpressions) {
 [{"captures":[{"length":1,"name":"foo","offset":2,"string":"c"},{"length":1,"name":null,"offset":3,"string":"d"}],"length":3,"offset":1,"string":"bcd"},{"captures":[{"length":1,"name":"foo","offset":9,"string":"c"},{"length":1,"name":null,"offset":10,"string":"d"}],"length":3,"offset":8,"string":"bcd"},{"captures":[{"length":1,"name":"foo","offset":16,"string":"C"},{"length":1,"name":null,"offset":17,"string":"D"}],"length":3,"offset":15,"string":"BCD"}]
 [{"captures":[{"length":0,"name":null,"offset":-1,"string":null},{"length":0,"name":null,"offset":-1,"string":null}],"length":3,"offset":1,"string":"bcd"}]
 )j"},
-      {R"j(match("x"; "g"))j", "{}", R"j(! match("x"; "g") cannot be applied to: object ({}))j"},
-      {R"j(match("x"; "a"))j", R"j("")j", R"j(! unsupported regular expression flag: "a")j"},
-      {R"j(match("["; "g"))j", R"j("")j", "! invalid regular expression \"[\": error parsing regexp: missing closing ]: `[`"},
-      // gojq: test, capture, the array argument, scan.
       {R"j([test("xyz"), test("bcd"), test("efg"), test("efg"; "i"), test("☆★")])j", R"j("abcde☆★abcde☆★ABCDEFG")j", "[false,true,false,true,true]\n"},
       {R"j(capture("bcd"), capture("b(?<foo>c.?(?<bar>d..))"), [capture("(?<a>b(?<foo>c).?(?<bar>d..))"; "gmi")])j", R"j("abcdeABCDEabcde")j",
        R"j({}
@@ -487,7 +647,6 @@ abc
 ["BCCDD","CC","DD"]
 ["bcc","cc",""]
 )j"},
-      // gojq: split/2, splits, sub, gsub.
       {R"j(split("a"), split("a+"), split("a+"; ""), split("a+"; "i"), split(""; ""))j", R"j("abaacaAad")j",
        R"j(["","b","","c","A","d"]
 ["abaacaAad"]
@@ -524,89 +683,12 @@ abcABC☆★☆★☆ABCabc
 aabcABC☆★☆ABCabc
 abcABC☆★☆ABCabc
 )j"},
-      // gojq: the empty matches, with assertions, captures and multibyte text.
-      {R"j([match("a*"; "g").offset], [scan("[a-z]*")], gsub("[0-9]*"; "#"), split("-*"; ""), [splits("\\s*")])j", R"j("a1b-c d")j",
-       R"j([0,1,2,3,4,5,6,7]
-["a","","b","","c","","d",""]
-#a##b#-#c# #d#
-["","a","1","b","","c"," ","d",""]
-["","a","1","b","-","c","","d",""]
-)j"},
-      {R"j(gsub("(?m)^a*"; "#"), gsub("\\ba*"; "#"), gsub("(^|-)a*"; "#"), gsub("[a-z]*\\b"; "#"))j", R"j("a-a b")j",
-       R"j(#-a b
-##-## #b#
-## b
-##-## ##
-)j"},
       {R"j([scan("(x)?a*")], [match("(a|)"; "g") | [.offset, .captures[0].offset]], [scan("[^a]*"; "i")])j", R"j("1a-A")j",
        R"j([[null],[null],[null],[null],[null]]
 [[0,0],[1,1],[2,2],[3,3],[4,4]]
 ["1","","-","",""]
 )j"},
-      {R"j([scan("[☆★]*")], [match("[☆★]*"; "g").offset], gsub("[☆★]*"; "#"))j", R"j("☆★1☆★")j", R"j(["☆★","","☆★",""]
-[0,2,3,5]
-##1##
-)j"},
-      // RE2's syntax, as Go reads it.
-      {R"j([match("(?P<y>\\d+)-(\\d+)").captures[] | .name])j", R"j("2026-12")j", "[\"y\",null]\n"},
-      {R"j([scan("\\w+")], [scan("[[:upper:]]+")], [scan("[[:^alpha:]]")])j", R"j("ab c_dé BC1")j", R"j(["ab","c_d","BC1"]
-["BC"]
-[" ","_","é"," ","1"]
-)j"},
-      {R"j(test("^a.c$"), test("^a.c$"; "m"), [scan("(?m)^\\w")])j", R"j("a\nc")j", "false\ntrue\n[\"a\",\"c\"]\n"},
-      {R"j([scan("a{2,3}")], [scan("a+?")], match("a|ab").string, [match("(a+)(b)?").captures[].string])j", R"j("aaaaaaa")j",
-       R"j(["aaa","aaa"]
-["a","a","a","a","a","a","a"]
-a
-["aaaaaaa",null]
-)j"},
-      {R"j([scan("\\Qa.b\\E")], [scan("[^\\x00-\\x7f]")], test("\\x{e9}"), [scan("\\bfoo\\b")], [scan("\\A.|.\\z")])j", R"j("a.b axb é☆ foo foobar foo")j",
-       R"j(["a.b"]
-["é","☆"]
-true
-["foo","foo"]
-["a","o"]
-)j"},
-      {R"j([scan("(?i:a)b"), scan("(?U)a+"), scan("[-a-c]+")])j", R"j("AbAB aa-b")j", R"j(["Ab","a","a","b","aa-b"]
-)j"},
-      // Its refusals, with Go's words, the flags gojq put before the pattern
-      // shown in it, quoted as Go's %q quotes.
-      {R"j(test("(a"))j", R"j("")j", "! invalid regular expression \"(a\": error parsing regexp: missing closing ): `(a`"},
-      {R"j(test("a)"))j", R"j("")j", "! invalid regular expression \"a)\": error parsing regexp: unexpected ): `a)`"},
-      {R"j(test("*"))j", R"j("")j", "! invalid regular expression \"*\": error parsing regexp: missing argument to repetition operator: `*`"},
-      {R"j(test("a**"))j", R"j("")j", "! invalid regular expression \"a**\": error parsing regexp: invalid nested repetition operator: `**`"},
-      {R"j(test("(a)\\1"))j", R"j("")j", "! invalid regular expression \"(a)\\\\1\": error parsing regexp: invalid escape sequence: `\\1`"},
-      {R"j(test("(?=a)"))j", R"j("")j", "! invalid regular expression \"(?=a)\": error parsing regexp: invalid or unsupported Perl syntax: `(?=`"},
-      {R"j(test("a{1001}"))j", R"j("")j", "! invalid regular expression \"a{1001}\": error parsing regexp: invalid repeat count: `{1001}`"},
-      {R"j(test("["; "i"))j", R"j("")j", "! invalid regular expression \"(?i)[\": error parsing regexp: missing closing ]: `[`"},
-      {R"j(test("a"; "x"))j", R"j("")j", R"j(! unsupported regular expression flag: "x")j"},
-      {R"j(test("a"; "gs"))j", R"j("")j", R"j(! unsupported regular expression flag: "gs")j"},
-      {R"j(test(1))j", R"j("")j", R"j(! test(1; null) cannot be applied to: string (""))j"},
-      // Linear in the input: patterns that make a backtracking engine take
-      // time exponential in this length finish here.
-      {R"j([range(100000) | "a"] | add | test("(a*)*b"), test("(a|aa)+$"), test("(x+x+)+y"))j", "null", "false\ntrue\nfalse\n"},
-  });
-}
-
-// Step 4's Unicode (Go's regexp/syntax, which gojq inherits): \p and \P
-// with Unicode's categories and scripts, \d and \w ASCII only, and (?i)
-// folding by Unicode's simple case folding orbits (σ, ς and Σ; k, K and the
-// Kelvin sign).
-TEST(CliJq, RegularExpressionsByUnicode) {
-  expect({
-      {R"j([scan("\\p{Greek}+")], [scan("\\pL+")], [scan("\\PL")], [scan("\\p{Nd}")], [scan("\\d")])j", R"j("ab1 αβγ ü٣")j",
-       R"j(["αβγ"]
-["ab","αβγ","ü"]
-["1"," "," ","٣"]
-["1","٣"]
-["1"]
-)j"},
       {R"j([test("(?i)σ"), test("(?i)Σ"), test("é"; "i"), test("(?i)k")])j", R"j("\u03c2 \u00c9 \u212a")j", "[true,true,true,true]\n"},
-      {R"j([scan("[\\p{Lu}\\d]+")], [scan("[^\\p{L}\\s]")])j", R"j("AÉb 12 ☆")j", R"j(["AÉ","12"]
-["1","2","☆"]
-)j"},
-      {R"j(test("\\p{Klingon}"))j", R"j("")j",
-       "! invalid regular expression \"\\\\p{Klingon}\": error parsing regexp: invalid character class range: `\\p{Klingon}`"},
   });
 }
 
