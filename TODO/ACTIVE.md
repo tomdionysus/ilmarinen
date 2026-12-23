@@ -145,11 +145,8 @@ In order:
      cli/system wired at the root, FakeZone in the tests, the date and preview
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
      written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
-     written (the Go time and timefmt-go port). Whole-suite runs: 1071/2 failed,
-     then 1073/1 failed, six findings against gojq v0.12.20 (api.cpp's missed
-     Clocks; string * number repetition, negate, abs and has wordings, `.5`
-     literals, all step 1's; two miscounted rows of mine), all fixed; the third
-     run on mars; at green commit step 5 with the findings, counts to LDC. Detail
+     written: step 5 committed, 91befa7 (1074/0/4; COMPLETED.md). Next step 6
+     (@urid, @base64d, format/1), then step 7. Dates' detail
      in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what

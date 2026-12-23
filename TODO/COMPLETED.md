@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-23: jq's dates (step 5)
+
+feature/ilm-rest (wt-cli, not pushed): 91befa7, gmtime, localtime, mktime,
+strftime, strflocaltime, strptime, now, todate(iso8601) and
+fromdate(iso8601) as gojq v0.12.20 defines them, timefmt-go and Go's time
+arithmetic ported in cli/timefmt, the commands on a Clocks pair (wall clock
+and TimeZone port) with SystemTimeZone the one adapter, the IoC check
+refusing time(), localtime_r and kin outside it, the calendar in
+cli/civil.h. Six findings against gojq's source and tests, all fixed: the
+missed Clocks caller in api.cpp; string * number repetition, the negate,
+abs and has wordings and `.5` literals, all step 1's; the 30-byte Preview;
+two miscounted rows of the new tests. Runs: 1071 passed/2 failed, then
+1073/1, a third lost when mars went down; green on saturn, whole suite,
+cold Release: 1074 passed, 0 failed, 4 disabled.
+
 ## 2026-12-23: jq's regular expressions (step 4)
 
 feature/ilm-rest (wt-cli, not pushed): 14954d3, Go's regexp/syntax parser
