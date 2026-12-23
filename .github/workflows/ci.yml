@@ -80,5 +80,8 @@ jobs:
         with:
           node-version: 24
 
+      - name: Chromium's system libraries
+        run: npx --yes playwright@1.66.1 install-deps chromium
+
       - name: admin
         run: tools/ci.sh admin

@@ -18,8 +18,9 @@
 #   tools/ci.sh fuzz       each libFuzzer target (ilmarinen/fuzz/) from its seeds, under ASan and
 #                          UBSan, ILMARINEN_FUZZ_SECONDS each (default 60); a finding lands in
 #                          build-ci/fuzz/findings/
-#   tools/ci.sh admin      the admin frontend (admin/): @lugh/admin-ui at its tag
-#                          (tools/fetch-admin-ui.sh), its dependencies, typecheck and build
+#   tools/ci.sh admin      the admin frontend (admin/): its dependencies, typecheck, the page
+#                          and the Tir Admin plugin built, and both tested in Chromium,
+#                          which is installed for the user who runs this if it is not there
 #
 # Ilmarinen exports no library, so there is no package step.
 #
@@ -192,11 +193,12 @@ case "$step" in
     fi
     ;;
   admin)
-    sh "$top/tools/fetch-admin-ui.sh"
     cd "$top/admin"
     npm ci
     npm run typecheck
     npm run build
+    npx playwright install chromium
+    npm test
     ;;
   *)
     echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|fuzz|admin" >&2
