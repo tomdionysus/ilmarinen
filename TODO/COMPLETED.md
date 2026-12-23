@@ -9,7 +9,10 @@ empty with the administrator's token, public with `main` as default branch,
 as the stack's repositories (dannan, dagda, lugh, lir, ilmarinen, manannan)
 are. Nothing pushed, no token made: Hearth's session pushes on Tom's word,
 and Epona has no session yet. Checked: both answer an anonymous ls-remote,
-empty.
+empty. Then, on Tom's yes asked directly (my permission check refused it
+on LDC's relay), Hearth's repo:write token, in a 0600 file beside the
+others; Hearth told the path only. LDC asked for hearth.git only: the forge
+has no per-repository scope, so it covers tomdionysus like every session's.
 
 ## 2026-12-23: jq's dates (step 5)
 
