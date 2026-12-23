@@ -145,17 +145,10 @@ In order:
      cli/system wired at the root, FakeZone in the tests, the date and preview
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
      written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
-     written: step 5 committed, 91befa7 (1074/0/4; COMPLETED.md). In hand:
-     step 6 (formats) written in build/wt-cli, uncommitted: @urid, @base64d,
-     format/1, Dannan's base64 and percent coders, and what the reading found
-     in step 1 (@html's quote, NUL in csv, tsv and sh, their errors, an
-     unknown format failing when run, the last interpolation's results
-     changing slowest, DEL written \u007f, text that is not UTF-8). The new
-     rows red against the old code, then the whole suite, run by
-     build/scratch/jq6.sh on corvus-saturn (claimed); result in
-     build/scratch/jq6.log. Green: release the claim, commit, tell LDC.
-     Notes: build/scratch/gojq-formats-notes.txt. Then step 7.
-     Dates' detail in build/scratch/gojq-dates-notes.txt. Until the
+     written: step 5 committed, 91befa7 (1074/0/4). Step 6 (formats) committed,
+     087d095 (1076/0/4; both in COMPLETED.md). In hand: step 7 (env, $ENV,
+     input(s), debug, stderr, halt, halt_error, builtins, $__loc__, input_*,
+     get_*, have_*, modulemeta), not begun. Dates' detail in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one

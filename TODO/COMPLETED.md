@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-23: jq's formats (step 6)
+
+feature/ilm-rest (wt-cli, not pushed): 087d095, @urid, @base64d and format/1,
+over Dannan's base64 and percent coders. Found against gojq v0.12.20's source
+and mended: @html's quote; NUL and the errors of @csv, @tsv and @sh; an
+unknown format fails when run, not when read; the results of a string with
+several filters come in gojq's order; DEL in JSON; text that is not UTF-8.
+Two older rows were wrong and now ask for gojq's answer (@html's &apos;,
+@base32's refusal when run). Known and left: a filter that defines its own
+format/1 has gojq call it for an unknown @name; ilm refuses the name.
+Gate: against the old code 4 CliJq tests failed (the two new, two changed);
+then the whole suite on corvus-saturn, Release, built on step 5's tree there
+and not cold: 1076 passed, 0 failed, 4 disabled.
+
 ## 2026-12-23: forge repositories for Hearth and Epona
 
 Tom's order through LDC: tomdionysus/hearth and tomdionysus/epona, made
