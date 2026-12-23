@@ -145,11 +145,11 @@ In order:
      cli/system wired at the root, FakeZone in the tests, the date and preview
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
      written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
-     written (the Go time and timefmt-go port; the red build found api.cpp's
-     missed Clocks); the whole suite running green; next then cli/timefmt.{h,cpp} (Go's
-     time and timefmt ported). Finding, mine from step 1: `named` cuts a value
-     at 40 bytes, gojq's Preview at 30 with a tail by type (` ..."`, ` ...]`,
-     ` ...}`); no test pinned it; corrected in step 5 with gojq's rows. Detail
+     written (the Go time and timefmt-go port). Whole-suite runs: 1071/2 failed,
+     then 1073/1 failed, six findings against gojq v0.12.20 (api.cpp's missed
+     Clocks; string * number repetition, negate, abs and has wordings, `.5`
+     literals, all step 1's; two miscounted rows of mine), all fixed; the third
+     run on mars; at green commit step 5 with the findings, counts to LDC. Detail
      in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
@@ -174,6 +174,16 @@ In order:
      answers, credential input); docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
+   - After 0.1.2's steps, the stack web and API standard (Tom, 2026-12-23,
+     /Users/tom/devroot/CLAUDE-STYLE-2026-web-and-api.md, section 7): the common
+     error codes (malformed to invalid, unauthenticated to unauthorized,
+     conflict to duplicate or ilmarinen.<code>, 415 and 422 to 400 invalid);
+     two OpenAPI tests until Dannan 0.17.0's check_openapi; 2.1's sign-in (a
+     __Host- refresh cookie, SameSite=Strict, the Origin rule, the access token
+     in memory; Lugh's PKCE with the plugin; tokens stay for git and scripts);
+     route objects; the browser IoC test; the pages in the deb. Only admin/ and
+     ilm read the codes (no sibling calls the REST API), so the server and both
+     clients switch in one release.
 5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (LDC), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
