@@ -141,8 +141,13 @@ In order:
      pattern), is in build/scratch/gojq-dates-notes.txt until it is committed
      with the tests. In wt-cli, uncommitted: the TimeZone port and a Clocks
      pair (wall, zone) in cli/ports.h, Jq::run taking Clocks into its Machine,
-     and every command's wall clock replaced by Clocks; next SystemTimeZone in
-     cli/system, the root's wiring, the tests' fakes and rows, then red. Until the
+     and every command's wall clock replaced by Clocks, SystemTimeZone in
+     cli/system wired at the root, FakeZone in the tests; next the date rows,
+     the adapter's test, the IoC pattern, red, then cli/timefmt.{h,cpp} (Go's
+     time and timefmt ported). Finding, mine from step 1: `named` cuts a value
+     at 40 bytes, gojq's Preview at 30 with a tail by type (` ..."`, ` ...]`,
+     ` ...}`); no test pinned it; corrected in step 5 with gojq's rows. Detail
+     in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
