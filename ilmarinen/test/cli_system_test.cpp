@@ -293,6 +293,19 @@ TEST(CliSystemTimeZone, TheZoneIsTheOneTZNames) {
   ::tzset();
 }
 
+TEST(CliSystemVariables, TheyAreAllThisProcessHas) {
+  ASSERT_EQ(::setenv("ILM_TEST_VARIABLE", "a=b", 1), 0);
+  ASSERT_EQ(::setenv("ILM_TEST_EMPTY", "", 1), 0);
+  const auto held = SystemVariables().all();
+  ::unsetenv("ILM_TEST_VARIABLE");
+  ::unsetenv("ILM_TEST_EMPTY");
+  ASSERT_TRUE(held.contains("ILM_TEST_VARIABLE") && held.contains("ILM_TEST_EMPTY"));
+  EXPECT_EQ(held.at("ILM_TEST_VARIABLE"), "a=b");
+  EXPECT_EQ(held.at("ILM_TEST_EMPTY"), "");
+  EXPECT_FALSE(held.contains(""));
+  EXPECT_FALSE(SystemVariables().all().contains("ILM_TEST_VARIABLE"));
+}
+
 TEST(CliStreamTerminal, OutputThatCannotBeWrittenFails) {
   StreamTerminal terminal(-1, -1, -1, unset);
   EXPECT_THROW(terminal.out("lost"), std::runtime_error);

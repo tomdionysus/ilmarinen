@@ -20,6 +20,6 @@ namespace ilmarinen::cli {
 // that does not pass is exit code 1, its evidence printed all the same. All
 // that it is given must outlive the command.
 Command node_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const Clocks& clocks);
+                     const Surroundings& surroundings);
 
 }  // namespace ilmarinen::cli

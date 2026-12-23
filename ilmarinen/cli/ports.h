@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -116,11 +117,21 @@ class TimeZone {
   virtual bool knows(std::string_view abbreviation) const = 0;
 };
 
-// The two clocks a command reads dates by: the wall clock for now, and the
-// local zone for the time of day there.
-struct Clocks {
+// Every environment variable at once, by name: what jq's `env` and `$ENV` are.
+// One that is read by its name is read through Dannan's Environment. Waits on
+// nothing; not to be read while another thread sets one.
+class Variables {
+ public:
+  virtual ~Variables() = default;
+  virtual std::map<std::string, std::string> all() const = 0;
+};
+
+// What a filter or a template may read of where it runs: the wall clock for
+// now, the local zone for the time of day there, and the environment.
+struct Surroundings {
   const dannan::contract::WallClock& wall;
   const TimeZone& zone;
+  const Variables& variables;
 };
 
 }  // namespace ilmarinen::cli

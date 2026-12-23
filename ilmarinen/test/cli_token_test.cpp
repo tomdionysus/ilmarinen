@@ -41,7 +41,8 @@ struct CliToken : ::testing::Test {
   testing::FakeTerminal terminal;
   FixedWall wall;
   testing::FakeZone zone;
-  const Clocks clocks{wall, zone};
+  testing::FakeVariables variables;
+  const Surroundings surroundings{wall, zone, variables};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
   std::map<std::string, std::string> next;
@@ -71,7 +72,7 @@ struct CliToken : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(token_command(forge, configuration, files, terminal, clocks));
+    root.commands.push_back(token_command(forge, configuration, files, terminal, surroundings));
     return dispatch(root, words, terminal);
   }
   // The requests that were not a GET.

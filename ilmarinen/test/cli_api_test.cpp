@@ -30,7 +30,8 @@ struct CliApi : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeWall wall;
   testing::FakeZone zone;
-  const Clocks clocks{wall, zone};
+  testing::FakeVariables variables;
+  const Surroundings surroundings{wall, zone, variables};
   // What the forge answers, in turn; then an empty array.
   std::deque<dannan::http::ClientResponse> answers;
 
@@ -63,7 +64,7 @@ struct CliApi : ::testing::Test {
     Command root;
     root.name = "ilm";
     root.summary = "The forge";
-    root.commands.push_back(api_command(forge, files, terminal, clocks, [](const std::string& name) -> std::string {
+    root.commands.push_back(api_command(forge, files, terminal, surroundings, [](const std::string& name) -> std::string {
       if (name == "branch") throw std::runtime_error("no branch");
       return name == "owner" ? "ada" : "engine";
     }));
@@ -271,6 +272,41 @@ TEST_F(CliApi, AFilterDoesNotLetEscapesThrough) {
   EXPECT_EQ(terminal.complained, "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n");
   EXPECT_EQ(run({"x", "--jq", ".name", "--allow-escape-sequences"}), 0);
   EXPECT_EQ(terminal.printed, "a\x1b]0;b\n");
+}
+
+// A halt ends the program: no later page is asked for.
+TEST_F(CliApi, AFilterThatHaltsEndsTheCommandWithItsStatus) {
+  answers = {page("[1,2]", "/api/v1/users?after=2"), page("[3]", "")};
+  EXPECT_EQ(run({"users", "--paginate", "--jq", ".[0], (\"enough\" | halt_error(42))"}), 42);
+  EXPECT_EQ(terminal.printed, "1\n");
+  EXPECT_EQ(terminal.complained, "enough");
+  EXPECT_EQ(requester.asked.size(), 1U);
+  terminal.complained.clear();
+  answers = {answer("1")};
+  EXPECT_EQ(run({"x", "--jq", "halt"}), 0);
+  EXPECT_EQ(terminal.complained, "");
+}
+
+TEST_F(CliApi, AFilterReadsTheEnvironment) {
+  variables.set["WHO"] = "ada";
+  answers = {answer("1")};
+  EXPECT_EQ(run({"x", "--jq", "$ENV.WHO"}), 0);
+  EXPECT_EQ(terminal.printed, "ada\n");
+}
+
+// What the filter writes there is held to the same rule as its results.
+TEST_F(CliApi, AFilterDoesNotLetEscapesThroughOnTheErrorStream) {
+  const auto hidden = answer(R"({"name":"a\u001b]0;b"})");
+  answers = {hidden, hidden, hidden};
+  EXPECT_EQ(run({"x", "--jq", ".name | halt_error"}), 1);
+  EXPECT_EQ(terminal.complained, "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n");
+  terminal.complained.clear();
+  EXPECT_EQ(run({"x", "--jq", ".name | halt_error", "--allow-escape-sequences"}), 5);
+  EXPECT_EQ(terminal.complained, "a\x1b]0;b");
+  terminal.complained.clear();
+  // JSON writes the character as text.
+  EXPECT_EQ(run({"x", "--jq", ".name | debug | empty"}), 0);
+  EXPECT_EQ(terminal.complained, "[\"DEBUG:\",\"a\\u001b]0;b\"]\n");
 }
 
 // gh's api: the template runs on each page, and its table is drawn once, after

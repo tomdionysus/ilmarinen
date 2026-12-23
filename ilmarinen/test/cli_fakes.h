@@ -53,6 +53,11 @@ struct FakeZone final : TimeZone {
   }
 };
 
+struct FakeVariables final : Variables {
+  std::map<std::string, std::string> set;
+  std::map<std::string, std::string> all() const override { return set; }
+};
+
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;
   std::optional<std::string> get(const std::string& name) const override {

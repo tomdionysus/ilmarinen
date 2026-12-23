@@ -12,6 +12,8 @@
 #include <filesystem>
 #include <string_view>
 
+#include "ilmarinen/cli/jq.h"
+
 namespace ilmarinen::cli {
 namespace {
 
@@ -325,6 +327,8 @@ int dispatch(const Command& root, const std::vector<std::string>& words, Termina
     return 1;
   } catch (const Cancelled&) {
     return 2;
+  } catch (const JqHalted& halted) {
+    return halted.status;
   } catch (const SignInNeeded& error) {
     terminal.error(std::string(error.what()) + "\n");
     return 4;

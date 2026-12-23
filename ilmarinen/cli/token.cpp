@@ -34,7 +34,7 @@ struct Session {
   Configuration& configuration;
   Files& files;
   Terminal& terminal;
-  const Clocks& clocks;
+  const Surroundings& surroundings;
 };
 
 // A token as the forge's API gives it, without its text.
@@ -109,7 +109,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : tokens) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal, session.clocks);
+    output->print(all, terminal, session.surroundings);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -121,7 +121,7 @@ int list(const Session& session, const Arguments& arguments) {
                  "\n\n");
   if (tokens.empty()) return 0;
   Table table({"ID", "NAME", "SCOPES", "EXPIRES", "CREATED"});
-  const auto now = static_cast<int64_t>(session.clocks.wall.unix_ms() / 1000);
+  const auto now = static_cast<int64_t>(session.surroundings.wall.unix_ms() / 1000);
   for (const auto& each : tokens) {
     std::string scopes;
     for (const auto& scope : each.scopes) scopes += (scopes.empty() ? "" : ", ") + scope;
@@ -226,9 +226,9 @@ int revoke(const Session& session, const Arguments& arguments) {
 
 }  // namespace
 
-Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const Clocks& clocks) {
+Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const Surroundings& surroundings) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, files, terminal, clocks};
+  const Session session{forge, configuration, files, terminal, surroundings};
   const Flag user{"user", 'u', value, "name", "Another user's tokens; needs an administrator's token"};
 
   Command out;

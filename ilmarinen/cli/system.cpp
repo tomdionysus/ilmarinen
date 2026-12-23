@@ -297,6 +297,16 @@ Runner::Ended ProcessRunner::capture(const std::vector<std::string>& words, size
   return ended;
 }
 
+std::map<std::string, std::string> SystemVariables::all() const {
+  std::map<std::string, std::string> out;
+  for (char** each = environ; each != nullptr && *each != nullptr; ++each) {
+    const std::string_view entry(*each);
+    const auto named = entry.find('=');
+    if (named != std::string_view::npos && named > 0) out.insert_or_assign(std::string(entry.substr(0, named)), std::string(entry.substr(named + 1)));
+  }
+  return out;
+}
+
 SystemTimeZone::SystemTimeZone() {
   ::tzset();
   for (const char* name : {::tzname[0], ::tzname[1]}) {

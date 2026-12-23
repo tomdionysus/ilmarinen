@@ -31,7 +31,7 @@ struct Session {
   Forge& forge;
   Configuration& configuration;
   Terminal& terminal;
-  const Clocks& clocks;
+  const Surroundings& surroundings;
 };
 
 // What --json may name. `login` and `name` are gh's words for a user's name
@@ -118,7 +118,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : users) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal, session.clocks);
+    output->print(all, terminal, session.surroundings);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -126,7 +126,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (drawn) terminal.out("\n" + (found.more ? "Showing the first " + count : "Showing " + count + " of " + count) + " users on " + host + "\n\n");
   if (users.empty()) return 0;
   Table table({"NAME", "FULL NAME", "EMAIL", "INFO", "CREATED"});
-  const auto now = static_cast<int64_t>(session.clocks.wall.unix_ms() / 1000);
+  const auto now = static_cast<int64_t>(session.surroundings.wall.unix_ms() / 1000);
   for (const auto& each : users) {
     const auto made = drawn ? api::parse_rfc3339(each.created_at) : std::nullopt;
     table.row({each.name, each.full_name, each.email, info(each), made ? how_long_ago(std::chrono::seconds(now - *made / 1'000'000'000)) : each.created_at});
@@ -140,7 +140,7 @@ int view(const Session& session, const Arguments& arguments) {
   const auto host = session.forge.host(std::nullopt);
   const auto user = arguments.positional().empty() ? signed_in_user(session.forge, host) : find_user(session.forge, host, arguments.positional().front());
   if (output) {
-    output->print(exported(user, output->fields()), session.terminal, session.clocks);
+    output->print(exported(user, output->fields()), session.terminal, session.surroundings);
     return 0;
   }
   session.terminal.out("name:\t" + one_line(user.name) + "\nfull name:\t" + one_line(user.full_name) + "\nemail:\t" + one_line(user.email) + "\ninfo:\t" +
@@ -227,9 +227,9 @@ User signed_in_user(Forge& forge, const std::string& host) {
   return read_user(host, forge.succeed(ask).body);
 }
 
-Command user_command(Forge& forge, Configuration& configuration, Terminal& terminal, const Clocks& clocks) {
+Command user_command(Forge& forge, Configuration& configuration, Terminal& terminal, const Surroundings& surroundings) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, terminal, clocks};
+  const Session session{forge, configuration, terminal, surroundings};
   const auto with_json = [](std::vector<Flag> flags) {
     for (auto& each : json_flags(true)) flags.push_back(std::move(each));
     return flags;

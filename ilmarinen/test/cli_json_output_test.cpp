@@ -22,7 +22,8 @@ struct CliJsonOutput : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeWall wall;
   testing::FakeZone zone;
-  const Clocks clocks{wall, zone};
+  testing::FakeVariables variables;
+  const Surroundings surroundings{wall, zone, variables};
 
   static std::optional<JsonOutput> read(const std::vector<std::string>& words) { return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}); }
   static std::string refusal(const std::vector<std::string>& words) {
@@ -37,7 +38,7 @@ struct CliJsonOutput : ::testing::Test {
     terminal.printed.clear();
     const auto asked = read(words);
     if (!asked) return "not asked";
-    asked->print(*dannan::json::parse(json), terminal, clocks);
+    asked->print(*dannan::json::parse(json), terminal, surroundings);
     return terminal.printed;
   }
 };
@@ -71,6 +72,11 @@ TEST_F(CliJsonOutput, AFilterIsReadBeforeTheCommandRuns) { EXPECT_NE(refusal({"-
 
 // A name on the forge is another person's text.
 TEST_F(CliJsonOutput, AnEscapeInAResultIsShownNotSent) { EXPECT_EQ(print({"--json", "name", "-q", ".name"}, R"({"name":"a\u001b]0;b"})"), "a^[]0;b\n"); }
+
+TEST_F(CliJsonOutput, AnEscapeOnTheErrorStreamIsShownNotSent) {
+  EXPECT_EQ(print({"--json", "name", "-q", ".name | stderr | empty"}, R"({"name":"a\u001b]0;b"})"), "");
+  EXPECT_EQ(terminal.complained, "a^[]0;b");
+}
 
 TEST_F(CliJsonOutput, ATemplateNeedsTheJsonFlag) {
   EXPECT_EQ(refusal({"--template", "{{.}}"}), "cannot use `--template` without specifying `--json`");

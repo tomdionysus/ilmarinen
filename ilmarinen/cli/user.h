@@ -38,6 +38,6 @@ User signed_in_user(Forge& forge, const std::string& host);
 // `ilm user`: the forge's users, an administrator's to manage. gh has no such
 // group; it has the shape of gh's others (TODO/2026-12-14-ilm.md). All that it
 // is given must outlive the command.
-Command user_command(Forge& forge, Configuration& configuration, Terminal& terminal, const Clocks& clocks);
+Command user_command(Forge& forge, Configuration& configuration, Terminal& terminal, const Surroundings& surroundings);
 
 }  // namespace ilmarinen::cli

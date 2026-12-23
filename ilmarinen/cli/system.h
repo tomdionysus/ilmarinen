@@ -9,6 +9,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 
@@ -108,6 +109,12 @@ class SystemTimeZone : public TimeZone {
 
  private:
   std::vector<std::string> _known;
+};
+
+// This process's environment. An entry with no name is left out.
+class SystemVariables : public Variables {
+ public:
+  std::map<std::string, std::string> all() const override;
 };
 
 // This program's own path, for git to run it by; `name`, what it was started

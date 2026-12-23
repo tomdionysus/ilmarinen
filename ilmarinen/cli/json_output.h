@@ -43,7 +43,7 @@ class JsonOutput {
   // escape character the forge sent is shown as "^[", for what it holds is other
   // people's text; a template's own colours are drawn. Throws JqError or
   // TemplateError where the filter or the template fails, after what came before.
-  void print(const dannan::json::value& answer, Terminal& terminal, const Clocks& clocks) const;
+  void print(const dannan::json::value& answer, Terminal& terminal, const Surroundings& surroundings) const;
 
  private:
   JsonOutput(std::vector<std::string> fields, std::optional<Jq> filter, std::optional<Template> made);

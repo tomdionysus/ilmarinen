@@ -25,9 +25,10 @@ namespace ilmarinen::cli {
 // definitions with filter and `$` parameters, `reduce`, `foreach`, `label`
 // and `break`, patterns that take a value apart, with `?//` alternatives,
 // `path(f)` and every assignment operator, and the functions that
-// jq_functions names. What it has not yet (the environment, `input`, `debug`,
-// `halt`) is refused by name when the filter is read, before a request is made;
-// so are modules, as gh gives a filter no library.
+// jq_functions names. Modules, `input` and `inputs` are refused by name when
+// the filter is read, before a request is made, as gh gives a filter no library
+// and one input. Where gh leaves `debug`, `stderr` and `halt_error` nowhere to
+// write, they do as gojq's own command does.
 //
 // A filter is the user's own text, bounded at 64 KiB and 256 levels of
 // nesting; a definition may call itself 1000 levels deep.
@@ -41,6 +42,12 @@ class JqError : public std::runtime_error {
   dannan::json::value value;
 };
 
+// `halt` or `halt_error` on its way out: the program ends with this status, and
+// nothing more is said. Not an error, so nothing that catches one stops it.
+struct JqHalted {
+  int status;
+};
+
 // A filter read once and run on any number of values. Immutable; thread-safe.
 class Jq {
  public:
@@ -50,9 +57,13 @@ class Jq {
   Jq(Jq&&) noexcept;
   Jq& operator=(Jq&&) noexcept;
 
-  // Each result, in order, its dates read by `clocks`, which outlive the call.
-  // Throws JqError where the filter fails, after the results before it.
-  void run(const dannan::json::value& input, const Clocks& clocks, const std::function<void(const dannan::json::value&)>& each) const;
+  // Each result, in order, its dates and its environment read by `surroundings`,
+  // which outlive the call. `complain` is given what the filter writes to the
+  // error stream (`debug`, `stderr`, `halt_error`) as it writes it. Throws
+  // JqError where the filter fails and JqHalted where it halts, after the
+  // results before it.
+  void run(const dannan::json::value& input, const Surroundings& surroundings, const std::function<void(std::string_view)>& complain,
+           const std::function<void(const dannan::json::value&)>& each) const;
 
   struct Node;
 

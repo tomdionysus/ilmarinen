@@ -625,7 +625,8 @@ using Emit = std::function<bool(const value&)>;
 // What one run counts as it goes.
 struct Machine {
   size_t calls = 0;
-  const Clocks* clocks = nullptr;
+  const Surroundings* surroundings = nullptr;
+  const std::function<void(std::string_view)>* complain = nullptr;
 };
 
 // What a name means where it is used: a variable's value, a definition or a
@@ -1052,7 +1053,7 @@ value format_of(const value& in, const value& name) {
   return formatted(view(name), in);
 }
 
-const Clocks& clocks_of(const Call& c) { return *c.scope->machine->clocks; }
+const Surroundings& surroundings_of(const Call& c) { return *c.scope->machine->surroundings; }
 
 // gojq's timeToArray.
 value broken_down(const timefmt::Time& t, const TimeZone& zone) {
@@ -1092,7 +1093,7 @@ timefmt::Time time_of(const array& a, const timefmt::Location& where, const Time
 Function broken_down_in(const char* name, bool local) {
   return [name, local](const Call& c) {
     if (!c.in.is_number()) cannot(name, c.in);
-    const auto& zone = clocks_of(c).zone;
+    const auto& zone = surroundings_of(c).zone;
     try {
       return c.emit(broken_down(timefmt::at_epoch(as_double(c.in), local ? timefmt::Location::local() : timefmt::Location::utc()), zone));
     } catch (const timefmt::TimeError& error) {
@@ -1104,7 +1105,7 @@ Function broken_down_in(const char* name, bool local) {
 bool made_time(const Call& c) {
   if (!c.in.is_array()) cannot("mktime", c.in);
   try {
-    return c.emit(epoch(time_of(c.in.get_array(), timefmt::Location::utc(), clocks_of(c).zone)));
+    return c.emit(epoch(time_of(c.in.get_array(), timefmt::Location::utc(), surroundings_of(c).zone)));
   } catch (const timefmt::TimeError& error) {
     refused("mktime", c.in, error.what());
   }
@@ -1124,7 +1125,9 @@ value written(const char* name, const value& in, const value& format, bool local
 }
 
 Function writing(const char* name, bool local) {
-  return [name, local](const Call& c) { return c.with(0, [&](const value& format) { return c.emit(written(name, c.in, format, local, clocks_of(c).zone)); }); };
+  return [name, local](const Call& c) {
+    return c.with(0, [&](const value& format) { return c.emit(written(name, c.in, format, local, surroundings_of(c).zone)); });
+  };
 }
 
 // gojq's funcStrptime.
@@ -1146,17 +1149,75 @@ constexpr std::string_view iso8601_read = "%Y-%m-%dT%H:%M:%S%z";
 
 // The ISO 8601 form read, then made a time in seconds.
 bool from_iso8601(const Call& c) {
-  const value broken = read_time(c.in, value(iso8601_read), clocks_of(c).zone);
+  const value broken = read_time(c.in, value(iso8601_read), surroundings_of(c).zone);
   try {
-    return c.emit(epoch(time_of(broken.get_array(), timefmt::Location::utc(), clocks_of(c).zone)));
+    return c.emit(epoch(time_of(broken.get_array(), timefmt::Location::utc(), surroundings_of(c).zone)));
   } catch (const timefmt::TimeError& error) {
     refused("mktime", broken, error.what());
   }
 }
 
 bool now(const Call& c) {
-  const uint64_t millis = clocks_of(c).wall.unix_ms();
+  const uint64_t millis = surroundings_of(c).wall.unix_ms();
   return c.emit(number(static_cast<double>(millis / 1000) + static_cast<double>(millis % 1000) / 1e3));
+}
+
+// --- The environment, the error stream and halting (step 7), as gojq's
+// command does them (cli/cli.go), for gh gives gojq the environment alone.
+
+void complain(const Scope* scope, std::string_view text) { (*scope->machine->complain)(text); }
+
+// `debug`, `debug(f)` and `stderr`, which write and pass their input on; false
+// for any other call.
+bool tells(const Node& node, const value& in, const Scope* scope) {
+  const auto debug = [scope](const value& v) {
+    complain(scope, "[\"DEBUG:\"," + text_of(v) + "]\n");
+    return true;
+  };
+  if (node.name == "debug/0") return debug(in);
+  if (node.name == "debug/1") return run(*node.kids[0], in, scope, debug);
+  if (node.name != "stderr/0") return false;
+  complain(scope, plain(in));
+  return true;
+}
+
+bool told(const Call& c) { return tells(c.node, c.in, c.scope) && c.emit(c.in); }
+
+value environment(const Call& c) {
+  object out;
+  for (const auto& [name, held] : surroundings_of(c).variables.all()) out[name] = value(held);
+  return out;
+}
+
+[[noreturn]] void halt_with(const Call& c, const value& status) {
+  if (!status.is_number()) cannot("halt_error", status);
+  // gojq's ToInt cuts a fraction off and keeps what is past an integer at its
+  // edge, NaN at the lowest; the system has a status's low eight bits.
+  int64_t whole = 0;
+  if (status.is_int64()) {
+    whole = status.get_int64();
+  } else {
+    constexpr double edge = 9223372036854775808.0;
+    const double d = as_double(status);
+    whole = d >= edge ? INT64_MAX : d >= -edge ? static_cast<int64_t>(d) : INT64_MIN;
+  }
+  if (!c.in.is_null()) complain(c.scope, plain(c.in));
+  throw JqHalted{static_cast<int>(whole & 0xff)};
+}
+
+const std::map<std::string, Function, std::less<>>& functions();
+
+// Those a filter may call, so without gojq's `input/0` and `inputs/0`.
+value builtins() {
+  array out;
+  for (const auto& [name, made] : functions()) out.push_back(value(name));
+  return out;
+}
+
+// There is no library to look in, as gh gives a filter none.
+value module_meta(const value& in) {
+  if (!in.is_string()) cannot("modulemeta", in);
+  throw JqError("cannot load module: " + text_of(in));
 }
 
 // --- Regular expressions (step 4): gojq's match, test, capture, scan,
@@ -1915,10 +1976,10 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"mktime/0", made_time},
       {"strftime/1", writing("strftime", false)},
       {"strflocaltime/1", writing("strflocaltime", true)},
-      {"strptime/1", [](const Call& c) { return c.with(0, [&](const value& format) { return c.emit(read_time(c.in, format, clocks_of(c).zone)); }); }},
+      {"strptime/1", [](const Call& c) { return c.with(0, [&](const value& format) { return c.emit(read_time(c.in, format, surroundings_of(c).zone)); }); }},
       {"now/0", now},
-      {"todate/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, clocks_of(c).zone)); }},
-      {"todateiso8601/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, clocks_of(c).zone)); }},
+      {"todate/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, surroundings_of(c).zone)); }},
+      {"todateiso8601/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, surroundings_of(c).zone)); }},
       {"fromdate/0", from_iso8601},
       {"fromdateiso8601/0", from_iso8601},
       // The C library's mathematics.
@@ -2104,6 +2165,17 @@ const std::map<std::string, Function, std::less<>>& functions() {
          });
        }},
       {"transpose/0", simple(transposed)},
+      // The environment, the error stream and halting.
+      {"env/0", [](const Call& c) { return c.emit(environment(c)); }},
+      {"input_filename/0", [](const Call& c) { return c.emit(nullptr); }},
+      {"debug/0", told},
+      {"debug/1", told},
+      {"stderr/0", told},
+      {"halt/0", [](const Call&) -> bool { throw JqHalted{0}; }},
+      {"halt_error/0", [](const Call& c) -> bool { halt_with(c, int64_t{5}); }},
+      {"halt_error/1", [](const Call& c) { return c.with(0, [&c](const value& status) -> bool { halt_with(c, status); }); }},
+      {"builtins/0", [](const Call& c) { return c.emit(builtins()); }},
+      {"modulemeta/0", simple(module_meta)},
       // Search.
       {"bsearch/1", simple(bsearch_of)},
       {"indices/1", simple(indices_of)},
@@ -2551,6 +2623,7 @@ bool trace(const Node& node, const Located& in, const Scope* scope, const Trace&
     case Kind::call: {
       if (node.name == "empty/0") return true;
       if (node.name == "recurse/0") return descend_paths(in, emit);
+      if (tells(node, in.at, scope)) return emit(in);
       if (node.name == "select/1") return run(kid(0), in.at, scope, [&](const value& wanted) { return !truthy(wanted) || emit(in); });
       if (node.name == "getpath/1") {
         return run(kid(0), in.at, scope, [&](const value& path) {
@@ -3023,6 +3096,7 @@ class Reader {
       const size_t at = _at;
       const std::string name = taken_word();
       if (std::find(_variables.begin(), _variables.end(), name) == _variables.end()) {
+        if (name == "ENV") return make(Kind::call, "env/0");
         _at = at - 1;
         fail("variable not defined: $" + name);
       }
@@ -3206,6 +3280,8 @@ class Reader {
     if (std::find(_defined.rbegin(), _defined.rend(), full) != _defined.rend()) return make_of(Kind::invoke, full, std::move(given));
     if (!functions().contains(full)) {
       _at = at;
+      // As gojq refuses them where it is given no more inputs than the one.
+      if (full == "input/0" || full == "inputs/0") fail("input(s)/0 is not allowed");
       fail("function not defined: " + full);
     }
     return make_of(Kind::call, full, std::move(given));
@@ -3240,8 +3316,9 @@ Jq::~Jq() = default;
 Jq::Jq(Jq&&) noexcept = default;
 Jq& Jq::operator=(Jq&&) noexcept = default;
 
-void Jq::run(const value& input, const Clocks& clocks, const std::function<void(const value&)>& each) const {
-  Machine machine{0, &clocks};
+void Jq::run(const value& input, const Surroundings& surroundings, const std::function<void(std::string_view)>& complain,
+             const std::function<void(const value&)>& each) const {
+  Machine machine{0, &surroundings, &complain};
   const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
   (void)cli::run(*_root, input, &root, [&each](const value& v) {
     each(v);

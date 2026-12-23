@@ -58,6 +58,9 @@ constexpr const char* exit_codes =
 - If a command is running but gets cancelled, the exit code will be 2
 
 - If a command requires authentication, the exit code will be 4
+
+- If a `--jq` filter calls `halt_error`, the exit code will be 5, or the one the filter
+  gives; with `halt` it will be 0
 )";
 
 constexpr const char* formatting =
@@ -102,9 +105,12 @@ std::string filled(const std::string& words) {
 }
 
 constexpr const char* formatting_rest = R"(
-Anything else in jq (definitions, reduce, assignment, regular expressions, dates) is
-refused by name, before any request is made. A fraction is printed exactly, where gh
-rounds it to two places.
+It may also have definitions, `reduce`, `foreach`, `label` and `break`, assignment,
+patterns that take a value apart, and `$ENV`, the environment as an object. `debug`
+and `stderr` write to the error stream. `halt` ends ilm with exit code 0, and
+`halt_error` with 5 or the code it is given. Modules, `input` and `inputs` are
+refused, before any request is made. A fraction is printed exactly, where gh rounds
+it to two places.
 
 A template has Go's actions, pipelines, variables and its functions, and gh's: these,
 by name:

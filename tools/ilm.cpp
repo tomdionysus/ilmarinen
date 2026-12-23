@@ -51,7 +51,8 @@ int main(int argc, char** argv) try {
   };
 
   const cli::SystemTimeZone zone;
-  const cli::Clocks clocks{dannan::contract::system_wall_clock(), zone};
+  const cli::SystemVariables variables;
+  const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables};
   cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
@@ -68,13 +69,13 @@ int main(int argc, char** argv) try {
 
   std::vector<cli::Command> commands;
   const auto self = cli::program_path(argc > 0 ? argv[0] : "ilm");
-  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, clocks, self));
-  commands.push_back(cli::api_command(forge, files, terminal, clocks, placeholder));
+  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, surroundings, self));
+  commands.push_back(cli::api_command(forge, files, terminal, surroundings, placeholder));
   commands.push_back(cli::config_command(configuration, terminal));
-  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, clocks, self));
-  commands.push_back(cli::user_command(forge, configuration, terminal, clocks));
-  commands.push_back(cli::token_command(forge, configuration, files, terminal, clocks));
-  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, clocks));
+  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, surroundings, self));
+  commands.push_back(cli::user_command(forge, configuration, terminal, surroundings));
+  commands.push_back(cli::token_command(forge, configuration, files, terminal, surroundings));
+  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, surroundings));
   auto root = cli::root_command(version, std::move(commands), terminal);
   root.commands.push_back(cli::manuals_command(root, version, files));
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);

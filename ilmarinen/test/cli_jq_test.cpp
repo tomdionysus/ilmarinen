@@ -12,11 +12,17 @@
 //   fails after it;
 // - a result is printed as gh prints one: text bare, null as nothing, keys in
 //   order;
-// - a filter past its bounds is refused, never followed.
+// - a filter past its bounds is refused, never followed;
+// - the environment is what the run is given, what `debug`, `stderr` and
+//   `halt_error` write goes to the error stream, and a halt ends the program
+//   with its status, past every `try` (TODO/2026-12-22-jq.md, step 7).
 
 #include <gtest/gtest.h>
 
+#include <ostream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "ilmarinen/cli/jq.h"
@@ -38,11 +44,47 @@ dannan::json::value json(const std::string& text) {
 std::string run(const std::string& filter, const std::string& input = "null", const testing::FakeZone& zone = {}) {
   std::string out;
   const testing::FakeWall wall;
-  const Clocks clocks{wall, zone};
+  const testing::FakeVariables variables;
+  const Surroundings surroundings{wall, zone, variables};
   try {
-    Jq(filter).run(json(input), clocks, [&out](const dannan::json::value& v) { out += jq_line(v, false); });
+    Jq(filter).run(
+        json(input), surroundings, [](std::string_view text) { ADD_FAILURE() << "on the error stream: " << text; },
+        [&out](const dannan::json::value& v) { out += jq_line(v, false); });
   } catch (const JqError& error) {
     out += std::string("! ") + error.what();
+  }
+  return out;
+}
+
+// A run by all it does: the results, what went to the error stream, and the
+// status it ended with, 1 for a failure, whose message is then on that stream.
+struct Ending {
+  std::string printed;
+  std::string complained;
+  int status = 0;
+  bool operator==(const Ending&) const = default;
+};
+void PrintTo(const Ending& ending, std::ostream* out) {
+  *out << "printed " << ::testing::PrintToString(ending.printed) << ", complained " << ::testing::PrintToString(ending.complained) << ", status "
+       << ending.status;
+}
+
+Ending ending(const std::string& filter, const std::string& input = "null") {
+  Ending out;
+  const testing::FakeWall wall;
+  const testing::FakeZone zone;
+  testing::FakeVariables variables;
+  variables.set = {{"HOME", "/home/ada"}, {"EMPTY", ""}, {"PAIR", "a=b"}};
+  const Surroundings surroundings{wall, zone, variables};
+  try {
+    Jq(filter).run(
+        json(input), surroundings, [&out](std::string_view text) { out.complained += text; },
+        [&out](const dannan::json::value& v) { out.printed += jq_line(v, false); });
+  } catch (const JqError& error) {
+    out.complained += std::string("! ") + error.what();
+    out.status = 1;
+  } catch (const JqHalted& halted) {
+    out.status = halted.status;
   }
   return out;
 }
@@ -794,7 +836,14 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   EXPECT_EQ(why(".a | nosuch(\"x\")"), "failed to parse jq expression (line 1, column 6)\n    .a | nosuch(\"x\")\n         ^  function not defined: nosuch/1");
   EXPECT_EQ(why(".a\n| $x"), "failed to parse jq expression (line 2, column 3)\n    | $x\n      ^  variable not defined: $x");
   for (const auto& [filter, named] : std::vector<std::pair<std::string, std::string>>{
-           {"$ENV", "variable not defined: $ENV"},
+           {"$env", "variable not defined: $env"},
+           {"env(0)", "function not defined: env/1"},
+           {"input", "input(s)/0 is not allowed"},
+           {"[inputs]", "input(s)/0 is not allowed"},
+           {"input(1)", "function not defined: input/1"},
+           {"halt(1)", "function not defined: halt/1"},
+           {"input_line_number", "function not defined: input_line_number/0"},
+           {"get_search_list", "function not defined: get_search_list/0"},
            {".a = ", "unexpected end"},
            {".a == = 1", "unexpected token \"=\""},
            {"break $out", "label not defined: $out"},
@@ -837,6 +886,99 @@ TEST(CliJq, AFilterPastItsBoundsIsRefused) {
   EXPECT_EQ(run(repeated("(", 255) + "1" + repeated(")", 255)), "1\n");
   EXPECT_THROW((void)Jq(repeated("(", 256) + "1" + repeated(")", 256)), JqError);
   EXPECT_THROW((void)Jq(repeated("{a:", 20000)), JqError);
+}
+
+// Step 7, from gojq v0.12.20's cli/test.yaml, "debug/0 function" to "env in
+// builtins", "destructuring alternative operator with halt" and "modulemeta
+// function error", a run for each input.
+TEST(CliJq, TheEnvironmentIsWhatTheRunIsGiven) {
+  const std::string all = R"({"EMPTY":"","HOME":"/home/ada","PAIR":"a=b"})"
+                          "\n";
+  for (const auto& [filter, printed] : std::vector<std::pair<std::string, std::string>>{
+           {"env", all},
+           {"$ENV", all},
+           {"env.HOME, $ENV.HOME, $ENV.PAIR, env.NONE", "/home/ada\n/home/ada\na=b\n\n"},
+           {"{$ENV} | .ENV.HOME", "/home/ada\n"},
+           {"\"in \\($ENV.HOME)\"", "in /home/ada\n"},
+           {"def f: env; f | length > 0", "true\n"},
+           {"def f: $ENV; f | length", "3\n"},
+           // A name of the user's own comes first, where it reaches.
+           {"def env: 1; env", "1\n"},
+           {"(1 as $ENV | $ENV), ($ENV | length)", "1\n3\n"},
+           {"reduce 1 as $ENV (0; . + $ENV)", "1\n"},
+       }) {
+    EXPECT_EQ(ending(filter), (Ending{printed, "", 0})) << filter;
+  }
+}
+
+TEST(CliJq, DebugAndStderrWriteAndPassTheirInputOn) {
+  const std::string input = R"([1,{"a":[2,"b"]}])";
+  const std::string printed = R"([1,{"a":[2,"b"]}]
+1
+{"a":[2,"b"]}
+[2,"b"]
+2
+b
+)";
+  const std::string debugged = R"(["DEBUG:",[1,{"a":[2,"b"]}]]
+["DEBUG:",1]
+["DEBUG:",{"a":[2,"b"]}]
+["DEBUG:",[2,"b"]]
+["DEBUG:",2]
+["DEBUG:","b"]
+)";
+  EXPECT_EQ(ending("recurse(debug | .[]?)", input), (Ending{printed, debugged, 0}));
+  EXPECT_EQ(ending("recurse(stderr | .[]?)", input), (Ending{printed, R"([1,{"a":[2,"b"]}]1{"a":[2,"b"]}[2,"b"]2b)", 0}));
+  EXPECT_EQ(ending(R"j(debug("value: \(.)", [., .]))j", "false"), (Ending{"false\n", "[\"DEBUG:\",\"value: false\"]\n[\"DEBUG:\",[false,false]]\n", 0}));
+  EXPECT_EQ(ending("debug(empty)", "1"), (Ending{"1\n", "", 0}));
+  EXPECT_EQ(ending("debug(error(\"x\"))", "1"), (Ending{"", "! error: x", 1}));
+  EXPECT_EQ(ending("null | stderr"), (Ending{"\n", "null", 0}));
+  // What is not asked for is not written, and a path goes through them.
+  EXPECT_EQ(ending("first(1, (2 | debug))"), (Ending{"1\n", "", 0}));
+  EXPECT_EQ(ending("path(.a | debug | .b | stderr | debug(1))", R"({"a":{"b":2}})"),
+            (Ending{"[\"a\",\"b\"]\n", "[\"DEBUG:\",{\"b\":2}]\n2[\"DEBUG:\",1]\n", 0}));
+  EXPECT_EQ(ending("(.a | debug) = 3", R"({"a":1})"), (Ending{"{\"a\":3}\n", "[\"DEBUG:\",1]\n", 0}));
+}
+
+TEST(CliJq, AHaltEndsTheRunWithItsStatusPastEveryTry) {
+  EXPECT_EQ(ending("def f($n): if $n > 0 then $n, f($n - 1) else halt end; f(.), .", "3"), (Ending{"3\n2\n1\n", "", 0}));
+  EXPECT_EQ(ending("halt_error", "1"), (Ending{"", "1", 5}));
+  EXPECT_EQ(ending("nan | halt_error"), (Ending{"", "null", 5}));
+  EXPECT_EQ(ending("halt_error", R"("foo\nbar\n")"), (Ending{"", "foo\nbar\n", 5}));
+  EXPECT_EQ(ending("halt_error", R"({"b":1,"a":"x"})"), (Ending{"", R"({"a":"x","b":1})", 5}));
+  EXPECT_EQ(ending("range(5) | try halt_error catch ."), (Ending{"", "0", 5}));
+  EXPECT_EQ(ending("try halt_error catch ."), (Ending{"", "", 5}));
+  EXPECT_EQ(ending("halt_error(42)"), (Ending{"", "", 42}));
+  EXPECT_EQ(ending("halt_error(42)", R"("foo\n")"), (Ending{"", "foo\n", 42}));
+  EXPECT_EQ(ending("halt_error(.)", "1"), (Ending{"", "1", 1}));
+  EXPECT_EQ(ending("halt_error(0)", "1"), (Ending{"", "1", 0}));
+  // gojq cuts a fraction off, and a process's status is its low eight bits.
+  EXPECT_EQ(ending("halt_error(3.9)"), (Ending{"", "", 3}));
+  EXPECT_EQ(ending("halt_error(-1)"), (Ending{"", "", 255}));
+  EXPECT_EQ(ending("halt_error(256)"), (Ending{"", "", 0}));
+  EXPECT_EQ(ending("halt_error(\"x\")", "1"), (Ending{"", "! halt_error cannot be applied to: string (\"x\")", 1}));
+  EXPECT_EQ(ending("try halt_error(\"x\") catch \"caught\""), (Ending{"caught\n", "", 0}));
+  EXPECT_EQ(ending("., halt, .", "1"), (Ending{"1\n", "", 0}));
+  EXPECT_EQ(ending("(1, halt)?, 2"), (Ending{"1\n", "", 0}));
+  EXPECT_EQ(ending("halt // 2"), (Ending{"", "", 0}));
+  EXPECT_EQ(ending("[1, halt]"), (Ending{"", "", 0}));
+  EXPECT_EQ(ending("path(.a, halt)"), (Ending{"[\"a\"]\n", "", 0}));
+  EXPECT_EQ(ending("label $out | . as {$a} ?// [$a] ?// $a | {$a}, halt", "[1]"), (Ending{"{\"a\":1}\n", "", 0}));
+  EXPECT_EQ(ending(". as {$a} ?// [$a] ?// $a | {$a}, halt_error", "[1]"), (Ending{"{\"a\":1}\n", "[1]", 5}));
+  EXPECT_EQ(ending("try (. as {$a} ?// [$a] ?// $a | {$a}, halt_error)", "[1]"), (Ending{"{\"a\":1}\n", "[1]", 5}));
+}
+
+TEST(CliJq, WhatThereIsToCallAndNoModuleOrFile) {
+  expect({
+      {"input_filename", "0", "\n"},
+      {"builtins | length > 100", "null", "true\n"},
+      {"builtins | sort[] | select(test(\"debug|stderr\"))", "null", "debug/0\ndebug/1\nstderr/0\n"},
+      {"builtins[] | select(test(\"input|^env|halt\"))", "null", "env/0\nhalt/0\nhalt_error/0\nhalt_error/1\ninput_filename/0\n"},
+      {"builtins | . == (map(split(\"/\") | [.[0], (.[1] | tonumber)]) | sort | map(\"\\(.[0])/\\(.[1])\"))", "null", "true\n"},
+      {"def mine: 1; builtins | any(. == \"mine/0\" or startswith(\"_\"))", "null", "false\n"},
+      {"modulemeta", "\"3\"", "! cannot load module: \"3\""},
+      {"modulemeta", "3", "! modulemeta cannot be applied to: number (3)"},
+  });
 }
 
 // gojq's dates (func.go, gmtime to now; builtin.jq, fromdate and todate),
