@@ -109,9 +109,12 @@ In order:
      disabled (COMPLETED.md; the disabled are CaseIgnoredAsGojqTestsIt until
      Dannan 0.16.0 and three until the Dagda repin). **In hand: step 7, the
      environment**: gojq's and gh's sources are read and the behaviour settled
-     (`TODO/2026-12-22-jq.md`, step 7; Decisions); no test or code yet. Next:
-     the rows from gojq's cli/test.yaml 6351-6700, 7407-7435 and 8977 onward
-     (copy in build/scratch/gojq-src/cli_test.yaml), seen red; then the code
+     (`TODO/2026-12-22-jq.md`, step 7; Decisions). The interface and the
+     tests (jq, api, json output, system) are written in wt-cli, not yet
+     committed; the unimplemented jq.cpp and system.cpp are kept in
+     build/scratch/jq7-old for the red run, and two cores are asked for with
+     `--any` (build/scratch/jq7-wait.log). Next: the red run and the whole
+     suite in one claim (build/scratch/jq7.sh, made as jq6.sh is), the code
      in cli/jq.cpp, so:
      - cli/ports.h: a new port `Variables` (`all()`, name to value), as
        Dannan's Environment reads one name at a time and only ilm needs them
