@@ -112,8 +112,23 @@ In order:
      (`TODO/2026-12-22-jq.md`, step 7; Decisions); no test or code yet. Next:
      the rows from gojq's cli/test.yaml 6351-6700, 7407-7435 and 8977 onward
      (copy in build/scratch/gojq-src/cli_test.yaml), seen red; then the code
-     in cli/jq.cpp, the environment and the error stream passed in by the
-     root beside `Clocks`; jq.h's "not yet" comment and the help corrected;
+     in cli/jq.cpp, so:
+     - cli/ports.h: a new port `Variables` (`all()`, name to value), as
+       Dannan's Environment reads one name at a time and only ilm needs them
+       all; its adapter in cli/system over `environ`, its fake in cli_fakes.h.
+       `Clocks` becomes `Surroundings{wall, zone, variables}` in every
+       command, made in tools/ilm.cpp.
+     - `Jq::run(input, surroundings, complain, each)`: `complain` takes what
+       `debug`, `stderr` and `halt_error` write. The caller gives it, so that
+       the forge's escapes are treated as in results: api.cpp refuses them
+       unless allowed, json_output.cpp writes them out harmlessly.
+     - `JqHalted{status}` in cli/jq.h, no std::exception, as `Broken` is no
+       JqError, so nothing on the way catches it; `dispatch`
+       (cli/command.cpp) answers its status. The value is written before.
+     - `$ENV` in the Reader's `term()` where no variable has the name;
+       `input/0` and `inputs/0` refused in `words()`; `path(.a | debug)` is
+       ["a"], so `trace` passes debug and stderr through.
+     Then jq.h's "not yet" comment and the help corrected;
      the whole suite on a claimed Pi (`--any`). Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
