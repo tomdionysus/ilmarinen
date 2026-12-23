@@ -2,6 +2,15 @@
 
 The record, newest first.
 
+## 2026-12-23: forge repositories for Hearth and Epona
+
+Tom's order through LDC: tomdionysus/hearth and tomdionysus/epona, made
+empty with the administrator's token, public with `main` as default branch,
+as the stack's repositories (dannan, dagda, lugh, lir, ilmarinen, manannan)
+are. Nothing pushed, no token made: Hearth's session pushes on Tom's word,
+and Epona has no session yet. Checked: both answer an anonymous ls-remote,
+empty.
+
 ## 2026-12-23: jq's dates (step 5)
 
 feature/ilm-rest (wt-cli, not pushed): 91befa7, gmtime, localtime, mktime,
