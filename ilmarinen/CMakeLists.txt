@@ -34,6 +34,7 @@ add_library(ilmarinen STATIC
   cli/json_output.cpp
   cli/printing.cpp
   cli/prompt.cpp
+  cli/regexp.cpp
   cli/git.cpp
   cli/listing.cpp
   cli/repo.cpp
@@ -112,6 +113,21 @@ add_library(ilmarinen STATIC
   repo/walk.cpp
   version.cpp
 )
+# The Unicode categories and scripts of `--jq`'s regular expressions
+# (cli/regexp.cpp): made at build time, by a host tool of ours, from the
+# vendored Unicode data (third_party/unicode), so the data files are the only
+# source.
+add_executable(ilmarinen_unicode_tables ${PROJECT_SOURCE_DIR}/tools/unicode_tables.cpp)
+target_link_libraries(ilmarinen_unicode_tables PRIVATE ilmarinen_warnings)
+set(ilmarinen_unicode_data ${PROJECT_SOURCE_DIR}/third_party/unicode/UnicodeData.txt ${PROJECT_SOURCE_DIR}/third_party/unicode/Scripts.txt)
+set(ilmarinen_unicode_tables_inc ${PROJECT_BINARY_DIR}/generated/ilmarinen/cli/unicode_tables.inc)
+add_custom_command(OUTPUT ${ilmarinen_unicode_tables_inc}
+                   COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/generated/ilmarinen/cli
+                   COMMAND ilmarinen_unicode_tables ${ilmarinen_unicode_data} ${ilmarinen_unicode_tables_inc}
+                   DEPENDS ilmarinen_unicode_tables ${ilmarinen_unicode_data}
+                   COMMENT "The Unicode category and script tables, from Unicode's data files" VERBATIM)
+target_sources(ilmarinen PRIVATE ${ilmarinen_unicode_tables_inc})
+set_source_files_properties(cli/regexp.cpp PROPERTIES OBJECT_DEPENDS ${ilmarinen_unicode_tables_inc})
 target_include_directories(ilmarinen
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
