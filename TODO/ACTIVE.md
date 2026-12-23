@@ -192,7 +192,9 @@ In order:
      clients switch in one release.
    - After 0.1.2: tokens scoped to named repositories (a capability gap
      found 2026-12-23: repo:write covers every repository of its user, so
-     a session's mirror token can write every other session's repository).
+     a session's mirror token can write every other session's repository;
+     and the credential stored on a machine serves any session on it for
+     any repository of the user, so the scope must be usable per session).
 5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (LDC), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
