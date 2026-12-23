@@ -162,7 +162,8 @@ In order:
      category and script tables generated at build from vendored
      UnicodeData.txt and Scripts.txt, and the builtins as gojq's builtin.jq
      defines them. The integer cap: Tom, 2026-12-23, Dannan 0.16.0's opt-in refusal of
-     integers past 64 bits is turned on in `--jq` at that repin; exact big
+     integers past 64 bits (`json::ParseOptions{.refuse_wide_integers}`,
+     on Dannan develop 59cca094, untagged; LDC says when 0.16.0 is) is turned on in `--jq` at that repin; exact big
      integers at Dannan 0.17.0 (the jq design's limits table).
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
      neptune under a claim, in a throwaway debian:trixie Docker container
