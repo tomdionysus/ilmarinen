@@ -96,6 +96,20 @@ class ProcessRunner : public Runner {
   Ended capture(const std::vector<std::string>& words, size_t limit) override;
 };
 
+// The zone the system's TZ names, or its default, read once when made. The
+// abbreviations it knows are the ones it shows on 1 January and 1 July of each
+// year from 1970 to 2037, which covers every rule a zone has used since
+// abbreviations settled, as Go asks of its Local zone.
+class SystemTimeZone : public TimeZone {
+ public:
+  SystemTimeZone();
+  Zone at(int64_t unix_seconds) const override;
+  bool knows(std::string_view abbreviation) const override;
+
+ private:
+  std::vector<std::string> _known;
+};
+
 // This program's own path, for git to run it by; `name`, what it was started
 // as, where the system does not say.
 std::string program_path(const std::string& name);

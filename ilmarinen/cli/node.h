@@ -8,7 +8,6 @@
 #pragma once
 
 #include "dannan/config/config.h"
-#include "dannan/contract/time_source.h"
 #include "ilmarinen/cli/command.h"
 #include "ilmarinen/cli/configuration.h"
 #include "ilmarinen/cli/forge.h"
@@ -21,6 +20,6 @@ namespace ilmarinen::cli {
 // that does not pass is exit code 1, its evidence printed all the same. All
 // that it is given must outlive the command.
 Command node_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const dannan::contract::WallClock& wall);
+                     const Clocks& clocks);
 
 }  // namespace ilmarinen::cli

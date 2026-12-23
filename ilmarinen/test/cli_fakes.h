@@ -29,6 +29,30 @@ struct FakeWall final : dannan::contract::WallClock {
   uint64_t unix_ms() const noexcept override { return 1797422400000; }
 };
 
+// A zone whose rules are fixed: each starts at its instant and lasts until the
+// next; before the first, the first. By default the zone gojq's own tests run
+// in (TZ=Etc/GMT+7): seven hours west, named "-07".
+struct FakeZone final : TimeZone {
+  struct Rule {
+    int64_t from = 0;
+    Zone zone;
+  };
+  std::vector<Rule> rules{{0, {-25200, "-07"}}};
+  Zone at(int64_t unix_seconds) const override {
+    const Rule* found = &rules.front();
+    for (const auto& rule : rules) {
+      if (rule.from <= unix_seconds) found = &rule;
+    }
+    return found->zone;
+  }
+  bool knows(std::string_view abbreviation) const override {
+    for (const auto& rule : rules) {
+      if (rule.zone.abbreviation == abbreviation) return true;
+    }
+    return false;
+  }
+};
+
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;
   std::optional<std::string> get(const std::string& name) const override {

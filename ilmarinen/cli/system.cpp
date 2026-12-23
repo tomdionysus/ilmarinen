@@ -15,8 +15,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <ctime>
 #include <memory>
 #include <stdexcept>
 #include <system_error>
@@ -294,6 +296,34 @@ Runner::Ended ProcessRunner::capture(const std::vector<std::string>& words, size
   if (got > 0) throw std::runtime_error(words[0] + " said more than " + std::to_string(limit) + " bytes");
   return ended;
 }
+
+SystemTimeZone::SystemTimeZone() {
+  ::tzset();
+  for (const char* name : {::tzname[0], ::tzname[1]}) {
+    if (name && *name) _known.emplace_back(name);
+  }
+  for (int64_t year = 1970; year <= 2037; ++year) {
+    for (const int64_t day : {int64_t{0}, int64_t{181}}) {
+      // Days from 1970 to the year's first, by the Gregorian rule.
+      const int64_t y = year - 1;
+      const int64_t days = 365 * (year - 1970) + (y / 4 - 1969 / 4) - (y / 100 - 1969 / 100) + (y / 400 - 1969 / 400);
+      auto zone = at((days + day) * 86400);
+      if (std::find(_known.begin(), _known.end(), zone.abbreviation) == _known.end()) _known.push_back(std::move(zone.abbreviation));
+    }
+  }
+}
+
+TimeZone::Zone SystemTimeZone::at(int64_t unix_seconds) const {
+  // Beyond what a struct tm's year holds, the zone at the edge, as Go keeps
+  // the last rule for ever.
+  constexpr int64_t edge = int64_t{1} << 55;
+  const auto when = static_cast<std::time_t>(std::clamp(unix_seconds, -edge, edge));
+  std::tm parts{};
+  if (::localtime_r(&when, &parts) == nullptr) return Zone{0, "UTC"};
+  return Zone{static_cast<int64_t>(parts.tm_gmtoff), parts.tm_zone ? parts.tm_zone : ""};
+}
+
+bool SystemTimeZone::knows(std::string_view abbreviation) const { return std::find(_known.begin(), _known.end(), abbreviation) != _known.end(); }
 
 std::string program_path(const std::string& name) {
   std::error_code failed;

@@ -33,6 +33,8 @@ struct CliNode : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeRunner git;
   testing::FakeWall wall;
+  testing::FakeZone zone;
+  const Clocks clocks{wall, zone};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
 
@@ -58,7 +60,7 @@ struct CliNode : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(node_command(forge, configuration, environment, terminal, git, wall));
+    root.commands.push_back(node_command(forge, configuration, environment, terminal, git, clocks));
     return dispatch(root, words, terminal);
   }
   // The requests that were not a GET.

@@ -32,7 +32,7 @@ struct Session {
   const dannan::config::Environment& environment;
   Terminal& terminal;
   Runner& git;
-  const dannan::contract::WallClock& wall;
+  const Clocks& clocks;
 };
 
 // The API's "caught_up" as `--json` names it: "caughtUp".
@@ -142,7 +142,7 @@ int report(const Session& session, const std::optional<JsonOutput>& output, cons
       const auto* const value = all.as_object().if_contains(name);
       out[name] = value ? *value : json::value(nullptr);
     }
-    output->print(out, terminal, session.wall);
+    output->print(out, terminal, session.clocks);
   } else {
     if (drawn) terminal.out("\n" + one_line(finding.summary) + "\n\n");
     terminal.out(finding.table.text(drawn ? std::optional(terminal.width().value_or(80)) : std::nullopt));
@@ -256,9 +256,9 @@ int copies(const Session& session, const Arguments& arguments) {
 }  // namespace
 
 Command node_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const dannan::contract::WallClock& wall) {
+                     const Clocks& clocks) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, environment, terminal, git, wall};
+  const Session session{forge, configuration, environment, terminal, git, clocks};
   const Flag hostname{"hostname", 0, value, "string", "The forge to ask, or one node of it by a name of its own"};
 
   Command out;

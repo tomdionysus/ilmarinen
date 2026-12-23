@@ -37,6 +37,8 @@ struct CliUser : ::testing::Test {
   testing::FakeRequester requester;
   testing::FakeTerminal terminal;
   FixedWall wall;
+  testing::FakeZone zone;
+  const Clocks clocks{wall, zone};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
   std::map<std::string, std::string> next;
@@ -65,7 +67,7 @@ struct CliUser : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(user_command(forge, configuration, terminal, wall));
+    root.commands.push_back(user_command(forge, configuration, terminal, clocks));
     return dispatch(root, words, terminal);
   }
   // The requests that were not a GET.

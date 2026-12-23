@@ -62,7 +62,7 @@ struct Session {
   const dannan::config::Environment& environment;
   Terminal& terminal;
   Runner& git;
-  const dannan::contract::WallClock& wall;
+  const Clocks& clocks;
   std::string self;
 };
 
@@ -200,7 +200,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : found.repos) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal, session.wall);
+    output->print(all, terminal, session.clocks);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -210,7 +210,7 @@ int list(const Session& session, const Arguments& arguments) {
   }
   if (found.repos.empty()) return 0;
   Table table({"NAME", "DESCRIPTION", "INFO", "UPDATED"});
-  const auto now = static_cast<int64_t>(session.wall.unix_ms() / 1000);
+  const auto now = static_cast<int64_t>(session.clocks.wall.unix_ms() / 1000);
   for (const auto& each : found.repos) {
     const auto made = drawn ? api::parse_rfc3339(each.created_at) : std::nullopt;
     table.row({each.path(), each.description, each.visibility, made ? how_long_ago(std::chrono::seconds(now - *made / 1'000'000'000)) : each.created_at});
@@ -262,7 +262,7 @@ int view(const Session& session, const Arguments& arguments) {
   const auto repo = fetch(session, which);
   auto& terminal = session.terminal;
   if (output) {
-    output->print(exported(repo, output->fields()), terminal, session.wall);
+    output->print(exported(repo, output->fields()), terminal, session.clocks);
     return 0;
   }
   const auto readme = fetch_readme(session, which, arguments.value("branch"));
@@ -733,9 +733,9 @@ int set_default(const Session& session, const Arguments& arguments) {
 }  // namespace
 
 Command repo_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const dannan::contract::WallClock& wall, const std::string& self) {
+                     const Clocks& clocks, const std::string& self) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, environment, terminal, git, wall, self};
+  const Session session{forge, configuration, environment, terminal, git, clocks, self};
   const auto with_json = [](std::vector<Flag> flags) {
     for (auto& each : json_flags(true)) flags.push_back(std::move(each));
     return flags;

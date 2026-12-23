@@ -59,15 +59,15 @@ std::optional<JsonOutput> JsonOutput::asked(const Arguments& arguments, const st
                     made.empty() ? std::nullopt : std::optional<Template>(Template(made)));
 }
 
-void JsonOutput::print(const dannan::json::value& answer, Terminal& terminal, const dannan::contract::WallClock& wall) const {
+void JsonOutput::print(const dannan::json::value& answer, Terminal& terminal, const Clocks& clocks) const {
   const bool lay_out = terminal.output_is_terminal();
   if (_filter) {
-    _filter->run(answer, [&](const dannan::json::value& result) { terminal.out(without_escapes(jq_line(result, lay_out))); });
+    _filter->run(answer, clocks, [&](const dannan::json::value& result) { terminal.out(without_escapes(jq_line(result, lay_out))); });
     return;
   }
   if (_template) {
     // go-gh's width off a terminal; its template's table is always in columns.
-    TemplateRun run(*_template, wall, terminal.width().value_or(80), terminal.colour(), [&](std::string_view text) { terminal.out(text); });
+    TemplateRun run(*_template, clocks.wall, terminal.width().value_or(80), terminal.colour(), [&](std::string_view text) { terminal.out(text); });
     run.page(escapes_shown(answer));
     run.finish();
     return;

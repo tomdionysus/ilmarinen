@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "dannan/json/json.h"
+#include "ilmarinen/cli/ports.h"
 
 namespace ilmarinen::cli {
 
@@ -49,9 +50,9 @@ class Jq {
   Jq(Jq&&) noexcept;
   Jq& operator=(Jq&&) noexcept;
 
-  // Each result, in order. Throws JqError where the filter fails, after the
-  // results before it.
-  void run(const dannan::json::value& input, const std::function<void(const dannan::json::value&)>& each) const;
+  // Each result, in order, its dates read by `clocks`, which outlive the call.
+  // Throws JqError where the filter fails, after the results before it.
+  void run(const dannan::json::value& input, const Clocks& clocks, const std::function<void(const dannan::json::value&)>& each) const;
 
   struct Node;
 

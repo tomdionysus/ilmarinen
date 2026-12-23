@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "ilmarinen/cli/jq.h"
+#include "ilmarinen/test/cli_fakes.h"
 
 namespace ilmarinen::cli {
 namespace {
@@ -31,11 +32,15 @@ dannan::json::value json(const std::string& text) {
   return out.value_or(nullptr);
 }
 
-// Every result on its line, then what went wrong, if anything did.
-std::string run(const std::string& filter, const std::string& input = "null") {
+// Every result on its line, then what went wrong, if anything did. Dates are
+// read at 2026-12-16T12:00:00Z, in the zone gojq's own tests run in unless
+// another is given.
+std::string run(const std::string& filter, const std::string& input = "null", const testing::FakeZone& zone = {}) {
   std::string out;
+  const testing::FakeWall wall;
+  const Clocks clocks{wall, zone};
   try {
-    Jq(filter).run(json(input), [&out](const dannan::json::value& v) { out += jq_line(v, false); });
+    Jq(filter).run(json(input), clocks, [&out](const dannan::json::value& v) { out += jq_line(v, false); });
   } catch (const JqError& error) {
     out += std::string("! ") + error.what();
   }
@@ -395,7 +400,7 @@ TEST(CliJq, TheRemainingBuiltins) {
       {"[1 | isfinite], [infinite | isfinite], [0, 1, infinite | isnormal]", "null", "[true]\n[false]\n[false,true,false]\n"},
       {"[.[] | finites], [.[] | normals]", "[1,0]", "[1,0]\n[1]\n"},
       {"\"a\" | sqrt", "null", "! sqrt cannot be applied to: string (\"a\")"},
-      {"\"a\" | abs", "null", "! abs cannot be applied to: string (\"a\")"},
+      {"\"a\" | abs", "null", "! cannot negate: string (\"a\")"},
       // The loops, which run as loops, so a long one is no deeper.
       {"[recurse(if . < 8 then . * 2 else empty end)]", "2", "[2,4,8]\n"},
       {"[recurse(. * 2; . < 10)]", "2", "[2,4,8]\n"},
@@ -748,6 +753,180 @@ TEST(CliJq, AFilterPastItsBoundsIsRefused) {
   EXPECT_EQ(run(repeated("(", 255) + "1" + repeated(")", 255)), "1\n");
   EXPECT_THROW((void)Jq(repeated("(", 256) + "1" + repeated(")", 256)), JqError);
   EXPECT_THROW((void)Jq(repeated("{a:", 20000)), JqError);
+}
+
+// gojq's dates (func.go, gmtime to now; builtin.jq, fromdate and todate),
+// row for row as its cli/test.yaml has them, in its zone, seven hours west.
+TEST(CliJq, DatesAreBrokenDownAsGojqBreaksThem) {
+  const std::string f = "gmtime, localtime | map(. * 1000000 | floor / 1000000)";
+  expect({
+      {f, "1500000000", "[2017,6,14,2,40,0,5,194]\n[2017,6,13,19,40,0,4,193]\n"},
+      {f, "1567890123.456", "[2019,8,7,21,2,3.456,6,249]\n[2019,8,7,14,2,3.456,6,249]\n"},
+      {f, "1600000000.111", "[2020,8,13,12,26,40.111,0,256]\n[2020,8,13,5,26,40.111,0,256]\n"},
+      {f, "-1", "[1969,11,31,23,59,59,3,364]\n[1969,11,31,16,59,59,3,364]\n"},
+      {f, "-0.5", "[1969,11,31,23,59,59.5,3,364]\n[1969,11,31,16,59,59.5,3,364]\n"},
+      {f, "0.5", "[1970,0,1,0,0,0.5,4,0]\n[1969,11,31,17,0,0.5,3,364]\n"},
+  });
+}
+
+TEST(CliJq, DatesAreMadeAndWrittenAsGojqDoes) {
+  const std::string f = R"((.,mktime | .,strftime("%Y-%m-%dT%H:%M:%SZ"),strflocaltime("%Y-%m-%dT%H:%M:%S%z")), todate)";
+  expect({
+      {f, "[2017,6,14,2,40,0,5,194]",
+       "[2017,6,14,2,40,0,5,194]\n2017-07-14T02:40:00Z\n2017-07-14T02:40:00-0700\n1500000000\n2017-07-14T02:40:00Z\n2017-07-13T19:40:00-0700\n"
+       "2017-07-14T02:40:00Z\n"},
+      {f, "[2019,8,7,21,2,3.456,6,249]",
+       "[2019,8,7,21,2,3.456,6,249]\n2019-09-07T21:02:03Z\n2019-09-07T21:02:03-0700\n1567890123.456\n2019-09-07T21:02:03Z\n"
+       "2019-09-07T14:02:03-0700\n2019-09-07T21:02:03Z\n"},
+      {f, "[2020,8,13,12,26,40.111,0,256]",
+       "[2020,8,13,12,26,40.111,0,256]\n2020-09-13T12:26:40Z\n2020-09-13T12:26:40-0700\n1600000000.111\n2020-09-13T12:26:40Z\n"
+       "2020-09-13T05:26:40-0700\n2020-09-13T12:26:40Z\n"},
+      {f, "[2024,7,20]",
+       "[2024,7,20]\n2024-08-20T00:00:00Z\n2024-08-20T00:00:00-0700\n1724112000\n2024-08-20T00:00:00Z\n2024-08-19T17:00:00-0700\n2024-08-20T00:00:00Z\n"},
+      {f, "[2025]",
+       "[2025]\n2024-12-31T00:00:00Z\n2024-12-31T00:00:00-0700\n1735603200\n2024-12-31T00:00:00Z\n2024-12-30T17:00:00-0700\n2024-12-31T00:00:00Z\n"},
+      {f, "[1969,11,31,23,59,59.5,3,364]",
+       "[1969,11,31,23,59,59.5,3,364]\n1969-12-31T23:59:59Z\n1969-12-31T23:59:59-0700\n-0.5\n1969-12-31T23:59:59Z\n1969-12-31T16:59:59-0700\n"
+       "1969-12-31T23:59:59Z\n"},
+  });
+  const std::string g = R"(mktime, strftime("%Y-%m-%dT%H:%M:%S.%fZ"), strflocaltime("%Y-%m-%dT%H:%M:%S.%f%z"))";
+  expect({
+      {g, "[1970,0,1,0,0,-0.5]", "-0.5\n1969-12-31T23:59:59.500000Z\n1969-12-31T23:59:59.500000-0700\n"},
+      {g, "[1970,0,1,0,0,-1.25]", "-1.25\n1969-12-31T23:59:58.750000Z\n1969-12-31T23:59:58.750000-0700\n"},
+      {g, "[1970,0,1,0,0,-60.25]", "-60.25\n1969-12-31T23:58:59.750000Z\n1969-12-31T23:58:59.750000-0700\n"},
+      {g, "[1970,0,1,0,0,-1]", "-1\n1969-12-31T23:59:59.000000Z\n1969-12-31T23:59:59.000000-0700\n"},
+      {g, "[1970,0,1,0,0,0]", "0\n1970-01-01T00:00:00.000000Z\n1970-01-01T00:00:00.000000-0700\n"},
+      {g, "[1970,0,1,0,0,0.5]", "0.5\n1970-01-01T00:00:00.500000Z\n1970-01-01T00:00:00.500000-0700\n"},
+      {g, "[1970,0,1,0,0,60.25]", "60.25\n1970-01-01T00:01:00.250000Z\n1970-01-01T00:01:00.250000-0700\n"},
+  });
+  const std::string h = "gmtime | .[5] -= 0.5 | mktime";
+  expect({{h, "0", "-0.5\n"}, {h, "60", "59.5\n"}, {h, "86400", "86399.5\n"}, {h, "-60", "-60.5\n"}});
+  expect({
+      {R"(strptime("%c") | strftime("%c"))", R"("Thu Jul 23 20:41:06 2020")", "Thu Jul 23 20:41:06 2020\n"},
+      {"now | type", "null", "number\n"},
+      {"now", "null", "1797422400\n"},
+      {"0 | strflocaltime(\"%Z %z %:z %::z %:::z\"), strftime(\"%Z %z\")", "null", "-07 -0700 -07:00 -07:00:00 -07\nUTC +0000\n"},
+      {R"(0 | strftime("%A %a %B %b %h %C %y %G %g %V %U %W %e %j %k %l %I %p %P %s %u %w %D %F %T %R %r %v %+ %%"))", "null",
+       "Thursday Thu January Jan Jan 19 70 1970 70 01 00 00  1 001  0 12 12 AM am 0 4 4 01/01/70 1970-01-01 00:00:00 00:00 12:00:00 AM  1-Jan-1970 Thu Jan  "
+       "1 00:00:00 UTC 1970 %\n"},
+      {R"(0 | strftime("%-d %_m %05Y %^a %#B %#p %10A| %-5H| %Q %"))", "null", "1  1 01970 THU JANUARY am   Thursday|     0| %Q %\n"},
+  });
+}
+
+TEST(CliJq, DatesOutOfRangeAreRefusedAsGojqRefusesThem) {
+  const std::string f = "[infinite, -infinite, nan, 1e19, -1e19, 9223372036854775807, -9223372036854775808] | .[] | try gmtime catch .";
+  expect({{f, "null",
+           "gmtime cannot be applied to 1.7976931348623157e+308: number of seconds is out of range\n"
+           "gmtime cannot be applied to -1.7976931348623157e+308: number of seconds is out of range\n"
+           "gmtime cannot be applied to null: number of seconds is out of range\n"
+           "gmtime cannot be applied to 10000000000000000000: number of seconds is out of range\n"
+           "gmtime cannot be applied to -10000000000000000000: number of seconds is out of range\n"
+           "gmtime cannot be applied to 9223372036854775807: number of seconds is out of range\n"
+           "gmtime cannot be applied to -9223372036854775808: number of seconds is out of range\n"}});
+  const std::string g =
+      R"([[infinite,0,1], [nan,0,1], [1e19,0,1], [0,1e19,1], [2001,0,1,0,0,infinite], [2001,0,1,0,0,nan], [2001,0,1,0,0,1e19], [9223372036854775807,0,1], ["x",0,1]] | .[] | try mktime catch .)";
+  expect({{g, "null",
+           "mktime cannot be applied to [1.7976931348623157e+308,0,1]: number is out of range\n"
+           "mktime cannot be applied to [null,0,1]: number is out of range\n"
+           "mktime cannot be applied to [10000000000000000000,0,1]: number is out of range\n"
+           "mktime cannot be applied to [0,10000000000000000000,1]: number is out of range\n"
+           "mktime cannot be applied to [2001,0,1,0,0,1.797693134 ...]: number is out of range\n"
+           "mktime cannot be applied to [2001,0,1,0,0,null]: number is out of range\n"
+           "mktime cannot be applied to [2001,0,1,0,0,10000000000 ...]: number is out of range\n"
+           "mktime cannot be applied to [9223372036854775807,0,1]: number is out of range\n"
+           "mktime cannot be applied to [\"x\",0,1]: expected an array of 8 numbers\n"}});
+  expect({
+      {R"(try (infinite | todate) catch ., try ([1e19,0,1] | strftime("%Y")) catch .)", "null",
+       "strftime(\"%Y-%m-%dT%H:%M:%SZ\") cannot be applied to 1.7976931348623157e+308: number of seconds is out of range\n"
+       "strftime(\"%Y\") cannot be applied to [10000000000000000000,0,1]: number is out of range\n"},
+      // Go wraps a sum past its integers; ilm refuses it.
+      {"try ([9000000000000000000,0,1] | mktime) catch .", "null", "mktime cannot be applied to [9000000000000000000,0,1]: number is out of range\n"},
+      {"try (\"a\" | gmtime) catch ., try ({} | localtime) catch ., try (\"x\" | mktime) catch .", "null",
+       "gmtime cannot be applied to: string (\"a\")\nlocaltime cannot be applied to: object ({})\nmktime cannot be applied to: string (\"x\")\n"},
+      {R"(try (1 | strftime(1)) catch ., try ({} | strftime("%Y")) catch ., try (1 | strptime("%Y")) catch ., try ("1" | strptime(1)) catch .)", "null",
+       "strftime(1) cannot be applied to: number (1)\nstrftime(\"%Y\") cannot be applied to: object ({})\nstrptime(\"%Y\") cannot be applied to: number (1)\n"
+       "strptime(1) cannot be applied to: string (\"1\")\n"},
+  });
+}
+
+TEST(CliJq, DatesAreReadAsGojqReadsThem) {
+  const std::string f = R"(strptime("%Y-%m-%dT%H:%M:%S%z")? // strptime("%Y-%m-%dT%H:%M:%S.%f%z"), fromdate?)";
+  expect({
+      {f, R"("2017-07-14T02:40:00Z")", "[2017,6,14,2,40,0,5,194]\n1500000000\n"},
+      {f, R"("2019-09-08T06:02:03+0900")", "[2019,8,7,21,2,3,6,249]\n1567890123\n"},
+      {f, R"("2020-09-13T07:26:40-05:00")", "[2020,8,13,12,26,40,0,256]\n1600000000\n"},
+      {f, R"("1969-12-31T23:59:59.5+0000")", "[1969,11,31,23,59,59.5,3,364]\n"},
+      {f, R"("2345-01-02T03:04:05.678901+0000")", "[2345,0,2,3,4,5.678901,2,1]\n"},
+  });
+  const std::string g = R"(strptime("%Y-%m-%dT%H:%M:%S%z"))";
+  expect({
+      {g, R"("0001-01-01T00:00:00Z")", "[1,0,1,0,0,0,1,0]\n"},
+      {g, R"("0001-01-01T01:00:00+0100")", "[1,0,1,0,0,0,1,0]\n"},
+      {g, R"("0001-01-01T00:00:01Z")", "[1,0,1,0,0,1,1,0]\n"},
+  });
+  expect({
+      {R"(try strptime("%Y") catch .)", R"("x")", "strptime(\"%Y\") cannot be applied to \"x\": failed to parse \"x\" with \"%Y\": cannot parse \"%Y\"\n"},
+      {R"(try strptime("%Y-%m") catch .)", R"("2020/01")",
+       "strptime(\"%Y-%m\") cannot be applied to \"2020/01\": failed to parse \"2020/01\" with \"%Y-%m\": expected '-'\n"},
+      {R"(try strptime("%Y") catch .)", R"("2020 ")",
+       "strptime(\"%Y\") cannot be applied to \"2020 \": failed to parse \"2020 \" with \"%Y\": unparsed string \" \"\n"},
+      {R"(try strptime("%Y%") catch .)", R"("2020")", "strptime(\"%Y%\") cannot be applied to \"2020\": failed to parse \"2020\" with \"%Y%\": stray \"%\"\n"},
+      {R"(try strptime("%Q") catch .)", R"("2020")",
+       "strptime(\"%Q\") cannot be applied to \"2020\": failed to parse \"2020\" with \"%Q\": unexpected format \"%Q\"\n"},
+      {R"(strptime("%s") | mktime)", R"("-86400")", "-86400\n"},
+      {R"(strptime("%j %Y") | todate)", R"("060 2024")", "2024-02-29T00:00:00Z\n"},
+      {R"(strptime("%G-W%V-%u") | todate)", R"("2020-W53-5")", "2021-01-01T00:00:00Z\n"},
+      {R"(strptime("%I:%M %p") | .[3:5])", R"("12:30 pm")", "[12,30]\n"},
+      // Go's %q: what strconv.IsPrint refuses is escaped, with eight hex
+      // digits above the Basic Multilingual Plane.
+      {R"(try strptime("%Y\u00a0") catch .)", R"("2020x")",
+       "strptime(\"%Y\u00a0\") cannot be applied to \"2020x\": failed to parse \"2020x\" with \"%Y\\u00a0\": expected '\\u00a0'\n"},
+      {R"(try strptime("%Y\udb80\udc00") catch .)", R"("2020x")",
+       "strptime(\"%Y\U000F0000\") cannot be applied to \"2020x\": failed to parse \"2020x\" with \"%Y\\U000f0000\": expected '\\U000f0000'\n"},
+  });
+}
+
+// The local zone is the port's: a wall time is placed as Go places one, and
+// a zone's name is the local one when the zone has ever gone by it.
+TEST(CliJq, LocalDatesFollowTheZone) {
+  testing::FakeZone summer;
+  summer.rules = {{0, {3600, "CET"}}, {864000, {7200, "CEST"}}};
+  EXPECT_EQ(run(R"(strflocaltime("%H:%M %Z"))", "[1970,0,11,1,30,0]", summer), "02:30 CEST\n");
+  EXPECT_EQ(run(R"(strflocaltime("%H:%M %Z"))", "[1970,0,11,0,30,0]", summer), "00:30 CET\n");
+  EXPECT_EQ(run("localtime", "864000", summer), "[1970,0,11,2,0,0,0,10]\n");
+  EXPECT_EQ(run(R"(strptime("%Y-%m-%d %H:%M %Z"))", R"("1970-01-11 02:30 CEST")", summer), "[1970,0,11,0,30,0,0,10]\n");
+  EXPECT_EQ(run(R"(strptime("%Y-%m-%d %H:%M %Z"))", R"("1970-01-11 02:30 XYZ")", summer), "[1970,0,11,2,30,0,0,10]\n");
+  EXPECT_EQ(run(R"(strptime("%Y-%m-%d %H:%M %Z"))", R"("1970-01-11 02:30 UTC")", summer), "[1970,0,11,2,30,0,0,10]\n");
+  EXPECT_EQ(run(R"(try strptime("%H %Z") catch .)", R"("02 cest")", summer),
+            "strptime(\"%H %Z\") cannot be applied to \"02 cest\": failed to parse \"02 cest\" with \"%H %Z\": cannot parse \"%Z\"\n");
+}
+
+// gojq's Preview: a value cut at 30 bytes on a whole character, its tail
+// saying what was cut.
+TEST(CliJq, ValuesInErrorsAreCutAsGojqCutsThem) {
+  expect({
+      {R"(try ("a"+"☆"*100 | .foo) catch .)", "0", "expected an object but got: string (\"a☆☆☆☆☆☆☆ ...\")\n"},
+      {"try (-.) catch .", R"("abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")", "cannot negate: string (\"abcdeabcdeabcdeabcdeabcd ...\")\n"},
+      {"try in([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]) catch .", R"("x")", "has(\"x\") cannot be applied to: array ([0,0,0,0,0,0,0,0,0,0,0,0, ...])\n"},
+  });
+}
+
+// gojq's operator.go: a string times a number is the string repeated, the
+// count cut to a whole number; a negative count or NaN is null (an empty
+// line here, as every null result is); a result of
+// 2^31 bytes or more is refused. Negation's refusal is gojq's, which abs
+// shares.
+TEST(CliJq, AStringTimesANumberIsRepeated) {
+  expect({
+      {"3 * .[], 2.5 * .[], .054e2 * .[]", R"([1, 2.5, "abc"])", "3\n7.5\nabcabcabc\n2.5\n6.25\nabcabc\n5.4\n13.5\nabcabcabcabcabc\n"},
+      {R"((-1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 3.7, 10, nan) * "abc")", "null", "\n\n\n\nabc\nabc\nabcabcabc\nabcabcabcabcabcabcabcabcabcabc\n\n"},
+      {R"((infinite, 1e300, 720000000) as $n | try ($n * "abc") catch .)", "null",
+       "repeat string result too large: \"abc\" * 1.7976931348623157e+308\nrepeat string result too large: \"abc\" * 1e+300\n"
+       "repeat string result too large: \"abc\" * 720000000\n"},
+      {R"((-9223372036854775808, -1, 0, 0.001, 0.999, 1, 7, 9223372036854775807, 1e300) * "")", "null", "\n\n\n\n\n\n\n\n\n"},
+      {"try abs catch .", "null", "cannot negate: null\n"},
+      {"try abs catch .", "true", "cannot negate: boolean (true)\n"},
+  });
 }
 
 TEST(CliJq, AResultIsLaidOutForATerminal) {

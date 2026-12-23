@@ -19,6 +19,8 @@
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/write.hpp>
 #include <csignal>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
@@ -261,6 +263,34 @@ TEST(CliStreamTerminal, ColourIsAsTheEnvironmentAndTheOutputSay) {
   EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1, unset).colour());
   environment.set = {{"CLICOLOR_FORCE", "1"}};
   EXPECT_TRUE(StreamTerminal(-1, out.ends[1], -1, environment).colour());
+}
+
+// The zone is the system's, as TZ names it: a POSIX rule here, three hours
+// east and four in summer, so no zone database is needed.
+TEST(CliSystemTimeZone, TheZoneIsTheOneTZNames) {
+  const char* was = std::getenv("TZ");
+  const std::optional<std::string> kept = was != nullptr ? std::optional<std::string>(was) : std::nullopt;
+  ASSERT_EQ(::setenv("TZ", "XST-3XDT,M3.5.0,M10.5.0", 1), 0);
+  {
+    const SystemTimeZone zone;
+    EXPECT_EQ(zone.at(0).east, 10800);
+    EXPECT_EQ(zone.at(0).abbreviation, "XST");
+    // 1970-07-01T00:00:00Z.
+    EXPECT_EQ(zone.at(15638400).east, 14400);
+    EXPECT_EQ(zone.at(15638400).abbreviation, "XDT");
+    EXPECT_TRUE(zone.knows("XST"));
+    EXPECT_TRUE(zone.knows("XDT"));
+    EXPECT_FALSE(zone.knows("ABC"));
+    // Beyond what the system's calendar holds, the answer is still an answer.
+    EXPECT_NO_THROW((void)zone.at(INT64_MAX));
+    EXPECT_NO_THROW((void)zone.at(INT64_MIN));
+  }
+  if (kept) {
+    ::setenv("TZ", kept->c_str(), 1);
+  } else {
+    ::unsetenv("TZ");
+  }
+  ::tzset();
 }
 
 TEST(CliStreamTerminal, OutputThatCannotBeWrittenFails) {

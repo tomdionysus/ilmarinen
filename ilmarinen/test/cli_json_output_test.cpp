@@ -21,6 +21,8 @@ namespace {
 struct CliJsonOutput : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeWall wall;
+  testing::FakeZone zone;
+  const Clocks clocks{wall, zone};
 
   static std::optional<JsonOutput> read(const std::vector<std::string>& words) { return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}); }
   static std::string refusal(const std::vector<std::string>& words) {
@@ -35,7 +37,7 @@ struct CliJsonOutput : ::testing::Test {
     terminal.printed.clear();
     const auto asked = read(words);
     if (!asked) return "not asked";
-    asked->print(*dannan::json::parse(json), terminal, wall);
+    asked->print(*dannan::json::parse(json), terminal, clocks);
     return terminal.printed;
   }
 };

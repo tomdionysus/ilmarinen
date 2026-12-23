@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "dannan/contract/completion.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/http/client.h"
 
 namespace ilmarinen::cli {
@@ -97,6 +98,29 @@ class Runner {
   virtual int run(const std::vector<std::string>& words) = 0;
   // Runs it and takes its output, at most `limit` bytes.
   virtual Ended capture(const std::vector<std::string>& words, size_t limit) = 0;
+};
+
+// The local time zone, as the system keeps it: what jq's localtime,
+// strflocaltime and strptime's %Z read. Waits on nothing; thread-safe.
+class TimeZone {
+ public:
+  struct Zone {
+    int64_t east = 0;  // seconds east of UTC
+    std::string abbreviation;
+  };
+  virtual ~TimeZone() = default;
+  // The zone in force at an instant, in seconds since the Unix epoch.
+  virtual Zone at(int64_t unix_seconds) const = 0;
+  // Whether the zone is, or ever was, known by this abbreviation, as Go's
+  // time package asks of its local zone when a time names one.
+  virtual bool knows(std::string_view abbreviation) const = 0;
+};
+
+// The two clocks a command reads dates by: the wall clock for now, and the
+// local zone for the time of day there.
+struct Clocks {
+  const dannan::contract::WallClock& wall;
+  const TimeZone& zone;
 };
 
 }  // namespace ilmarinen::cli

@@ -8,6 +8,7 @@
 #include "ilmarinen/cli/jq.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -21,6 +22,7 @@
 
 #include "ilmarinen/cli/printing.h"
 #include "ilmarinen/cli/regexp.h"
+#include "ilmarinen/cli/timefmt.h"
 
 namespace ilmarinen::cli {
 
@@ -175,18 +177,21 @@ std::string_view view(const value& v) { return {v.get_string().data(), v.get_str
 
 std::string plain(const value& v) { return v.is_string() ? std::string(view(v)) : text_of(v); }
 
-// A value as an error names it, cut short.
-std::string named(const value& v) {
-  if (v.is_null()) return "null";
+// gojq's Preview: a value as an error shows it, cut at 30 bytes on a whole
+// character, with a tail saying what was cut.
+std::string preview(const value& v) {
   std::string text = text_of(v);
-  constexpr size_t shown = 40;
-  if (text.size() > shown) {
-    size_t end = shown;
-    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
-    text = text.substr(0, end) + " ...";
-  }
-  return std::string(type_of(v)) + " (" + text + ")";
+  constexpr size_t most = 30;
+  if (text.size() <= most) return text;
+  const std::string_view tail = v.is_string() ? " ...\"" : v.is_array() ? " ...]" : v.is_object() ? " ...}" : " ...";
+  size_t end = most - tail.size();
+  while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+  text.resize(end);
+  return text.append(tail);
 }
+
+// gojq's typeErrorPreview: a value as an error names it.
+std::string named(const value& v) { return v.is_null() ? "null" : std::string(type_of(v)) + " (" + preview(v) + ")"; }
 
 [[noreturn]] void expected(const char* what, const value& got) { throw JqError("expected " + std::string(what) + " but got: " + named(got)); }
 
@@ -423,6 +428,21 @@ object merged(object into, const object& from) {
   return into;
 }
 
+// gojq's repeatString: the count cut to a whole number, null below zero or
+// for NaN, and gojq's bound on the result's size.
+value repeated(const value& text, const value& count) {
+  constexpr double most = 2147483647.0;
+  const double n = as_double(count);
+  if (std::isnan(n) || n < 0) return nullptr;
+  const auto times = static_cast<uint64_t>(std::min(n, most));
+  const auto part = view(text);
+  if (part.size() * times >= static_cast<uint64_t>(most)) throw JqError("repeat string result too large: " + preview(text) + " * " + preview(count));
+  std::string out;
+  out.reserve(part.size() * times);
+  for (uint64_t i = 0; i < times; ++i) out += part;
+  return value(out);
+}
+
 value arithmetic(char op, const value& a, const value& b) {
   if (a.is_number() && b.is_number()) {
     if (a.is_int64() && b.is_int64()) {
@@ -468,6 +488,8 @@ value arithmetic(char op, const value& a, const value& b) {
     return out;
   }
   if (op == '*' && a.is_object() && b.is_object()) return merged(a.get_object(), b.get_object());
+  if (op == '*' && a.is_string() && b.is_number()) return repeated(a, b);
+  if (op == '*' && a.is_number() && b.is_string()) return repeated(b, a);
   if (op == '/' && a.is_string() && b.is_string()) {
     array out;
     const auto text = view(a);
@@ -628,6 +650,7 @@ using Emit = std::function<bool(const value&)>;
 // What one run counts as it goes.
 struct Machine {
   size_t calls = 0;
+  const Clocks* clocks = nullptr;
 };
 
 // What a name means where it is used: a variable's value, a definition or a
@@ -844,7 +867,7 @@ value from_entries(const value& in) {
 bool has(const value& in, const value& key) {
   if (in.is_object() && key.is_string()) return in.get_object().contains(view(key));
   if (in.is_array() && key.is_number()) return as_double(key) >= 0 && as_double(key) < static_cast<double>(in.get_array().size());
-  throw JqError("cannot check whether " + std::string(type_of(in)) + " has a key: " + named(key));
+  throw JqError("has(" + preview(key) + ") cannot be applied to: " + named(in));
 }
 
 bool any_or_all(const Call& c, bool any) {
@@ -950,14 +973,134 @@ std::string_view text_for(const char* name, const value& v) {
   return view(v);
 }
 
+// --- Dates (step 5): gojq's gmtime, localtime, mktime, strftime,
+// strflocaltime, strptime and now, over cli/timefmt, in the zone and by the
+// wall clock the run was handed. An error names the function it is in by the
+// name it was called by, so no call to the C library's like it is written here.
+
+// gojq's func0WrapError and func1TypeError and func1WrapError.
+[[noreturn]] void refused(const char* name, const value& v, const std::string& why) {
+  throw JqError(std::string(name) + " cannot be applied to " + preview(v) + ": " + why);
+}
+[[noreturn]] void cannot(const char* name, const value& argument, const value& v) {
+  throw JqError(std::string(name) + "(" + preview(argument) + ") cannot be applied to: " + named(v));
+}
+[[noreturn]] void refused(const char* name, const value& argument, const value& v, const std::string& why) {
+  throw JqError(std::string(name) + "(" + preview(argument) + ") cannot be applied to " + preview(v) + ": " + why);
+}
+
+const Clocks& clocks_of(const Call& c) { return *c.scope->machine->clocks; }
+
+// gojq's timeToArray.
+value broken_down(const timefmt::Time& t, const TimeZone& zone) {
+  const auto b = timefmt::broken(t, zone);
+  return array{value(b.year),
+               value(int64_t{b.month - 1}),
+               value(int64_t{b.day}),
+               value(int64_t{b.hour}),
+               value(int64_t{b.minute}),
+               number(static_cast<double>(b.second) + static_cast<double>(b.nanos) / 1e9),
+               value(int64_t{b.weekday}),
+               value(int64_t{b.yearday - 1})};
+}
+
+// gojq's timeToEpoch.
+value epoch(const timefmt::Time& t) { return number(static_cast<double>(t.unix) + static_cast<double>(t.nanos) / 1e9); }
+
+// gojq's arrayToTime: as many of the eight as there are, the weekday and the
+// day of the year read and not used.
+timefmt::Time time_of(const array& a, const timefmt::Location& where, const TimeZone& zone) {
+  std::array<int64_t, 8> fields{};
+  int64_t nanos = 0;
+  for (size_t i = 0; i < fields.size() && i < a.size(); ++i) {
+    if (!a[i].is_number()) throw timefmt::TimeError("expected an array of 8 numbers");
+    const double v = as_double(a[i]);
+    if (!(v >= -9223372036854775808.0 && v < 9223372036854775808.0)) throw timefmt::TimeError("number is out of range");
+    if (i == 5) {
+      fields[i] = static_cast<int64_t>(std::floor(v));
+      nanos = static_cast<int64_t>((v - std::floor(v)) * 1e9);
+    } else {
+      fields[i] = static_cast<int64_t>(v);
+    }
+  }
+  return timefmt::date(fields[0], fields[1] + 1, fields[2], fields[3], fields[4], fields[5], nanos, where, zone);
+}
+
+Function broken_down_in(const char* name, bool local) {
+  return [name, local](const Call& c) {
+    if (!c.in.is_number()) cannot(name, c.in);
+    const auto& zone = clocks_of(c).zone;
+    try {
+      return c.emit(broken_down(timefmt::at_epoch(as_double(c.in), local ? timefmt::Location::local() : timefmt::Location::utc()), zone));
+    } catch (const timefmt::TimeError& error) {
+      refused(name, c.in, error.what());
+    }
+  };
+}
+
+bool made_time(const Call& c) {
+  if (!c.in.is_array()) cannot("mktime", c.in);
+  try {
+    return c.emit(epoch(time_of(c.in.get_array(), timefmt::Location::utc(), clocks_of(c).zone)));
+  } catch (const timefmt::TimeError& error) {
+    refused("mktime", c.in, error.what());
+  }
+}
+
+// gojq's formatTimeFunc, for one format.
+value written(const char* name, const value& in, const value& format, bool local, const TimeZone& zone) {
+  if (!format.is_string()) cannot(name, format, in);
+  const auto where = local ? timefmt::Location::local() : timefmt::Location::utc();
+  if (!in.is_number() && !in.is_array()) cannot(name, format, in);
+  try {
+    const auto t = in.is_number() ? timefmt::at_epoch(as_double(in), where) : time_of(in.get_array(), where, zone);
+    return value(timefmt::format(t, view(format), zone));
+  } catch (const timefmt::TimeError& error) {
+    refused(name, format, in, error.what());
+  }
+}
+
+Function writing(const char* name, bool local) {
+  return [name, local](const Call& c) { return c.with(0, [&](const value& format) { return c.emit(written(name, c.in, format, local, clocks_of(c).zone)); }); };
+}
+
+// gojq's funcStrptime.
+value read_time(const value& in, const value& format, const TimeZone& zone) {
+  constexpr const char* name = "strptime";
+  if (!in.is_string() || !format.is_string()) cannot(name, format, in);
+  try {
+    auto t = timefmt::parse(view(in), view(format), zone);
+    t.where = timefmt::Location::utc();
+    return broken_down(t, zone);
+  } catch (const timefmt::TimeError& error) {
+    refused(name, format, in, error.what());
+  }
+}
+
+// The ISO 8601 forms, as gojq's builtin.jq defines them over the others.
+constexpr std::string_view iso8601_written = "%Y-%m-%dT%H:%M:%SZ";
+constexpr std::string_view iso8601_read = "%Y-%m-%dT%H:%M:%S%z";
+
+// The ISO 8601 form read, then made a time in seconds.
+bool from_iso8601(const Call& c) {
+  const value broken = read_time(c.in, value(iso8601_read), clocks_of(c).zone);
+  try {
+    return c.emit(epoch(time_of(broken.get_array(), timefmt::Location::utc(), clocks_of(c).zone)));
+  } catch (const timefmt::TimeError& error) {
+    refused("mktime", broken, error.what());
+  }
+}
+
+bool now(const Call& c) {
+  const uint64_t millis = clocks_of(c).wall.unix_ms();
+  return c.emit(number(static_cast<double>(millis / 1000) + static_cast<double>(millis % 1000) / 1e3));
+}
+
 // --- Regular expressions (step 4): gojq's match, test, capture, scan,
 // splits, split/2, sub and gsub, as its builtin.jq writes them over _match.
 
-// A value as an error shows an argument, cut as `named` cuts.
-std::string shown(const value& v) {
-  const std::string whole = named(v);
-  return v.is_null() ? whole : whole.substr(whole.find('(') + 1, whole.size() - whole.find('(') - 2);
-}
+// A value as an error shows an argument.
+std::string shown(const value& v) { return preview(v); }
 
 // gojq's _match refusing what it cannot match: flags that are not a string
 // or null, input or pattern that is not a string.
@@ -1197,7 +1340,8 @@ value abs_of(const value& v) {
     return i == std::numeric_limits<int64_t>::min() ? number(-static_cast<double>(i)) : value(i < 0 ? -i : i);
   }
   if (v.is_uint64()) return v;
-  return number(std::fabs(real("abs", v)));
+  if (!v.is_number()) throw JqError("cannot negate: " + named(v));
+  return number(std::fabs(as_double(v)));
 }
 
 uint32_t code_point(std::string_view one) {
@@ -1700,6 +1844,18 @@ const std::map<std::string, Function, std::less<>>& functions() {
            for (auto& made : collected(c.argument(0), each, c.scope)) out.push_back(std::move(made));
          return c.emit(from_entries(out));
        }},
+      // Dates.
+      {"gmtime/0", broken_down_in("gmtime", false)},
+      {"localtime/0", broken_down_in("localtime", true)},
+      {"mktime/0", made_time},
+      {"strftime/1", writing("strftime", false)},
+      {"strflocaltime/1", writing("strflocaltime", true)},
+      {"strptime/1", [](const Call& c) { return c.with(0, [&](const value& format) { return c.emit(read_time(c.in, format, clocks_of(c).zone)); }); }},
+      {"now/0", now},
+      {"todate/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, clocks_of(c).zone)); }},
+      {"todateiso8601/0", [](const Call& c) { return c.emit(written("strftime", c.in, value(iso8601_written), false, clocks_of(c).zone)); }},
+      {"fromdate/0", from_iso8601},
+      {"fromdateiso8601/0", from_iso8601},
       // The C library's mathematics.
       {"acos/0", math("acos", [](double x) { return std::acos(x); })},
       {"acosh/0", math("acosh", [](double x) { return std::acosh(x); })},
@@ -2159,7 +2315,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
       return build(node, 0, {}, in, scope, emit);
     case Kind::negate:
       return run(kid(0), in, scope, [&](const value& v) {
-        (void)number_of(v);
+        if (!v.is_number()) throw JqError("cannot negate: " + named(v));
         return emit(arithmetic('-', int64_t{0}, v));
       });
     case Kind::pipe:
@@ -2767,6 +2923,8 @@ class Reader {
 
   NodePtr term() {
     const char c = peek();
+    // `.5` is a number, as gojq's lexer reads it.
+    if (c == '.' && is_digit(peek(1))) return digits();
     if (c == '.') {
       if (peek(1) == '.') {
         need("..");
@@ -3010,8 +3168,8 @@ Jq::~Jq() = default;
 Jq::Jq(Jq&&) noexcept = default;
 Jq& Jq::operator=(Jq&&) noexcept = default;
 
-void Jq::run(const value& input, const std::function<void(const value&)>& each) const {
-  Machine machine;
+void Jq::run(const value& input, const Clocks& clocks, const std::function<void(const value&)>& each) const {
+  Machine machine{0, &clocks};
   const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
   (void)cli::run(*_root, input, &root, [&each](const value& v) {
     each(v);

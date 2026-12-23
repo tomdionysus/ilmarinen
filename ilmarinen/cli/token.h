@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include "dannan/contract/time_source.h"
 #include "ilmarinen/cli/command.h"
 #include "ilmarinen/cli/configuration.h"
 #include "ilmarinen/cli/forge.h"
@@ -19,6 +18,6 @@ namespace ilmarinen::cli {
 // administrator of any (TODO/2026-12-14-ilm.md, "Administration"). A new
 // token's text is given once, in the new file `--output` names or else on
 // standard output, and nowhere else; the forge keeps none. All that it is given must outlive the command.
-Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const dannan::contract::WallClock& wall);
+Command token_command(Forge& forge, Configuration& configuration, Files& files, Terminal& terminal, const Clocks& clocks);
 
 }  // namespace ilmarinen::cli

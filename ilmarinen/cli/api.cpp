@@ -150,7 +150,7 @@ struct Api {
   Forge& forge;
   Files& files;
   Terminal& terminal;
-  const dannan::contract::WallClock& wall;
+  const Clocks& clocks;
   std::function<std::string(const std::string&)> placeholder;
 
   struct Output {
@@ -168,7 +168,7 @@ struct Api {
   void filter(const ClientResponse& answer, const Output& how) const {
     const auto read = is_json(answer) ? dannan::json::parse(answer.body) : std::nullopt;
     if (!read) throw std::runtime_error("the response is not JSON, so `--jq` cannot be used on it");
-    how.filter->run(*read, [&](const dannan::json::value& result) {
+    how.filter->run(*read, clocks, [&](const dannan::json::value& result) {
       const auto line = jq_line(result, terminal.output_is_terminal());
       if (!how.escapes && has_escapes(line)) throw std::runtime_error(escapes_refused);
       terminal.out(line);
@@ -269,7 +269,7 @@ struct Api {
     // go-gh's: its table is always in columns, 80 wide off a terminal, and
     // drawn after the last page where the template did not draw it.
     std::optional<TemplateRun> run;
-    if (how.made) run.emplace(*how.made, wall, terminal.width().value_or(80), terminal.colour(), [this](std::string_view text) { terminal.out(text); });
+    if (how.made) run.emplace(*how.made, clocks.wall, terminal.width().value_or(80), terminal.colour(), [this](std::string_view text) { terminal.out(text); });
     bool any = false;
     for (bool first = true;; first = false) {
       auto request = forge.request(ask);
@@ -295,8 +295,7 @@ struct Api {
 
 }  // namespace
 
-Command api_command(Forge& forge, Files& files, Terminal& terminal, const dannan::contract::WallClock& wall,
-                    std::function<std::string(const std::string& name)> placeholder) {
+Command api_command(Forge& forge, Files& files, Terminal& terminal, const Clocks& clocks, std::function<std::string(const std::string& name)> placeholder) {
   using enum Flag::Kind;
   Command out;
   out.name = "api";
@@ -335,7 +334,7 @@ Command api_command(Forge& forge, Files& files, Terminal& terminal, const dannan
       "$ ilm api users --paginate --jq '.[].name'\n"
       "$ ilm api repos -f name=engine -F private=true\n"
       "$ ilm api -X PATCH repos/{owner}/{repo} -f default_branch=main";
-  out.run = [api = Api{forge, files, terminal, wall, std::move(placeholder)}](const Arguments& given) { return api.run(given); };
+  out.run = [api = Api{forge, files, terminal, clocks, std::move(placeholder)}](const Arguments& given) { return api.run(given); };
   return out;
 }
 

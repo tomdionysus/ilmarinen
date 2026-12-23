@@ -29,6 +29,8 @@ struct CliApi : ::testing::Test {
   testing::FakeRequester requester;
   testing::FakeTerminal terminal;
   testing::FakeWall wall;
+  testing::FakeZone zone;
+  const Clocks clocks{wall, zone};
   // What the forge answers, in turn; then an empty array.
   std::deque<dannan::http::ClientResponse> answers;
 
@@ -61,7 +63,7 @@ struct CliApi : ::testing::Test {
     Command root;
     root.name = "ilm";
     root.summary = "The forge";
-    root.commands.push_back(api_command(forge, files, terminal, wall, [](const std::string& name) -> std::string {
+    root.commands.push_back(api_command(forge, files, terminal, clocks, [](const std::string& name) -> std::string {
       if (name == "branch") throw std::runtime_error("no branch");
       return name == "owner" ? "ada" : "engine";
     }));

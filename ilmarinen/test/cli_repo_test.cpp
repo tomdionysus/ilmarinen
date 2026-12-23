@@ -46,6 +46,8 @@ struct CliRepo : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeRunner runner;
   FixedWall wall;
+  testing::FakeZone zone;
+  const Clocks clocks{wall, zone};
   struct Page {
     std::string body;
     std::string next = {};
@@ -79,7 +81,7 @@ struct CliRepo : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(repo_command(forge, configuration, environment, terminal, runner, wall, "/bin/ilm"));
+    root.commands.push_back(repo_command(forge, configuration, environment, terminal, runner, clocks, "/bin/ilm"));
     return dispatch(root, words, terminal);
   }
   // The one request that was not a GET.
