@@ -111,7 +111,17 @@ In order:
      flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
      that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
      RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
-     disabled. Next, the code (wt-cli has `cli/regexp.h`, uncommitted):
+     disabled. In progress, the code (wt-cli has `cli/regexp.h`,
+     uncommitted; Unicode 17.0.0's UnicodeData.txt, Scripts.txt and
+     PropertyValueAliases.txt fetched to build/scratch/ucd17, to vendor as
+     third_party/unicode with Dannan's license.txt, made by
+     tools/unicode_tables.cpp as Dannan's case_fold_table.cpp is). Until the
+     0.16.0 repin a pattern that folds case is refused by name, after Go's
+     parse, so Go's parse errors still come first. `find_all` reports what
+     gojq does: Go's FindAll plus the empty match after a non-empty one
+     (gojq's probe, equal to dropping Go's skip unless the last match was
+     the same empty one). gojq's notes: build/scratch/gojq-regex-notes.txt.
+     The code:
      `cli/regexp.{h,cpp}` (Go's regexp/syntax parser with its error texts, a
      Pike VM, leftmost-first, gojq's empty-match probe), Unicode 17.0.0
      category and script tables generated at build from vendored
