@@ -578,6 +578,16 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-23, Tom (asked directly, after his word through LDC that "Your
+  Tir Admin plugin should be higher priority"): the plugin ships in 0.1.2,
+  not 0.2.0, and what is available is built now, ahead of the rest of 0.1.2:
+  "There should be shared code already, talk to tir admin, and yes buold what
+  is available". Tir Admin, the same day: tir-admin-ui 0.1.7 has the shared
+  Overview (whoami, cluster, node) and the Dannan screens; stay on
+  react-router 7, the library's range; scopes ilmarinen:read,
+  ilmarinen:<area>.write and ilmarinen:admin, admin including the others,
+  applied by the service. So 0.1.2's tag now waits on the plugin too: its
+  API side on Dannan 0.16.0's kit, and Lugh on the cluster for its use there.
 - 2026-12-23, mine: jq step 7 follows gojq's command where gh leaves a hole
   that costs the user something, and gh elsewhere. gh gives gojq only the
   environment, so in gh `debug`, `stderr` and `input_filename` are not
