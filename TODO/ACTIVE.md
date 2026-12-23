@@ -104,51 +104,17 @@ In order:
      format/1 and the environment) green at wt-cli's code commit: red at
      d8663b1, TheRemainingBuiltins failed, 16 passed; first green found
      glibc's cbrt an ulp off (Decisions), fixed; green 357 passed, 0 failed.
-     **Step 4, regular expressions: tests committed** in wt-cli (c2b1bec,
-     e1848f1): `CliJq.RegularExpressions` (gojq's cli/test.yaml rows, RE2
-     syntax and Go's refusal words, linear time), `RegularExpressionsByUnicode`
-     (\p classes), `DISABLED_CaseIgnoredAsGojqTestsIt` (every row with the i
-     flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
-     that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
-     RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
-     disabled. The engine is committed in wt-cli (14954d3): `cli/regexp.{h,cpp}`;
-     UnicodeData.txt and Scripts.txt (17.0.0) vendored in third_party/unicode
-     with Dannan's license.txt and debian/copyright's Unicode-3.0 stanza;
-     tools/unicode_tables.cpp writes generated/ilmarinen/cli/unicode_tables.inc
-     (wired in ilmarinen/CMakeLists.txt as Dannan wires case_fold_table). The
-     builtins (match, test, capture, scan, splits, split/2, sub and gsub over
-     gojq's _match) are 2e275cc; 9fc3f5b lists tools/unicode_tables.cpp in the
-     IoC check as a composition root (a build-time generator, never linked into
-     ilm or the node; LDC's wording). First run (subset filter, neptune): 357
-     passed, 2 failed, both in the change (the help list still named test/1 as
-     unlisted; the IoC check named the generator), accepted by LDC as causes.
-     **Step 4 green**, whole suite at 2e275cc, cold build on saturn
-     (2026-12-23): 1066 passed, 0 failed, 4 disabled (CaseIgnoredAsGojqTestsIt
-     until Dannan 0.16.0; the three at the Dagda repin). **Step 5, dates, now**:
-     references fetched to build/scratch/gojq-src (gojq v0.12.20's func.go,
-     error.go, builtin.jq, cli/test.yaml; timefmt-go v0.1.9's format.go and
-     parse.go). Native at func.go:1845-1983 (gmtime, localtime, mktime,
-     strftime, strflocaltime, strptime, now); builtin.jq:138-141 defines
-     fromdateiso8601, todateiso8601, fromdate, todate. Order: the test rows
-     from cli/test.yaml (red), a Clock and a TimeZone port into Jq (fakes in
-     tests, adapters in cli/system), the IoC check catching time(),
-     localtime_r and their kin outside the adapters (LDC, 2026-12-23), then
-     the code and the green whole suite. The rows are cli/test.yaml
-     6147-6349, run by gojq in TZ=Etc/GMT+7 (the fake zone: -25200 s, "-07");
-     error words from error.go; strftime is timefmt-go's format.go ported
-     exactly. The ports' design, decided before the tests (a TimeZone port and
-     the WallClock passed to Jq::run, the adapter over localtime_r, the IoC
-     pattern), is in build/scratch/gojq-dates-notes.txt until it is committed
-     with the tests. In wt-cli, uncommitted: the TimeZone port and a Clocks
-     pair (wall, zone) in cli/ports.h, Jq::run taking Clocks into its Machine,
-     and every command's wall clock replaced by Clocks, SystemTimeZone in
-     cli/system wired at the root, FakeZone in the tests, the date and preview
-     rows, the adapter's test and the IoC check's "calendar or zone" pattern
-     written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
-     written: step 5 committed, 91befa7 (1074/0/4). Step 6 (formats) committed,
-     087d095 (1076/0/4; both in COMPLETED.md). In hand: step 7 (env, $ENV,
-     input(s), debug, stderr, halt, halt_error, builtins, $__loc__, input_*,
-     get_*, have_*, modulemeta), not begun. Dates' detail in build/scratch/gojq-dates-notes.txt. Until the
+     Steps 4 to 6 (regular expressions, dates, formats) are committed on
+     feature/ilm-rest, tip 087d095, whole suite 1076 passed, 0 failed, 4
+     disabled (COMPLETED.md; the disabled are CaseIgnoredAsGojqTestsIt until
+     Dannan 0.16.0 and three until the Dagda repin). **In hand: step 7, the
+     environment**: gojq's and gh's sources are read and the behaviour settled
+     (`TODO/2026-12-22-jq.md`, step 7; Decisions); no test or code yet. Next:
+     the rows from gojq's cli/test.yaml 6351-6700, 7407-7435 and 8977 onward
+     (copy in build/scratch/gojq-src/cli_test.yaml), seen red; then the code
+     in cli/jq.cpp, the environment and the error stream passed in by the
+     root beside `Clocks`; jq.h's "not yet" comment and the help corrected;
+     the whole suite on a claimed Pi (`--any`). Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
@@ -617,6 +583,14 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-23, mine: jq step 7 follows gojq's command where gh leaves a hole
+  that costs the user something, and gh elsewhere. gh gives gojq only the
+  environment, so in gh `debug`, `stderr` and `input_filename` are not
+  defined; ilm has them, as gojq's command does (the capability principle;
+  the design already asked for `debug` and `stderr`). `input` and `inputs`
+  are refused when the filter is read, "input(s)/0 is not allowed", as in gh:
+  there is no input beyond the answer. `halt_error` exits as gojq's command
+  does (5, or the code given), where gh always exits 1.
 - 2026-12-23, mine: `date`, `dateadd` and `datesub` (jq 1.6) stay unknown
   functions, because gojq v0.12.20, the reference, has none of them; the jq
   design's "dateadd? (not in gojq)" and "date" are settled so.
