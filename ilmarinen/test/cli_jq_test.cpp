@@ -180,7 +180,7 @@ TEST(CliJq, StringsAndFormats) {
       {"@tsv", R"(["a\tb",1,null])", "a\\tb\t1\t\n"},
       {"@json", R"({"b":1,"a":"x"})", "{\"a\":\"x\",\"b\":1}\n"},
       {"@text", "[1]", "[1]\n"},
-      {"@html", R"("<a href='x'>&\"")", "&lt;a href=&#39;x&#39;&gt;&amp;&quot;\n"},
+      {"@html", R"("<a href='x'>&\"")", "&lt;a href=&apos;x&apos;&gt;&amp;&quot;\n"},
       {"@uri", "\"a b/\u00e9~\"", "a%20b%2F%C3%A9~\n"},
       {"@sh", R"(["it's",1])", "'it'\\''s' 1\n"},
       {"@base64", R"("a")", "YQ==\n"},
@@ -188,6 +188,91 @@ TEST(CliJq, StringsAndFormats) {
       {"@base64", R"("abc")", "YWJj\n"},
       {"@base64", R"("")", "\n"},
       {R"(@uri "q=\(.)&x")", R"("a&b")", "q=a%26b&x\n"},
+      // Made by addition, so the last filter's results change slowest.
+      {R"j("\(1,2)-\(3,4)")j", "null", "1-3\n2-3\n1-4\n2-4\n"},
+  });
+}
+
+// gojq's formats (func.go, funcFormat to funcToBase64d), row for row as its
+// cli/test.yaml has them, then what its source says beside them.
+TEST(CliJq, FormatsAsGojqHasThem) {
+  expect({
+      {R"j(format("html","uri","csv","tsv","sh","base64"))j", "[1,2,3]", "[1,2,3]\n%5B1%2C2%2C3%5D\n1,2,3\n1\t2\t3\n1 2 3\nWzEsMiwzXQ==\n"},
+      {R"j(format("t"))j", "null", "! format not defined: @t"},
+      {"@text", "null", "null\n"},
+      {"@json", R"({"a":42})", "{\"a\":42}\n"},
+      {R"j(@json "0\(.)1\(. + .)2\([2])3")j", "[1]", "0[1]1[1,1]2[2]3\n"},
+      {"@html", R"j({"foo": "<div>&'\"</div>"})j", "{&quot;foo&quot;:&quot;&lt;div&gt;&amp;&apos;\\&quot;&lt;/div&gt;&quot;}\n"},
+      {R"j(@html "x\(.)x\(.+.)x\("<>")x")j", R"(["<>"])", "x[&quot;&lt;&gt;&quot;]x[&quot;&lt;&gt;&quot;,&quot;&lt;&gt;&quot;]x&lt;&gt;x\n"},
+      {"@uri", R"j([1, {"foo": "<div>&'\"()+</div>"}])j", "%5B1%2C%7B%22foo%22%3A%22%3Cdiv%3E%26%27%5C%22%28%29%2B%3C%2Fdiv%3E%22%7D%5D\n"},
+      {R"j(@uri "q=\(.)&q=\(. + .)")j", R"(["<>", "{&}"])",
+       "q=%5B%22%3C%3E%22%2C%22%7B%26%7D%22%5D&q=%5B%22%3C%3E%22%2C%22%7B%26%7D%22%2C%22%3C%3E%22%2C%22%7B%26%7D%22%5D\n"},
+      {"@urid", R"j("%5B1%2C%7B%22foo%22%3A%22%3Cdiv%3E%26%27%5C%22%28%29%2B%3C%2Fdiv%3E%22%7D%5D")j", "[1,{\"foo\":\"<div>&'\\\"()+</div>\"}]\n"},
+      {"@urid", R"("%5B1%2C%")", "! @urid cannot be applied to \"%5B1%2C%\": invalid URL escape \"%\""},
+      {"@csv", R"j([1, "foo", null, "foo,\n\"bar\"\tbaz\u0000\\0"])j", "1,\"foo\",,\"foo,\n\"\"bar\"\"\tbaz\\0\\0\"\n"},
+      {R"j(@csv "\(.),\(. + .),\([nan])")j", R"([1, "foo", null, 2])", "1,\"foo\",,2,1,\"foo\",,2,1,\"foo\",,2,\n"},
+      {"@csv", "null", "! @csv cannot be applied to: null"},
+      {"@csv", R"([1, "foo", null, {"foo":1}])", "! @csv cannot format an array including: object ({\"foo\":1})"},
+      {"@tsv", R"j([1, "foo", null, "foo,\n\"bar\"\tbaz\u0000\\0"])j", "1\tfoo\t\tfoo,\\n\"bar\"\\tbaz\\0\\\\0\n"},
+      {R"j(@tsv "\(.),\(. + .),\([nan])")j", R"([1, "foo", null, 2])", "1\tfoo\t\t2,1\tfoo\t\t2\t1\tfoo\t\t2,\n"},
+      {"@tsv", "0", "! @tsv cannot be applied to: number (0)"},
+      {"@tsv", R"([1, "foo", null, ["foo"]])", "! @tsv cannot format an array including: array ([\"foo\"])"},
+      {"@sh", "null", "null\n"},
+      {"@sh", "true", "true\n"},
+      {"@sh", R"j([1, "f'o'o\u0000\\0", null, false])j", "1 'f'\\''o'\\''o\\0\\0' null false\n"},
+      {"@sh", R"([{"foo": "<>"}])", "! @sh cannot format an array including: object ({\"foo\":\"<>\"})"},
+      {"@base64", R"({"foo":"bar"})", "eyJmb28iOiJiYXIifQ==\n"},
+      {R"j(@base64 "\(.),\(. + .),\(. + . + .)")j", "[1,2]", "WzEsMl0=,WzEsMiwxLDJd,WzEsMiwxLDIsMSwyXQ==\n"},
+      {"@base64d", R"("eyJmb28iOiJiYXIifQ==")", "{\"foo\":\"bar\"}\n"},
+      {"@base64d", R"("eyJmb28iOiJiYXIifQ")", "{\"foo\":\"bar\"}\n"},
+      {"@base64d", R"("eyJmb28iOiJiYXIifQ=x=y")", "{\"foo\":\"bar\"}\n"},
+      {"@base64d", R"(":")", "! @base64d cannot be applied to \":\": illegal base64 data at input byte 0"},
+      {"@foo", "null", "! format not defined: @foo"},
+      {"@0", "null", "! format not defined: @0"},
+      {R"j(@foo?, @bar"\(0)"?, 1)j", "null", "1\n"},
+  });
+  expect({
+      {"@base32", "null", "! format not defined: @base32"},
+      {R"(@foo "as it is")", "null", "as it is\n"},
+      {R"j(format(""))j", "null", "! format not defined: @"},
+      {"format(1)", "null", "! format cannot be applied to: number (1)"},
+      {R"j(format("text","json","urid","base64d"))j", R"("YQ")", "YQ\n\"YQ\"\nYQ\na\n"},
+      {R"j(@urid "q=\(.)")j", R"("a+b%2b%C3%a9")", "q=a+b+\u00e9\n"},
+      {"@urid", R"("a%zzz")", "! @urid cannot be applied to \"a%zzz\": invalid URL escape \"%zz\""},
+      {"@urid", R"("%4")", "! @urid cannot be applied to \"%4\": invalid URL escape \"%4\""},
+      // The plus is written %2B before the text is read.
+      {"@urid", R"("%+a")", "! @urid cannot be applied to \"%+a\": invalid URL escape \"%%2\""},
+      // A line's end is passed over; a space is not.
+      {"@base64d", R"("YW\r\nJj\n")", "abc\n"},
+      {"@base64d", R"("YW Jj")", "! @base64d cannot be applied to \"YW Jj\": illegal base64 data at input byte 2"},
+      {"@base64d", R"("YWJjZ")", "! @base64d cannot be applied to \"YWJjZ\": illegal base64 data at input byte 4"},
+      {"@base64d", R"("Y-_j")", "! @base64d cannot be applied to \"Y-_j\": illegal base64 data at input byte 1"},
+      // Bits past the last byte are let be.
+      {"@base64d", R"("YR")", "a\n"},
+      {"@base64d", R"("")", "\n"},
+      {R"j(try @base64d catch "caught")j", R"("*")", "caught\n"},
+  });
+}
+
+// What @base64d and @urid make need not be UTF-8. A string holds it as it is,
+// and each byte that begins no character is U+FFFD wherever characters are
+// counted or JSON is written, as Go reads it.
+TEST(CliJq, TextThatIsNotUtf8) {
+  expect({
+      {"@base64d", R"("/w==")", "\xff\n"},
+      {"@urid", R"("%ff")", "\xff\n"},
+      {"[@base64d]", R"("/w==")", "[\"\\ufffd\"]\n"},
+      {"@base64d | {(.): 1}", R"("Yf9i")", "{\"a\\ufffdb\":1}\n"},
+      {"@base64d | length, explode, (.[1:2] | @base64), (tojson | length)", R"("Yf9i")", "3\n[97,65533,98]\n/w==\n10\n"},
+      {R"j(@base64d | match("b").offset, indices("b"), (. / "" | length))j", R"("Yf9i")", "2\n[2]\n3\n"},
+      {R"j(@base64d | "\"\(.)\"" | fromjson | explode)j", R"("Yf9i")", "[97,65533,98]\n"},
+      // A character cut short, one that begins in its middle, a surrogate.
+      {"@base64d | length, explode", R"("4oI=")", "2\n[65533,65533]\n"},
+      {"@base64d | length, explode, (.[0:1] | @base64)", R"("gGE=")", "2\n[65533,97]\ngA==\n"},
+      {"@base64d | length", R"("7aCA")", "3\n"},
+      {"@base64d | error", R"("/w==")", "! error: \xff"},
+      {"@base64d | .a", R"("/w==")", "! expected an object but got: string (\"\\ufffd\")"},
+      {"[.]", R"("\u007f\u00e9")", "[\"\\u007f\u00e9\"]\n"},
   });
 }
 
@@ -709,7 +794,6 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
   EXPECT_EQ(why(".a | nosuch(\"x\")"), "failed to parse jq expression (line 1, column 6)\n    .a | nosuch(\"x\")\n         ^  function not defined: nosuch/1");
   EXPECT_EQ(why(".a\n| $x"), "failed to parse jq expression (line 2, column 3)\n    | $x\n      ^  variable not defined: $x");
   for (const auto& [filter, named] : std::vector<std::pair<std::string, std::string>>{
-           {"@base32", "format not defined: @base32"},
            {"$ENV", "variable not defined: $ENV"},
            {".a = ", "unexpected end"},
            {".a == = 1", "unexpected token \"=\""},
@@ -940,6 +1024,7 @@ TEST(CliJq, ItsFunctionsAreListedForTheHelp) {
   EXPECT_NE(all.find(" select/1 "), std::string::npos);
   EXPECT_NE(all.find(" range/3 "), std::string::npos);
   EXPECT_NE(all.find(" test/1 "), std::string::npos);
+  EXPECT_NE(all.find(" format/1 "), std::string::npos);
   EXPECT_EQ(all.find("nosuch/1"), std::string::npos);
 }
 

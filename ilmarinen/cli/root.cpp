@@ -77,8 +77,8 @@ script:
 
 The filter may have paths, iteration, slices, `..`, pipes, commas, `?`, `try`,
 `as $name`, `if`, `//`, `and`, `or`, comparison, arithmetic, strings with `\( )`,
-arrays, objects, the formats @base64, @base64d, @csv, @html, @json, @sh, @text, @tsv
-and @uri, and these functions, by name and count of arguments:
+arrays, objects, the formats @base64, @base64d, @csv, @html, @json, @sh, @text, @tsv,
+@uri and @urid, and these functions, by name and count of arguments:
 
 )";
 

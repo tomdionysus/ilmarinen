@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/encoding/base.h"
+#include "dannan/encoding/percent.h"
 #include "ilmarinen/cli/printing.h"
 #include "ilmarinen/cli/regexp.h"
 #include "ilmarinen/cli/timefmt.h"
@@ -133,6 +135,32 @@ std::vector<std::string_view> keys_of(const object& from) {
   return out;
 }
 
+// The width of the character at `at`: a byte that begins none is one, as Go
+// reads it.
+size_t width_at(std::string_view text, size_t at) { return std::max<size_t>(dannan::encoding::utf8_length(text, at), 1); }
+
+// A string's JSON as gojq writes it: DEL escaped, and U+FFFD for each byte
+// that begins no character (@base64d makes such text).
+void write(std::string& out, std::string_view text) {
+  out += '"';
+  size_t from = 0;
+  const auto written = [&](size_t to) {
+    const auto json = json_text(value(text.substr(from, to - from)));
+    out.append(json, 1, json.size() - 2);
+  };
+  for (size_t at = 0; at < text.size();) {
+    const size_t width = dannan::encoding::utf8_length(text, at);
+    if (width == 0 || text[at] == '\x7f') {
+      written(at);
+      out += width == 0 ? "\\ufffd" : "\\u007f";
+      from = at + 1;
+    }
+    at += std::max<size_t>(width, 1);
+  }
+  written(text.size());
+  out += '"';
+}
+
 void write(std::string& out, const value& v) {
   if (v.is_double()) {
     const double d = v.get_double();
@@ -158,10 +186,13 @@ void write(std::string& out, const value& v) {
     bool first = true;
     for (const auto key : keys_of(v.get_object())) {
       if (!std::exchange(first, false)) out += ',';
-      out += json_text(value(key)) + ":";
+      write(out, key);
+      out += ':';
       write(out, v.get_object().at(key));
     }
     out += '}';
+  } else if (v.is_string()) {
+    write(out, std::string_view(v.get_string().data(), v.get_string().size()));
   } else {
     out += json_text(v);
   }
@@ -263,12 +294,10 @@ int compare(const value& a, const value& b) {
 
 bool less(const value& a, const value& b) { return compare(a, b) < 0; }
 
-// Where each character of UTF-8 text begins, and its end.
+// Where each character of the text begins, and its end.
 std::vector<size_t> characters(std::string_view text) {
   std::vector<size_t> out;
-  for (size_t i = 0; i < text.size(); ++i) {
-    if ((static_cast<unsigned char>(text[i]) & 0xC0) != 0x80) out.push_back(i);
-  }
+  for (size_t i = 0; i < text.size(); i += width_at(text, i)) out.push_back(i);
   out.push_back(text.size());
   return out;
 }
@@ -569,77 +598,23 @@ std::string_view trim(std::string_view text, bool left, bool right) {
   return text;
 }
 
+// The text with U+FFFD for each byte that begins no character, as Go's JSON
+// decoder reads it.
+std::string utf8_of(std::string_view text) {
+  std::string out;
+  for (size_t at = 0; at < text.size();) {
+    const size_t width = dannan::encoding::utf8_length(text, at);
+    out += width == 0 ? std::string_view("\xEF\xBF\xBD") : text.substr(at, width);
+    at += std::max<size_t>(width, 1);
+  }
+  return out;
+}
+
 value parsed(std::string_view text) {
   std::string why;
   auto out = dannan::json::parse(text, &why);
   if (!out) throw JqError("not JSON: " + why);
   return std::move(*out);
-}
-
-std::string replaced(std::string_view text, const std::map<char, std::string_view>& by) {
-  std::string out;
-  for (const char c : text) {
-    const auto found = by.find(c);
-    if (found == by.end())
-      out += c;
-    else
-      out += found->second;
-  }
-  return out;
-}
-
-std::string base64(std::string_view text) {
-  constexpr std::string_view digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  std::string out;
-  for (size_t i = 0; i < text.size(); i += 3) {
-    uint32_t bits = 0;
-    for (size_t j = 0; j < 3; ++j) bits = bits << 8 | (i + j < text.size() ? static_cast<unsigned char>(text[i + j]) : 0u);
-    for (size_t j = 0; j < 4; ++j) out += i + j <= text.size() ? digits[bits >> (18 - 6 * j) & 63] : '=';
-  }
-  return out;
-}
-
-const std::vector<std::string_view>& formats() {
-  static const std::vector<std::string_view> all{"text", "json", "html", "uri", "csv", "tsv", "sh", "base64"};
-  return all;
-}
-
-std::string formatted(std::string_view name, const value& v) {
-  if (name == "json") return text_of(v);
-  if (name == "html") return replaced(plain(v), {{'<', "&lt;"}, {'>', "&gt;"}, {'&', "&amp;"}, {'\'', "&#39;"}, {'"', "&quot;"}});
-  if (name == "base64") return base64(plain(v));
-  if (name == "uri") {
-    std::string out;
-    for (const char c : plain(v)) {
-      const auto byte = static_cast<unsigned char>(c);
-      if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
-        out += c;
-      else
-        out += {'%', "0123456789ABCDEF"[byte >> 4], "0123456789ABCDEF"[byte & 15]};
-    }
-    return out;
-  }
-  if (name == "csv" || name == "tsv" || name == "sh") {
-    const bool list = v.is_array();
-    if (!list && name != "sh") expected("an array", v);
-    std::string out;
-    const auto cell = [&](const value& each) {
-      if (each.is_array() || each.is_object()) throw JqError("cannot format as " + std::string(name) + ": " + named(each));
-      if (name == "sh") return each.is_string() ? "'" + replaced(view(each), {{'\'', "'\\''"}}) + "'" : text_of(each);
-      if (each.is_null()) return std::string();
-      if (!each.is_string()) return text_of(each);
-      return name == "csv" ? "\"" + replaced(view(each), {{'"', "\"\""}}) + "\""
-                           : replaced(view(each), {{'\\', "\\\\"}, {'\t', "\\t"}, {'\n', "\\n"}, {'\r', "\\r"}});
-    };
-    if (!list) return cell(v);
-    bool first = true;
-    for (const auto& each : v.get_array()) {
-      if (!std::exchange(first, false)) out += name == "csv" ? ',' : name == "tsv" ? '\t' : ' ';
-      out += cell(each);
-    }
-    return out;
-  }
-  return plain(v);
 }
 
 // --- Running ---
@@ -989,6 +964,94 @@ std::string_view text_for(const char* name, const value& v) {
   throw JqError(std::string(name) + "(" + preview(argument) + ") cannot be applied to " + preview(v) + ": " + why);
 }
 
+// --- Formats (step 6): gojq's func.go, funcFormat to funcToBase64d ---
+
+std::string replaced(std::string_view text, const std::map<char, std::string_view>& by) {
+  std::string out;
+  for (const char c : text) {
+    const auto found = by.find(c);
+    if (found == by.end())
+      out += c;
+    else
+      out += found->second;
+  }
+  return out;
+}
+
+// Go's url.QueryUnescape, a plus kept as one.
+value from_uri(const value& v) {
+  const std::string text = replaced(plain(v), {{'+', "%2B"}});
+  const auto hex = [&](size_t i) { return i < text.size() && std::string_view("0123456789abcdefABCDEF").find(text[i]) != std::string_view::npos; };
+  for (size_t at = text.find('%'); at != std::string::npos; at = text.find('%', at + 3)) {
+    if (!hex(at + 1) || !hex(at + 2)) refused("@urid", v, "invalid URL escape " + go_quoted(std::string_view(text).substr(at, 3)));
+  }
+  return value(dannan::encoding::percent_decode(text));
+}
+
+// Go's base64.RawStdEncoding, given what stands before any padding: a line's
+// end is passed over, anything else outside the alphabet is refused with its
+// place.
+value from_base64(const value& v) {
+  const std::string whole = plain(v);
+  const auto text = std::string_view(whole).substr(0, whole.find('='));
+  const auto refuse = [&v](size_t at) { refused("@base64d", v, "illegal base64 data at input byte " + std::to_string(at)); };
+  const size_t bad = text.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/\r\n");
+  if (bad != std::string_view::npos) refuse(bad);
+  const auto bytes = dannan::encoding::base64_decode(text);
+  if (!bytes) refuse(text.size() - 1);
+  return value(std::string(bytes->begin(), bytes->end()));
+}
+
+// A row of @csv, @tsv or @sh, each string written by `escaped`.
+std::string joined(const char* name, const array& items, char between, const std::function<std::string(std::string_view)>& escaped) {
+  const bool shell = std::string_view(name) == "@sh";
+  std::string out;
+  bool first = true;
+  for (const auto& each : items) {
+    if (!std::exchange(first, false)) out += between;
+    if (each.is_array() || each.is_object()) throw JqError(std::string(name) + " cannot format an array including: " + named(each));
+    if (each.is_string()) {
+      out += escaped(view(each));
+    } else if (const auto text = text_of(each); shell || text != "null") {
+      out += text;
+    }
+  }
+  return out;
+}
+
+// `v` in the format `name`, without its @.
+value formatted(std::string_view name, const value& v) {
+  if (name == "text") return value(plain(v));
+  if (name == "json") return value(text_of(v));
+  if (name == "html") return value(replaced(plain(v), {{'<', "&lt;"}, {'>', "&gt;"}, {'&', "&amp;"}, {'\'', "&apos;"}, {'"', "&quot;"}}));
+  if (name == "uri") return value(dannan::encoding::percent_encode(plain(v)));
+  if (name == "urid") return from_uri(v);
+  if (name == "base64") {
+    const std::string text = plain(v);
+    return value(dannan::encoding::base64({reinterpret_cast<const uint8_t*>(text.data()), text.size()}));
+  }
+  if (name == "base64d") return from_base64(v);
+  if (name == "csv") {
+    if (!v.is_array()) cannot("@csv", v);
+    return value(joined("@csv", v.get_array(), ',', [](std::string_view text) { return "\"" + replaced(text, {{'"', "\"\""}, {'\0', "\\0"}}) + "\""; }));
+  }
+  if (name == "tsv") {
+    if (!v.is_array()) cannot("@tsv", v);
+    return value(joined("@tsv", v.get_array(), '\t',
+                        [](std::string_view text) { return replaced(text, {{'\\', "\\\\"}, {'\t', "\\t"}, {'\n', "\\n"}, {'\r', "\\r"}, {'\0', "\\0"}}); }));
+  }
+  if (name == "sh") {
+    return value(joined("@sh", v.is_array() ? v.get_array() : array{v}, ' ',
+                        [](std::string_view text) { return "'" + replaced(text, {{'\'', "'\\''"}, {'\0', "\\0"}}) + "'"; }));
+  }
+  throw JqError("format not defined: @" + std::string(name));
+}
+
+value format_of(const value& in, const value& name) {
+  if (!name.is_string()) cannot("format", name);
+  return formatted(view(name), in);
+}
+
 const Clocks& clocks_of(const Call& c) { return *c.scope->machine->clocks; }
 
 // gojq's timeToArray.
@@ -1129,7 +1192,7 @@ Regexp compiled(const value& re, const value& flags) {
 // Code points in text[from, to).
 int64_t points(std::string_view text, size_t from, size_t to) {
   int64_t n = 0;
-  for (size_t i = from; i < to; ++i) n += (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80;
+  for (size_t i = from; i < to; i += width_at(text, i)) ++n;
   return n;
 }
 
@@ -1347,6 +1410,7 @@ value abs_of(const value& v) {
 uint32_t code_point(std::string_view one) {
   const auto lead = static_cast<unsigned char>(one[0]);
   if (lead < 0x80) return lead;
+  if (one.size() == 1) return 0xFFFD;
   const size_t more = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : 1;
   uint32_t out = lead & (0x3Fu >> more);
   for (size_t i = 1; i <= more && i < one.size(); ++i) out = (out << 6) | (static_cast<unsigned char>(one[i]) & 0x3Fu);
@@ -1646,8 +1710,9 @@ const std::map<std::string, Function, std::less<>>& functions() {
            return !whole || c.emit(made);
          });
        }},
+      {"format/1", simple(format_of)},
       {"from_entries/0", simple([](const value& in) { return from_entries(in); })},
-      {"fromjson/0", simple([](const value& in) { return parsed(string_of(in)); })},
+      {"fromjson/0", simple([](const value& in) { return parsed(utf8_of(string_of(in))); })},
       {"getpath/1", simple([](const value& in, const value& path) { return getpath_of(in, array_of(path)); })},
       {"group_by/1",
        [](const Call& c) {
@@ -2133,10 +2198,15 @@ bool build(const Node& node, size_t at, object made, const value& in, const Scop
   });
 }
 
-bool fill(const Node& node, size_t at, const std::string& made, const value& in, const Scope* scope, const Emit& emit) {
-  const std::string so_far = made + node.parts[at];
-  if (at == node.kids.size()) return emit(value(so_far));
-  return run(*node.kids[at], in, scope, [&](const value& v) { return fill(node, at + 1, so_far + formatted(node.name, v), in, scope, emit); });
+// A string about its filters, whose first `left` are still to be run: gojq
+// adds the parts, and an addition runs its right side first.
+bool fill(const Node& node, size_t left, const std::string& after, const value& in, const Scope* scope, const Emit& emit) {
+  const std::string made = node.parts[left] + after;
+  if (left == 0) return emit(value(made));
+  return run(*node.kids[left - 1], in, scope, [&](const value& v) {
+    const value text = node.name.empty() ? value(plain(v)) : formatted(node.name, v);
+    return fill(node, left - 1, std::string(view(text)) + made, in, scope, emit);
+  });
 }
 
 // --- Patterns ---
@@ -2296,9 +2366,9 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
     case Kind::variable:
       return emit(*found(scope, node.name).held);
     case Kind::text:
-      return fill(node, 0, "", in, scope, emit);
+      return fill(node, node.kids.size(), "", in, scope, emit);
     case Kind::format:
-      return emit(value(formatted(node.name, in)));
+      return emit(formatted(node.name, in));
     case Kind::index:
       return run(kid(0), in, scope, [&](const value& of) { return run(kid(1), in, scope, [&](const value& key) { return emit(index(of, key)); }); });
     case Kind::slice: {
@@ -2938,12 +3008,14 @@ class Reader {
     if (c == '"') return text("");
     if (c == '@') {
       ++_at;
-      const size_t at = _at;
-      const std::string name = taken_word();
-      if (std::find(formats().begin(), formats().end(), name) == formats().end()) {
-        _at = at;
-        fail("format not defined: @" + name);
-      }
+      // A name it does not know fails when it is run, as gojq's does, and may
+      // begin with a digit.
+      size_t end = _at;
+      while (end < _text.size() && (starts_word(_text[end]) || is_digit(_text[end]))) ++end;
+      if (end == _at) unexpected();
+      const std::string name(_text.substr(_at, end - _at));
+      _at = end;
+      blank();
       return peek() == '"' ? text(name) : make(Kind::format, name);
     }
     if (c == '$') {
