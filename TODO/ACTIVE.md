@@ -139,7 +139,10 @@ In order:
      exactly. The ports' design, decided before the tests (a TimeZone port and
      the WallClock passed to Jq::run, the adapter over localtime_r, the IoC
      pattern), is in build/scratch/gojq-dates-notes.txt until it is committed
-     with the tests. Until the
+     with the tests. In wt-cli, uncommitted: the TimeZone port and a Clocks
+     pair (wall, zone) in cli/ports.h, Jq::run taking Clocks into its Machine,
+     and every command's wall clock replaced by Clocks; next SystemTimeZone in
+     cli/system, the root's wiring, the tests' fakes and rows, then red. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
