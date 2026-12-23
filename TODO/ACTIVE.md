@@ -406,7 +406,7 @@ must fix it, before any fix.
 
 | Who | Waits on |
 |---|---|
-| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda (`Control::offer` bounded, no release named), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled) |
+| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda (`Control::offer` bounded, no release named), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled; the advert-cap warning, heads count and open refusal flag, taken at the repin), Dagda (c), the advert aggregate (Dannan's 64 adverts a node hold about 28 shards; `init.shards` keeps its 1 to 1024, never lowered to fit; LDC, 2026-12-23) |
 | Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
