@@ -52,7 +52,7 @@ jobs:
             libdannan-dev=0.14.2 libdannan0.14=0.14.2 libdagda-dev=0.8.6 libdagda0.8.6=0.8.6 \
             libssl-dev zlib1g-dev libyaml-cpp-dev libgtest-dev
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -63,7 +63,7 @@ jobs:
       # The job is the suite and its coverage, printed above; Codecov refusing the upload does not fail it.
       - name: Upload coverage
         if: ${{ matrix.step == 'coverage' }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
         with:
           files: build-ci/coverage.info
           disable_search: true
@@ -74,9 +74,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
 
