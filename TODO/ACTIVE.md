@@ -111,8 +111,8 @@ In order:
      flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
      that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
      RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
-     disabled. In progress, the code, uncommitted in wt-cli and
-     not yet built: `cli/regexp.{h,cpp}` written; UnicodeData.txt and
+     disabled. In progress, the code, committed unbuilt in wt-cli
+     (the commit after e1848f1): `cli/regexp.{h,cpp}` written; UnicodeData.txt and
      Scripts.txt (17.0.0) vendored in third_party/unicode with Dannan's
      license.txt and debian/copyright's Unicode-3.0 stanza;
      tools/unicode_tables.cpp writes generated/ilmarinen/cli/unicode_tables.inc
