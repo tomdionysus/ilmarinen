@@ -11,6 +11,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**The order now** (Tom, 2026-12-23; Decisions):
+1. **The Tir Admin plugin, what is available now**, on a feature branch from
+   develop. Not started. `admin/` leaves React Router's framework mode and
+   @lugh/admin-ui for route objects and `tir-admin-ui` 0.1.7 (installed with
+   `npm install --save-exact github:tomdionysus/tir-admin-ui#0.1.7`;
+   react-router stays on 7), with two entries on one route table, the
+   standalone page and the plugin module, and the library's `Overview` and
+   `dannanRoutes` as the first screens, tested against a stand-in shaped as
+   `tir-admin/docs/admin-api.md` says. The pattern: `tir-admin/spike/service/`,
+   `tir-admin/docs/plugins.md`, `tir-admin-ui/docs/using.md`. With it go
+   `tools/fetch-admin-ui.sh` and its mentions in CONTRIBUTING.md, README.md
+   and `tools/ci.sh admin`.
+2. The rest of 0.1.2, below: jq's limits, its fuzz target, then on.
+3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
+   errors, whoami, cluster, node, the manifest), which may be built against
+   Dannan's develop on a branch and merges only after the tag.
+Who waits on what: the plugin's use in the live console waits on Dannan
+0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
+told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
+Tom's yes: Lugh makes its own change and Ilmarinen reads the diff first.
+feature/deps (build/wt-deps, 59f2b82, local) has the GitHub Actions pinned by
+commit at their latest; React Router 8 is not taken, as tir-admin-ui's range
+and Debian's Node 20 hold 7.
+
 **In hand: the rest of 0.1.2** (Tom, 2026-12-21, through LDC, the
 coordinating session: "carry on with
 0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
