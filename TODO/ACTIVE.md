@@ -145,9 +145,14 @@ In order:
      cli/system wired at the root, FakeZone in the tests, the date and preview
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
      written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
-     written: step 5 committed, 91befa7 (1074/0/4; COMPLETED.md). Next step 6
-     (@urid, @base64d, format/1), then step 7. Dates' detail
-     in build/scratch/gojq-dates-notes.txt. Until the
+     written: step 5 committed, 91befa7 (1074/0/4; COMPLETED.md). In hand:
+     step 6 (@urid, @base64d, format/1, Dannan's base64 and percent decoders),
+     read against gojq, no code yet: next the rows (red), the code, the whole
+     suite. The reading found step-1 differences to mend with it (@html's
+     quote, NUL in csv, tsv and sh, their errors, an unknown format failing
+     when read and not when run) and text that is not UTF-8, which the
+     decoders can make: build/scratch/gojq-formats-notes.txt. Then step 7.
+     Dates' detail in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
