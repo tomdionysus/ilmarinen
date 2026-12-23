@@ -136,7 +136,10 @@ In order:
      the code and the green whole suite. The rows are cli/test.yaml
      6147-6349, run by gojq in TZ=Etc/GMT+7 (the fake zone: -25200 s, "-07");
      error words from error.go; strftime is timefmt-go's format.go ported
-     exactly. Until the
+     exactly. The ports' design, decided before the tests (a TimeZone port and
+     the WallClock passed to Jq::run, the adapter over localtime_r, the IoC
+     pattern), is in build/scratch/gojq-dates-notes.txt until it is committed
+     with the tests. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
