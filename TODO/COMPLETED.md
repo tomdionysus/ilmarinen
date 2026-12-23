@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-23: jq's environment, error stream and halting (step 7)
+
+feature/ilm-rest (wt-cli, not pushed): 8e0812e, env and $ENV, debug, stderr,
+halt, halt_error, input_filename, builtins and modulemeta, over a new
+Variables port handed in with the clock and the zone (Surroundings, before
+Clocks). A halt's status is ilm's exit code; the forge's escapes are treated
+on the error stream as in results; modules, input and inputs are refused by
+name. The help no longer says that definitions, reduce and dates are refused.
+Gate: against the unimplemented code 10 failed, 72 passed (CliJq, CliApi,
+CliJsonOutput, CliSystem); then the whole suite on corvus-mars, Release: 1085
+passed, 0 failed, 4 disabled. Not cold: the node restarted itself during the
+first build, and what that build wrote last was deleted and built again.
+
 ## 2026-12-23: jq's formats (step 6)
 
 feature/ilm-rest (wt-cli, not pushed): 087d095, @urid, @base64d and format/1,
