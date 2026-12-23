@@ -146,12 +146,15 @@ In order:
      rows, the adapter's test and the IoC check's "calendar or zone" pattern
      written, the calendar shared as cli/civil.h, cli/timefmt and the builtins
      written: step 5 committed, 91befa7 (1074/0/4; COMPLETED.md). In hand:
-     step 6 (@urid, @base64d, format/1, Dannan's base64 and percent decoders),
-     read against gojq, no code yet: next the rows (red), the code, the whole
-     suite. The reading found step-1 differences to mend with it (@html's
-     quote, NUL in csv, tsv and sh, their errors, an unknown format failing
-     when read and not when run) and text that is not UTF-8, which the
-     decoders can make: build/scratch/gojq-formats-notes.txt. Then step 7.
+     step 6 (formats) written in build/wt-cli, uncommitted: @urid, @base64d,
+     format/1, Dannan's base64 and percent coders, and what the reading found
+     in step 1 (@html's quote, NUL in csv, tsv and sh, their errors, an
+     unknown format failing when run, the last interpolation's results
+     changing slowest, DEL written \u007f, text that is not UTF-8). The new
+     rows red against the old code, then the whole suite, run by
+     build/scratch/jq6.sh on corvus-saturn (claimed); result in
+     build/scratch/jq6.log. Green: release the claim, commit, tell LDC.
+     Notes: build/scratch/gojq-formats-notes.txt. Then step 7.
      Dates' detail in build/scratch/gojq-dates-notes.txt. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
@@ -639,6 +642,13 @@ Questions go by AskUserQuestion.
   copy here (the stack's rule 3). Its rows wait in
   `CliJq.DISABLED_CaseIgnoredAsGojqTestsIt`, enabled at that repin, and
   0.1.2's tag waits for the repin.
+- 2026-12-23, Tom (via LDC, "Ok, do this please"): while waiting on an
+  upstream release, build and test against the upstream's develop in a private
+  prefix, on a feature branch, so a fault is found before the tag. It merges to
+  develop only after the upstream tag; nothing is packaged, released or
+  deployed on an untagged pin; a fault goes to the upstream session and LDC at
+  once. Behind the critical path. Here: the Dannan 0.16.0 and Dagda 0.9.0
+  repins, in the gaps after jq step 6.
 - 2026-12-23, Tom (via LDC): `--jq` turns on Dannan 0.16.0's opt-in JSON
   parse option refusing an integer past 64 bits, with where it was, so it
   fails loudly rather than losing digits; exact big integers come in Dannan
