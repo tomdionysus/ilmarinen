@@ -108,8 +108,11 @@ systemctl start ilmarinen
 `init` opens the node's custody as the service does, so it runs under
 `systemd-run` with the same credential.
 
-`init` writes the cluster's shard count (`init.shards`, default 16), which is
-fixed from then on. Until it is written, every node reports itself not ready
+`init` writes the cluster's shard count (`init.shards`, 1 to 1024, default
+16), which is fixed from then on. Each shard is a Dagda space, as the directory
+is, and a Dannan node carries a bounded number of adverts, two to a space: past
+about 28 shards a node's catch-up for the spaces beyond its adverts degrades.
+Choose 28 or fewer until Dagda gathers a node's adverts into one. Until it is written, every node reports itself not ready
 and answers git with 503.
 
 It also makes the first user, the cluster's administrator (`init.admin`,
