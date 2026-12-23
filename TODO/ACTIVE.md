@@ -111,11 +111,13 @@ In order:
      flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
      that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
      RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
-     disabled. In progress, the code (wt-cli has `cli/regexp.h`,
-     uncommitted; Unicode 17.0.0's UnicodeData.txt, Scripts.txt and
-     PropertyValueAliases.txt fetched to build/scratch/ucd17, to vendor as
-     third_party/unicode with Dannan's license.txt, made by
-     tools/unicode_tables.cpp as Dannan's case_fold_table.cpp is). Until the
+     disabled. In progress, the code, uncommitted in wt-cli and
+     not yet built: `cli/regexp.{h,cpp}` written; UnicodeData.txt and
+     Scripts.txt (17.0.0) vendored in third_party/unicode with Dannan's
+     license.txt and debian/copyright's Unicode-3.0 stanza;
+     tools/unicode_tables.cpp writes generated/ilmarinen/cli/unicode_tables.inc
+     (wired in ilmarinen/CMakeLists.txt as Dannan wires case_fold_table).
+     Next: the builtins in cli/jq.cpp, then the green run on a claimed core. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
@@ -561,6 +563,9 @@ Questions go by AskUserQuestion.
   as a limit below gojq's in `TODO/2026-12-22-jq.md`. `while`, `until`,
   `repeat` and `recurse/1` are to be loops, not definitions, so they never
   meet it (done at step 3: `looped`, a stack of steps).
+- 2026-12-22, mine: a math builtin with several arguments (pow, atan2,
+  fma and the rest) takes the cartesian product of its arguments' values,
+  the first argument varying fastest, as gojq's funcs evaluate them.
 - 2026-12-23, Tom: jq's i flag folds case by Dannan's
   `encoding::fold_case` (Unicode 17.0.0), released in Dannan 0.16.0; no
   copy here (the stack's rule 3). Its rows wait in
