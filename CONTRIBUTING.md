@@ -97,18 +97,25 @@ the current behaviour. A test is never deleted.
 
 ## The admin frontend
 
-`admin/` is `ilmarinen-admin`, a React single-page app over `ilmarinend`'s
-REST API, built with React Router and Vite as Lugh's dashboard is, on
-Lugh's `@lugh/admin-ui` (its styles, layout and API client), fetched at
-Lugh's pinned tag into `admin/vendor/` by `tools/fetch-admin-ui.sh`:
+`admin/` is `ilmarinen-admin`: Ilmarinen's administration screens over
+`ilmarinend`'s REST API, on the stack's component library `tir-admin-ui`,
+taken at a tag. One route table (`app/screens.tsx`) has two roots: the page of
+its own (`app/main.tsx`), and the plugin (`app/plugin.tsx`) that Tir Admin's
+console loads. React Router is used as a library, not as a framework.
 
 ```
-tools/fetch-admin-ui.sh
 cd admin
 npm ci
 npm run typecheck
-npm run build
+npm run build                     # build/page, and build/plugin with its manifest
+npx playwright install chromium   # once
+npm test                          # the built files, in Chromium
 ```
+
+The build runs on Node.js 20.19 and later; the tests need 22.12 or later.
+Move the library to another tag with `npm install --save-exact
+github:tomdionysus/tir-admin-ui#<tag>`: after an edit of `package.json` alone
+npm keeps the old commit and does not say so.
 
 `npm run dev` serves it for development; `ILMARINEN_URL` names a running
 node to forward `/api` to.

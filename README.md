@@ -61,11 +61,9 @@ instead and adds the install rules. `tools/ci.sh <step>` runs each CI step:
 `release`, `clang` and `coverage` against the installed `libdannan-dev` and
 `libdagda-dev`, the sanitizers and fuzzing against sources instrumented alike.
 
-The admin frontend needs Node.js 20 or later, and Lugh's `@lugh/admin-ui`,
-fetched at its pinned tag (from `../lugh` when there is one):
+The admin frontend needs Node.js 20.19 or later:
 
 ```sh
-tools/fetch-admin-ui.sh
 cd admin
 npm ci
 npm run build
