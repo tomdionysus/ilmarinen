@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-23: jq's regular expressions (step 4)
+
+feature/ilm-rest (wt-cli, not pushed): 14954d3, Go's regexp/syntax parser
+ported, a Pike VM (linear, leftmost-first) and Unicode 17.0.0's \p tables
+generated at build time from vendored data; 9fc3f5b, owned group names and
+tools/unicode_tables.cpp listed in the IoC check as a composition root;
+2e275cc, match, test, capture, scan, splits, split/2, sub and gsub as gojq's
+builtin.jq over _match. The i flag is refused by name until Dannan 0.16.0's
+fold_case. Red at e1848f1: 2 failed, 17 passed, 1 disabled. A first subset
+run found 2 failures in the change (accepted by LDC as causes). Green, the
+whole suite at 2e275cc, cold Release build on saturn: 1066 passed, 0
+failed, 4 disabled (one waits for Dannan 0.16.0, three for the Dagda repin).
+
 ## 2026-12-21: `ilm`'s users, tokens and node checks; the skill; the README
 
 feature/ilm-rest, not pushed. All on neptune, Release, filtered to `ilm`'s,

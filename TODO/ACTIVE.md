@@ -124,7 +124,16 @@ In order:
      unlisted; the IoC check named the generator), accepted by LDC as causes.
      **Step 4 green**, whole suite at 2e275cc, cold build on saturn
      (2026-12-23): 1066 passed, 0 failed, 4 disabled (CaseIgnoredAsGojqTestsIt
-     until Dannan 0.16.0; the three at the Dagda repin). Next: step 5. Until the
+     until Dannan 0.16.0; the three at the Dagda repin). **Step 5, dates, now**:
+     references fetched to build/scratch/gojq-src (gojq v0.12.20's func.go,
+     error.go, builtin.jq, cli/test.yaml; timefmt-go v0.1.9's format.go and
+     parse.go). Native at func.go:1845-1983 (gmtime, localtime, mktime,
+     strftime, strflocaltime, strptime, now); builtin.jq:138-141 defines
+     fromdateiso8601, todateiso8601, fromdate, todate. Order: the test rows
+     from cli/test.yaml (red), a Clock and a TimeZone port into Jq (fakes in
+     tests, adapters in cli/system), the IoC check catching time(),
+     localtime_r and their kin outside the adapters (LDC, 2026-12-23), then
+     the code and the green whole suite. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
@@ -577,6 +586,12 @@ Questions go by AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-23, mine: `date`, `dateadd` and `datesub` (jq 1.6) stay unknown
+  functions, because gojq v0.12.20, the reference, has none of them; the jq
+  design's "dateadd? (not in gojq)" and "date" are settled so.
+- 2026-12-23, LDC: the IoC check also names direct `time()`, `localtime_r`
+  and their kin outside the adapters, as dates are where a hidden clock or
+  time-zone read slips in.
 - 2026-12-22, mine: a jq definition may call itself 1000 levels deep and
   is refused past that ("a definition called past 1000 levels"), because
   each level is C++ stack where gojq makes tail calls jumps. It is listed
