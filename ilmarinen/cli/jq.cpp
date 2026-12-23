@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "ilmarinen/cli/printing.h"
+#include "ilmarinen/cli/regexp.h"
 
 namespace ilmarinen::cli {
 
@@ -733,6 +734,8 @@ struct Call {
   const Node& argument(size_t i) const { return *node.kids.at(i); }
   // Runs `then` on each value of an argument.
   bool with(size_t i, const Emit& then) const { return run(argument(i), in, scope, then); }
+  // The same with another input.
+  bool with_input(size_t i, const value& given, const Emit& then) const { return run(argument(i), given, scope, then); }
   const Node* by() const { return node.kids.empty() ? nullptr : node.kids.front().get(); }
 };
 
@@ -945,6 +948,189 @@ double real(const char* name, const value& v) {
 std::string_view text_for(const char* name, const value& v) {
   if (!v.is_string()) cannot(name, v);
   return view(v);
+}
+
+// --- Regular expressions (step 4): gojq's match, test, capture, scan,
+// splits, split/2, sub and gsub, as its builtin.jq writes them over _match.
+
+// A value as an error shows an argument, cut as `named` cuts.
+std::string shown(const value& v) {
+  const std::string whole = named(v);
+  return v.is_null() ? whole : whole.substr(whole.find('(') + 1, whole.size() - whole.find('(') - 2);
+}
+
+// gojq's _match refusing what it cannot match: flags that are not a string
+// or null, input or pattern that is not a string.
+std::string_view matched_text(const char* name, const value& in, const value& re, const value& flags) {
+  if ((!flags.is_null() && !flags.is_string()) || !in.is_string() || !re.is_string()) {
+    throw JqError(std::string(name) + "(" + shown(re) + "; " + shown(flags) + ") cannot be applied to: " + named(in));
+  }
+  return view(in);
+}
+
+// gojq's flags: g, i and m, and no other; i and m put Go's (?i) and (?s)
+// before the pattern, which a refusal then shows.
+Regexp compiled(const value& re, const value& flags) {
+  const std::string_view given = flags.is_null() ? std::string_view() : view(flags);
+  if (given.find_first_not_of("gim") != std::string_view::npos) throw JqError("unsupported regular expression flag: " + go_quoted(given));
+  std::string pattern(view(re));
+  if (given.find('i') != std::string_view::npos) pattern = "(?i)" + pattern;
+  if (given.find('m') != std::string_view::npos) pattern = "(?s)" + pattern;
+  try {
+    return Regexp(pattern);
+  } catch (const RegexpError& refused) {
+    throw JqError("invalid regular expression " + go_quoted(pattern) + ": " + refused.message);
+  }
+}
+
+// Code points in text[from, to).
+int64_t points(std::string_view text, size_t from, size_t to) {
+  int64_t n = 0;
+  for (size_t i = from; i < to; ++i) n += (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80;
+  return n;
+}
+
+struct Found {
+  value object;    // {offset, length, string, captures}, offsets in code points
+  value captured;  // _captures: each named group's string
+  Regexp::Span span;
+};
+
+// _match($re; $flags; false): every match with g, else the first.
+std::vector<Found> found(const value& in, const value& re, const value& flags) {
+  const auto text = matched_text("match", in, re, flags);
+  const Regexp regexp = compiled(re, flags);
+  std::vector<Regexp::Match> matches;
+  if (flags.is_string() && view(flags).find('g') != std::string_view::npos) {
+    matches = regexp.find_all(text);
+  } else if (auto first = regexp.find(text)) {
+    matches.push_back(std::move(*first));
+  }
+  std::vector<Found> out;
+  size_t counted_to = 0;
+  int64_t counted = 0;
+  for (const auto& match : matches) {
+    counted += points(text, counted_to, match[0].begin);
+    counted_to = match[0].begin;
+    const auto part = [&](const Regexp::Span& span, object& into) {
+      const int64_t offset = counted + points(text, match[0].begin, span.begin);
+      into["offset"] = offset;
+      into["length"] = points(text, span.begin, span.end);
+      into["string"] = std::string_view(text.substr(span.begin, span.end - span.begin));
+    };
+    object whole;
+    part(match[0], whole);
+    array captures;
+    object by_name;
+    for (size_t i = 1; i < match.size(); ++i) {
+      object capture;
+      const auto& name = regexp.names()[i];
+      capture["name"] = name.empty() ? value(nullptr) : value(name);
+      if (match[i].begin == std::string_view::npos) {
+        capture["offset"] = -1;
+        capture["length"] = 0;
+        capture["string"] = nullptr;
+      } else {
+        part(match[i], capture);
+      }
+      if (!name.empty()) by_name[name] = capture["string"];
+      captures.push_back(std::move(capture));
+    }
+    whole["captures"] = std::move(captures);
+    out.push_back({std::move(whole), std::move(by_name), match[0]});
+  }
+  return out;
+}
+
+// $re as match/1, test/1 and capture/1 take it: an array is [re, flags].
+std::pair<value, value> pattern_of(const value& re) {
+  if (!re.is_array()) return {re, nullptr};
+  const auto& parts = re.get_array();
+  return {parts.empty() ? value(nullptr) : parts[0], parts.size() < 2 ? value(nullptr) : parts[1]};
+}
+
+// match, capture or scan, each giving one value for each match.
+using FromMatch = value (*)(const Found&);
+value whole_of(const Found& f) { return f.object; }
+value captured_of(const Found& f) { return f.captured; }
+value scanned_of(const Found& f) {
+  const auto& captures = f.object.get_object().at("captures").get_array();
+  if (captures.empty()) return f.object.get_object().at("string");
+  array out;
+  for (const auto& each : captures) out.push_back(each.get_object().at("string"));
+  return out;
+}
+bool each_match(const Call& c, const value& re, const value& flags, FromMatch made) {
+  const auto all = found(c.in, re, flags);
+  return std::all_of(all.begin(), all.end(), [&](const Found& f) { return c.emit(made(f)); });
+}
+Function matching(FromMatch made, bool global) {
+  return [made, global](const Call& c) {
+    if (c.node.kids.size() == 1) {
+      return c.with(0, [&](const value& given) {
+        const auto [re, flags] = global ? std::pair<value, value>{given, nullptr} : pattern_of(given);
+        return each_match(c, re, global ? arithmetic('+', flags, value("g")) : flags, made);
+      });
+    }
+    return c.with(0, [&](const value& re) {
+      return c.with(1, [&](const value& flags) { return each_match(c, re, global ? arithmetic('+', flags, value("g")) : flags, made); });
+    });
+  };
+}
+
+bool tested(const Call& c, const value& re, const value& flags) {
+  const auto text = matched_text("test", c.in, re, flags);
+  return c.emit(compiled(re, flags).find(text).has_value());
+}
+
+// splits: the text between the matches, with g.
+bool split_by(const Call& c, const value& re, const value& flags) {
+  const auto all = found(c.in, re, arithmetic('+', flags, value("g")));
+  const auto text = view(c.in);
+  size_t next = 0;
+  for (const auto& f : all) {
+    if (!c.emit(value(text.substr(next, f.span.begin - next)))) return false;
+    next = f.span.end;
+  }
+  return c.emit(value(text.substr(next)));
+}
+
+// sub as builtin.jq reduces it: the i-th value of the replacement for each
+// match goes onto the i-th result, then the rest of the text; with no
+// result, the text unchanged.
+bool substituted(const Call& c, const value& re, const value& flags) {
+  const auto all = found(c.in, re, flags);
+  const auto text = view(c.in);
+  std::vector<value> results;
+  size_t next = 0;
+  for (const auto& f : all) {
+    const value before(text.substr(next, f.span.begin - next));
+    size_t i = 0;
+    (void)c.with_input(1, f.captured, [&](const value& replacement) {
+      if (i == results.size()) results.emplace_back(nullptr);
+      results[i] = arithmetic('+', results[i], arithmetic('+', before, replacement));
+      ++i;
+      return true;
+    });
+    next = f.span.end;
+  }
+  if (results.empty()) return c.emit(c.in);
+  const value rest(text.substr(next));
+  bool any = false;
+  for (const auto& each : results) {
+    const value made = arithmetic('+', each, rest);
+    if (!truthy(made)) continue;
+    any = true;
+    if (!c.emit(made)) return false;
+  }
+  return any || c.emit(c.in);
+}
+Function substitution(bool global) {
+  return [global](const Call& c) {
+    const auto with_flags = [&](const value& re, const value& flags) { return substituted(c, re, global ? arithmetic('+', flags, value("g")) : flags); };
+    if (c.node.kids.size() == 2) return c.with(0, [&](const value& re) { return with_flags(re, nullptr); });
+    return c.with(0, [&](const value& re) { return c.with(2, [&](const value& flags) { return with_flags(re, flags); }); });
+  };
 }
 
 // The C library's mathematics, as gojq gives it: one number in, one out, and
@@ -1355,6 +1541,38 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"length/0", simple(length)},
       {"limit/2", limited(false)},
       {"ltrim/0", simple([](const value& in) { return value(trim(string_of(in), true, false)); })},
+      {"match/1", matching(whole_of, false)},
+      {"match/2", matching(whole_of, false)},
+      {"test/1", [](const Call& c) {
+         return c.with(0, [&](const value& given) {
+           const auto [re, flags] = pattern_of(given);
+           return tested(c, re, flags);
+         });
+       }},
+      {"test/2", [](const Call& c) { return c.with(0, [&](const value& re) { return c.with(1, [&](const value& flags) { return tested(c, re, flags); }); }); }},
+      {"capture/1", matching(captured_of, false)},
+      {"capture/2", matching(captured_of, false)},
+      {"scan/1", matching(scanned_of, true)},
+      {"scan/2", matching(scanned_of, true)},
+      {"splits/1", [](const Call& c) { return c.with(0, [&](const value& re) { return split_by(c, re, nullptr); }); }},
+      {"splits/2", [](const Call& c) { return c.with(0, [&](const value& re) { return c.with(1, [&](const value& flags) { return split_by(c, re, flags); }); }); }},
+      {"split/2", [](const Call& c) {
+         return c.with(0, [&](const value& re) {
+           return c.with(1, [&](const value& flags) {
+             array out;
+             const Emit collect = [&out](const value& v) {
+               out.push_back(v);
+               return true;
+             };
+             (void)split_by(Call{c.node, c.in, c.scope, collect}, re, flags);
+             return c.emit(out);
+           });
+         });
+       }},
+      {"sub/2", substitution(false)},
+      {"sub/3", substitution(false)},
+      {"gsub/2", substitution(true)},
+      {"gsub/3", substitution(true)},
       {"ltrimstr/1", simple([](const value& in, const value& by) {
          const bool there = in.is_string() && by.is_string() && view(in).starts_with(view(by));
          return there ? value(view(in).substr(view(by).size())) : in;

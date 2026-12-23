@@ -760,7 +760,8 @@ TEST(CliJq, ItsFunctionsAreListedForTheHelp) {
   const auto all = " " + jq_functions() + " ";
   EXPECT_NE(all.find(" select/1 "), std::string::npos);
   EXPECT_NE(all.find(" range/3 "), std::string::npos);
-  EXPECT_EQ(all.find("test/1"), std::string::npos);
+  EXPECT_NE(all.find(" test/1 "), std::string::npos);
+  EXPECT_EQ(all.find("nosuch/1"), std::string::npos);
 }
 
 }  // namespace
