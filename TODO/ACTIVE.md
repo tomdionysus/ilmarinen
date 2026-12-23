@@ -109,7 +109,9 @@ In order:
      syntax and Go's refusal words, linear time), `RegularExpressionsByUnicode`
      (\p classes), `DISABLED_CaseIgnoredAsGojqTestsIt` (every row with the i
      flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
-     that named test/1 names nosuch/1. Red owed at e1848f1, then the code:
+     that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
+     RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
+     disabled. Next, the code (wt-cli has `cli/regexp.h`, uncommitted):
      `cli/regexp.{h,cpp}` (Go's regexp/syntax parser with its error texts, a
      Pike VM, leftmost-first, gojq's empty-match probe), Unicode 17.0.0
      category and script tables generated at build from vendored
