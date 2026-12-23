@@ -431,7 +431,7 @@ components:
     path: tools/ilmarinend.cpp
     interfaces: [ilmarinend command line, Dannan C++ API, Dagda C++ API]
   - name: Administration interface
-    description: A React application over the REST API. A placeholder so far.
+    description: React screens over the REST API, built as a page of their own and as a plugin for Tir Admin's console. ilmarinend does not serve them yet.
     path: admin/
 
 documentation:
