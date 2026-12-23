@@ -111,13 +111,20 @@ In order:
      flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
      that named test/1 names nosuch/1. Red at e1848f1 (neptune, 2026-12-23):
      RegularExpressions and RegularExpressionsByUnicode failed, 17 passed, 1
-     disabled. In progress, the code, committed unbuilt in wt-cli
-     (the commit after e1848f1): `cli/regexp.{h,cpp}` written; UnicodeData.txt and
-     Scripts.txt (17.0.0) vendored in third_party/unicode with Dannan's
-     license.txt and debian/copyright's Unicode-3.0 stanza;
+     disabled. The engine is committed in wt-cli (14954d3): `cli/regexp.{h,cpp}`;
+     UnicodeData.txt and Scripts.txt (17.0.0) vendored in third_party/unicode
+     with Dannan's license.txt and debian/copyright's Unicode-3.0 stanza;
      tools/unicode_tables.cpp writes generated/ilmarinen/cli/unicode_tables.inc
-     (wired in ilmarinen/CMakeLists.txt as Dannan wires case_fold_table).
-     Next: the builtins in cli/jq.cpp, then the green run on a claimed core. Until the
+     (wired in ilmarinen/CMakeLists.txt as Dannan wires case_fold_table). The
+     builtins (match, test, capture, scan, splits, split/2, sub, gsub over
+     gojq's _match) are written in cli/jq.cpp, not committed. First green run
+     (neptune, 2026-12-23): 357 passed, 2 failed, both findings in the change,
+     not the engine; every regex test passed. (1) `ItsFunctionsAreListedForTheHelp`
+     still named test/1 as unlisted (the refusal example was moved to nosuch/1,
+     this one missed): it becomes test/1 listed, nosuch/1 not. (2) The IoC check
+     names tools/unicode_tables.cpp's file reads and write: a build-time program,
+     its own composition root, to be listed beside tools/ilm.cpp. Next: those two
+     fixes, the run again, commit, tell LDC. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
