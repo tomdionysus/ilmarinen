@@ -408,6 +408,19 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
+- **Third-party dependencies to their latest** (Tom, 2026-12-23, through
+  LDC: "At a low priority, update common packages and dependencies to their
+  latest versions. There are a lot of exploits in the wild right now"). Low
+  priority: after the critical-path item in hand, and in the gaps.
+  - In scope: admin/'s npm tree, and the GitHub Actions, each pinned by SHA.
+  - Out of scope: Dannan and Dagda, which move by the plan. The Pis' system
+    packages (GoogleTest, Boost and OpenSSL) and the live hosts are LDC's and
+    Tom's. @lugh/admin-ui is Lugh's to move. third_party/unicode is 17.0.0,
+    the latest.
+  - The steps: feature/deps; npm audit before and after, on a claimed Pi; the
+    admin build and the whole suite; CVEs fixed recorded; the report to LDC.
+    A fixed CVE reachable in something deployed goes to LDC at once.
+
 Each with its owner and what it waits on. Every planned feature here is in
 0.2.0, the minor after 0.1.1, unless descoped (Decisions: plans look one
 minor ahead), at full size with no further cuts. Out of 0.2.0, each
