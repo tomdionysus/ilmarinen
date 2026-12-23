@@ -104,10 +104,22 @@ In order:
      format/1 and the environment) green at wt-cli's code commit: red at
      d8663b1, TheRemainingBuiltins failed, 16 passed; first green found
      glibc's cbrt an ulp off (Decisions), fixed; green 357 passed, 0 failed.
-     Next: step 4, regular expressions (RE2 Pike VM), tests first. Integers past
-     64 bits are a Dannan json cap: tell LDC.
+     **Step 4, regular expressions: tests committed** in wt-cli (c2b1bec,
+     e1848f1): `CliJq.RegularExpressions` (gojq's cli/test.yaml rows, RE2
+     syntax and Go's refusal words, linear time), `RegularExpressionsByUnicode`
+     (\p classes), `DISABLED_CaseIgnoredAsGojqTestsIt` (every row with the i
+     flag, enabled at the Dannan 0.16.0 repin; Decisions). The refusal example
+     that named test/1 names nosuch/1. Red owed at e1848f1, then the code:
+     `cli/regexp.{h,cpp}` (Go's regexp/syntax parser with its error texts, a
+     Pike VM, leftmost-first, gojq's empty-match probe), Unicode 17.0.0
+     category and script tables generated at build from vendored
+     UnicodeData.txt and Scripts.txt, and the builtins as gojq's builtin.jq
+     defines them. The Dannan JSON integer cap is with Dannan (LDC, 2026-12-23).
    - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
-     neptune, under a claim, after LDC's word on libdagda-dev 0.8.6. After
+     neptune under a claim, in a throwaway debian:trixie Docker container
+     with debhelper, dpkg-dev, lintian and the 0.8.6 debs installed inside
+     it; no system package is touched (LDC, 2026-12-23: the nodes stay alike,
+     Lir builds against their 0.8.5). After
      jq, the designs of release, pr, issue and workflow (to Tom before
      building). Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
@@ -134,7 +146,9 @@ install.md makes no DATA directory, and says nothing of running the
 certbot deploy hook by hand on the first issue; the cold first read of a
 large index past its deadline over wifi (one 503).
 
-**At the next Dagda repin** (Dagda, 2026-12-23): leases count a majority
+**At the next Dagda repin**: owed-alone (795c25dda) and DurableStore v2
+(991539310) are on Dagda's develop (LDC, 2026-12-23); the DISABLED tests
+waiting on them are enabled at the repin. Also (Dagda, 2026-12-23): leases count a majority
 of Dannan's `Nodes::members()`, departed and stood-down members included
 (feature/lease-majority); register commits still count the active nodes.
 Checked that day: no test here assumes the old count (every split is three
@@ -530,6 +544,18 @@ Questions go by AskUserQuestion.
   as a limit below gojq's in `TODO/2026-12-22-jq.md`. `while`, `until`,
   `repeat` and `recurse/1` are to be loops, not definitions, so they never
   meet it (done at step 3: `looped`, a stack of steps).
+- 2026-12-23, Tom: jq's i flag folds case by Dannan's
+  `encoding::fold_case` (Unicode 17.0.0), released in Dannan 0.16.0; no
+  copy here (the stack's rule 3). Its rows wait in
+  `CliJq.DISABLED_CaseIgnoredAsGojqTestsIt`, enabled at that repin, and
+  0.1.2's tag waits for the repin.
+- 2026-12-23, Tom: Unicode categories and scripts for `\p` live in
+  Ilmarinen (the lowest project needing them), generated at build from
+  vendored Unicode 17.0.0 data, as Dannan's folding is; Go's are 15.0.0,
+  17.0.0 only adds.
+- 2026-12-23, mine: gojq v0.12.20 takes the regex flags g, i and m only (m
+  is Go's (?s)); anything else is refused, "unsupported regular expression
+  flag". The jq design listed jq's set; gojq's wins, as the reference.
 - 2026-12-22, mine: jq's mathematics is the C library's, except `cbrt`,
   which is Go's math.Cbrt by hand, because glibc on arm64 gives
   `27 | cbrt` as 3.0000000000000004 where gojq gives 3. Other functions may
