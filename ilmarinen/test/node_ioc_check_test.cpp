@@ -112,6 +112,10 @@ const std::set<std::string> adapters = {
     "tools/ilm.cpp",
     "ilmarinen/cli/system.cpp",
     "ilmarinen/cli/system.h",
+    // A composition root: the build-time generator of the regular
+    // expressions' Unicode tables, a main of its own, never linked into ilm
+    // or the node.
+    "tools/unicode_tables.cpp",
     // The spool: the node's scratch files.
     "ilmarinen/repo/spool_files.cpp",
     "ilmarinen/repo/spool_files.h",

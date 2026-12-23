@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace ilmarinen::cli {
@@ -102,7 +103,7 @@ void append(Ranges& to, const Range* from, size_t size, bool negate) {
 
 // Go's Perl and POSIX groups (regexp/syntax/perl_groups.go): ASCII only.
 struct Group {
-  std::string_view name;
+  std::string name;
   bool negate;
   Ranges ranges;
 };
@@ -129,7 +130,7 @@ const std::vector<Group>& groups() {
     };
     std::vector<Group> out;
     for (const auto& [name, ranges] : base) {
-      out.push_back({name, false, ranges});
+      out.push_back({std::string(name), false, ranges});
       if (name[0] == '\\') {
         out.push_back({name == "\\d" ? "\\D" : name == "\\s" ? "\\S" : "\\W", true, ranges});
       } else {
