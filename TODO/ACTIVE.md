@@ -136,14 +136,21 @@ In order:
      are in at 7303c69. Whole suite, Release, just before that commit's
      formatting: 1091 passed, 1 failed, 4 disabled; the failure was the
      smoke test's list, which did not name the new fuzz target `jq`, mended
-     in 7303c69 and not yet run. **Now**: that target under clang and ASan,
-     once, with the CLI and smoke tests where the build is warm
-     (build/scratch/jq10.sh, log jq10.log). **Next**: the other fuzz targets
-     (template, config, API answers, credential input, regexp).
+     in 7303c69 and not yet run. CLI and smoke tests at
+     7303c69 (Release, 2026-12-24): 321 passed, 0 failed, 1 disabled. The
+     fuzz target itself has not run: its build found no Dannan source beside
+     the tree on that node; it runs with the commit below.
+     **Now**, uncommitted in wt-cli: `jq.max_value_depth` (default 100000)
+     and its tests; build/scratch/jq11.sh runs them red (code of 7303c69,
+     from build/wt-red), measures the depth that kills, then runs the CLI
+     tests green. After it: the request to Dannan with that depth, the
+     commit, then on the commit the whole suite once and the jq fuzz target
+     under clang and ASan (build/scratch/jq12.sh). **Next**: the other fuzz
+     targets (template, config, API answers, credential input, regexp).
      **Owed before 7303c69 is called gated or pushed** (LDC, 2026-12-24): the
      whole suite once on the commit itself, its count to LDC; and a value
      nested past the stack refused by name, red first, as
-     `jq.max_value_depth` (the jq design, "Limits"; not built). Its mend,
+     `jq.max_value_depth` (the jq design, "Limits"). Its mend,
      a JSON value copied and freed without recursion, is Dannan's and is to
      be asked for with the measured depth. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
