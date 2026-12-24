@@ -922,16 +922,29 @@ TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
 
 // Each count within its limit and the stack still not enough for both at
 // once: refused as it runs, and never the process's end.
-TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
-  const std::string nested = std::string(4000, '[') + "f" + std::string(4000, ']');
-  const auto out = run("def f: " + nested + "; f");
+void refused_at_its_stack(int levels, const JqLimits& limits) {
+  const auto many = static_cast<size_t>(levels);
+  const std::string nested = std::string(many, '[') + "f" + std::string(many, ']');
+  const auto out = run("def f: " + nested + "; f", "null", {}, limits);
   EXPECT_NE(out.find("deeper than the stack"), std::string::npos) << out.substr(0, 200);
   // The same along a path, where each level is a pipe within the last.
   std::string piped = "f";
-  for (int i = 0; i < 4000; ++i) piped = "(.|" + piped + ")";
-  const auto paths = run("def f: " + piped + "; path(f)");
+  for (int i = 0; i < levels; ++i) piped = "(.|" + piped + ")";
+  const auto paths = run("def f: " + piped + "; path(f)", "null", {}, limits);
   EXPECT_NE(paths.find("deeper than the stack"), std::string::npos) << paths.substr(0, 200);
 }
+
+TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
+#ifdef __SANITIZE_ADDRESS__
+  GTEST_SKIP() << "AddressSanitizer reports falsely once an error is thrown with over 64 MiB of stack in use "
+                  "(github.com/google/sanitizers/issues/189); ARunThatWouldPassASmallerStackIsRefused stays under it";
+#else
+  refused_at_its_stack(4000, roomy);
+#endif
+}
+
+// 48 MiB for the filter: what AddressSanitizer still follows an error through.
+TEST(CliJq, ARunThatWouldPassASmallerStackIsRefused) { refused_at_its_stack(900, {size_t{16} << 20, 2500, 640, 100}); }
 
 // A value recurses with its nesting where it is copied, compared, printed and
 // freed, so how deep a filter may build one is bounded wherever it builds one.
