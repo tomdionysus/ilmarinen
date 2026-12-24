@@ -8,8 +8,8 @@
 #include "ilmarinen/cli/repo.h"
 
 #include <algorithm>
-#include <charconv>
 #include <chrono>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -17,10 +17,14 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/encoding/base.h"
+#include "dannan/encoding/percent.h"
 #include "dannan/json/json.h"
 #include "ilmarinen/api/model.h"
 #include "ilmarinen/cli/git.h"
 #include "ilmarinen/cli/json_output.h"
+#include "ilmarinen/cli/listing.h"
+#include "ilmarinen/cli/printing.h"
 #include "ilmarinen/cli/prompt.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/table.h"
@@ -58,7 +62,7 @@ struct Session {
   const dannan::config::Environment& environment;
   Terminal& terminal;
   Runner& git;
-  const dannan::contract::WallClock& wall;
+  const Surroundings& surroundings;
   std::string self;
 };
 
@@ -132,17 +136,6 @@ Repo fetch(const Session& session, const Repository& which) {
   return read_repo(which.host, *read);
 }
 
-size_t limit_of(const Arguments& arguments) {
-  const auto given = arguments.value("limit");
-  if (!given) return 30;
-  int64_t out = 0;
-  const auto* const end = given->data() + given->size();
-  const auto read = std::from_chars(given->data(), end, out);
-  if (read.ec != std::errc() || read.ptr != end) throw UsageError("invalid argument \"" + *given + "\" for \"-L, --limit\" flag");
-  if (out < 1) throw UsageError("invalid limit: " + *given);
-  return static_cast<size_t>(out);
-}
-
 // Empty for either.
 std::string visibility_of(const Arguments& arguments) {
   const auto named = arguments.value("visibility").value_or("");
@@ -162,32 +155,13 @@ struct Listed {
 };
 
 Listed listed(const Session& session, const std::string& host, const std::string& path, size_t limit, const std::string& visibility) {
+  std::function<bool(const json::value&)> wanted;
+  if (!visibility.empty()) wanted = [&](const json::value& each) { return read_repo(host, each).visibility == visibility; };
+  const auto found = listing(session.forge, host, path, limit, "a repository", wanted);
   Listed out;
-  Forge::Ask ask;
-  ask.host = host;
-  ask.path = path + "?per_page=" + std::to_string(visibility.empty() ? std::min(limit, api::page_max) : api::page_max);
-  while (true) {
-    const auto answer = session.forge.succeed(ask);
-    const auto read = json::parse(answer.body);
-    if (!read || !read->is_array()) throw not_a_repository(host);
-    for (const auto& each : read->as_array()) {
-      auto repo = read_repo(host, each);
-      if (!visibility.empty() && repo.visibility != visibility) continue;
-      if (out.repos.size() == limit) {
-        out.more = true;
-        return out;
-      }
-      out.repos.push_back(std::move(repo));
-    }
-    const auto next = next_page(answer);
-    if (!next) return out;
-    if (out.repos.size() == limit) {
-      // With a filter, what follows may hold none that match.
-      out.more = true;
-      return out;
-    }
-    ask.path = *next;
-  }
+  out.more = found.more;
+  for (const auto& each : found.items) out.repos.push_back(read_repo(host, each));
+  return out;
 }
 
 std::string title(const Listed& found, const std::string& owner, bool filtered) {
@@ -201,7 +175,7 @@ std::string title(const Listed& found, const std::string& owner, bool filtered) 
 int list(const Session& session, const Arguments& arguments) {
   const auto limit = limit_of(arguments);
   const auto visibility = visibility_of(arguments);
-  const auto output = JsonOutput::asked(arguments, repo_fields());
+  const auto output = JsonOutput::asked(arguments, repo_fields(), session.surroundings);
   const auto host = session.forge.host(std::nullopt);
   const std::string owner = arguments.positional().empty() ? "" : arguments.positional().front();
   if (!arguments.positional().empty()) {
@@ -226,7 +200,7 @@ int list(const Session& session, const Arguments& arguments) {
   if (output) {
     json::array all;
     for (const auto& each : found.repos) all.push_back(exported(each, output->fields()));
-    output->print(all, terminal);
+    output->print(all, terminal, session.surroundings);
     return 0;
   }
   const bool drawn = terminal.output_is_terminal();
@@ -236,7 +210,7 @@ int list(const Session& session, const Arguments& arguments) {
   }
   if (found.repos.empty()) return 0;
   Table table({"NAME", "DESCRIPTION", "INFO", "UPDATED"});
-  const auto now = static_cast<int64_t>(session.wall.unix_ms() / 1000);
+  const auto now = static_cast<int64_t>(session.surroundings.wall.unix_ms() / 1000);
   for (const auto& each : found.repos) {
     const auto made = drawn ? api::parse_rfc3339(each.created_at) : std::nullopt;
     table.row({each.path(), each.description, each.visibility, made ? how_long_ago(std::chrono::seconds(now - *made / 1'000'000'000)) : each.created_at});
@@ -245,21 +219,65 @@ int list(const Session& session, const Arguments& arguments) {
   return 0;
 }
 
+// A repository's README, or why it is not here to show; neither when the
+// repository has none.
+struct Readme {
+  std::optional<std::string> text;
+  std::string why;
+};
+
+Readme fetch_readme(const Session& session, const Repository& which, const std::optional<std::string>& branch) {
+  Forge::Ask ask;
+  ask.host = which.host;
+  ask.path = "repos/" + which.path() + "/readme" + (branch ? "?ref=" + dannan::encoding::percent_encode(*branch) : "");
+  const auto answer = session.forge.ask(ask);
+  if (answer.status == 404) {
+    const auto said = error_message(answer);
+    if (said == api::no_readme) return {};
+    // No answer of the API's own: a forge that has no such call.
+    if (said.empty()) return {std::nullopt, which.host + " does not serve READMEs"};
+  }
+  if (answer.status > 299) throw HttpFailure(answer);
+  const std::runtime_error not_one(which.host + " answered with something that is not a README");
+  const auto read = json::parse(answer.body);
+  const auto* const object = read ? read->if_object() : nullptr;
+  const auto member = [&](const char* name) {
+    const auto* const value = object ? object->if_contains(name) : nullptr;
+    if (!value) throw not_one;
+    return *value;
+  };
+  const auto encoding = member("encoding"), content = member("content"), name = member("name"), size = member("size");
+  if (!encoding.is_string() || !content.is_string() || !name.is_string()) throw not_one;
+  if (encoding.as_string() == "none")
+    return {std::nullopt,
+            std::string(name.as_string()) + " is " + json_text(size) + " bytes, more than " + which.host + " sends: clone the repository to read it"};
+  auto text = encoding.as_string() == "base64" ? dannan::encoding::base64_decode<std::string>(std::string_view(content.as_string())) : std::nullopt;
+  if (!text) throw not_one;
+  return {std::move(text), ""};
+}
+
 int view(const Session& session, const Arguments& arguments) {
-  const auto output = JsonOutput::asked(arguments, repo_fields());
-  const auto repo = fetch(session, meant(session, arguments));
+  const auto output = JsonOutput::asked(arguments, repo_fields(), session.surroundings);
+  const auto which = meant(session, arguments);
+  const auto repo = fetch(session, which);
   auto& terminal = session.terminal;
   if (output) {
-    output->print(exported(repo, output->fields()), terminal);
+    output->print(exported(repo, output->fields()), terminal, session.surroundings);
     return 0;
   }
+  const auto readme = fetch_readme(session, which, arguments.value("branch"));
   const auto name = one_line(repo.path());
   const auto description = one_line(repo.description);
   if (!terminal.output_is_terminal()) {
     terminal.out("name:\t" + name + "\ndescription:\t" + description + "\n");
+    if (readme.text) terminal.out("--\n" + *readme.text + "\n");
+    if (!readme.why.empty()) terminal.error(one_line(readme.why) + "\n");
     return 0;
   }
-  terminal.out(name + "\n" + (description.empty() ? "No description provided" : description) + "\n");
+  terminal.out(name + "\n" + (description.empty() ? "No description provided" : description) + "\n\n");
+  auto shown = readme.text ? many_lines(*readme.text) : readme.why.empty() ? "This repository does not have a README" : one_line(readme.why);
+  shown.erase(shown.find_last_not_of('\n') + 1);
+  terminal.out(shown + "\n");
   if (repo.clone_url) terminal.out("\nClone this repository: " + one_line(*repo.clone_url) + "\n");
   return 0;
 }
@@ -715,9 +733,9 @@ int set_default(const Session& session, const Arguments& arguments) {
 }  // namespace
 
 Command repo_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const dannan::contract::WallClock& wall, const std::string& self) {
+                     const Surroundings& surroundings, const std::string& self) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, environment, terminal, git, wall, self};
+  const Session session{forge, configuration, environment, terminal, git, surroundings, self};
   const auto with_json = [](std::vector<Flag> flags) {
     for (auto& each : json_flags(true)) flags.push_back(std::move(each));
     return flags;
@@ -747,10 +765,10 @@ Command repo_command(Forge& forge, Configuration& configuration, const dannan::c
   Command views;
   views.name = "view";
   views.summary = "View a repository";
-  views.description = "Display the description of a repository. With no argument, the repository of the current directory is displayed.";
+  views.description = "Display the description and the README of a repository. With no argument, the repository of the current directory is displayed.";
   views.operands = "[<repository>]";
   views.most = 1;
-  views.flags = with_json({});
+  views.flags = with_json({{"branch", 'b', value, "string", "View the README of a specific branch of the repository"}});
   views.json_fields = repo_fields();
   views.run = [session](const Arguments& arguments) { return view(session, arguments); };
   out.commands.push_back(std::move(views));

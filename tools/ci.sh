@@ -21,8 +21,11 @@
 #   tools/ci.sh admin      the admin frontend (admin/): its dependencies, typecheck, the page
 #                          and the Tir Admin plugin built, and both tested in Chromium,
 #                          which is installed for the user who runs this if it is not there
+#   tools/ci.sh ilm-alone <dir>
+#                          that build-ci/<dir>/ilm loads no Dagda library (release and
+#                          clang run it too)
 #
-# Ilmarinen exports no library, so there is no package step.
+# Ilmarinen exports no library, so there is no library package step.
 #
 # Builds go under build-ci/ (ILMARINEN_CI_OUT to move it), one job per CPU
 # (ILMARINEN_CI_JOBS to set it: no more than the cores claimed on a shared build
@@ -92,6 +95,15 @@ pinned_boost() {
   done
 }
 
+# Fails if ilm, the command line for a user's own machine, loads Dagda: it
+# needs only the libraries it calls, and its package depends on no store.
+ilm_alone() {
+  needed=$(readelf -d "$out/$1/ilm" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+  counted "libraries ilm loads" "$needed"
+  echo "$needed"
+  ! echo "$needed" | grep -q '^libdagda'
+}
+
 # Prints how many names the list $2 holds, and fails when it holds none: a step
 # that read nothing, in a tree without its .git say, has proved nothing.
 counted() {
@@ -103,6 +115,9 @@ counted() {
 case "$step" in
   pinned-boost)
     pinned_boost "${2:?the build directory under build-ci/}"
+    ;;
+  ilm-alone)
+    ilm_alone "${2:?the build directory under build-ci/}"
     ;;
   check)
     cd "$top"
@@ -123,11 +138,13 @@ case "$step" in
   release)
     configure release -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON
     pinned_boost release
+    ilm_alone release
     "$out/release/ilmarinen_tests"
     ;;
   clang)
     CXX=clang++ configure clang -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON
     pinned_boost clang
+    ilm_alone clang
     "$out/clang/ilmarinen_tests"
     ;;
   asan)
@@ -201,7 +218,7 @@ case "$step" in
     npm test
     ;;
   *)
-    echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|fuzz|admin" >&2
+    echo "usage: tools/ci.sh check|release|clang|asan|tsan|coverage|fuzz|admin|ilm-alone <dir>" >&2
     exit 2
     ;;
 esac

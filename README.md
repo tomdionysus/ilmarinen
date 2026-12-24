@@ -13,9 +13,11 @@ loss stops it. It is built on
 network layer, and [Dagda](https://github.com/tomdionysus/dagda), the store,
 which holds the repositories and Ilmarinen's configuration alike.
 
-It has two components:
+It has three components:
 
 - `ilmarinend`, the daemon, one on every node;
+- `ilm`, the command line, which works with a forge as `gh` does with GitHub
+  ([`docs/ilm.md`](docs/ilm.md));
 - `ilmarinen-admin` (`admin/`), a React administration interface over the
   daemon's REST API.
 

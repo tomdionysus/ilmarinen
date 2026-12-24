@@ -61,12 +61,14 @@ TEST_F(CliRoot, ATopicIsItsTextAlone) {
     EXPECT_EQ(terminal.printed.find("USAGE"), std::string::npos);
   }
   EXPECT_EQ(run({"help", "environment"}), 0);
-  for (const char* const name : {"ILM_TOKEN", "ILM_HOST", "ILM_REPO", "ILM_CONFIG_DIR"}) EXPECT_NE(terminal.printed.find(name), std::string::npos) << name;
+  for (const char* const name : {"ILM_TOKEN", "ILM_HOST", "ILM_REPO", "ILM_CONFIG_DIR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE"})
+    EXPECT_NE(terminal.printed.find(name), std::string::npos) << name;
 }
 
 TEST_F(CliRoot, FormattingTellsOfTheFlagsAndOfEveryFunction) {
   EXPECT_EQ(run({"help", "formatting"}), 0);
-  for (const char* const name : {"--json", "--jq", "select/1", "sort_by/1", "@tsv"}) EXPECT_NE(terminal.printed.find(name), std::string::npos) << name;
+  for (const char* const name : {"--json", "--jq", "select/1", "sort_by/1", "@tsv", "--template", "tablerow", "timeago", "autocolor", "hyperlink"})
+    EXPECT_NE(terminal.printed.find(name), std::string::npos) << name;
   size_t widest = 0;
   for (size_t at = 0; at < terminal.printed.size();) {
     const auto end = std::min(terminal.printed.find('\n', at), terminal.printed.size());

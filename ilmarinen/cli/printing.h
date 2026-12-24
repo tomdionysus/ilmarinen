@@ -27,6 +27,9 @@ std::string indented(std::string_view json);
 // Whether text would do more to a terminal than be read: it holds an escape
 // character.
 bool has_escapes(std::string_view text);
+// The value with each escape character in its strings and keys shown as "^[",
+// for what the forge holds is other people's text. Its depth is the parser's.
+dannan::json::value escapes_shown(const dannan::json::value& value);
 // Whether bytes are no text at all.
 bool is_binary(std::string_view bytes);
 

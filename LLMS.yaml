@@ -122,6 +122,14 @@ integration:
     requirements:
       - A personal access token with the scope the call needs.
   - kind: package
+    name: The ilm command line
+    description: Work with a forge from a terminal or a script, with the grammar, flags, output and exit codes of GitHub's gh.
+    use_when: You want repositories, users, tokens or a node's checks from a shell, or JSON from the API without writing a client.
+    interfaces: [ilm command line]
+    documentation: docs/ilm.md
+    requirements:
+      - A personal access token with the scope the command needs.
+  - kind: package
     name: Run a node
     description: Install the Debian package on each machine and join the nodes into a cluster.
     use_when: You are setting up or extending a cluster.
@@ -197,6 +205,11 @@ interfaces:
     direction: provides
     description: Runs a node, makes a cluster once, makes a node's key custody, and lists every setting.
     specification: docs/install.md
+  - name: ilm command line
+    kind: command-line
+    direction: provides
+    description: Accounts, repositories, tokens, users, a node's checks and any REST API call, from a user's own machine.
+    specification: docs/ilm.md
   - name: Node configuration
     kind: configuration
     direction: provides
@@ -226,6 +239,12 @@ distribution:
       platforms: [debian-13]
       architectures: [arm64]
       description: The ilmarinend daemon, its systemd service and an example configuration. No library is published.
+    - name: ilm
+      manager: apt
+      registry: https://tomcully.com/apt/tomcully.sources
+      platforms: [debian-13]
+      architectures: [arm64]
+      description: The ilm command line, its manual pages and a Claude skill for using it. It needs no node.
 
 standards:
   - name: Git protocol v2
@@ -430,6 +449,13 @@ components:
     description: The daemon's main program, where every component is made and wired together.
     path: tools/ilmarinend.cpp
     interfaces: [ilmarinend command line, Dannan C++ API, Dagda C++ API]
+  - name: ilm
+    description: >-
+      The command line: its grammar, the forge's client, settings, and the
+      --json, --jq and --template output.
+    path: ilmarinen/cli/
+    interfaces: [ilm command line, REST API]
+    documentation: docs/ilm.md
   - name: Administration interface
     description: React screens over the REST API, built as a page of their own and as a plugin for Tir Admin's console. ilmarinend does not serve them yet.
     path: admin/
@@ -452,6 +478,11 @@ documentation:
   - title: The REST API
     path: docs/api.md
     kind: reference
+    authority: reference
+  - title: ilm, the command line
+    path: docs/ilm.md
+    description: Installing it, signing in, its settings, and where its filters differ from gh's.
+    kind: guide
     authority: reference
   - title: Design
     path: TODO/2026-11-29-design.md
@@ -481,4 +512,4 @@ verification:
   - title: Fuzz targets
     path: ilmarinen/fuzz/
     kind: tests
-    description: One for each parser of what a client sends or the store returns.
+    description: One for each parser of what a client sends, the store returns or ilm reads.

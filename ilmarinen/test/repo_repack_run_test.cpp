@@ -602,6 +602,44 @@ class RepackLeaseTest : public RepackRunTest {
   // committed.
   void dropped_past_the_window(size_t& repacked);
 
+  std::set<git::PackName> names_on(size_t i) {
+    std::set<git::PackName> out;
+    const auto snapshot = loaded(i);
+    EXPECT_TRUE(snapshot) << "node " << i << " could not load";
+    if (snapshot)
+      for (const auto& pack : snapshot->packs) out.insert(pack.name);
+    return out;
+  }
+
+  // Node `i` names these packs and reads every object.
+  void whole_on(size_t i, const std::set<git::PackName>& named, const std::vector<git::ObjectId>& ids) {
+    EXPECT_EQ(names_on(i), named) << "node " << i;
+    const auto read = read_back(i, ids);
+    for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
+  }
+
+  // Lets node 0's held work on a step at a time until its own head names the
+  // roll-up, and no further: `named` is what it names then.
+  void run_to_the_commit(const std::shared_ptr<std::optional<Maintained>>& ended, std::set<git::PackName>& named) {
+    const auto until = world.now_ms() + 60000;
+    for (named = names_on(0); named.size() == 4 && world.now_ms() < until; named = names_on(0)) {
+      parked->poll();
+      pass(std::chrono::milliseconds(10));
+    }
+    ASSERT_EQ(named.size(), 2u) << "the roll-up and the largest pack: " << (*ended ? (*ended)->why : "still running");
+    ASSERT_FALSE(ended->has_value()) << "the run ended before node 0 was cut off: " << (*ended)->why;
+  }
+
+  // Node 0 back and its held run let go: every node names `named` and reads every object.
+  void healed(const std::shared_ptr<std::optional<Maintained>>& ended, const std::set<git::PackName>& named, const std::vector<git::ObjectId>& ids) {
+    nodes.network().heal();
+    holding = false;
+    ASSERT_TRUE(step_until([&] { return ended->has_value(); })) << "node 0's run never answered";
+    std::string short_of;
+    ASSERT_TRUE(caught_up(0, &short_of)) << "node 0 never came ready after the heal: " << short_of;
+    for (size_t i = 0; i < nodes.size(); ++i) whole_on(i, named, ids);
+  }
+
   std::unique_ptr<boost::asio::io_context> parked = std::make_unique<boost::asio::io_context>();
   std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> keep{std::in_place, parked->get_executor()};
   bool holding = false;
@@ -635,7 +673,8 @@ TEST_F(RepackLeaseTest, ACopyHeldAcrossSeveralAbsenceWindowsCommits) {
 // run whose node is cut off from the others once its copy has begun cannot
 // write its pieces at `replicated`, and so ends without committing,
 // withdrawing nothing, on its own node too; after the heal every node names
-// the four packs and reads every object.
+// the four packs and reads every object. This is the test that guards the
+// pieces being replicated before the commit; no other here does.
 TEST_F(RepackLeaseTest, ARunWhoseNodeCannotReachTheOthersCommitsNothing) {
   // Each step bounded so that the write no other node can take ends within
   // the test's real time.
@@ -651,6 +690,9 @@ TEST_F(RepackLeaseTest, ARunWhoseNodeCannotReachTheOthersCommitsNothing) {
   ASSERT_TRUE(step_until([&] { return ended->has_value(); })) << "the run never answered";
   EXPECT_FALSE((*ended)->finished) << "a run that wrote its pack nowhere else finished";
   EXPECT_EQ((*ended)->repacked, 0u) << (*ended)->why;
+  // Its commit would fail for want of a majority too, so the reason is what
+  // tells that it stopped at the pieces.
+  EXPECT_NE((*ended)->why.find("the repacked pack could not be written"), std::string::npos) << (*ended)->why;
   const auto here = loaded(0);
   ASSERT_TRUE(here);
   EXPECT_EQ(here->packs.size(), 4u) << "node 0 committed the roll-up while cut off";
@@ -715,15 +757,68 @@ TEST_F(RepackLeaseTest, ANodeDrainedWithARunHoldingTheLeaseReleasesItForAnother)
   EXPECT_TRUE(asked->finished) << asked->why;
 }
 
-// Test 4 as the repack's design states it (TODO/2026-12-13-repack.md,
-// "Tests", 4): the rolled pack's pieces replicated, its commit let through,
-// then the writing node lost; every node still reads every object, and a
-// later run on another node finishes the job. Holding one message type while
-// letting the commit through needs Dannan 0.16.0's SimNetwork::hold (by
-// message type); Ilmarinen's pin is 0.14.2. It is enabled when the pin
-// moves, and never deleted (Lir, 2026-12-14).
-TEST_F(RepackLeaseTest, DISABLED_ANodeLostAfterItsCommitLeavesEveryObjectReadable) {
-  GTEST_FAIL() << "needs Dannan 0.16.0's SimNetwork::hold by message type: hold the piece replication, let the commit through, then cut node 0 off";
+// The writing node lost at its commit (TODO/2026-12-13-repack.md, "Tests",
+// 4). A commit is acknowledged in its own node's head and then spreads (design
+// 4.4), so there are two cases. Lost before it spreads, the others still name
+// the four sources, whole, and node 1 rolls them itself. It guards against
+// lost data, not against a commit before the pieces are replicated: that is
+// ARunWhoseNodeCannotReachTheOthersCommitsNothing's.
+TEST_F(RepackLeaseTest, ANodeLostBeforeItsCommitSpreadsLeavesTheSourcesReadable) {
+  const auto ids = four_packs();
+  const auto sources = names_on(1);
+  ASSERT_EQ(sources.size(), 4u);
+  const auto ended = start_held();
+  ASSERT_TRUE(holding);
+  std::set<git::PackName> named;
+  ASSERT_NO_FATAL_FAILURE(run_to_the_commit(ended, named));
+  nodes.network().partition({{0}, {1, 2}});
+  ASSERT_EQ(names_on(1), sources) << "the commit had spread to node 1";
+  ASSERT_EQ(names_on(2), sources) << "the commit had spread to node 2";
+  whole_on(0, named, ids);
+  whole_on(1, sources, ids);
+  whole_on(2, sources, ids);
+
+  pass(std::chrono::milliseconds(2000) + 2 * absence);  // dead_after, then the window and more
+  const auto taken = maintain(1);
+  ASSERT_TRUE(taken) << "node 1 never answered";
+  EXPECT_TRUE(taken->finished) << taken->why;
+  EXPECT_EQ(taken->repacked, 1u) << "node 1 did not roll (held elsewhere " << taken->held_elsewhere << ")";
+  const auto rolled = names_on(1);
+  EXPECT_EQ(rolled.size(), 2u);
+  whole_on(0, named, ids);
+  whole_on(1, rolled, ids);
+  whole_on(2, rolled, ids);
+  healed(ended, rolled, ids);
+}
+
+// Lost once the others have its commit, which withdrew the sources, and
+// before the run has built anything over the roll-up: the others read every
+// object from the roll-up without node 0, and a run on node 1 builds over it.
+// It passes with pieces only `persisted`, so it does not guard their
+// replication: ARunWhoseNodeCannotReachTheOthersCommitsNothing does.
+TEST_F(RepackLeaseTest, ANodeLostAfterItsCommitSpreadsLeavesTheRollUpReadable) {
+  const auto ids = four_packs();
+  const auto ended = start_held();
+  ASSERT_TRUE(holding);
+  std::set<git::PackName> named;
+  ASSERT_NO_FATAL_FAILURE(run_to_the_commit(ended, named));
+  const auto until = world.now_ms() + 60000;
+  while (world.now_ms() < until && (names_on(1) != named || names_on(2) != named)) pass(std::chrono::milliseconds(10));
+  ASSERT_EQ(names_on(1), named) << "the commit never reached node 1";
+  ASSERT_EQ(names_on(2), named) << "the commit never reached node 2";
+  ASSERT_FALSE(ended->has_value()) << "the run ended before node 0 was cut off: " << (*ended)->why;
+  nodes.network().partition({{0}, {1, 2}});
+  whole_on(0, named, ids);
+  whole_on(1, named, ids);
+  whole_on(2, named, ids);
+
+  pass(std::chrono::milliseconds(2000) + 2 * absence);  // dead_after, then the window and more
+  const auto taken = maintain(1);
+  ASSERT_TRUE(taken) << "node 1 never answered";
+  EXPECT_TRUE(taken->finished) << taken->why;
+  EXPECT_EQ(taken->repacked, 0u) << "node 1 rolled again what node 0 had rolled";
+  EXPECT_GE(taken->built, 1u) << "node 1 did not build over the roll-up (held elsewhere " << taken->held_elsewhere << ")";
+  healed(ended, named, ids);
 }
 
 void RepackLeaseTest::dropped_past_the_window(size_t& repacked) {

@@ -12,12 +12,14 @@
 
 #include "ilmarinen/cli/command.h"
 #include "ilmarinen/cli/forge.h"
+#include "ilmarinen/cli/ports.h"
 
 namespace ilmarinen::cli {
 
 // `ilm api`: one request of the forge's REST API, as `gh api` makes one of
 // GitHub's. Everything must outlive the command. `placeholder` answers for
 // "owner", "repo" and "branch" from the repository worked in, or throws.
-Command api_command(Forge& forge, Files& files, Terminal& terminal, std::function<std::string(const std::string& name)> placeholder);
+Command api_command(Forge& forge, Files& files, Terminal& terminal, const Surroundings& surroundings,
+                    std::function<std::string(const std::string& name)> placeholder);
 
 }  // namespace ilmarinen::cli

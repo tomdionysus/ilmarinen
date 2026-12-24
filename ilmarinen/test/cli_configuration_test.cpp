@@ -160,6 +160,30 @@ TEST_F(CliConfiguration, TheLongestAnswerIsANumberAboveNothing) {
   EXPECT_EQ(open().longest_answer(), 5u);
 }
 
+TEST_F(CliConfiguration, AFiltersLimitsAreNumbersAboveNothing) {
+  const auto standing = open().jq_limits();
+  EXPECT_EQ(standing.bytes, size_t{16} << 20);
+  EXPECT_GE(standing.depth, 10000u);
+  EXPECT_GE(standing.calls, 10000u);
+  EXPECT_EQ(standing.value_depth, 100000u);
+  EXPECT_TRUE(open().set("jq.max_bytes", "7"));
+  EXPECT_TRUE(open().set("jq.max_depth", "8"));
+  EXPECT_TRUE(open().set("jq.max_calls", "9"));
+  EXPECT_TRUE(open().set("jq.max_value_depth", "10"));
+  EXPECT_EQ(open().jq_limits().bytes, 7u);
+  EXPECT_EQ(open().jq_limits().depth, 8u);
+  EXPECT_EQ(open().jq_limits().calls, 9u);
+  EXPECT_EQ(open().jq_limits().value_depth, 10u);
+  for (const std::string key : {"jq.max_bytes", "jq.max_depth", "jq.max_calls", "jq.max_value_depth"}) {
+    for (const char* bad : {"", "0", "-1", "1k", "99999999999999999999"})
+      EXPECT_EQ(refusal([&](Configuration& it) { it.set(key, bad); }), "failed to set \"" + key + "\" to \"" + bad + "\": it is a number above 0");
+    files.held["/c/config.yml"] = key + ": lots\n";
+    EXPECT_EQ(refusal([](Configuration& it) { (void)it.jq_limits(); }), "/c/config.yml: " + key + " is not a number above 0");
+    EXPECT_TRUE(open().set(key, "5"));
+    EXPECT_NO_THROW((void)open().jq_limits());
+  }
+}
+
 TEST_F(CliConfiguration, WhatItDoesNotKnowIsKept) {
   files.held["/c/config.yml"] = "aliases:\n  co: pr checkout\nmine: 3\n";
   EXPECT_FALSE(open().set("theirs", "4"));
@@ -184,6 +208,58 @@ TEST_F(CliConfiguration, AFileThatCannotBeReadIsNamedAndNotQuotedOrReplaced) {
   files.held["/c/hosts.yml"] = "h:\n";
   EXPECT_TRUE(open().accounts().empty());
   EXPECT_EQ(token("h"), "none");
+}
+
+TEST_F(CliConfiguration, AKeyThatIsNoNameIsPassedOverAndKept) {
+  for (const std::string key : {"? [x]\n: y\n", "? {a: b}\n: y\n", "~: y\n"}) {
+    files.held["/c/hosts.yml"] = key + "h: {user: ada, users: {ada: {oauth_token: ilm_a}}}\n";
+    EXPECT_EQ(open().hosts(), std::vector<std::string>{"h"}) << key;
+    EXPECT_EQ(open().default_host(), "h") << key;
+    EXPECT_EQ(token("h"), "ilm_a from /c/hosts.yml") << key;
+    open().sign_in("h", "bob", secret("ilm_b"));
+    EXPECT_EQ(YAML::Load(files.held.at("/c/hosts.yml")).size(), 2u) << key;
+  }
+}
+
+TEST_F(CliConfiguration, WhatIsNotAMapIsNotWrittenUnder) {
+  const auto sign_in = [](Configuration& it) { it.sign_in("h", "ada", secret("ilm_a")); };
+  const auto held = [&](const std::string& text, const std::function<void(Configuration&)>& act) {
+    files.held["/c/hosts.yml"] = text;
+    const auto why = refusal(act);
+    EXPECT_EQ(files.held["/c/hosts.yml"], text);
+    return why;
+  };
+  EXPECT_EQ(held("h: x\n", sign_in), "/c/hosts.yml: h is not a map");
+  EXPECT_EQ(held("h: [x]\n", sign_in), "/c/hosts.yml: h is not a map");
+  EXPECT_EQ(held("h: {users: x}\n", sign_in), "/c/hosts.yml: users of h is not a map");
+  EXPECT_EQ(held("h: {users: {ada: x}}\n", sign_in), "/c/hosts.yml: ada of h is not a map");
+  EXPECT_EQ(held("h: x\n", [](Configuration& it) { it.set("git_protocol", "ssh", "h"); }), "/c/hosts.yml: h is not a map");
+  // Nothing there is room for one.
+  files.held["/c/hosts.yml"] = "h: {users: }\n";
+  open().sign_in("h", "ada", secret("ilm_a"));
+  EXPECT_EQ(token("h"), "ilm_a from /c/hosts.yml");
+}
+
+TEST_F(CliConfiguration, WhatWouldNotBeReadBackIsNotWritten) {
+  const std::string text = "? []\n: y\nh: {user: bob, users: {bob: {oauth_token: ilm_b}}}\n";
+  files.held["/c/hosts.yml"] = text;
+  files.held["/c/config.yml"] = "? []\n: y\n";
+  const std::string left = " is left as it was: what is in it cannot be written again without loss";
+  EXPECT_EQ(refusal([](Configuration& it) { it.sign_in("h", "ada", secret("ilm_a")); }), "/c/hosts.yml" + left);
+  EXPECT_EQ(refusal([](Configuration& it) { it.set("pager", "less"); }), "/c/config.yml" + left);
+  EXPECT_EQ(files.held["/c/hosts.yml"], text);
+  EXPECT_EQ(files.held["/c/config.yml"], "? []\n: y\n");
+  EXPECT_EQ(token("h"), "ilm_b from /c/hosts.yml");
+}
+
+TEST_F(CliConfiguration, EveryOrdinaryWayToWriteAFileIsWrittenAgain) {
+  for (const std::string text :
+       {"a: ''\n", "a: \"x: y # z\"\n", "a: |\n  one\n  two\n", "a:\n", "a: {}\nb: []\n", "a: &x {n: 1}\nb: *x\n", "a: 'true'\nb: true\n", "'1': x\n",
+        "a: !mine x\n", "a: \"\\t\\x01\\u00e9\"\n", "a: [1, {b: [c, d]}]\n", "# a remark\n---\na: b\n"}) {
+    files.held["/c/config.yml"] = text;
+    EXPECT_EQ(refusal([](Configuration& it) { it.set("pager", "less"); }), "done") << text;
+    EXPECT_EQ(open().get("pager"), "less") << text;
+  }
 }
 
 TEST(CliHostName, IsAHostAndMaybeAPort) {

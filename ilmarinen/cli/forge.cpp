@@ -148,8 +148,19 @@ std::optional<std::string> next_page(const dannan::http::ClientResponse& answer)
     if (end == std::string_view::npos) break;
     const size_t after = links.find_first_not_of(" \t", std::min(end + 2, links.size()));
     if (links.substr(end + 1).starts_with(';') && after != std::string_view::npos && links.substr(after).starts_with("rel=\"next\"")) {
-      const std::string out = dannan::http::resolve_url(dannan::http::parse_url(answer.url), links.substr(at + 1, end - at - 1));
-      if (host_of(out) != host_of(answer.url)) throw std::runtime_error("the next page is on another host, and is not asked for: " + out);
+      const std::string named(links.substr(at + 1, end - at - 1));
+      std::string out;
+      std::string host;
+      // The forge's mistake, not one in the command as typed.
+      try {
+        out = dannan::http::resolve_url(dannan::http::parse_url(answer.url), named);
+        host = host_of(out);
+      } catch (const std::invalid_argument&) {
+        throw std::runtime_error("the next page is not a URL that can be asked for: " + named);
+      } catch (const UsageError&) {
+        throw std::runtime_error("the next page is not a URL that can be asked for: " + named);
+      }
+      if (host != host_of(answer.url)) throw std::runtime_error("the next page is on another host, and is not asked for: " + out);
       return out;
     }
   }

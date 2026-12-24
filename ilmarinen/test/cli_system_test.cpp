@@ -10,26 +10,35 @@
 // without a shell, and one HTTP exchange that follows no redirect
 // (TODO/2026-12-14-ilm.md, "Ports").
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/read_until.hpp>
 #include <boost/asio/write.hpp>
 #include <csignal>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "dannan/contract/time_source.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "ilmarinen/cli/system.h"
+#include "ilmarinen/test/cli_fakes.h"
 
 namespace ilmarinen::cli {
 namespace {
+
+// An environment that sets nothing.
+const testing::FakeEnvironment unset;
 
 namespace fs = std::filesystem;
 using boost::asio::ip::tcp;
@@ -97,18 +106,93 @@ TEST(CliDiskFiles, ALinkedFileIsReplacedWhereItPoints) {
   EXPECT_EQ(files.read(kept, 100), "new");
 }
 
+TEST(CliDiskFiles, ANewFileIsItsOwnersAloneAndHoldsWhatWasKept) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto path = directory.path() / "token.txt";
+  auto made = files.create(path);
+  EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read | fs::perms::owner_write) << "before anything is in it";
+  made->keep("ilm_made\n");
+  made.reset();
+  EXPECT_EQ(files.read(path, 100), "ilm_made\n");
+  EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+  EXPECT_THROW(files.create(directory.path() / "none" / "token.txt"), std::runtime_error);
+}
+
+TEST(CliDiskFiles, ANewFileNeverTakesANameThatIsTaken) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto held = directory.path() / "held", link = directory.path() / "link", dangling = directory.path() / "dangling";
+  files.replace(held, "ilm_working\n");
+  fs::create_symlink(held, link);
+  fs::create_symlink(directory.path() / "nowhere", dangling);
+  for (const auto& taken : {held, link, dangling}) EXPECT_THROW(files.create(taken), std::runtime_error) << taken;
+  EXPECT_EQ(files.read(held, 100), "ilm_working\n");
+  EXPECT_TRUE(fs::is_symlink(link));
+  EXPECT_TRUE(fs::is_symlink(dangling));
+  EXPECT_FALSE(fs::exists(directory.path() / "nowhere")) << "made through the link";
+}
+
+// An interrupted command leaves one behind, which only its user may remove.
+TEST(CliDiskFiles, ATakenNameIsSaidToBeEmptyOnlyWhenItIs) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  const auto empty = directory.path() / "one", held = directory.path() / "two", below = directory.path() / "three";
+  files.replace(empty, "");
+  files.replace(held, "ilm_working\n");
+  fs::create_directory(below);
+  const auto refusal = [&](const fs::path& path) -> std::string {
+    try {
+      files.create(path);
+    } catch (const std::runtime_error& e) {
+      return e.what();
+    }
+    return "made";
+  };
+  EXPECT_NE(refusal(empty).find("it is empty"), std::string::npos) << refusal(empty);
+  EXPECT_NE(refusal(empty).find("you may remove it"), std::string::npos) << refusal(empty);
+  EXPECT_TRUE(fs::exists(empty));
+  for (const auto& path : {held, below}) {
+    EXPECT_NE(refusal(path).find("already there"), std::string::npos) << refusal(path);
+    EXPECT_EQ(refusal(path).find("empty"), std::string::npos) << refusal(path);
+  }
+}
+
+TEST(CliDiskFiles, ANewFileNotKeptIsRemoved) {
+  dannan::test::TempDir directory;
+  DiskFiles files(dannan::storage::posix_file_system());
+  files.create(directory.path() / "token.txt").reset();
+  EXPECT_FALSE(fs::exists(directory.path() / "token.txt"));
+}
+
 TEST(CliStreamTerminal, APipeIsNoTerminalAndHasNoWidth) {
   Pipe in;
   Pipe out;
-  StreamTerminal terminal(in.ends[0], out.ends[1], out.ends[1]);
+  StreamTerminal terminal(in.ends[0], out.ends[1], out.ends[1], unset);
   EXPECT_FALSE(terminal.input_is_terminal());
   EXPECT_FALSE(terminal.output_is_terminal());
   EXPECT_EQ(terminal.width(), std::nullopt);
 }
 
+// A pipe or a terminal is no file: who reads those is not told by a mode.
+TEST(CliStreamTerminal, AFileThatGroupOrOthersCanReadIsExposed) {
+  dannan::test::TempDir directory;
+  const int file = ::open((directory.path() / "out").c_str(), O_WRONLY | O_CREAT, 0600);
+  ASSERT_GE(file, 0);
+  const StreamTerminal terminal(-1, file, -1, unset);
+  for (const auto& [mode, exposed] : {std::pair<mode_t, bool>{0600, false}, {0640, true}, {0604, true}, {0644, true}, {0622, false}}) {
+    ASSERT_EQ(::fchmod(file, mode), 0);
+    EXPECT_EQ(terminal.output_is_exposed(), exposed) << std::oct << mode;
+  }
+  ::close(file);
+  Pipe out;
+  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1, unset).output_is_exposed());
+  EXPECT_THROW(StreamTerminal(-1, -1, -1, unset).output_is_exposed(), std::runtime_error) << "what cannot be told is not taken for safe";
+}
+
 TEST(CliStreamTerminal, LinesAndThenTheRestAreRead) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("one\r\n\nthree\nfour\nfive");
   in.finish();
   EXPECT_EQ(terminal.read_line(5), "one");
@@ -121,7 +205,7 @@ TEST(CliStreamTerminal, LinesAndThenTheRestAreRead) {
 
 TEST(CliStreamTerminal, ALastLineNeedsNoEnd) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("last");
   in.finish();
   EXPECT_EQ(terminal.read_line(5), "last");
@@ -130,12 +214,12 @@ TEST(CliStreamTerminal, ALastLineNeedsNoEnd) {
 
 TEST(CliStreamTerminal, MoreThanTheLimitFails) {
   Pipe in;
-  StreamTerminal terminal(in.ends[0], -1, -1);
+  StreamTerminal terminal(in.ends[0], -1, -1, unset);
   in.write("sixsix\nmore");
   in.finish();
   EXPECT_THROW(terminal.read_line(5), std::runtime_error);
   Pipe other;
-  StreamTerminal second(other.ends[0], -1, -1);
+  StreamTerminal second(other.ends[0], -1, -1, unset);
   other.write("sixsix");
   other.finish();
   EXPECT_THROW(second.read_all(5), std::runtime_error);
@@ -144,7 +228,7 @@ TEST(CliStreamTerminal, MoreThanTheLimitFails) {
 TEST(CliStreamTerminal, EachStreamIsWrittenAsItIsGiven) {
   Pipe out;
   Pipe error;
-  StreamTerminal terminal(-1, out.ends[1], error.ends[1]);
+  StreamTerminal terminal(-1, out.ends[1], error.ends[1], unset);
   terminal.out(std::string_view("a\0b", 3));
   terminal.error("why\n");
   // Both ends closed, so a stream nothing was written to ends the read below.
@@ -157,8 +241,104 @@ TEST(CliStreamTerminal, EachStreamIsWrittenAsItIsGiven) {
   EXPECT_EQ(std::string(read, 4), "why\n");
 }
 
+// gh's rule: CLICOLOR_FORCE colours whatever else is set; NO_COLOR and CLICOLOR=0
+// refuse it; otherwise a terminal has colour and anything else none.
+TEST(CliStreamTerminal, ColourIsAsTheEnvironmentAndTheOutputSay) {
+  testing::FakeEnvironment environment;
+  EXPECT_FALSE(colour_wanted(environment, false));
+  EXPECT_TRUE(colour_wanted(environment, true));
+  environment.set = {{"NO_COLOR", "1"}};
+  EXPECT_FALSE(colour_wanted(environment, true));
+  environment.set = {{"NO_COLOR", ""}};
+  EXPECT_TRUE(colour_wanted(environment, true));
+  environment.set = {{"CLICOLOR", "0"}};
+  EXPECT_FALSE(colour_wanted(environment, true));
+  environment.set = {{"CLICOLOR", "1"}};
+  EXPECT_FALSE(colour_wanted(environment, false));
+  environment.set = {{"CLICOLOR_FORCE", "1"}, {"NO_COLOR", "1"}};
+  EXPECT_TRUE(colour_wanted(environment, false));
+  environment.set = {{"CLICOLOR_FORCE", "0"}};
+  EXPECT_FALSE(colour_wanted(environment, false));
+  Pipe out;
+  EXPECT_FALSE(StreamTerminal(-1, out.ends[1], -1, unset).colour());
+  environment.set = {{"CLICOLOR_FORCE", "1"}};
+  EXPECT_TRUE(StreamTerminal(-1, out.ends[1], -1, environment).colour());
+}
+
+// The zone is the system's, as TZ names it: a POSIX rule here, three hours
+// east and four in summer, so no zone database is needed.
+TEST(CliSystemTimeZone, TheZoneIsTheOneTZNames) {
+  const char* was = std::getenv("TZ");
+  const std::optional<std::string> kept = was != nullptr ? std::optional<std::string>(was) : std::nullopt;
+  ASSERT_EQ(::setenv("TZ", "XST-3XDT,M3.5.0,M10.5.0", 1), 0);
+  {
+    const SystemTimeZone zone;
+    EXPECT_EQ(zone.at(0).east, 10800);
+    EXPECT_EQ(zone.at(0).abbreviation, "XST");
+    // 1970-07-01T00:00:00Z.
+    EXPECT_EQ(zone.at(15638400).east, 14400);
+    EXPECT_EQ(zone.at(15638400).abbreviation, "XDT");
+    EXPECT_TRUE(zone.knows("XST"));
+    EXPECT_TRUE(zone.knows("XDT"));
+    EXPECT_FALSE(zone.knows("ABC"));
+    // Beyond what the system's calendar holds, the answer is still an answer.
+    EXPECT_NO_THROW((void)zone.at(INT64_MAX));
+    EXPECT_NO_THROW((void)zone.at(INT64_MIN));
+  }
+  if (kept) {
+    ::setenv("TZ", kept->c_str(), 1);
+  } else {
+    ::unsetenv("TZ");
+  }
+  ::tzset();
+}
+
+TEST(CliSystemVariables, TheyAreAllThisProcessHas) {
+  ASSERT_EQ(::setenv("ILM_TEST_VARIABLE", "a=b", 1), 0);
+  ASSERT_EQ(::setenv("ILM_TEST_EMPTY", "", 1), 0);
+  const auto held = SystemVariables().all();
+  ::unsetenv("ILM_TEST_VARIABLE");
+  ::unsetenv("ILM_TEST_EMPTY");
+  ASSERT_TRUE(held.contains("ILM_TEST_VARIABLE") && held.contains("ILM_TEST_EMPTY"));
+  EXPECT_EQ(held.at("ILM_TEST_VARIABLE"), "a=b");
+  EXPECT_EQ(held.at("ILM_TEST_EMPTY"), "");
+  EXPECT_FALSE(held.contains(""));
+  EXPECT_FALSE(SystemVariables().all().contains("ILM_TEST_VARIABLE"));
+}
+
+// More than any main thread is given by default, every page of it written.
+TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
+  constexpr size_t page = 4096;
+  constexpr size_t asked = size_t{64} << 20;
+  size_t reached = 0;
+  const std::function<void(size_t)> down = [&](size_t left) {
+    volatile char here[page];
+    here[0] = here[page - 1] = 1;
+    reached += page;
+    if (left > page) down(left - page);
+    here[0] = 2;
+  };
+  ThreadStack().run(asked, [&] { down(asked / 2); });
+  EXPECT_EQ(reached, asked / 2);
+}
+
+TEST(CliThreadStack, WhatTheBodyThrowsIsHandedOn) {
+  try {
+    ThreadStack().run(size_t{1} << 20, [] { throw std::out_of_range("this one"); });
+    ADD_FAILURE() << "nothing was thrown";
+  } catch (const std::out_of_range& error) {
+    EXPECT_STREQ(error.what(), "this one");
+  }
+}
+
+TEST(CliThreadStack, AStackThatCannotBeHadIsRefusedAndTheBodyNotRun) {
+  bool ran = false;
+  EXPECT_THROW(ThreadStack().run(SIZE_MAX / 2, [&] { ran = true; }), std::runtime_error);
+  EXPECT_FALSE(ran);
+}
+
 TEST(CliStreamTerminal, OutputThatCannotBeWrittenFails) {
-  StreamTerminal terminal(-1, -1, -1);
+  StreamTerminal terminal(-1, -1, -1, unset);
   EXPECT_THROW(terminal.out("lost"), std::runtime_error);
   EXPECT_NO_THROW(terminal.error("lost"));
 }
@@ -228,7 +408,7 @@ class OneAnswer {
   std::thread _thread;
 };
 
-class CliHttpRequester : public testing::Test {
+class CliHttpRequester : public ::testing::Test {
  protected:
   boost::asio::io_context context;
   std::optional<dannan::dns::Resolver> resolver;

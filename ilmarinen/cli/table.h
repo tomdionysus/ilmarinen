@@ -39,8 +39,22 @@ class Table {
 // at the ends, and a control character is shown ("^[") in place of being sent.
 std::string one_line(std::string_view text);
 
-// The columns a terminal draws UTF-8 text in.
+// Text of many lines as it is, but for a control character other than a line's
+// end or a tab, which is shown as one_line shows it.
+std::string many_lines(std::string_view text);
+
+// The columns a terminal draws UTF-8 text in. An escape sequence (a colour, a
+// link) is drawn in none.
 size_t shown_width(std::string_view text);
+
+// `text` cut to `width` columns, ending "..." where there is room for it, with
+// a space for a wide character that would not fit; a colour or a link open
+// where it is cut is closed after it.
+std::string cut_to_width(std::string_view text, size_t width);
+
+// Rows in columns to `width`, as a table is laid out on a terminal: two spaces
+// between columns, the last unpadded, the widest cut until a row fits.
+std::string laid_out(const std::vector<std::vector<std::string>>& rows, size_t width);
 
 // "about 2 days ago".
 std::string how_long_ago(std::chrono::seconds ago);

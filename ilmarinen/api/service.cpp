@@ -27,6 +27,10 @@
 #include "ilmarinen/auth/authenticate.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/http/route_guard.h"
+#include "ilmarinen/repo/object_reader.h"
+#include "ilmarinen/repo/readme.h"
+#include "ilmarinen/repo/serve.h"
+#include "ilmarinen/repo/snapshot.h"
 
 namespace ilmarinen::api {
 
@@ -113,6 +117,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     exchange->respond(std::move(response));
   }
   void not_found(std::string what) { problem(Status::not_found, code_not_found, std::move(what) + " not found"); }
+  void readme_missing() { problem(Status::not_found, code_not_found, std::string(no_readme)); }
   void forbidden(std::string what) { problem(Status::forbidden, code_forbidden, std::move(what)); }
 
   // `work`, a completion this request continues on: what it throws ends this
@@ -475,6 +480,102 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     });
   }
 
+  // A README being found and read.
+  struct ReadmeRead {
+    ReadmeRead(const directory::Repo& repo, std::shared_ptr<repo::PackStore> from, std::shared_ptr<const repo::Snapshot> held, const git::ObjectId& at)
+        : id(repo.id),
+          packs(std::move(from)),
+          snapshot(std::move(held)),
+          layouts(repo.format, snapshot->packs),
+          reader(repo.format, snapshot->locator(), layouts),
+          search(repo.format, at) {}
+    const directory::RepoId id;
+    const std::shared_ptr<repo::PackStore> packs;
+    const std::shared_ptr<const repo::Snapshot> snapshot;
+    repo::PackLayouts layouts;
+    repo::ObjectReader reader;
+    repo::ReadmeSearch search;
+    dannan::contract::TimePoint end;
+  };
+
+  void get_readme() {
+    std::optional<std::string> ref;
+    auto read = read_ref(exchange->query());
+    if (!take(read, ref)) return;
+    const auto& named = exchange->parameters();
+    access::resolve(names(), named.at("owner"), named.at("repo"), user, reads_at(), options().lookup, strand,
+                    guard([self = shared_from_this(), ref = std::move(ref)](access::Resolved resolved) {
+                      if (!resolved.finished) return self->unavailable(resolved.why);
+                      if (!resolved.repo || !resolved.level) return self->user ? self->not_found("repository") : self->unauthenticated();
+                      self->load_readme(resolved.repo->record, ref);
+                    }));
+  }
+
+  void load_readme(const directory::Repo& target, const std::optional<std::string>& ref) {
+    auto repositories = service->repositories();
+    auto packs = service->packs();
+    if (!repositories || !packs) return unavailable("the shard spaces are not open yet");
+    repo::load_snapshot(std::move(repositories), packs, target.id, true, options().lookup, strand,
+                        guard([self = shared_from_this(), target, ref, packs](repo::SnapshotLoaded loaded) {
+                          if (!loaded.finished) return self->unavailable(loaded.why);
+                          if (!loaded.snapshot) return self->not_found("repository");
+                          const auto at = ref ? named_by(*ref, target.format, *loaded.snapshot) : loaded.snapshot->resolve(loaded.snapshot->meta.head);
+                          if (!at) return ref ? self->not_found("ref") : self->readme_missing();
+                          auto reading = std::make_shared<ReadmeRead>(target, packs, std::move(loaded.snapshot), *at);
+                          reading->end = packs->time().now() + self->options().readme;
+                          self->find_readme(reading);
+                        }));
+  }
+
+  // What `ref` names: a ref in full, a branch, a tag, or an object by its id.
+  static std::optional<git::ObjectId> named_by(const std::string& ref, git::ObjectFormat format, const repo::Snapshot& snapshot) {
+    for (const char* under : {"", "refs/heads/", "refs/tags/"})
+      if (auto id = snapshot.resolve(under + ref)) return id;
+    return git::ObjectId::from_hex(format, ref);
+  }
+
+  // One step of the search, until it ends.
+  void find_readme(const std::shared_ptr<ReadmeRead>& reading) {
+    if (const auto wanted = reading->search.wanted())
+      return read_object(reading, wanted->first, wanted->second, [self = shared_from_this(), reading](const std::optional<repo::Looked>& looked) {
+        try {
+          reading->search.supply(looked);
+        } catch (const repo::StoredPackError& error) {
+          return self->damaged(reading->id, error.what());
+        }
+        self->find_readme(reading);
+      });
+    const auto& readme = reading->search.found();
+    if (!readme) return readme_missing();
+    if (readme->size > options().readme_content) return send(Status::ok, readme_json(*readme, std::nullopt));
+    read_object(reading, readme->id, true, [self = shared_from_this(), reading](const std::optional<repo::Looked>& looked) {
+      if (!looked) return self->damaged(reading->id, "a README's content is not there");
+      self->send(Status::ok, readme_json(*reading->search.found(), looked->content));
+    });
+  }
+
+  // One stored object, or the problem answered.
+  void read_object(const std::shared_ptr<ReadmeRead>& reading, const git::ObjectId& id, bool content,
+                   std::function<void(const std::optional<repo::Looked>&)> then) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(reading->end - reading->packs->time().now());
+    if (left.count() <= 0) return unavailable("the deadline passed before the README was read");
+    repo::read_objects(repo::stored_ranges(reading->packs, reading->snapshot), std::shared_ptr<repo::ObjectReader>(reading, &reading->reader), {{id, content}},
+                       reading->packs->time(), left, strand, guard([self = shared_from_this(), reading, then = std::move(then)](repo::ObjectsRead read) {
+                         if (read.damage) return self->damaged(reading->id, read.why);
+                         if (!read.finished) return self->unavailable(read.why);
+                         then(read.objects.at(0).second);
+                       }));
+  }
+
+  // The repository's stored objects found damaged: this request ends alone,
+  // and an operator is told of the repository.
+  void damaged(const directory::RepoId& id, const std::string& what) {
+    service->_damage.fetch_add(1, std::memory_order_relaxed);
+    log().error(std::string(exchange->head().method_string()) + " " + exchange->path() + " (repository " + dannan::identity::to_string(id) +
+                ") found damaged stored state: " + what);
+    problem(Status::internal_server_error, code_damaged, "the repository's stored objects are damaged");
+  }
+
   using NamedRepo = directory::Named<directory::Repo>;
 
   void change_repo() {
@@ -678,6 +779,10 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!administer) return forbidden("only an administrator lists the users");
     auto page = page_asked([](const std::string& after) { return id_in_path<directory::UserId>(after).has_value(); });
     if (!page) return;
+    auto read = read_name(exchange->query());
+    std::optional<std::string> name;
+    if (!take(read, name)) return;
+    if (name) return list_user_named(*name);
     using User = directory::Named<directory::User>;
     auto list = std::make_shared<List<User>>();
     // The call outlives the list: each step's completion holds it.
@@ -692,6 +797,24 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     };
     list->done = [this](std::shared_ptr<Page> filled, bool more) { send_page(filled, more); };
     fill<User>(std::move(list), std::move(page));
+  }
+
+  // The one user who holds the name, or an empty list: a name may look like an
+  // id, so one is not taken in an id's place.
+  void list_user_named(const std::string& name) {
+    const auto none = [this] { send(Status::ok, json::array()); };
+    if (!directory::valid_owner_name(name)) return none();
+    names()->owner(name, options().lookup, strand, guard([self = shared_from_this(), none](directory::Found<directory::Owner> found) {
+                     if (!found.finished) return self->unavailable("the user could not be read: " + found.why);
+                     if (!found.value || found.value->kind != directory::OwnerKind::user) return none();
+                     directory::UserId id;
+                     id.bytes = found.value->id;
+                     self->names()->user(id, self->options().lookup, self->strand, self->guard([self, none](directory::Found<NamedUser> read) {
+                       if (!read.finished) return self->unavailable("the user could not be read: " + read.why);
+                       if (!read.value || !read.value->holds_name) return none();
+                       self->send(Status::ok, json::array{user_json(read.value->entry.record, true)});
+                     }));
+                   }));
   }
 
   // Reads that run side by side on the strand: `then` runs once all have
@@ -954,17 +1077,26 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 };
 
 std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                                             dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall) {
-  return std::make_shared<ApiService>(std::move(directory), std::move(executor), std::move(options), std::move(log), faults, wall);
+                                             dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
+                                             const dannan::contract::WallClock* wall) {
+  return std::make_shared<ApiService>(std::move(directory), std::move(executor), std::move(options), std::move(log), faults, damage, wall);
 }
 
 ApiService::ApiService(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                       dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall)
-    : _directory(std::move(directory)), _executor(std::move(executor)), _options(std::move(options)), _log(std::move(log)), _faults(faults), _wall(wall) {}
+                       dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall)
+    : _directory(std::move(directory)),
+      _executor(std::move(executor)),
+      _options(std::move(options)),
+      _log(std::move(log)),
+      _faults(faults),
+      _damage(damage),
+      _wall(wall) {}
 
-void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census, Deleted deleted) {
+void ApiService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::PackStore> packs,
+                                    std::shared_ptr<const repo::CopyCensus> census, Deleted deleted) {
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
+  _packs = std::move(packs);
   _census = std::move(census);
   _deleted = std::move(deleted);
 }
@@ -996,6 +1128,11 @@ void ApiService::serve_node(std::shared_ptr<const NodeChecks> checks) {
 std::shared_ptr<const NodeChecks> ApiService::node_checks() const {
   dannan::contract::Lock lock(_mutex);
   return _node_checks;
+}
+
+std::shared_ptr<repo::PackStore> ApiService::packs() const {
+  dannan::contract::Lock lock(_mutex);
+  return _packs;
 }
 
 std::shared_ptr<const repo::CopyCensus> ApiService::census() const {
@@ -1057,6 +1194,7 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/repos/{id}/copies", handle(true, &Call::get_copies), small);
   // After the route above, which hands on what it does not serve: the first that matches wins.
   router.add(dannan::http::Verb::get, "/api/v1/repos/{owner}/{repo}", handle(true, &Call::get_repo_by_name), small);
+  router.add(dannan::http::Verb::get, "/api/v1/repos/{owner}/{repo}/readme", handle(true, &Call::get_readme), small);
   for (const char* path : {"/api/v1/repos/{id}", "/api/v1/repos/{owner}/{repo}"}) {
     router.add(dannan::http::Verb::patch, path, handle(false, &Call::change_repo), small);
     router.add(dannan::http::Verb::delete_, path, handle(false, &Call::delete_repo), small);

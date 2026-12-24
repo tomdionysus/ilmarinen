@@ -53,7 +53,13 @@ std::vector<Pattern> patterns() {
   return {
       // A clock's now(), not a member of ours that happens to be called now.
       {"::now()", {"::now()"}, std::regex(R"(\b(?:\w+_clock|Clock)::now\(\))"), "auto t = std::chrono::system_clock::now();"},
-      {"std::time(", {"std::time("}, std::regex(R"(std::time\()"), "const auto t = std::time(nullptr);"},
+      // The calendar and the zone are the system's: the time of day, the zone
+      // in force and the clock behind them are read only through the ports.
+      {"calendar or zone",
+       {"time", "tz", "zone"},
+       std::regex(
+           R"(\b(?:localtime(?:_r)?|gmtime(?:_r)?|mktime|timegm|timelocal|tzset|strftime|strptime|put_time|get_time|clock_gettime|gettimeofday|current_zone|locate_zone|zoned_time|tzname)\s*[(\[<]|(?:^|[^\w.>:])(?:std)?::time\s*\(|\btime\s*\(\s*(?:nullptr|NULL|0|&))"),
+       "const auto t = std::time(nullptr);"},
       {"getenv", {"getenv"}, std::regex(R"(\bgetenv\b)"), "const char* home = std::getenv(\"HOME\");"},
       {"gethostname", {"gethostname"}, std::regex(R"(\bgethostname\b)"), "gethostname(name, sizeof name);"},
       {"thread", {"thread"}, std::regex(R"(std::j?thread\b(?!::id\b)|\bthread_pool\b)"), "std::thread worker([] {});"},
@@ -112,6 +118,10 @@ const std::set<std::string> adapters = {
     "tools/ilm.cpp",
     "ilmarinen/cli/system.cpp",
     "ilmarinen/cli/system.h",
+    // A composition root: the build-time generator of the regular
+    // expressions' Unicode tables, a main of its own, never linked into ilm
+    // or the node.
+    "tools/unicode_tables.cpp",
     // The spool: the node's scratch files.
     "ilmarinen/repo/spool_files.cpp",
     "ilmarinen/repo/spool_files.h",
@@ -178,6 +188,15 @@ TEST(IocCheck, OursAreNotTheirs) {
   const auto all = patterns();
   EXPECT_FALSE(named(all, "::now()").matches("const auto t = _time.now();"));
   EXPECT_FALSE(named(all, "::now()").matches("const auto t = context.time().now();"));
+  // A builtin's name in a string, a member, and a word that ends in one.
+  EXPECT_FALSE(named(all, "calendar or zone").matches(R"(      {"gmtime/0", dated(false)},)"));
+  EXPECT_FALSE(named(all, "calendar or zone").matches("const auto t = _time.now();"));
+  EXPECT_FALSE(named(all, "calendar or zone").matches("const auto rest = left_time(deadline);"));
+  EXPECT_FALSE(named(all, "calendar or zone").matches("return context.time();"));
+  for (const char* line : {"::localtime_r(&when, &parts);", "::tzset();", "if (::tzname[0]) {", "time(&now);", "::time(nullptr);",
+                           "clock_gettime(CLOCK_REALTIME, &ts);", "const auto* zone = std::chrono::current_zone();", "out << std::put_time(&tm, \"%F\");"}) {
+    EXPECT_TRUE(named(all, "calendar or zone").matches(line)) << line;
+  }
   EXPECT_FALSE(named(all, "POSIX file call").matches("socket.write(buffer);"));
   EXPECT_FALSE(named(all, "POSIX file call").matches("boost::asio::write(stream, buffer);"));
   EXPECT_FALSE(named(all, "unchecked lock").matches("dannan::contract::Lock lock(_mutex);"));

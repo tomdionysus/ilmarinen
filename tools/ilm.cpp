@@ -30,10 +30,13 @@
 #include "ilmarinen/cli/config.h"
 #include "ilmarinen/cli/configuration.h"
 #include "ilmarinen/cli/forge.h"
+#include "ilmarinen/cli/node.h"
 #include "ilmarinen/cli/repo.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/root.h"
 #include "ilmarinen/cli/system.h"
+#include "ilmarinen/cli/token.h"
+#include "ilmarinen/cli/user.h"
 #include "ilmarinen/version.h"
 
 int main(int argc, char** argv) try {
@@ -47,13 +50,17 @@ int main(int argc, char** argv) try {
     return *resolver;
   };
 
-  cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO);
+  const cli::SystemTimeZone zone;
+  const cli::SystemVariables variables;
+  cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
   cli::HttpRequester requester(context, resolve, {}, dannan::contract::steady_time_source());
 
   const std::string version(kVersion);
   cli::Configuration configuration(environment, files);
+  cli::ThreadStack stack;
+  const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables, stack, [&] { return configuration.jq_limits(); }};
   cli::Forge forge(requester, configuration, "ilm/" + version);
   const auto placeholder = [&](const std::string& name) {
     if (name == "branch") return cli::current_branch(runner);
@@ -63,11 +70,15 @@ int main(int argc, char** argv) try {
 
   std::vector<cli::Command> commands;
   const auto self = cli::program_path(argc > 0 ? argv[0] : "ilm");
-  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, self));
-  commands.push_back(cli::api_command(forge, files, terminal, placeholder));
+  commands.push_back(cli::auth_command(forge, configuration, terminal, runner, surroundings, self));
+  commands.push_back(cli::api_command(forge, files, terminal, surroundings, placeholder));
   commands.push_back(cli::config_command(configuration, terminal));
-  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, dannan::contract::system_wall_clock(), self));
-  const auto root = cli::root_command(version, std::move(commands), terminal);
+  commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, surroundings, self));
+  commands.push_back(cli::user_command(forge, configuration, terminal, surroundings));
+  commands.push_back(cli::token_command(forge, configuration, files, terminal, surroundings));
+  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, surroundings));
+  auto root = cli::root_command(version, std::move(commands), terminal);
+  root.commands.push_back(cli::manuals_command(root, version, files));
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);
 } catch (const std::exception& e) {
   std::fprintf(stderr, "ilm: %s\n", e.what());

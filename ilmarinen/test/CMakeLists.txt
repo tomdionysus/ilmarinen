@@ -19,15 +19,21 @@ add_executable(ilmarinen_tests
   cli_flags_test.cpp
   cli_forge_test.cpp
   cli_jq_test.cpp
+  cli_manual_test.cpp
   cli_git_test.cpp
   cli_json_output_test.cpp
   cli_printing_test.cpp
   cli_prompt_test.cpp
   cli_repo_test.cpp
+  cli_node_test.cpp
+  cli_token_test.cpp
+  cli_user_test.cpp
   cli_repository_test.cpp
   cli_root_test.cpp
+  cli_skill_test.cpp
   cli_system_test.cpp
   cli_table_test.cpp
+  cli_template_test.cpp
   directory_index_walk_test.cpp
   directory_records_test.cpp
   directory_test.cpp
@@ -78,6 +84,7 @@ add_executable(ilmarinen_tests
   repo_reach_index_test.cpp
   repo_reach_select_test.cpp
   repo_reach_view_test.cpp
+  repo_readme_test.cpp
   repo_ready_check_test.cpp
   repo_spool_sweep_test.cpp
   repo_received_pack_test.cpp
@@ -105,7 +112,7 @@ add_dependencies(ilmarinen_tests ilm ilmarinend)
 target_compile_definitions(ilmarinen_tests PRIVATE ILM_BINARY="$<TARGET_FILE:ilm>"
   ILMARINEND_BINARY="$<TARGET_FILE:ilmarinend>"
   ILMARINEN_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-  # The IoC check reads the library's and the daemon's sources.
+  # The IoC check reads the library's and the daemon's sources; the skill's test, the skill.
   ILMARINEN_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   # Dannan's and Dagda's fixtures make their directories here, inside the build tree.
   DANNAN_TEST_TEMP_ROOT="${CMAKE_CURRENT_BINARY_DIR}/tmp")

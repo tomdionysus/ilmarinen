@@ -25,7 +25,6 @@ namespace ilmarinen::api {
 
 namespace {
 
-constexpr int64_t ns_per_second = 1'000'000'000;
 constexpr size_t token_name_max = directory::title_max;
 
 Problem malformed(std::string message) { return {std::string(code_malformed), std::move(message)}; }
@@ -271,43 +270,6 @@ Read<RepoChange> read_repo_change(std::string_view body) {
   return out;
 }
 
-std::string rfc3339(int64_t ns) {
-  using namespace std::chrono;
-  const sys_seconds at{seconds(ns >= 0 ? ns / ns_per_second : -((-ns + ns_per_second - 1) / ns_per_second))};
-  const auto day = floor<days>(at);
-  const year_month_day date{day};
-  const hh_mm_ss time{at - day};
-  char text[32];
-  std::snprintf(text, sizeof(text), "%04d-%02u-%02uT%02lld:%02lld:%02lldZ", static_cast<int>(date.year()), static_cast<unsigned>(date.month()),
-                static_cast<unsigned>(date.day()), static_cast<long long>(time.hours().count()), static_cast<long long>(time.minutes().count()),
-                static_cast<long long>(time.seconds().count()));
-  return text;
-}
-
-std::optional<int64_t> parse_rfc3339(std::string_view text) {
-  using namespace std::chrono;
-  // "YYYY-MM-DDTHH:MM:SSZ": digits where digits go, each separator where it goes.
-  constexpr std::string_view shape = "dddd-dd-ddTdd:dd:ddZ";
-  if (text.size() != shape.size()) return std::nullopt;
-  for (size_t i = 0; i < shape.size(); ++i) {
-    const bool digit = text[i] >= '0' && text[i] <= '9';
-    if (shape[i] == 'd' ? !digit : text[i] != shape[i]) return std::nullopt;
-  }
-  const auto number = [&](size_t from, size_t length) {
-    int out = 0;
-    for (size_t i = from; i < from + length; ++i) out = out * 10 + (text[i] - '0');
-    return out;
-  };
-  const year_month_day date{year{number(0, 4)}, month{static_cast<unsigned>(number(5, 2))}, day{static_cast<unsigned>(number(8, 2))}};
-  const int hour = number(11, 2), minute = number(14, 2), second = number(17, 2);
-  if (!date.ok() || date.year() < year{1970} || hour > 23 || minute > 59 || second > 59) return std::nullopt;
-  const auto at = sys_days(date) + hours(hour) + minutes(minute) + seconds(second);
-  const auto since_epoch = static_cast<int64_t>(at.time_since_epoch().count());
-  // int64 nanoseconds end within 2262-04-11T23:47:16Z; a later time is refused, not wrapped.
-  if (since_epoch > std::numeric_limits<int64_t>::max() / ns_per_second) return std::nullopt;
-  return since_epoch * ns_per_second;
-}
-
 json::value user_json(const directory::User& user, bool holds_name) {
   return json::object{{"id", dannan::identity::to_string(user.id)},
                       {"name", user.name},
@@ -505,6 +467,22 @@ Read<size_t> read_expected_peers(const std::multimap<std::string, std::string>& 
   return value;
 }
 
+Read<std::optional<std::string>> read_ref(const std::multimap<std::string, std::string>& query) {
+  const auto given = query.count("ref");
+  if (given == 0) return std::optional<std::string>();
+  const auto& text = query.find("ref")->second;
+  if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "ref must be given once: a branch, a tag or an object's id"};
+  return std::optional<std::string>(text);
+}
+
+Read<std::optional<std::string>> read_name(const std::multimap<std::string, std::string>& query) {
+  const auto given = query.count("name");
+  if (given == 0) return std::optional<std::string>();
+  const auto& text = query.find("name")->second;
+  if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "name must be given once: a user's name"};
+  return std::optional<std::string>(text);
+}
+
 Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) {
   PageAsked out;
   if (const auto given = query.count("per_page"); given != 0) {
@@ -527,6 +505,16 @@ Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) 
 
 std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after) {
   return "<" + public_url.value_or("") + std::string(path) + "?per_page=" + std::to_string(per_page) + "&after=" + std::string(after) + ">; rel=\"next\"";
+}
+
+json::value readme_json(const repo::Readme& readme, const std::optional<std::vector<uint8_t>>& content) {
+  return json::object{{"type", "file"},
+                      {"name", readme.path.substr(readme.path.rfind('/') + 1)},
+                      {"path", readme.path},
+                      {"sha", readme.id.hex()},
+                      {"size", readme.size},
+                      {"encoding", content ? "base64" : "none"},
+                      {"content", content ? dannan::encoding::base64(*content) : std::string()}};
 }
 
 json::value error_json(const Problem& problem) { return json::object{{"error", json::object{{"code", problem.code}, {"message", problem.message}}}}; }

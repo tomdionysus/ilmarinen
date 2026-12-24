@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "ilmarinen/cli/command.h"
+#include "ilmarinen/cli/flags.h"
 #include "ilmarinen/cli/forge.h"
 #include "ilmarinen/test/cli_fakes.h"
 
@@ -153,6 +154,21 @@ TEST_F(CliForge, TheNextPageIsNeverOnAnotherHost) {
   for (const std::string other : {"https://evil/api/v1/users", "//evil/x", "https://h:8443/x", "http://h/x"}) {
     page.headers.set(field::link, "<" + other + ">; rel=\"next\"");
     EXPECT_THROW(next_page(page), std::runtime_error) << other;
+  }
+}
+
+TEST_F(CliForge, ANextPageThatIsNoUrlIsTheForgesFault) {
+  auto page = answer(200, "[]");
+  for (const std::string bad : {"https(://h/x", "https://h:99999/x", "https://a_b/x"}) {
+    page.headers.set(field::link, "<" + bad + ">; rel=\"next\"");
+    try {
+      next_page(page);
+      ADD_FAILURE() << bad;
+    } catch (const UsageError&) {
+      ADD_FAILURE() << "blamed on the command: " << bad;
+    } catch (const std::exception& error) {
+      EXPECT_EQ(std::string(error.what()), "the next page is not a URL that can be asked for: " + bad);
+    }
   }
 }
 

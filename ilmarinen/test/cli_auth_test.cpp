@@ -27,6 +27,11 @@ struct CliAuth : ::testing::Test {
   testing::FakeRequester requester;
   testing::FakeTerminal terminal;
   testing::FakeRunner runner;
+  testing::FakeWall wall;
+  testing::FakeZone zone;
+  testing::FakeVariables variables;
+  testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   std::string self = "/usr/bin/ilm";
   // Whose each token is. One that begins "ilm_down" reaches no forge.
   std::map<std::string, std::string> owners{{"ilm_ada", "ada"}, {"ilm_bob", "bob"}, {"ilm_env", "eve"}};
@@ -58,7 +63,7 @@ struct CliAuth : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(auth_command(forge, configuration, terminal, runner, self));
+    root.commands.push_back(auth_command(forge, configuration, terminal, runner, surroundings, self));
     return dispatch(root, words, terminal);
   }
   std::string token_of(const std::string& host, const std::string& user) {

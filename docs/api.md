@@ -41,6 +41,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/repos/{owner}/{repo}` | the same | the same repository, by its owner and name in any case |
 | `PATCH /api/v1/repos/{id}`, `PATCH /api/v1/repos/{owner}/{repo}` | who administers the repository, with `repo:write`; an administrator's `admin` token | changes the name, visibility, description or default branch, those the body names |
 | `DELETE /api/v1/repos/{id}`, `DELETE /api/v1/repos/{owner}/{repo}` | the same | deletes the repository |
+| `GET /api/v1/repos/{owner}/{repo}/readme?ref=R` | whoever may read the repository | its README: at the default branch, or at `ref`, a branch, a tag or an object's id |
 | `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
 | `GET /api/v1/repositories` | an administrator's `admin` token | lists every repository, by id |
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
@@ -105,6 +106,11 @@ anything between must wait that long.
 repository is made in its shard space before its name is given, so a name
 always leads to a repository that is there.
 
+A README is found as GitHub finds it: in `.github`, then the root, then
+`docs`, `README.md` before other names. The answer has GitHub's members, the
+content in base64. One larger than 8 MiB is answered with `encoding` `none`
+and no content. `404` when there is no such ref or no README.
+
 ## Lists
 
 A list is a JSON array, one page at a time. `per_page` is how many to a page,
@@ -137,6 +143,7 @@ Every error is `{"error": {"code": "...", "message": "..."}}`:
 | 409 | `conflict` | the name is taken |
 | 415 | `unsupported_media_type` | the body is not `application/json` |
 | 422 | `invalid` | a member is wrong, unknown or missing, or a list's query is wrong |
+| 500 | `damaged` | the repository's stored objects are damaged; the node's log says where |
 | 503 | `unavailable` | the node cannot answer now; `Retry-After` says when to try again |
 
 A body past 64 KiB is refused 413 by the HTTP server before it is read.
