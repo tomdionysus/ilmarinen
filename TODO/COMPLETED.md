@@ -2,6 +2,31 @@
 
 The record, newest first.
 
+## 2026-12-24: 0.1.2's gate, what it found before 34ff020
+
+- **b89277b**, hosted CI red under g++ with warnings as errors, which the
+  local gate had not run. Two faults: `__int128` in `cli/timefmt.cpp` (e2e4ee6:
+  checked 64-bit sums), and an array written and never read in
+  `cli_system_test.cpp` (485e8c5: the stack test reads its pages back). Since
+  then every count includes release under g++ and names its compiler (LDC).
+- **485e8c5**, 1122 passed, 1 failed, 4 disabled, locally and in all three
+  hosted suites: the new date test expected two strings in quotes. 2b83391
+  corrects them; ilm's code is the same. gh 2.102.0's `--jq` and `jq -r` 1.7.1
+  print the word bare. gh wraps two dates past 64 bits, which ilm refuses on
+  purpose (`docs/ilm.md`, 1bf9da2; LDC ruled that the refusal stays: a wrong
+  date printed silently is no capability lost).
+- **2b83391**, asan stopped in `CliJq.ARunThatWouldPassItsStackIsRefused`: a
+  stack-buffer-overflow in libgcc's unwinder. A false report: past 64 MiB of
+  stack in use the runtime leaves unwound frames marked, and warns so
+  (google/sanitizers 189); the thread had about 601 MB and used 418 MB.
+  Proved on 34ff020: the same refusal with 48 MiB for the filter passes under
+  asan. The full-size test is skipped under asan alone, at compile time.
+- **Red runs on 34ff020** (corvus-neptune, g++): with hours refused when their
+  seconds overflow and the `whole < 0 && rest > 0` step cut out,
+  `CliJq.DatesAreExactToTheEdgesOfTheirRange` failed on two rows; with one
+  page overwritten, `CliThreadStack.TheBodyHasTheStackItAskedFor` failed one
+  page short. Both passed once put back.
+
 ## 2026-12-24: `ilm`'s pager
 
 633bd36, on local develop, not pushed. gh's rules, read from its trunk that

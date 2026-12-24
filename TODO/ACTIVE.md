@@ -12,53 +12,22 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **34ff020**, pushed: 2b83391,
-   then `docs/ilm.md` and `cli_jq_test.cpp` alone. The whole gate runs on
-   34ff020: check, release (g++), the red runs, tsan, asan, hosted CI and
-   CodeQL, the hosted logs showing `ARunThatWouldPassASmallerStackIsRefused`
-   passing by name. (LDC had let release and tsan stand from 2b83391; both runs
-   were lost with their machine, 2026-12-24, with no result.) Both remotes
-   have 34ff020.
-   It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
-   is cut from it. The changelog, LLMS.yaml and README are gone over for it.
-   - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
-     errors, which the local gate had not run (its suite was clang's). Two
-     faults, both mended: `__int128` in `cli/timefmt.cpp` (e2e4ee6: checked
-     64-bit sums), and an array written and never read in
-     `cli_system_test.cpp` (485e8c5: the stack test reads its pages back). The
-     rest of the tree compiled there with `ninja -k 0`.
-   - 485e8c5 failed on one test, locally and in all three hosted suites (1122
-     passed, 1 failed, 4 disabled): the new date test expected two strings in
-     quotes. 2b83391 corrects them; ilm's code is the same. The reference
-     bears it out (LDC's condition; `build/scratch/ref.sh`, `ref.log`): gh
-     2.102.0's `--jq` and `jq -r` 1.7.1 print the word bare, plain `jq` quotes
-     it. gh does not refuse those two dates but wraps round; ilm refuses them
-     on purpose (`cli/timefmt.h`), told in `docs/ilm.md` by 1bf9da2.
-     LDC ruled the refusal stays (2026-12-24): a wrong date printed silently
-     is no capability lost. Fixes go on develop
-     as the next commit, never by force.
+1. **0.1.2's gate.** The candidate is **34ff020**, on both remotes, on
+   Dannan 0.14.2 and Dagda 0.8.6. The changelog, LLMS.yaml and README are gone
+   over for it. How the gate got here is in COMPLETED (2026-12-24).
    - **Green on 34ff020**: check; release (g++, warnings as errors), 1124
-     passed, 0 failed, 4 disabled. Both red runs failed as they should and
-     passed once put back (`build/scratch/red.log`); LDC has them.
-   - Running on 34ff020: tsan and asan (logs `{tsan,asan}.log` in
-     `build/scratch`), hosted CI (run 51628248861) and CodeQL (51628248491),
-     read once when they end.
-   - **asan on 2b83391 stopped** in `CliJq.ARunThatWouldPassItsStackIsRefused`
-     (2026-12-24, corvus-neptune): stack-buffer-overflow in libgcc's unwinder,
-     200 tests passed before it, the rest not run. Read as a false report, not
-     proved yet: the runtime warned just before that it ignores
-     `__asan_handle_no_return` with over 64 MiB of stack in use (418 MB here,
-     of about 601 MB given, so the stack was not passed), and the frames
-     already unwound stay marked. 34ff020 adds the same
-     refusal with 48 MiB for the filter, run everywhere, and skips the
-     full-size one under asan alone, at compile time, with its reason (LDC
-     accepted it, 2026-12-24). asan on 34ff020, the whole suite, is
-     running (corvus-jupiter): if the smaller one passes, the report was false; if it reports, it
-     is a real fault and goes to LDC at once.
-   - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
-     errors) and names its compiler (LDC, 2026-12-24).
-   - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
-     main and the deploy each wait for his fresh yes.
+     passed, 0 failed, 4 disabled; both red runs; hosted CI (run 51628248861:
+     check, admin, and release, clang and coverage at 1124 passed, 0 failed, 4
+     disabled each, `ARunThatWouldPassASmallerStackIsRefused` OK by name in all
+     three); CodeQL (51628248491).
+   - **Still running**: asan (corvus-jupiter, claim `asan`; its suite was past
+     1024 tests at 17:31Z, none failed) and tsan (claim `tsan`, to 20:48Z).
+     Logs `{asan,tsan}.log` in `build/scratch` when they end. One test is
+     skipped under asan, `ARunThatWouldPassItsStackIsRefused`, as LDC accepted.
+   - Then: asan, tsan, hosted CI and CodeQL to LDC with the counts by compiler
+     (release, the red runs and the diff from 2b83391 are sent); LDC puts the
+     tag to Tom. The tag, the merge to main and the deploy each wait for his
+     fresh yes. A fix goes on develop as the next commit, never by force.
    Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
    of nodes, coming and going, each adding redundancy and capacity, none
    special, no permanent role; a whole copy on every node is right for small
@@ -68,8 +37,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
-   Owed when the gate is done: a short note on pack indexes as DATA with a
-   cache, which may need nothing upstream. Issue numbers are given under a
+   **Owed: a short note on pack indexes as DATA with a cache**, not written.
+   Read for it: `PackStore::write_index` puts and offers one CONTROL object;
+   `index()` and `reach()` (`repo/pack_store.cpp:291`, `:341`) already read
+   through bounded caches and fetch from a peer when this node has none. A
+   pack's bytes are DATA pieces of the extent size, found by the `PackBytes`
+   inside its index, so an index kept as DATA needs its own pieces named in
+   the record. To settle: what a push may be acknowledged on, repack's
+   majority (`repo/maintenance.cpp:565`), the claims' class
+   (`tools/ilmarinend.cpp:192`), refill, and a clone with holders down. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
    is settled before they are built. Tom's answer on stops (2026-12-24,
    through LDC): a one-time whole-cluster stop for a format change stays
