@@ -131,13 +131,12 @@ In order:
      are committed on feature/ilm-rest, tip 8e0812e, whole suite 1085
      passed, 0 failed, 4 disabled (COMPLETED.md; the disabled are
      CaseIgnoredAsGojqTestsIt until Dannan 0.16.0 and three until the Dagda
-     repin). **Now**: jq.max_bytes, max_depth and max_calls,
-     written with their tests at af3d4bf, not yet built (the jq design,
-     "How it is built"; run by build/scratch/jq8.sh, red then the whole
-     suite). To do there: measure the stack per level and set the
-     constants (`level_bytes`, `call_bytes`), and see what a value nested
-     past the stack does (built by `setpath` or a loop, freed recursively).
-     Then jq's fuzz target. Until the
+     repin). **Now**: jq.max_bytes, max_depth and max_calls
+     (b1b2a58 and uncommitted edits in build/wt-cli: the stack check along
+     paths, two stale expectations, the fuzz target `jq`), red seen, whole
+     suite running by build/scratch/jq9.sh, log jq9.log. Then commit, the
+     fuzz target under clang once, clang-format on a node. A value nested
+     past the stack is known and left (the jq design, "Limits"). Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
