@@ -39,19 +39,30 @@ coordinating session: "carry on with
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
 In order:
-1. Local develop is 739ec8b: feature/deps, feature/admin-plugin and
+1. Local develop is c8f5374: feature/deps, feature/admin-plugin and
    feature/ilm-rest squashed onto eb6087b, and the changelog's 0.1.2 (gone
    over again at the release). Whole suite at 00a3e61 green (COMPLETED.md).
 2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**: `tools/ci.sh check` and `clang` once on local develop
-   (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`). Open on
-   `ilm`:
-   - Next, waiting on nobody, on a new branch from develop, test first:
-     settings `editor` and `pager` are kept and shown, but no command reads
-     them, where gh pages long output. docs/ilm.md says so; a gap to close.
+4. **Now**: `tools/ci.sh check` passed at 739ec8b; clang refused one line of
+   a test (a chained assignment to a volatile), mended in c8f5374. Both run
+   again there (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`;
+   it lists every clang error, not the first alone). Open on `ilm`:
+   - **Next, the pager**, on a new branch from develop (feature/ilm-pager),
+     test first; no code yet. gh's rules, from memory: read cli/cli's
+     `pkg/iostreams` and `pkg/cmd/factory` before the tests are written.
+     The pager is `ILM_PAGER` when set, even to nothing, else the `pager`
+     setting, else `PAGER`; none when empty or `cat`, or when standard output
+     is no terminal. It is split into words as a shell would, `LESS=FRX` and
+     `LV=-c` are given it unless set, and leaving it early is no failure. gh
+     pages `api`, `repo list` and `repo view` of what ilm has; the listings
+     of `token`, `user` and `node` follow `repo list`. The process goes
+     behind a port (`cli/ports.h`), its adapter in `cli/system.{h,cpp}`.
+     Then `docs/ilm.md`, `ilm help environment` and the changelog.
+   - `editor` stays kept and shown: no ilm command takes a long text yet.
+     `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
      refused by name until then (`CaseIgnoredAsGojqTestsIt` is disabled for
      it), and `json::ParseOptions{.refuse_wide_integers}` in `--jq`. Exact
@@ -77,7 +88,7 @@ In order:
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
 **On the remotes**: develop 398643b, and the branches pushed 2026-12-21 on
-Tom's word. Everything since is local: develop to 739ec8b and this plan's
+Tom's word. Everything since is local: develop to c8f5374 and this plan's
 branch.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
