@@ -21,7 +21,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      the queue). Scripts: `build/scratch/{san,asan,tsan}.sh`, logs beside
      them; queue with `FOR=240m sh ./queued.sh <asan|tsan> 2 "<job>" --any`,
      one at a time, as a session holds one place in the queue.
-   - Hosted CI and CodeQL run on b89277b.
+   - Hosted, on b89277b: CodeQL, check, clang and admin green; **release and
+     coverage red** (2026-12-24): g++ refuses `__int128` in
+     `cli/timefmt.cpp:22` under `-Wpedantic -Werror`. The local gate missed
+     it: its suite was built by clang, and the plain g++ builds only warned.
+     In hand: the one-line fix, then `tools/ci.sh release` (g++, warnings as
+     errors, the whole suite) on a node, as the build stopped at that file and
+     may hold more; then a push and hosted CI again. The sanitizers build with
+     warnings allowed, so their runs on 633bd36 stand.
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
      main and the deploy each wait for his fresh yes.
 2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
@@ -44,16 +51,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
       corvus-neptune: 1141 passed, 3 failed, 4 disabled), then a commit:
       - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: the test
         reads the server's log when the client's handshake ends, which in TLS
-        1.3 is before the server's; it must wait for the stream to be served.
+        1.3 is before the server's (seen: the log is one group behind). It
+        now waits for the stream to be served; not run yet.
       - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`
         (`repo_purge_test.cpp:283`: the late push does not come back when the
         sides meet) and `PurgeTest.StopWaitsForAStepInFlight` (`:391`: no body
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
-        fault of Dagda's goes to Dagda and LDC at once.
+        fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
+        queued (`build/scratch/diag.sh`, `diag/`, laid over the tree on the
+        node only; result `diag.log`).
       Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
-      `build/scratch`, tests by `admin.filter`. Never edit a queued script
+      `build/scratch`, tests by `admin.filter`. The branch must also build
+      under g++ with warnings as errors: `http_tls_test.cpp:81` and `:163`
+      warn. Never edit a queued script
       while a run of it is waiting: the shell reads it as it goes.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
