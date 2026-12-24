@@ -136,12 +136,26 @@ In order:
      repin). jq's four limits are in at
      53b2ec3: whole suite 1096 passed, 0 failed, 4 disabled, and the jq fuzz
      target clean (COMPLETED.md, 2026-12-24).
-     **Now**: the five other CLI fuzz targets (template, regexp,
-     cli_configuration, git_credential, forge_answer), uncommitted in wt-cli.
-     build/scratch/jq14.sh, queued for cores, formats them, runs the smoke
-     test red (the list without them) and green, then each 60 s under clang
-     and ASan (log jq14.log). It commits nothing: read it, mend what it
-     finds test first, commit. wt-cli is not edited while it runs.
+     **Now**: the five other CLI fuzz targets, uncommitted in wt-cli. Run
+     2026-12-24 (jupiter, 60 s each, clang and ASan): template and regexp
+     clean (198,953 and 177,980 runs); three found something:
+     - cli_configuration, a fault: a key in hosts.yml that is a list, a map
+       or null was read as the name "", and every command that looks for an
+       account failed with YAML's own message, naming no file. Mended: such
+       a key is passed over and kept. With it, by reading: signing in under
+       a host, `users` or a user that is not a map failed the same way or
+       wrote over a list; now refused, naming the file and the entry.
+     - forge_answer, a fault: a next page that is no URL failed with the
+       URL reader's bare message, or as a mistake in the command with its
+       usage. Now it is said to be the forge's.
+     - git_credential, the target's own: a host in the question that held
+       the token's text, said back. It now asks whether another token
+       changes the message.
+     The mends and their tests are in wt-cli; build/scratch/jq15.sh (log
+     jq15.log), queued, runs them red on the old sources, once with a token
+     leaked by hand, then green, replays the three inputs and runs those
+     three targets 60 s each. It commits nothing: read it, commit. wt-cli is
+     not edited while it runs.
      **Then** the docs: neither README, docs/ nor LLMS.yaml mentions `ilm`;
      docs/ilm.md is drafted in build/scratch/ilm-doc-draft.md, to be checked
      against the code and linked from the README. Then the debs.
