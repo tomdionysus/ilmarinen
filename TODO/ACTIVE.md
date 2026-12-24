@@ -578,6 +578,10 @@ AskUserQuestion.
 
 ## Decisions
 
+- **Whole-cluster stops** (Tom, 2026-12-24, through LDC): one stop for a format
+  change is allowed, announced, with his yes and a way back. Upgrades node by
+  node are required from Dagda 0.10.0. Whether the move to 0.10.0 is itself
+  the last stop or the first without one is to be read from Dagda's release.
 - 2026-12-24, Tom (through LDC): "Tag what is done now". 0.1.2 is cut from
   develop as it stands, on Dannan 0.14.2 and Dagda 0.8.6, once the sanitizers
   and hosted CI are green. The plugin's API side, the standalone page's
