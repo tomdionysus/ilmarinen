@@ -19,8 +19,6 @@
 namespace ilmarinen::cli::timefmt {
 namespace {
 
-using wide = __int128;
-
 constexpr int64_t day_seconds = 86400;
 // The first second of Go's absolute zero year, -292277022399: before it Go's
 // calendar wraps, and gojq refuses the epoch.
@@ -35,15 +33,49 @@ constexpr std::array<std::string_view, 7> long_weekdays{"Sunday", "Monday", "Tue
 constexpr std::array<std::string_view, 7> short_weekdays{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 constexpr std::array<std::string_view, 2> meridians{"AM", "PM"};
 
-wide floor_div(wide a, wide b) {
-  wide q = a / b;
-  if (a % b != 0 && ((a < 0) != (b < 0))) --q;
-  return q;
-}
-wide floor_mod(wide a, wide b) { return a - floor_div(a, b) * b; }
-bool fits(wide v) { return v >= INT64_MIN && v <= INT64_MAX; }
+// Towards minus infinity, and what that leaves, in [0, b); b is positive.
+int64_t floor_div(int64_t a, int64_t b) { return a / b - (a % b < 0 ? 1 : 0); }
+int64_t floor_mod(int64_t a, int64_t b) { return a % b + (a % b < 0 ? b : 0); }
 
 [[noreturn]] void out_of_range() { throw TimeError("number is out of range"); }
+
+int64_t sum(int64_t a, int64_t b) {
+  int64_t out = 0;
+  if (__builtin_add_overflow(a, b, &out)) out_of_range();
+  return out;
+}
+int64_t difference(int64_t a, int64_t b) {
+  int64_t out = 0;
+  if (__builtin_sub_overflow(a, b, &out)) out_of_range();
+  return out;
+}
+
+// Whole days and the seconds past them. Each unit is divided into days before
+// it is added, never multiplied into seconds, so a large hour that a large day
+// takes back is counted exactly, and only what is out of range overflows.
+struct Elapsed {
+  int64_t days = 0;
+  int64_t seconds = 0;  // under a day for each unit added
+
+  void add(int64_t count, int64_t unit) {
+    const int64_t in_a_day = day_seconds / unit;
+    days = sum(days, floor_div(count, in_a_day));
+    seconds += floor_mod(count, in_a_day) * unit;
+  }
+  int64_t total() const {
+    int64_t whole = sum(days, floor_div(seconds, day_seconds));
+    int64_t rest = floor_mod(seconds, day_seconds);
+    // Both parts on one side of zero, so the first is in range if the sum is.
+    if (whole < 0 && rest > 0) {
+      ++whole;
+      rest -= day_seconds;
+    }
+    int64_t out = 0;
+    if (__builtin_mul_overflow(whole, day_seconds, &out)) out_of_range();
+    return sum(out, rest);
+  }
+};
+
 [[noreturn]] void fail(std::string why) { throw TimeError(std::move(why)); }
 
 struct Zone {
@@ -661,9 +693,10 @@ Time parse_time(std::string_view source, std::string_view format, const TimeZone
 
 Broken broken(const Time& t, const TimeZone& zone) {
   Zone z = zone_of(t, zone);
-  const wide local = wide(t.unix) + z.east;
-  const auto days = static_cast<int64_t>(floor_div(local, day_seconds));
-  const auto seconds = static_cast<int>(floor_mod(local, day_seconds));
+  // Apart, as the instant and its offset may pass int64 together.
+  const int64_t past = floor_mod(t.unix, day_seconds) + floor_mod(z.east, day_seconds);
+  const int64_t days = floor_div(t.unix, day_seconds) + floor_div(z.east, day_seconds) + past / day_seconds;
+  const auto seconds = static_cast<int>(past % day_seconds);
   const Civil c = civil_from_days(days);
   Broken b;
   b.year = c.year;
@@ -673,7 +706,7 @@ Broken broken(const Time& t, const TimeZone& zone) {
   b.minute = seconds % 3600 / 60;
   b.second = seconds % 60;
   b.nanos = t.nanos;
-  b.weekday = static_cast<int>(floor_mod(wide(days) + 4, 7));
+  b.weekday = static_cast<int>(floor_mod(days + 4, 7));
   b.yearday = static_cast<int>(days - days_from_civil(c.year, 1, 1) + 1);
   b.zone = std::move(z.name);
   b.east = z.east;
@@ -695,25 +728,32 @@ Time at_epoch(double seconds, const Location& where) {
 }
 
 Time date(int64_t year, int64_t month, int64_t day, int64_t hour, int64_t minute, int64_t second, int64_t nanos, const Location& where, const TimeZone& zone) {
-  const wide months = wide(month) - 1;
-  const wide years = wide(year) + floor_div(months, 12);
+  // The month counts from 1: a multiple of 12 is the December before.
+  const int64_t in_year = floor_mod(month, 12);
+  const int64_t years = sum(year, floor_div(month, 12) - (in_year == 0 ? 1 : 0));
   if (years > most_years || years < -most_years) out_of_range();
-  const auto first = days_from_civil(static_cast<int64_t>(years), static_cast<unsigned>(floor_mod(months, 12)) + 1, 1);
-  const wide wall = (wide(first) + day - 1) * day_seconds + wide(hour) * 3600 + wide(minute) * 60 + second + floor_div(nanos, 1000000000);
-  wide east = 0;
-  if (where.kind == Location::Kind::fixed) {
-    east = where.east;
-  } else if (where.kind == Location::Kind::local) {
+  Elapsed wall;
+  wall.days = days_from_civil(years, in_year == 0 ? 12 : static_cast<unsigned>(in_year), 1) - 1;
+  wall.add(day, day_seconds);
+  wall.add(hour, 3600);
+  wall.add(minute, 60);
+  wall.add(second, 1);
+  wall.add(floor_div(nanos, 1000000000), 1);
+  int64_t unix = 0;
+  if (where.kind == Location::Kind::local) {
     // Go's Date: the offset at the wall time read as UTC, and if the
     // instant that gives lies in another offset's span, that one.
-    if (!fits(wall)) out_of_range();
-    const wide utc = wall - zone.at(static_cast<int64_t>(wall)).east;
-    if (!fits(utc)) out_of_range();
-    east = zone.at(static_cast<int64_t>(utc)).east;
+    const int64_t as_utc = wall.total();
+    const int64_t utc = difference(as_utc, zone.at(as_utc).east);
+    unix = difference(as_utc, zone.at(utc).east);
+  } else {
+    if (where.kind == Location::Kind::fixed) {
+      wall.days = difference(wall.days, floor_div(where.east, day_seconds));
+      wall.seconds -= floor_mod(where.east, day_seconds);
+    }
+    unix = wall.total();
   }
-  const wide unix = wall - east;
-  if (!fits(unix)) out_of_range();
-  return {static_cast<int64_t>(unix), static_cast<int32_t>(floor_mod(nanos, 1000000000)), where};
+  return {unix, static_cast<int32_t>(floor_mod(nanos, 1000000000)), where};
 }
 
 std::string format(const Time& t, std::string_view format, const TimeZone& zone) {
