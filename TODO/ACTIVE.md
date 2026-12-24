@@ -53,7 +53,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    the line it draws (accounts and the repository list are a valid whole copy).
    Pack indexes as DATA go in 0.2.0 (Decisions): the design is
    `2026-12-24-pack-indexes.md`, draft 2 with LDC's mends, built after the tag;
-   two questions in it wait on LDC. Reading for it found two more caps, neither
+   three questions wait on LDC: LFS objects in the same change and move, an
+   optional block cache setting, and the 1 TiB pack limit's fix in 0.2.0 (yes
+   recommended to each). The branch is pushed with the refusal's commit, as LDC
+   asked. Reading for it found two more caps, neither
    run nor near anything live: an LFS object over 128 GiB is refused, and one
    near that size stored on both sides of a split may stop its shard
    reconciling; a pack over 1 TiB is refused. Issue numbers are given under a
@@ -91,13 +94,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
         fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        queued on any node since 17:40Z, 2026-12-24 (`build/scratch/diag.sh`,
+        to be queued again once the index refusal's run is done (`build/scratch/diag.sh`,
         `diag/`, laid over the tree on the node only; result `diag.log`).
       Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
-      under g++ with warnings as errors: `http_tls_test.cpp:81` and `:163`
-      warn. Never edit a queued script
+      under g++ with warnings as errors: `http_tls_test.cpp` had two warnings;
+      both causes are removed (uncommitted, not built yet). Never edit a queued script
       while a run of it is waiting: the shell reads it as it goes.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
@@ -572,6 +575,10 @@ AskUserQuestion.
   indexes to DATA pieces, which removes the cap, is planned work in 0.2.0, its
   one-way record change made at the same announced whole-cluster stop as Dagda
   0.9.0 and 0.10.0.
+- **Pack indexes, the shape** (LDC, 2026-12-24): draft 1 accepted. Reading an
+  index by the piece is its own step but also in 0.2.0, since without it the
+  limits are on paper only (176 GB for git's largest pack). The daemon refuses
+  the old record form and serves nothing until the move is marked done.
 - **Whole-cluster stops** (Tom, 2026-12-24, through LDC): one stop for a format
   change is allowed, announced, with his yes and a way back. Upgrades node by
   node are required from Dagda 0.10.0. Whether the move to 0.10.0 is itself
