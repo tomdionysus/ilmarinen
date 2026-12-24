@@ -33,14 +33,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      LDC ruled the refusal stays (2026-12-24): a wrong date printed silently
      is no capability lost. Fixes go on develop
      as the next commit, never by force.
-   - On 2b83391, each once: asan running (corvus-neptune); `relred` running
-     (corvus-mars, from 14:19Z): check and release (g++), then the two new
-     tests seen red (`DatesAreExactToTheEdgesOfTheirRange`,
-     `TheBodyHasTheStackItAskedFor`; `red.sh` breaks the node's tree only and
-     puts it back; LDC is told what was broken and what it printed); tsan in
-     the queue for any node. Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
+   - Running on 2b83391, corvus-mars, each once: `relred`, check and release
+     (g++), then the two new tests seen red (`red.sh` breaks the node's tree
+     only and puts it back; LDC is told what was broken and what it printed);
+     and tsan. Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
+   - **asan on 2b83391 stopped** in `CliJq.ARunThatWouldPassItsStackIsRefused`
+     (2026-12-24, corvus-neptune): stack-buffer-overflow in libgcc's unwinder,
+     200 tests passed before it, the rest not run. Read as a false report, not
+     proved yet: the runtime warned just before that it ignores
+     `__asan_handle_no_return` with over 64 MiB of stack in use (418 MB here,
+     of about 601 MB given, so the stack was not passed), and the frames
+     already unwound stay marked. In hand, in `cli_jq_test.cpp`: the same
+     refusal with 48 MiB for the filter, run everywhere, which proves it if
+     asan passes; the full-size one skipped under asan alone, with its reason,
+     and still run by every other build. LDC is told before it is pushed.
+     Then asan once more on the new tip, the whole suite.
    - When release is green: push develop to both remotes, then hosted CI and
-     CodeQL.
+     CodeQL. The new tip differs from 2b83391 by that test and `docs/ilm.md`;
+     LDC says whether release and tsan are owed on it again.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
