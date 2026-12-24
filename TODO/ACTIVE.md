@@ -19,7 +19,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now `ilm`'s pager.
+2. The rest of 0.1.2, below: now the gate with `ilm`'s pager in it.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
@@ -39,56 +39,16 @@ coordinating session: "carry on with
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
 In order:
-1. Local develop is c8f5374: feature/deps, feature/admin-plugin and
-   feature/ilm-rest squashed onto eb6087b, and the changelog's 0.1.2 (gone
-   over again at the release). Whole suite at 00a3e61 green (COMPLETED.md).
+1. Local develop is 633bd36: feature/deps, feature/admin-plugin and
+   feature/ilm-rest squashed onto eb6087b, the changelog's 0.1.2 (gone over
+   again at the release) and the pager. Whole suite green (COMPLETED.md).
 2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**: check and clang pass at c8f5374 (COMPLETED.md). Open on `ilm`:
-   - **Next, the pager**, on feature/ilm-pager (`build/wt-pager`, from
-     c8f5374), test first. Written 2026-12-24, not
-     committed: the code, its tests, `docs/ilm.md`, the help topic and the
-     changelog. The tests go red first against stubs, from the copy
-     `build/scratch/pager-tree` (`F=<filter> pager.sh`, by `queued.sh`, log
-     `pager.log`); then the copy is made anew from wt-pager for the green
-     run and the whole suite, `HelpIsNotPaged`, `IsNotUsedOffATerminal` and
-     `IsNotStartedForNoOutput` are seen red by hand, and it is merged. gh's rules, read from its trunk
-     2026-12-24: `ILM_PAGER` when set, even to nothing, which pages nothing;
-     else the `pager` setting if not empty; else `PAGER`. None when that is
-     empty or `cat`, or standard output is no terminal; none for `api
-     --silent`. Split by shlex, no shell; found on PATH. Its environment
-     loses `PAGER` and gains `LESS=FRX` and `LV=-c` where unset. Its input is
-     a pipe, its output and errors ours. Width and colour stay the
-     terminal's. One that cannot start is told on standard error ("failed to
-     start pager: ..."; `repo list` says "error starting pager: ...") and the
-     output goes unpaged. Left early: exit 0, nothing said; its own status is
-     ignored; ilm waits for it. gh pages `api` (from before the request),
-     `repo list` and `repo view` (after the answer, `--json` too, not
-     `--web`); the listings of `token`, `user` and `node` follow `repo list`.
-     ilm's own, 2026-12-24:
-     - The pager starts at a command's first output, not before the request:
-       one place does it for every command, and a failure before any output
-       is told with no pager open. One wording, "failed to start
-       pager: ...".
-     - A value of spaces alone is no pager (gh's code indexes an empty list).
-     - A `node` check left early keeps its own exit code: 1 for one that did
-       not pass is never hidden by 0.
-     - Ctrl-C while ilm waits on the pager is the pager's (SIGINT, SIGQUIT
-       and SIGPIPE ignored for that wait alone); during a request it stops
-       ilm as ever.
-     Its shape: port `Pager` (`start(words, environment)`, `write`,
-     `finish`) and `PagerClosed`, a std::exception and no runtime_error, in
-     `cli/ports.h`; `ProcessPager` in `cli/system.{h,cpp}`; `shell_words`,
-     `PagedTerminal` (a Terminal over a Terminal and a Pager) and
-     `page_output(root, terminal)`, which wraps the `run` of each command
-     whose new `Command::pages` says so, in `cli/pager.{h,cpp}`; wired in
-     `tools/ilm.cpp`; `FakePager` in `test/cli_fakes.h`. Tests in
-     `cli_pager_test.cpp`, `cli_system_test.cpp`, `cli_node_test.cpp`, seen
-     red against stubs first. Then `docs/ilm.md`, `ilm help environment`
-     ("a terminal paging program to send standard output to, e.g. `less`")
-     and the changelog.
+4. **Now**: `ilm`'s pager is on local develop, 633bd36 (COMPLETED.md); its
+   check and clang run is queued (`build/scratch/gate.sh`, by `queued.sh`,
+   log `gate.log`). Open on `ilm`:
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
@@ -116,7 +76,7 @@ In order:
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
 **On the remotes**: develop 398643b, and the branches pushed 2026-12-21 on
-Tom's word. Everything since is local: develop to c8f5374 and this plan's
+Tom's word. Everything since is local: develop to 633bd36 and this plan's
 branch.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is

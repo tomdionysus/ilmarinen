@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-12-24: `ilm`'s pager
+
+633bd36, on local develop, not pushed. gh's rules, read from its trunk that
+day; what it does is in `docs/ilm.md`, "Long output". ilm's own choices, with
+their reasons:
+- It starts at a command's first output, not before the request: one place
+  does it for every command, and a failure before any output is told with no
+  pager open.
+- A value of spaces alone is no pager (gh's code indexes an empty list).
+- A `node` check left early keeps its own exit code, so a check that did not
+  pass is never hidden by 0.
+- Ctrl-C while ilm waits on the pager is the pager's; during a request it
+  stops ilm as ever.
+
+Red first, corvus-jupiter, Release, against stubs: 21 new tests, 18 failed.
+The other three (`HelpIsNotPaged`, `IsNotUsedOffATerminal`,
+`IsNotStartedForNoOutput`) say when no pager is used, and were seen red by
+hand on corvus-saturn, with the terminal and empty-text tests taken out and
+the pager on for every command: 3 failed. Whole suite on the real code,
+corvus-saturn, Release: 1122 passed, 0 failed, 4 disabled.
+
 ## 2026-12-24: check and clang on local develop
 
 c8f5374, not pushed, corvus-neptune, from a fresh clone (`build/scratch/gate.sh`).
