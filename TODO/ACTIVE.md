@@ -72,8 +72,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Owed when the gate is done: a short note on pack indexes as DATA with a
    cache, which may need nothing upstream. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
-   is settled before they are built. LDC takes the next minor's whole-cluster
-   stop to Tom.
+   is settled before they are built. Tom's answer on stops (2026-12-24,
+   through LDC): a one-time whole-cluster stop for a format change stays
+   allowed, announced, with his yes and a way back; upgrades node by node are
+   required from Dagda 0.10.0. Dannan 0.16.0 now waits for Dannan's placement
+   design, so everything here that needs it waits longer.
 2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
    move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
    stops the whole cluster, and that stop is planned and backed up). It may be
