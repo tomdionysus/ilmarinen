@@ -52,10 +52,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
    Pack indexes as DATA go in 0.2.0 (Decisions): the design is
-   `2026-12-24-pack-indexes.md`, draft 2 with LDC's mends, built after the tag;
-   three questions wait on LDC: LFS objects in the same change and move, an
-   optional block cache setting, and the 1 TiB pack limit's fix in 0.2.0 (yes
-   recommended to each). The branch is pushed with the refusal's commit, as LDC
+   `2026-12-24-pack-indexes.md`, draft 2, accepted by LDC, built after the tag. The branch is pushed with the refusal's commit, as LDC
    asked. Reading for it found two more caps, neither
    run nor near anything live: an LFS object over 128 GiB is refused, and one
    near that size stored on both sides of a split may stop its shard
@@ -575,7 +572,10 @@ AskUserQuestion.
   indexes to DATA pieces, which removes the cap, is planned work in 0.2.0, its
   one-way record change made at the same announced whole-cluster stop as Dagda
   0.9.0 and 0.10.0.
-- **Pack indexes, the shape** (LDC, 2026-12-24): draft 1 accepted. Reading an
+- **Pack indexes, the shape** (LDC, 2026-12-24): draft 2 accepted, all in
+  0.2.0. LFS objects take the same record change in the same move, so there is
+  one stop; an on-disk block cache setting, off by default; the 1 TiB pack
+  limit goes; the rehearsal measures the largest live LFS object and pack. Reading an
   index by the piece is its own step but also in 0.2.0, since without it the
   limits are on paper only (176 GB for git's largest pack). The daemon refuses
   the old record form and serves nothing until the move is marked done.
