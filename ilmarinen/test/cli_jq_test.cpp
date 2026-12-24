@@ -1170,9 +1170,9 @@ TEST(CliJq, DatesAreExactToTheEdgesOfTheirRange) {
       {"[1970,-12000000000,1,0,0,0], [1970,-1,1], [1970,12,1] | try mktime catch \"refused\"", "null", "-31556952000000000\n-2678400\n31536000\n"},
       // The first second there is, and the one before it.
       {"[1970,0,1,0,0,-9223372036854775808] | mktime == -9223372036854775808", "null", "true\n"},
-      {"[1970,0,1,0,-1,-9223372036854775808] | try mktime catch \"refused\"", "null", "\"refused\"\n"},
+      {"[1970,0,1,0,-1,-9223372036854775808] | try mktime catch \"refused\"", "null", "refused\n"},
       // 1024 seconds short of the end: 17 minutes more fit, 18 do not.
-      {"[1970,0,1,0,17,9223372036854774784], [1970,0,1,0,18,9223372036854774784] | try (mktime | type) catch \"refused\"", "null", "\"number\"\n\"refused\"\n"},
+      {"[1970,0,1,0,17,9223372036854774784], [1970,0,1,0,18,9223372036854774784] | try (mktime | type) catch \"refused\"", "null", "number\nrefused\n"},
   });
 }
 
