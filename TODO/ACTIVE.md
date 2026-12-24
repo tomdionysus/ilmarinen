@@ -14,9 +14,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 **The order now** (Tom, 2026-12-23; Decisions):
 1. **The Tir Admin plugin, what is available now: built**, on
    feature/admin-plugin (`build/wt-plugin`), 478f52e, local, from develop
-   eb6087b (COMPLETED.md, 2026-12-23). Tir Admin mounts it in the console
-   over the tests' stand-in (`admin/test/stand.ts`) and reports. Then it is
-   squashed onto develop with the suite's counts. Hosted CI has not run it.
+   eb6087b (COMPLETED.md, 2026-12-23). Tir Admin mounted it in the built
+   console and found no fault (2026-12-24, COMPLETED.md). Next, waiting on
+   nobody: squashed onto develop with the whole suite's counts and
+   feature/deps's Actions pins, after the CLI fuzz targets are committed.
+   Hosted CI has not run it.
    - Open, for step 4: the path `ilmarinend` serves the page and the module
      at. The design names none. Both are built for `/admin/`
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an

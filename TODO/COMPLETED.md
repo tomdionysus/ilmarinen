@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-24: the Tir Admin plugin mounts in the built console
+
+478f52e, run by the Tir Admin session once each in headless Chromium, Firefox
+and WebKit, over our stand-in and its stand-in for Lugh: not against
+`ilmarinend` or a real Lugh. No fault found. Every screen by click and by
+reload, an unknown path, back, leaving and returning; the Overview at 390 px;
+401, 403 and step-up. Not covered: the Find and state filters, sorting,
+paging, Copy, a member that is not up, and the other screens narrow. The
+module is 465 kB, 123 kB gzipped.
+
 ## 2026-12-24: jq's limits are settings, and a deep value is refused
 
 feature/ilm-rest, local: 7303c69 (`jq.max_bytes`, `jq.max_depth`,
