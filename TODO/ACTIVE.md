@@ -20,10 +20,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      check, admin, and release, clang and coverage at 1124 passed, 0 failed, 4
      disabled each, `ARunThatWouldPassASmallerStackIsRefused` OK by name in all
      three); CodeQL (51628248491).
-   - **Still running**: asan (corvus-jupiter, claim `asan`; its suite was past
-     1024 tests at 17:31Z, none failed) and tsan (claim `tsan`, to 20:48Z).
-     Logs `{asan,tsan}.log` in `build/scratch` when they end. One test is
-     skipped under asan, `ARunThatWouldPassItsStackIsRefused`, as LDC accepted.
+   - **asan on 34ff020** (corvus-jupiter): 1123 passed, 0 failed, 1 skipped, 4
+     disabled. The skip is `ARunThatWouldPassItsStackIsRefused`, as LDC
+     accepted; the 48 MiB one passes, so the report on 2b83391 was false.
+   - **Still running**: tsan (corvus-neptune, claim `tsan`, to 20:48Z; log
+     `tsan.log` in `build/scratch` when it ends).
    - Then: asan, tsan, hosted CI and CodeQL to LDC with the counts by compiler
      (release, the red runs and the diff from 2b83391 are sent); LDC puts the
      tag to Tom. The tag, the merge to main and the deploy each wait for his
@@ -37,15 +38,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
-   **Owed: a short note on pack indexes as DATA with a cache**, not written.
-   Read for it: `PackStore::write_index` puts and offers one CONTROL object;
-   `index()` and `reach()` (`repo/pack_store.cpp:291`, `:341`) already read
-   through bounded caches and fetch from a peer when this node has none. A
-   pack's bytes are DATA pieces of the extent size, found by the `PackBytes`
-   inside its index, so an index kept as DATA needs its own pieces named in
-   the record. To settle: what a push may be acknowledged on, repack's
-   majority (`repo/maintenance.cpp:565`), the claims' class
-   (`tools/ilmarinend.cpp:192`), refill, and a clone with holders down. Issue numbers are given under a
+   The note on pack indexes as DATA is written, `2026-12-24-pack-indexes.md`,
+   and waits for LDC and Tom to sequence it. It found **a cap**: an index past
+   128 MiB (about 3.27 million git objects) cannot leave the node that made it,
+   yet its push is acknowledged; read from the code, not run. Whether 0.1.2
+   refuses such a push first is LDC's and Tom's. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
    is settled before they are built. Tom's answer on stops (2026-12-24,
    through LDC): a one-time whole-cluster stop for a format change stays
