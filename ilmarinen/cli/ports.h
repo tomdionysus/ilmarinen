@@ -139,9 +139,10 @@ class DeepStack {
 
 // How far a filter may go before it is refused, each a setting.
 struct JqLimits {
-  size_t bytes = 0;  // its own length, and that of a string it makes by repeating one
-  size_t depth = 0;  // levels of nesting in it
-  size_t calls = 0;  // definitions called one inside another
+  size_t bytes = 0;        // its own length, and that of a string it makes by repeating one
+  size_t depth = 0;        // levels of nesting in it
+  size_t calls = 0;        // definitions called one inside another
+  size_t value_depth = 0;  // levels of nesting in a value it makes
 };
 
 // Where a filter or a template runs: the wall clock for now, the local zone

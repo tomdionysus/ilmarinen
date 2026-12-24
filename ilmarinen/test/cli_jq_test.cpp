@@ -40,7 +40,7 @@ dannan::json::value json(const std::string& text) {
 }
 
 // Room for every case but those of the limits themselves.
-constexpr JqLimits roomy{size_t{16} << 20, 10000, 10000};
+constexpr JqLimits roomy{size_t{16} << 20, 10000, 10000, 100000};
 
 // Every result on its line, then what went wrong, if anything did. Dates are
 // read at 2026-12-16T12:00:00Z, in the zone gojq's own tests run in unless
@@ -881,7 +881,7 @@ TEST(CliJq, WhatItHasNotIsRefusedByNameBeforeItRuns) {
 }
 
 TEST(CliJq, AFilterPastItsBoundsIsRefused) {
-  constexpr JqLimits old{64 * 1024, 256, 1000};
+  constexpr JqLimits old{64 * 1024, 256, 1000, 100};
   ThreadStack stack;
   const auto repeated = [](const std::string& text, size_t times) {
     std::string out;
@@ -912,7 +912,7 @@ TEST(CliJq, NoFilterMeetsABoundOfOurOwn) {
 }
 
 TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
-  constexpr JqLimits few{100, 50, 20};
+  constexpr JqLimits few{100, 50, 20, 100};
   const std::string down = "def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; ";
   EXPECT_EQ(run(down + "f(19)", "null", {}, few), "19\n");
   EXPECT_EQ(run(down + "f(20)", "null", {}, few), "! a definition called past 20 levels (see jq.max_calls in `ilm config`)");
@@ -931,6 +931,49 @@ TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
   for (int i = 0; i < 4000; ++i) piped = "(.|" + piped + ")";
   const auto paths = run("def f: " + piped + "; path(f)");
   EXPECT_NE(paths.find("deeper than the stack"), std::string::npos) << paths.substr(0, 200);
+}
+
+// A value recurses with its nesting where it is copied, compared, printed and
+// freed, so how deep a filter may build one is bounded wherever it builds one.
+TEST(CliJq, AValueNestedPastItsDepthIsRefusedByTheNameOfItsSetting) {
+  constexpr JqLimits few{1000, 50, 20, 100};
+  const std::string refused = "a value nested past 100 levels (see jq.max_value_depth in `ilm config`)";
+  const std::string deepest = "reduce range(100) as $i (0; [.])";
+  EXPECT_EQ(run(deepest + " | tojson | length", "null", {}, few), "201\n");
+  EXPECT_EQ(run("reduce range(99) as $i (0; [.]) | {a: .} | with_entries(.) | tojson | length", "null", {}, few), "205\n");
+  EXPECT_EQ(run("null | setpath([range(100) | 0]; 1) | tojson | length", "null", {}, few), "201\n");
+  for (const std::string wrap : {"[$v]", "{a: $v}", "[$v] | map(.)", "null | setpath([0]; $v)", "[] | .[0] = $v", "[0] | .[0] |= $v", "[0] | map($v)",
+                                 "[0] | map_values($v)", "[0] | walk(if . == 0 then $v else . end)", "fromstream([[0], $v], [[0]])", "{} | .a += $v",
+                                 "$v | group_by(1)", "{a: 1} | to_entries | .[0].value = $v"}) {
+    EXPECT_EQ(run(deepest + " as $v | " + wrap + " | length", "null", {}, few), "! " + refused) << wrap;
+  }
+  EXPECT_EQ(run("null | setpath([range(101) | 0]; 1) | length", "null", {}, few), "! " + refused);
+  EXPECT_EQ(run("null | delpaths([[range(101) | 0]])", "null", {}, few), "! " + refused);
+  // An error as any other: caught, and the run goes on.
+  EXPECT_EQ(run("try (" + deepest + " | [.]) catch .", "null", {}, few), refused + "\n");
+}
+
+// The filter that ended the process: a value wrapped deeper than the stack.
+TEST(CliJq, AValueWrappedDeeperThanTheStackIsRefused) {
+  constexpr JqLimits few{1000, 50, 20, 1000};
+  EXPECT_EQ(run("reduce range(100) as $i (0; . as $v | null | setpath([range(5000) | 0]; $v)) | length", "null", {}, few),
+            "! a value nested past 1000 levels (see jq.max_value_depth in `ilm config`)");
+}
+
+// As deep as its setting lets it be, a value is still worked on whole.
+TEST(CliJq, TheDeepestValueIsWorkedOn) {
+  EXPECT_EQ(
+      run("null | setpath([range(100000) | 0]; 1) | . as $v | [$v == $v, (tojson | length), reduce .. as $x (0; . + 1), (flatten | length), contains($v)]"),
+      "[true,200001,100001,1,true]\n");
+}
+
+// What an error carries is freed where it was made, not on the caller's stack,
+// which may be far smaller.
+TEST(CliJq, AnErrorsDeepValueStaysOnTheFiltersStack) {
+  // More levels than are freed on a thread's usual 8 MiB.
+  constexpr JqLimits deep{size_t{16} << 20, 10000, 10000, 200000};
+  const auto out = run("null | setpath([range(200000) | 0]; 1) | error", "null", {}, deep);
+  EXPECT_TRUE(out.starts_with("! error: [[[[")) << out.substr(0, 200);
 }
 
 // Step 7, from gojq v0.12.20's cli/test.yaml, "debug/0 function" to "env in

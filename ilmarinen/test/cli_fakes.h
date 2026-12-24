@@ -68,7 +68,7 @@ struct FakeStack final : DeepStack {
 };
 
 // Little enough for the caller's own stack.
-inline JqLimits few_jq_limits() { return {size_t{64} << 10, 100, 100}; }
+inline JqLimits few_jq_limits() { return {size_t{64} << 10, 100, 100, 100}; }
 
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;

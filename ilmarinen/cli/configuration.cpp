@@ -32,14 +32,16 @@ constexpr std::string_view max_body = "api.max_body";
 constexpr std::string_view jq_bytes = "jq.max_bytes";
 constexpr std::string_view jq_depth = "jq.max_depth";
 constexpr std::string_view jq_calls = "jq.max_calls";
-constexpr std::array<Known, 8> known{{{"git_protocol", "https", {"https", "ssh"}},
+constexpr std::string_view jq_value_depth = "jq.max_value_depth";
+constexpr std::array<Known, 9> known{{{"git_protocol", "https", {"https", "ssh"}},
                                       {"editor", "", {}},
                                       {"prompt", "enabled", {"enabled", "disabled"}},
                                       {"pager", "", {}},
                                       {max_body, "67108864", {}, true},
                                       {jq_bytes, "16777216", {}, true},
                                       {jq_depth, "10000", {}, true},
-                                      {jq_calls, "10000", {}, true}}};
+                                      {jq_calls, "10000", {}, true},
+                                      {jq_value_depth, "100000", {}, true}}};
 
 // Digits alone, above 0.
 std::optional<uint64_t> number_of(const std::string& text) {
@@ -250,7 +252,7 @@ uint64_t Configuration::number(std::string_view key) {
 
 uint64_t Configuration::longest_answer() { return number(max_body); }
 
-JqLimits Configuration::jq_limits() { return {number(jq_bytes), number(jq_depth), number(jq_calls)}; }
+JqLimits Configuration::jq_limits() { return {number(jq_bytes), number(jq_depth), number(jq_calls), number(jq_value_depth)}; }
 
 std::vector<std::pair<std::string, std::string>> Configuration::list(const std::optional<std::string>& host) {
   std::vector<std::pair<std::string, std::string>> out;

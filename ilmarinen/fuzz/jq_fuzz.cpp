@@ -37,6 +37,13 @@ bool ends_soon(std::string_view filter) {
          std::none_of(std::begin(endless), std::end(endless), [&](std::string_view name) { return filter.find(name) != std::string_view::npos; });
 }
 
+// A result is no deeper than the reader below reads back.
+cli::JqLimits limits() {
+  auto out = cli::testing::few_jq_limits();
+  out.value_depth = 32;
+  return out;
+}
+
 void check(std::span<const uint8_t> data) {
   const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
   const auto end = std::min(text.find('\0'), text.size());
@@ -45,7 +52,7 @@ void check(std::span<const uint8_t> data) {
   cli::testing::FakeZone zone;
   cli::testing::FakeVariables variables;
   cli::testing::FakeStack stack;
-  const cli::Surroundings surroundings{wall, zone, variables, stack, cli::testing::few_jq_limits};
+  const cli::Surroundings surroundings{wall, zone, variables, stack, limits};
   try {
     const cli::Jq jq(filter, surroundings.jq_limits(), stack);
     if (!ends_soon(filter)) return;

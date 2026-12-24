@@ -165,13 +165,16 @@ TEST_F(CliConfiguration, AFiltersLimitsAreNumbersAboveNothing) {
   EXPECT_EQ(standing.bytes, size_t{16} << 20);
   EXPECT_GE(standing.depth, 10000u);
   EXPECT_GE(standing.calls, 10000u);
+  EXPECT_EQ(standing.value_depth, 100000u);
   EXPECT_TRUE(open().set("jq.max_bytes", "7"));
   EXPECT_TRUE(open().set("jq.max_depth", "8"));
   EXPECT_TRUE(open().set("jq.max_calls", "9"));
+  EXPECT_TRUE(open().set("jq.max_value_depth", "10"));
   EXPECT_EQ(open().jq_limits().bytes, 7u);
   EXPECT_EQ(open().jq_limits().depth, 8u);
   EXPECT_EQ(open().jq_limits().calls, 9u);
-  for (const std::string key : {"jq.max_bytes", "jq.max_depth", "jq.max_calls"}) {
+  EXPECT_EQ(open().jq_limits().value_depth, 10u);
+  for (const std::string key : {"jq.max_bytes", "jq.max_depth", "jq.max_calls", "jq.max_value_depth"}) {
     for (const char* bad : {"", "0", "-1", "1k", "99999999999999999999"})
       EXPECT_EQ(refusal([&](Configuration& it) { it.set(key, bad); }), "failed to set \"" + key + "\" to \"" + bad + "\": it is a number above 0");
     files.held["/c/config.yml"] = key + ": lots\n";

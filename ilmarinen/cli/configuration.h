@@ -78,7 +78,8 @@ class Configuration {
   bool set(const std::string& key, const std::string& value, const std::optional<std::string>& host = std::nullopt);
   // The setting api.max_body: the longest answer taken from a forge, in bytes.
   uint64_t longest_answer();
-  // The settings jq.max_bytes, jq.max_depth and jq.max_calls.
+  // The settings jq.max_bytes, jq.max_depth, jq.max_calls and
+  // jq.max_value_depth.
   JqLimits jq_limits();
   // Every known setting with its value.
   std::vector<std::pair<std::string, std::string>> list(const std::optional<std::string>& host = std::nullopt);

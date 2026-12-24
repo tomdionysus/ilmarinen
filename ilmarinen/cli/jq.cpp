@@ -102,25 +102,36 @@ using Kind = Node::Kind;
 std::string see(const char* setting) { return std::string(" (see ") + setting + " in `ilm config`)"; }
 
 // The stack a filter is given: this for each level it may nest and each call
-// it may make, over what is kept back for work that goes no deeper with it.
+// it may make, over what is kept back for work that goes no deeper with it:
+// some whatever it is, and this for each level of a value, as copying,
+// comparing, printing and freeing one recurse with its nesting.
 constexpr size_t level_bytes = size_t{8} << 10;
 constexpr size_t call_bytes = size_t{32} << 10;
+constexpr size_t value_level_bytes = size_t{2} << 10;
 constexpr size_t kept_bytes = size_t{8} << 20;
 
-size_t stack_for(const JqLimits& limits) {
+struct StackSize {
+  size_t usable = 0;  // by the filter's own nesting and calls
+  size_t whole = 0;
+};
+
+StackSize stack_for(const JqLimits& limits) {
   size_t levels = 0;
   size_t calls = 0;
-  size_t out = 0;
+  size_t values = 0;
+  StackSize out;
   if (__builtin_mul_overflow(limits.depth, level_bytes, &levels) || __builtin_mul_overflow(limits.calls, call_bytes, &calls) ||
-      __builtin_add_overflow(levels, calls, &out) || __builtin_add_overflow(out, 2 * kept_bytes, &out))
-    throw JqError("jq.max_depth and jq.max_calls ask for more stack than there can be (see `ilm config`)");
+      __builtin_mul_overflow(limits.value_depth, value_level_bytes, &values) || __builtin_add_overflow(levels, calls, &out.usable) ||
+      __builtin_add_overflow(out.usable, kept_bytes, &out.usable) || __builtin_add_overflow(out.usable, values, &out.whole) ||
+      __builtin_add_overflow(out.whole, kept_bytes, &out.whole))
+    throw JqError("jq.max_depth, jq.max_calls and jq.max_value_depth ask for more stack than there can be (see `ilm config`)");
   return out;
 }
 
 // How much of its stack a filter has used, from where this was made.
 class Used {
  public:
-  explicit Used(size_t bytes) : _from(here()), _most(bytes - kept_bytes) {}
+  explicit Used(size_t most) : _from(here()), _most(most) {}
   void check() const {
     const uintptr_t at = here();
     if ((at < _from ? _from - at : at - _from) > _most)
@@ -423,6 +434,22 @@ size_t placed(const value& key, size_t size) {
   return static_cast<size_t>(at);
 }
 
+bool nested_past(const value& v, size_t most) {
+  const auto within = [most](const value& each) { return nested_past(each, most - 1); };
+  if (v.is_array()) return most == 0 || std::any_of(v.get_array().begin(), v.get_array().end(), within);
+  if (!v.is_object()) return false;
+  return most == 0 || std::any_of(v.get_object().begin(), v.get_object().end(), [&](const auto& each) { return within(each.value()); });
+}
+
+[[noreturn]] void too_deep(const JqLimits& limits) {
+  throw JqError("a value nested past " + std::to_string(limits.value_depth) + " levels" + see("jq.max_value_depth"));
+}
+
+// For a value just built round others, each of them within the bound already.
+void bounded(const value& made, const JqLimits& limits) {
+  if (nested_past(made, limits.value_depth)) too_deep(limits);
+}
+
 value setpath_of(const value& from, const array& path, size_t at, const value& to) {
   if (at == path.size()) return to;
   const value& key = path[at];
@@ -449,6 +476,13 @@ value setpath_of(const value& from, const array& path, size_t at, const value& t
   out.erase(out.begin() + offset(begin), out.begin() + offset(end));
   out.insert(out.begin() + offset(begin), made.get_array().begin(), made.get_array().end());
   return out;
+}
+
+// Both of these recurse along the path, so its length is bounded as a value's
+// nesting is, before the first step.
+value set_at(const value& from, const array& path, const value& to, const JqLimits& limits) {
+  if (path.size() > limits.value_depth || nested_past(to, limits.value_depth - path.size())) too_deep(limits);
+  return setpath_of(from, path, 0, to);
 }
 
 value delpath_of(const value& from, const array& path, size_t at) {
@@ -481,11 +515,14 @@ value delpath_of(const value& from, const array& path, size_t at) {
 }
 
 // Deepest and last first, so no deletion moves a path still to come.
-value delpaths_of(const value& from, const array& paths) {
+value delpaths_of(const value& from, const array& paths, const JqLimits& limits) {
   std::vector<value> order(paths.begin(), paths.end());
   std::sort(order.begin(), order.end(), [](const value& a, const value& b) { return less(b, a); });
   value out = from;
-  for (const auto& path : order) out = delpath_of(out, array_of(path), 0);
+  for (const auto& path : order) {
+    if (array_of(path).size() > limits.value_depth) too_deep(limits);
+    out = delpath_of(out, path.get_array(), 0);
+  }
   return out;
 }
 
@@ -787,6 +824,7 @@ struct Call {
   const Emit& emit;
 
   const Node& argument(size_t i) const { return *node.kids.at(i); }
+  const JqLimits& limits() const { return scope->machine->limits; }
   // Runs `then` on each value of an argument.
   bool with(size_t i, const Emit& then) const { return run(argument(i), in, scope, then); }
   // The same with another input.
@@ -1690,6 +1728,7 @@ bool walk_over(const Node& f, const value& v, const Scope* scope, const Emit& em
     }
     made = std::move(out);
   }
+  bounded(made, scope->machine->limits);
   return run(f, made, scope, emit);
 }
 
@@ -1791,8 +1830,8 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"ascii_upcase/0", simple([](const value& in) { return cased(in, 'a', 'A'); })},
       {"booleans/0", only([](const value& v) { return v.is_bool(); })},
       {"ceil/0", simple([](const value& in) { return number(std::ceil(number_of(in))); })},
-      {"del/1", [](const Call& c) { return c.emit(delpaths_of(c.in, located_paths(c.argument(0), c.in, c.scope))); }},
-      {"delpaths/1", simple([](const value& in, const value& paths) { return delpaths_of(in, array_of(paths)); })},
+      {"del/1", [](const Call& c) { return c.emit(delpaths_of(c.in, located_paths(c.argument(0), c.in, c.scope), c.limits())); }},
+      {"delpaths/1", [](const Call& c) { return c.with(0, [&](const value& paths) { return c.emit(delpaths_of(c.in, array_of(paths), c.limits())); }); }},
       {"contains/1", simple([](const value& in, const value& what) { return value(contains(in, what)); })},
       {"empty/0", [](const Call&) { return true; }},
       {"endswith/1", simple([](const value& in, const value& by) { return value(string_of(in).ends_with(string_of(by))); })},
@@ -1820,7 +1859,7 @@ const std::map<std::string, Function, std::less<>>& functions() {
            const auto& path = event_path(event);
            if (event.get_array().size() >= 2) {
              whole = path.empty();
-             made = setpath_of(made, path, 0, event.get_array()[1]);
+             made = set_at(made, path, event.get_array()[1], c.limits());
            } else {
              whole = path.size() == 1;
            }
@@ -1948,7 +1987,7 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"pick/1",
        [](const Call& c) {
          value out = nullptr;
-         for (const auto& path : located_paths(c.argument(0), c.in, c.scope)) out = setpath_of(out, path.get_array(), 0, getpath_of(c.in, path.get_array()));
+         for (const auto& path : located_paths(c.argument(0), c.in, c.scope)) out = set_at(out, path.get_array(), getpath_of(c.in, path.get_array()), c.limits());
          return c.emit(out);
        }},
       {"range/1", [](const Call& c) { return c.with(0, [&](const value& to) { return range(c, 0, number_of(to), 1); }); }},
@@ -1986,7 +2025,7 @@ const std::map<std::string, Function, std::less<>>& functions() {
       {"select/1", [](const Call& c) { return c.with(0, [&](const value& wanted) { return !truthy(wanted) || c.emit(c.in); }); }},
       {"setpath/2",
        [](const Call& c) {
-         return c.with(0, [&](const value& path) { return c.with(1, [&](const value& to) { return c.emit(setpath_of(c.in, array_of(path), 0, to)); }); });
+         return c.with(0, [&](const value& path) { return c.with(1, [&](const value& to) { return c.emit(set_at(c.in, array_of(path), to, c.limits())); }); });
        }},
       {"sort/0", sorted()},
       {"sort_by/1", sorted()},
@@ -2314,6 +2353,16 @@ const std::map<std::string, Function, std::less<>>& functions() {
   return all;
 }
 
+// The functions that only hand on values there are already. What any other
+// gives may hold them a level deeper, and is measured.
+bool hands_on(std::string_view name) {
+  static constexpr std::array<std::string_view, 25> all{"arrays/0",  "booleans/0", "debug/0",  "debug/1",   "first/1",   "iterables/0", "last/1",
+                                                        "limit/2",   "normals/0",  "nth/2",    "nulls/0",   "numbers/0", "objects/0",   "recurse/0",
+                                                        "recurse/1", "recurse/2",  "repeat/1", "scalars/0", "select/1",  "skip/2",      "stderr/0",
+                                                        "strings/0", "until/2",    "values/0", "while/2"};
+  return std::binary_search(all.begin(), all.end(), name);
+}
+
 bool build(const Node& node, size_t at, object made, const value& in, const Scope* scope, const Emit& emit) {
   if (at == node.kids.size()) return emit(made);
   return run(*node.kids[at], in, scope, [&](const value& key) {
@@ -2448,6 +2497,7 @@ bool holds(std::string_view op, const value& a, const value& b) {
 // gives, one result for each of its values; `|=` runs its right side on each
 // path's value and keeps its first result, deleting a path it gives none.
 bool assign(const Node& node, const value& in, const Scope* scope, const Emit& emit) {
+  const JqLimits& limits = scope->machine->limits;
   const std::string_view op = node.name;
   if (op == "|=") {
     value out = in;
@@ -2459,7 +2509,7 @@ bool assign(const Node& node, const value& in, const Scope* scope, const Emit& e
       });
       array one;
       one.push_back(path);
-      out = made ? setpath_of(out, path.get_array(), 0, *made) : delpaths_of(out, one);
+      out = made ? set_at(out, path.get_array(), *made, limits) : delpaths_of(out, one, limits);
     }
     return emit(out);
   }
@@ -2474,9 +2524,9 @@ bool assign(const Node& node, const value& in, const Scope* scope, const Emit& e
         value now = getpath_of(out, path);
         if (truthy(now)) to = std::move(now);
       } else if (op != "=") {
-        to = operated(op[0], getpath_of(out, path), given, scope->machine->limits);
+        to = operated(op[0], getpath_of(out, path), given, limits);
       }
-      out = setpath_of(out, path, 0, to);
+      out = set_at(out, path, to, limits);
     }
     return emit(out);
   });
@@ -2508,10 +2558,16 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
     }
     case Kind::iterate:
       return run(kid(0), in, scope, [&](const value& of) { return each_item(of, emit); });
-    case Kind::collect:
-      return emit(node.kids.empty() ? array() : collected(kid(0), in, scope));
+    case Kind::collect: {
+      const value made = node.kids.empty() ? array() : collected(kid(0), in, scope);
+      bounded(made, scope->machine->limits);
+      return emit(made);
+    }
     case Kind::build:
-      return build(node, 0, {}, in, scope, emit);
+      return build(node, 0, {}, in, scope, [&](const value& made) {
+        bounded(made, scope->machine->limits);
+        return emit(made);
+      });
     case Kind::negate:
       return run(kid(0), in, scope, [&](const value& v) {
         if (!v.is_number()) throw JqError("cannot negate: " + named(v));
@@ -2561,7 +2617,11 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
         return bind_patterns<value>(kid(1), v, in, scope, [&](const Scope* inner, const Emit& then) { return run(kid(2), in, inner, then); }, emit);
       });
     case Kind::call:
-      return functions().at(node.name)({node, in, scope, emit});
+      if (hands_on(node.name)) return functions().at(node.name)({node, in, scope, emit});
+      return functions().at(node.name)({node, in, scope, [&](const value& made) {
+                                          bounded(made, scope->machine->limits);
+                                          return emit(made);
+                                        }});
     case Kind::invoke: {
       const Scope& named_here = found(scope, node.name);
       const Deeper deeper(*scope->machine);
@@ -2754,7 +2814,7 @@ bool trace(const Node& node, const Located& in, const Scope* scope, const Trace&
 
 class Reader {
  public:
-  Reader(std::string_view text, const JqLimits& limits, size_t stack) : _text(text), _limits(limits), _used(stack) {}
+  Reader(std::string_view text, const JqLimits& limits, size_t usable) : _text(text), _limits(limits), _used(usable) {}
 
   NodePtr read() {
     if (_text.size() > _limits.bytes) throw JqError("the jq expression is longer than " + std::to_string(_limits.bytes) + " bytes" + see("jq.max_bytes"));
@@ -3375,8 +3435,8 @@ class Reader {
 }  // namespace
 
 Jq::Jq(std::string_view filter, const JqLimits& limits, DeepStack& stack) : _limits(limits), _stack(&stack) {
-  const size_t bytes = stack_for(_limits);
-  _stack->run(bytes, [&] { _root = Reader(filter, _limits, bytes).read(); });
+  const auto size = stack_for(_limits);
+  _stack->run(size.whole, [&] { _root = Reader(filter, _limits, size.usable).read(); });
 }
 Jq::~Jq() = default;
 Jq::Jq(Jq&&) noexcept = default;
@@ -3384,14 +3444,19 @@ Jq& Jq::operator=(Jq&&) noexcept = default;
 
 void Jq::run(const value& input, const Surroundings& surroundings, const std::function<void(std::string_view)>& complain,
              const std::function<void(const value&)>& each) const {
-  const size_t bytes = stack_for(_limits);
-  _stack->run(bytes, [&] {
-    Machine machine{_limits, Used(bytes), 0, &surroundings, &complain};
+  const auto size = stack_for(_limits);
+  _stack->run(size.whole, [&] {
+    Machine machine{_limits, Used(size.usable), 0, &surroundings, &complain};
     const Scope root{"", nullptr, nullptr, nullptr, nullptr, nullptr, &machine};
-    (void)cli::run(*_root, input, &root, [&each](const value& v) {
-      each(v);
-      return true;
-    });
+    try {
+      (void)cli::run(*_root, input, &root, [&each](const value& v) {
+        each(v);
+        return true;
+      });
+    } catch (const JqError& error) {
+      // Its value may be too deep to be freed on the caller's stack.
+      throw JqError(error.what());
+    }
   });
 }
 
