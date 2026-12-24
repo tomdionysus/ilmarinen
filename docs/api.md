@@ -61,7 +61,8 @@ repository has, unless it has no refs yet. A change that answers `503` may
 have been made in part: the same change sent again finishes it.
 
 A deleted repository is gone as soon as the answer is given, and its name is
-free. What it stored is removed afterwards.
+free. Its records are removed afterwards; the disk space its objects take is
+not given back yet (`docs/install.md`, "Limits").
 
 The census counts the packs' pieces only. The pack indexes, the multi-pack
 index and the reachability index are the store's CONTROL objects, which it
