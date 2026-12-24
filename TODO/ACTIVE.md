@@ -13,8 +13,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
 1. **0.1.2's gate.** The candidate is **2b83391**, local; both remotes
-   have 485e8c5, its parent. On Dannan 0.14.2 and Dagda 0.8.6; 0.1.2 is cut from it, not 633bd36. The
-   changelog, LLMS.yaml and README are gone over for it.
+   have 485e8c5, its parent. It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
+   is cut from it. The changelog, LLMS.yaml and README are gone over for it.
    - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
      errors, which the local gate had not run (its suite was clang's). Two
      faults, both mended: `__int128` in `cli/timefmt.cpp` (e2e4ee6: checked
@@ -32,8 +32,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      was broken and what it printed.
    - When release is green: push develop to both remotes, then hosted CI and
      CodeQL. **tsan is still to be queued**, once `relred` has its cores (a
-     session holds one place): corvus-mars is down, so it is a cold build
-     elsewhere. `COMMIT=2b83391 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
+     session holds one place). corvus-mars, back since 14:19Z, has the part
+     built tsan tree of the lost run; on another node it is a cold build.
+     `COMMIT=2b83391 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
      in `build/scratch`; logs `{rel,red,asan,tsan}.log` there.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
@@ -102,7 +103,7 @@ coordinating session: "carry on with
 0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
-- All of it is on develop, b89277b, pushed (COMPLETED.md; the order above).
+- All of it is on develop (COMPLETED.md; the gate is in the order above).
 - feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
 - Open on `ilm`:
