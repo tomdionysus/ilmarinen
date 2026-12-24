@@ -142,28 +142,21 @@ In order:
      7303c69 (Release, 2026-12-24): 321 passed, 0 failed, 1 disabled. The
      fuzz target itself has not run: its build found no Dannan source beside
      the tree on that node; it runs with the commit below.
-     **Now**, uncommitted in wt-cli: `jq.max_value_depth` (default 100000)
-     and its tests; build/scratch/jq11.sh runs them red (code of 7303c69,
-     from build/wt-red), measures the depth that kills, then runs the CLI
-     tests green. After it: the request to Dannan with that depth, the
-     commit, then on the commit the whole suite once and the jq fuzz target
-     under clang and ASan (build/scratch/jq12.sh). **Next**: the other fuzz
-     targets (template, config, API answers, credential input, regexp).
-     Red seen 2026-12-24 (mars, Release, jq11): 7303c69's code ends in a
-     segmentation fault on the wrapped value and has no setting; its green
-     runs after the probe. Probe, 8 MiB stack, bytes a level and the depth
-     that ends the process: array copy 144, 58601; free 80, 105464; compare
-     48, 174783; object copy 240, 35170; free 64, 131825. So 2 KiB a level
-     is ample.
-     **To mend**: `AnErrorsDeepValueStaysOnTheFiltersStack` passed on the old
-     code too, as 100000 levels are freed within 8 MiB: it goes to 200000
-     with its own limits, and is seen red with `Jq::run`'s rethrow taken out.
-     **Owed** (LDC, 2026-12-24): the whole suite once on the commit holding
-     the limits and this refusal together, its count to LDC with the commit's
-     name; 7303c69 alone is not needed.
-     Dannan has the request for a JSON value copied, freed and compared
-     without recursion (2026-12-24): recorded, in no release, checked and put
-     to Tom after its 0.16.0. Object compare's figure is owed to it. Until the
+     **Now**: `jq.max_value_depth` (the jq design, "Limits"). Red seen
+     (7303c69's code: a segmentation fault), then CLI, smoke and IoC tests
+     green 2026-12-24 (mars, Release): 329 passed, 0 failed, 1 disabled.
+     build/scratch/jq13.sh is running: it formats, sees the last new test
+     (`AnErrorsDeepValueStaysOnTheFiltersStack`, now 200000 levels, as 100000
+     passed on the old code) red without `Jq::run`'s rethrow and green with
+     it, commits only on both, then runs jq12.sh on that commit: the whole
+     suite once and the jq fuzz target 60 s under clang and ASan. The
+     suite's count then goes to LDC with the commit's name. wt-cli is not
+     edited while it runs.
+     **Next**: the other fuzz targets, drafted and not yet compiled in
+     build/scratch/fuzz-new; the smoke test's list of names is extended
+     first, as the red.
+     Dannan has every figure for a JSON value without recursion: recorded, in
+     no release, put to Tom after its 0.16.0. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
