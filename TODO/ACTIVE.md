@@ -67,8 +67,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    LDC and Tom sequence them. Gaps: refs, push and LFS entries and pack indexes
    are whole on every node (`repo/shard.cpp:669`, `repo/pack_store.cpp:274`;
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
-   and repack counts it (`repo/maintenance.cpp:565`). Asked of LDC: whether the
-   next minor's whole-cluster stop still stands.
+   and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
+   the line it draws (accounts and the repository list are a valid whole copy).
+   Owed when the gate is done: a short note on pack indexes as DATA with a
+   cache, which may need nothing upstream. Issue numbers are given under a
+   lease any node can take; where issues, pull requests and workflow logs live
+   is settled before they are built. LDC takes the next minor's whole-cluster
+   stop to Tom.
 2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
    move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
    stops the whole cluster, and that stop is planned and backed up). It may be
