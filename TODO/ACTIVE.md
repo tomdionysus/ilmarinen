@@ -176,7 +176,8 @@ In order:
      building, in one round): release is drafted
      (`TODO/2026-12-24-release.md`), issue and pr are drafted together
      (`TODO/2026-12-24-issue-pr.md`), workflow is drafted
-     (`TODO/2026-12-24-workflow.md`); all are with Tom, none is built. Then the fuzz targets (jq, template, config files, API
+     (`TODO/2026-12-24-workflow.md`); Tom answered on 2026-12-24
+     (Decisions): all four come after 0.1.2, so none holds it. Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
@@ -684,6 +685,19 @@ Questions go by AskUserQuestion.
   reproducible builds. The skill is installed at
   /usr/share/ilm/skills/ilm/SKILL.md, as a system package must not write
   into a user's ~/.claude.
+- 2026-12-24, Tom (AskUserQuestion), on the four designs: `release`, then
+  `issue` and `pr`, then `workflow` come after 0.1.2, each its own minor
+  version; this replaces the part of 2026-12-22 below that put them in
+  0.1.2. Reason: the merge, the diff, YAML, the expressions and the runner
+  are each large, and 0.1.2 holds the plugin. An issue's number is given by
+  one node at a time for each repository; a cut-off side still opens issues,
+  and a number used twice is mended when the sides meet, one keeping it and
+  the other's old number pointing to its new one. Workflow jobs run on
+  `ilmarinen-runner`, a program of ours on machines the owner names, never on
+  a node of the cluster, and actions from github.com are refused unless the
+  operator turns them on. `ilm release` shows and checks SHA-256; `verify`
+  and `verify-asset` are refused by name until the signing key's custody is
+  designed. Where these versions fall beside SSH's 0.2.0 is not yet said.
 - 2026-12-22, Tom (AskUserQuestion): `release`, `pr`, `issue` and `workflow`
   are all in 0.1.2, each a forge feature with its design, its server work
   and its `ilm` commands; all of jq is in 0.1.2 (definitions, `reduce`,
