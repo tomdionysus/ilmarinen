@@ -66,8 +66,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `workflow` is asked of Tom after 0.1.2.
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
-told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
-Tom's yes: Lugh makes its own change and Ilmarinen reads the diff first.
+told us 2026-12-23). Lugh and Tir Admin each change the live HAProxies for
+themselves, and Ilmarinen reads the diff first. Tir Admin's, for the console
+(as Tir Admin told us, 2026-12-24: Tom approved it, one node at a time, each
+node's diff read by Ilmarinen before it is loaded), waits for Lugh's directory
+on the cluster. Before the first diff it will ask for a read-only look at the
+fourth node's HAProxy, OpenSSL and certbot versions and the shape of its proxy
+file. Nothing is asked until then; Lugh's change still needs Tom's yes.
 The GitHub Actions are pinned by commit at their latest;
 React Router 8 is not taken, as tir-admin-ui's range and Debian's Node 20
 hold 7.
