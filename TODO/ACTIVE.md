@@ -54,17 +54,22 @@ In order:
    code, the manual pages, the five fuzz targets, docs/ilm.md and the
    package's build bounds (Dagda 0.8.6) are committed (COMPLETED.md). Owed,
    in order:
-   - The whole suite once at b5e29aa (`build/scratch/suite.sh <address>`,
-     queued 2026-12-24; log `suite.log`). wt-cli is not edited meanwhile.
-   - `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain` seen red
-     by hand (`reads_back` made to say no): it passed in its red run.
+   - The whole suite passed at b5e29aa (1101 passed, 0 failed, 4 disabled,
+     corvus-jupiter, Release). feature/integrate-0.1.2 (`build/wt-integrate`,
+     00a3e61, local) is develop with feature/deps, feature/admin-plugin and
+     `ilm` squashed onto it. `build/scratch/both.sh`, queued 2026-12-24 (log
+     `both.log`), runs its whole suite once, then breaks `reads_back` by hand
+     to see `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain`
+     fail, which passed in its red run. Then develop is fast-forwarded to it.
+     The tree is not edited before that run has begun.
    - The debs, with `tools/build-deb.sh`, in a throwaway debian:trixie
-     container on a claimed node, with debhelper, dpkg-dev, lintian and the
+     container (`build/scratch/deb.sh`, running, log `deb.log`), with debhelper, dpkg-dev, lintian and the
      0.8.6 debs installed inside it; no node's system package is touched
      (LDC, 2026-12-23). Red at 9b2e8f9, whose check wants an `ilm` package
      that depends on no Dagda; green at the tip, lintian without a warning.
      packages.yml lets lintian's warnings through for 0.1.1 only, and stays.
-   - Then the branch squashed onto develop.
+   - The changelog's 0.1.2, drafted in `build/scratch/changelog-0.1.2.md`:
+     checked against the code, then committed.
    - Settings `editor` and `pager` are kept and shown, but no command reads
      them, where gh pages long output. docs/ilm.md says so; a gap to close.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
