@@ -173,7 +173,8 @@ In order:
      it; no system package is touched (LDC, 2026-12-23: the nodes stay alike,
      Lir builds against their 0.8.5). After
      jq, the designs of release, pr, issue and workflow (to Tom before
-     building). Then the fuzz targets (jq, template, config files, API
+     building, in one round): release is drafted
+     (`TODO/2026-12-24-release.md`), the other three are not begun. Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
