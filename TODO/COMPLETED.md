@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-24: 0.1.2's branches are on local develop
+
+739ec8b, not pushed: feature/deps (4c034fc), feature/admin-plugin (449e8bc)
+and feature/ilm-rest (00a3e61) squashed onto eb6087b, then the changelog.
+Whole suite once at 00a3e61, corvus-jupiter, Release: 1101 passed, 0 failed,
+4 disabled. `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain`,
+which had passed in its red run, seen red by hand there: with `reads_back`
+always refusing, 12 failed, 5 passed, itself among the 12; restored, 17
+passed. `tools/ci.sh admin` was not run again: `admin/` is as at 478f52e.
+
 ## 2026-12-24: the Debian packages, `ilm`'s among them
 
 In a throwaway debian:trixie container on corvus-mars, arm64, against the apt

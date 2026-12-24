@@ -12,19 +12,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-23; Decisions):
-1. **The Tir Admin plugin, what is available now: built**, on
-   feature/admin-plugin (`build/wt-plugin`), 478f52e, local, from develop
-   eb6087b (COMPLETED.md, 2026-12-23). Tir Admin mounted it in the built
-   console and found no fault (2026-12-24, COMPLETED.md). Next, waiting on
-   nobody: squashed onto develop with the whole suite's counts and
-   feature/deps's Actions pins.
-   Hosted CI has not run it.
+1. **The Tir Admin plugin, what is available now**, is on local develop
+   (COMPLETED.md, 2026-12-23 and 24). Hosted CI has not run it.
    - Open, for step 4: the path `ilmarinend` serves the page and the module
      at. The design names none. Both are built for `/admin/`
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now the suite at the integration commit.
+2. The rest of 0.1.2, below: now `tools/ci.sh check` and one clang run.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
@@ -34,9 +29,9 @@ Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
 Tom's yes: Lugh makes its own change and Ilmarinen reads the diff first.
-feature/deps (build/wt-deps, 59f2b82, local) has the GitHub Actions pinned by
-commit at their latest; React Router 8 is not taken, as tir-admin-ui's range
-and Debian's Node 20 hold 7.
+The GitHub Actions are pinned by commit at their latest, on local develop;
+React Router 8 is not taken, as tir-admin-ui's range and Debian's Node 20
+hold 7.
 
 **In hand: the rest of 0.1.2** (Tom, 2026-12-21, through LDC, the
 coordinating session: "carry on with
@@ -44,26 +39,16 @@ coordinating session: "carry on with
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
 In order:
-1. Local develop is eb6087b, with feature/ilm, feature/ioc-check and
-   feature/ilm-cli merged and its suite green (COMPLETED.md, 2026-12-21).
+1. Local develop is 739ec8b: feature/deps, feature/admin-plugin and
+   feature/ilm-rest squashed onto eb6087b, and the changelog's 0.1.2 (gone
+   over again at the release). Whole suite at 00a3e61 green (COMPLETED.md).
 2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`, b5e29aa, local, clean): the
-   code, the manual pages, the five fuzz targets, docs/ilm.md and the
-   package's build bounds (Dagda 0.8.6) are committed (COMPLETED.md). Owed,
-   in order:
-   - The whole suite passed at b5e29aa (1101 passed, 0 failed, 4 disabled,
-     corvus-jupiter, Release). feature/integrate-0.1.2 (`build/wt-integrate`,
-     00a3e61, local) is develop with feature/deps, feature/admin-plugin and
-     `ilm` squashed onto it. `build/scratch/both.sh`, queued 2026-12-24 (log
-     `both.log`), runs its whole suite once, then breaks `reads_back` by hand
-     to see `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain`
-     fail, which passed in its red run. Then develop is fast-forwarded to it.
-     The tree is not edited before that run has begun.
-   - The changelog's 0.1.2, drafted in `build/scratch/changelog-0.1.2.md`:
-     checked against the code, then committed.
+4. **Now**: `tools/ci.sh check` and `clang` once on local develop
+   (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`). Open on
+   `ilm`:
    - Settings `editor` and `pager` are kept and shown, but no command reads
      them, where gh pages long output. docs/ilm.md says so; a gap to close.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
