@@ -25,12 +25,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      accepted; the 48 MiB one passes, so the report on 2b83391 was false.
    - **Still running**: tsan (corvus-neptune, claim `tsan`, to 20:48Z; log
      `tsan.log` in `build/scratch` when it ends).
-   - Then: tsan's counts to LDC (all the rest is sent). LDC has two questions
-     from us, 2026-12-24: whether 34ff020 is tagged with the index cap told in
-     the release notes (recommended) or refuses such a push first, and when
-     indexes move to DATA. LDC puts the
-     tag to Tom. The tag, the merge to main and the deploy each wait for his
-     fresh yes. A fix goes on develop as the next commit, never by force.
+   - **In hand, before the tag** (LDC, 2026-12-24; Decisions): a push whose
+     index would pass Dagda's `max_object_bytes` (128 MiB) is refused with its
+     reason. Uncommitted in `build/wt-main`: six tests written, and only what
+     they need to compile (`PackStoreOptions::max_index_bytes`, which nothing
+     reads yet; `git::pack_index_size`, a stub returning 0). Not run. In order:
+     the tests seen red on a claimed node; `write_index` refusing past the bound
+     before its put (`repo/pack_store.cpp:261`); the push refusing by size before
+     a piece is stored (`repo/push.cpp:380`), the client told "the pack holds N
+     objects ... push it in parts"; `trim_count()` leaving out the newest packs
+     past the bound (`repo/maintenance.cpp:309`); the changelog's line in the
+     same commit; push; then the whole gate once on the new tip.
+   - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
+     read): the largest loose metadata object is 6.7 MB, so no index there
+     covers more than about 163,000 objects, a twentieth of the bound. To be
+     sent to LDC, with tsan's counts.
+   - LDC puts the tag to Tom when the whole set is green on the new tip. The
+     tag, the merge to main and the deploy each wait for his fresh yes. A fix
+     goes on develop as the next commit, never by force.
    Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
    of nodes, coming and going, each adding redundancy and capacity, none
    special, no permanent role; a whole copy on every node is right for small
@@ -40,11 +52,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
-   The note on pack indexes as DATA is written, `2026-12-24-pack-indexes.md`,
-   and waits for LDC and Tom to sequence it. It found **a cap**: an index past
-   128 MiB (about 3.27 million git objects) cannot leave the node that made it,
-   yet its push is acknowledged; read from the code, not run. Whether 0.1.2
-   refuses such a push first is LDC's and Tom's. Issue numbers are given under a
+   Pack indexes as DATA go in 0.2.0 (Decisions): `2026-12-24-pack-indexes.md`
+   is still a note, to be made a design paper with its tests listed, for LDC's
+   review. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
    is settled before they are built. Tom's answer on stops (2026-12-24,
    through LDC): a one-time whole-cluster stop for a format change stays
@@ -552,6 +562,14 @@ AskUserQuestion.
 
 ## Decisions
 
+- **An index too large to leave its node** (LDC, 2026-12-24): 0.1.2 refuses
+  the push, since an acknowledged push that can never leave its node is a
+  durability lie, and Tom's rule is one batched patch, not 0.1.2 and then
+  0.1.3. Red test first, the release notes in the same commit, the gate once
+  more on the new tip; the counts on 34ff020 stand for the rest. The move of
+  indexes to DATA pieces, which removes the cap, is planned work in 0.2.0, its
+  one-way record change made at the same announced whole-cluster stop as Dagda
+  0.9.0 and 0.10.0.
 - **Whole-cluster stops** (Tom, 2026-12-24, through LDC): one stop for a format
   change is allowed, announced, with his yes and a way back. Upgrades node by
   node are required from Dagda 0.10.0. Whether the move to 0.10.0 is itself
