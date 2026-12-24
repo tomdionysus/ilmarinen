@@ -156,9 +156,14 @@ In order:
      leaked by hand, then green, replays the three inputs and runs those
      three targets 60 s each. It commits nothing: read it, commit. wt-cli is
      not edited while it runs.
-     **Then** the docs: neither README, docs/ nor LLMS.yaml mentions `ilm`;
-     docs/ilm.md is drafted in build/scratch/ilm-doc-draft.md, to be checked
-     against the code and linked from the README. Then the debs.
+     **Then** the docs, checked against the code 2026-12-24 and ready:
+     `python3 ../scratch/ilm-docs-apply.py`, run in wt-cli, writes
+     docs/ilm.md (from build/scratch/ilm-doc-draft.md) and its entries in
+     README.md and LLMS.yaml; look at the diff, commit. LLMS.yaml's other
+     lines are gone over at the release (its constraints on the REST API,
+     and `checked_against`, are 0.1.1's).
+     **Then** the debs: debian/control still bounds libdagda-dev at 0.8.5
+     (`(>= 0.8.5)`, `(<< 0.8.6~)`) and becomes `(>= 0.8.6)`, `(<< 0.8.7~)`.
      **Found 2026-12-24**: the settings `editor` and `pager` are kept and
      shown but no command reads them, where gh pages long output; to be
      closed or stated.
