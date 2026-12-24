@@ -136,10 +136,18 @@ In order:
      repin). jq's four limits are in at
      53b2ec3: whole suite 1096 passed, 0 failed, 4 disabled, and the jq fuzz
      target clean (COMPLETED.md, 2026-12-24).
-     **Now**: the five other CLI fuzz targets, uncommitted in wt-cli;
-     build/scratch/jq14.sh runs them red, green and 60 s each under clang and
-     ASan. Then the debs and the docs (docs/, README and LLMS.yaml do not
-     mention the jq settings yet).
+     **Now**: the five other CLI fuzz targets (template, regexp,
+     cli_configuration, git_credential, forge_answer), uncommitted in wt-cli.
+     build/scratch/jq14.sh, queued for cores, formats them, runs the smoke
+     test red (the list without them) and green, then each 60 s under clang
+     and ASan (log jq14.log). It commits nothing: read it, mend what it
+     finds test first, commit. wt-cli is not edited while it runs.
+     **Then** the docs: neither README, docs/ nor LLMS.yaml mentions `ilm`;
+     docs/ilm.md is drafted in build/scratch/ilm-doc-draft.md, to be checked
+     against the code and linked from the README. Then the debs.
+     **Found 2026-12-24**: the settings `editor` and `pager` are kept and
+     shown but no command reads them, where gh pages long output; to be
+     closed or stated.
      Dannan has every figure for a JSON value without recursion: recorded, in
      no release, put to Tom after its 0.16.0. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
