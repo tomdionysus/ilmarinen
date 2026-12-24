@@ -816,7 +816,8 @@ AskUserQuestion.
   publicly, through its HAProxy's SNI split like the other sites. Its
   git.tomcully.com address is a Manannan-managed record that follows its
   dynamic public address, never a static record, and waits for Manannan's
-  F3 fix. Reason: following a node's changing address is Manannan's job.
+  F3 fix. F3 is in Manannan 0.6.0; all four nodes run 0.5.5 (2026-12-24).
+  Manannan says when 0.6.0 is on every node, and the record is added then. Reason: following a node's changing address is Manannan's job.
 - 2026-12-20, Tom: ramaroja is a backup at all three other sites (macnessa
   and dunfaire with the 8443 forward; inverbeg on Tom's own yes, asked
   directly). Reason: any site's HAProxy falls back to any node with a
