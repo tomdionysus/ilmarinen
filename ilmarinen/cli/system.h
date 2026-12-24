@@ -97,6 +97,27 @@ class ProcessRunner : public Runner {
   Ended capture(const std::vector<std::string>& words, size_t limit) override;
 };
 
+// Finds the program on the PATH, and gives it a pipe to read; its output and its
+// error stream are this program's own. While this waits for it, an interrupt or
+// a quit from the keyboard is the pager's, not this program's: `less` stops a
+// search with it. One not finished is told that there is no more, and not waited for.
+class ProcessPager : public Pager {
+ public:
+  ProcessPager() = default;
+  ~ProcessPager() override;
+  ProcessPager(const ProcessPager&) = delete;
+  ProcessPager& operator=(const ProcessPager&) = delete;
+  void start(const std::vector<std::string>& words, const std::map<std::string, std::string>& environment) override;
+  void write(std::string_view text) override;
+  void finish() override;
+
+ private:
+  void close();
+
+  int _to = -1;
+  pid_t _child = -1;
+};
+
 // The zone the system's TZ names, or its default, read once when made. The
 // abbreviations it knows are the ones it shows on 1 January and 1 July of each
 // year from 1970 to 2037, which covers every rule a zone has used since

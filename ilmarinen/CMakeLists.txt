@@ -32,6 +32,7 @@ add_library(ilmarinen STATIC
   cli/forge.cpp
   cli/jq.cpp
   cli/json_output.cpp
+  cli/pager.cpp
   cli/printing.cpp
   cli/prompt.cpp
   cli/regexp.cpp

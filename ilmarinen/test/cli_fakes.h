@@ -159,6 +159,28 @@ struct FakeRequester : Requester {
   }
 };
 
+// Keeps what it was started with and what it read.
+struct FakePager : Pager {
+  std::vector<std::vector<std::string>> started;
+  std::map<std::string, std::string> environment;
+  std::string shown;
+  size_t finished = 0;
+  // When set, why it cannot start.
+  std::optional<std::string> broken;
+  // Its user leaves once this much has been shown.
+  size_t enough = std::string::npos;
+  void start(const std::vector<std::string>& words, const std::map<std::string, std::string>& given) override {
+    if (broken) throw std::runtime_error(*broken);
+    started.push_back(words);
+    environment = given;
+  }
+  void write(std::string_view text) override {
+    if (shown.size() >= enough) throw PagerClosed();
+    shown += text;
+  }
+  void finish() override { ++finished; }
+};
+
 struct FakeRunner : Runner {
   std::vector<std::vector<std::string>> ran;
   std::deque<Ended> answers;

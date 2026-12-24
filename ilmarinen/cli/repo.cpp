@@ -759,6 +759,7 @@ Command repo_command(Forge& forge, Configuration& configuration, const dannan::c
                            {"public", 0, Flag::Kind::toggle, "", "Show only public repositories"},
                            {"private", 0, Flag::Kind::toggle, "", "Show only private repositories"}});
   lists.json_fields = repo_fields();
+  lists.pages = [](const Arguments&) { return true; };
   lists.run = [session](const Arguments& arguments) { return list(session, arguments); };
   out.commands.push_back(std::move(lists));
 
@@ -770,6 +771,7 @@ Command repo_command(Forge& forge, Configuration& configuration, const dannan::c
   views.most = 1;
   views.flags = with_json({{"branch", 'b', value, "string", "View the README of a specific branch of the repository"}});
   views.json_fields = repo_fields();
+  views.pages = [](const Arguments&) { return true; };
   views.run = [session](const Arguments& arguments) { return view(session, arguments); };
   out.commands.push_back(std::move(views));
 

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -100,6 +101,29 @@ class Runner {
   virtual int run(const std::vector<std::string>& words) = 0;
   // Runs it and takes its output, at most `limit` bytes.
   virtual Ended capture(const std::vector<std::string>& words, size_t limit) = 0;
+};
+
+// The pager reads no more: its user has seen enough. No std::runtime_error, so
+// that nothing which turns those into a message takes it for a failure.
+class PagerClosed : public std::exception {
+ public:
+  const char* what() const noexcept override { return "the pager was closed"; }
+};
+
+// A program that shows a long output a page at a time, on this program's own
+// output. One is open at a time. Not thread-safe.
+class Pager {
+ public:
+  virtual ~Pager() = default;
+  // Starts it, with that environment and nothing else in it. Throws
+  // std::runtime_error when it cannot be, and then none is open.
+  virtual void start(const std::vector<std::string>& words, const std::map<std::string, std::string>& environment) = 0;
+  // Waits for it to take the text, for as long as its user reads. Throws
+  // PagerClosed when it takes no more.
+  virtual void write(std::string_view text) = 0;
+  // Tells it that there is no more, and waits for its user to leave it. How it
+  // ended is nobody's concern.
+  virtual void finish() = 0;
 };
 
 // The local time zone, as the system keeps it: what jq's localtime,

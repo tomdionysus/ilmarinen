@@ -61,7 +61,7 @@ TEST_F(CliRoot, ATopicIsItsTextAlone) {
     EXPECT_EQ(terminal.printed.find("USAGE"), std::string::npos);
   }
   EXPECT_EQ(run({"help", "environment"}), 0);
-  for (const char* const name : {"ILM_TOKEN", "ILM_HOST", "ILM_REPO", "ILM_CONFIG_DIR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE"})
+  for (const char* const name : {"ILM_TOKEN", "ILM_HOST", "ILM_REPO", "ILM_CONFIG_DIR", "ILM_PAGER", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE"})
     EXPECT_NE(terminal.printed.find(name), std::string::npos) << name;
 }
 
