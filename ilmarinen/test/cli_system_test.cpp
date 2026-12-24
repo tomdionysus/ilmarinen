@@ -378,7 +378,8 @@ TEST_F(CliProcessPager, AnInterruptWhileItIsWaitedForIsNotOurs) {
   EXPECT_EQ(handlers(), before);
 }
 
-// More than any main thread is given by default, every page of it written.
+// More than any main thread is given by default, every page of it written
+// and read back.
 TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
   constexpr size_t page = 4096;
   constexpr size_t asked = size_t{64} << 20;
@@ -387,9 +388,9 @@ TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
     volatile char here[page];
     here[0] = 1;
     here[page - 1] = 1;
-    reached += page;
     if (left > page) down(left - page);
-    here[0] = 2;
+    // Still what was written, once the pages below have been.
+    if (here[0] == 1 && here[page - 1] == 1) reached += page;
   };
   ThreadStack().run(asked, [&] { down(asked / 2); });
   EXPECT_EQ(reached, asked / 2);
