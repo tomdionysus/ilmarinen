@@ -52,8 +52,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
    Pack indexes as DATA go in 0.2.0 (Decisions): the design is
-   `2026-12-24-pack-indexes.md`, for LDC's review; Dagda is asked what a node
-   keeps of a piece it read. Issue numbers are given under a
+   `2026-12-24-pack-indexes.md`, draft 2 with LDC's mends, built after the tag;
+   two questions in it wait on LDC. Reading for it found two more caps, neither
+   run nor near anything live: an LFS object over 128 GiB is refused, and one
+   near that size stored on both sides of a split may stop its shard
+   reconciling; a pack over 1 TiB is refused. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
    is settled before they are built. Tom's answer on stops (2026-12-24,
    through LDC): a one-time whole-cluster stop for a format change stays
