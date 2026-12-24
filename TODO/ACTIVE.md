@@ -22,11 +22,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
-   Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`, on the
-   empty branch feature/plugin-api (`build/wt-api`). **Next to
-   build**, tests first: the verifier and the cluster list's source, on
-   the shared prefix the design names; then the wiring in the root. The
-   standalone page signs on through the kit's own sign-on (Decisions).
+   Design: `2026-12-24-plugin-api.md`, on feature/plugin-api
+   (`build/wt-api`), nothing committed there yet. **In hand**: the verifier and
+   the cluster list (`ilmarinen/admin/`): their tests and stubs are in the
+   worktree, queued for a build that must show them red
+   (`build/scratch/admin.sh`, log `admin.log`); the code to follow is in
+   `build/scratch/admin-impl/` until then. **Next**:
+   1. `auth::authenticate_token`, split out of `authenticate`, and the token's
+      expiry on `Authenticated`, which the verifier's code calls; then green,
+      the whole suite, a commit.
+   2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
+      the page and module under `/admin/`, CORS, one OpenAPI document, the
+      `/health` test.
+   3. The standalone page's sign-on through the kit's own (Decisions), once a
+      prefix holds it.
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
