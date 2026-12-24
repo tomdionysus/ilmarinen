@@ -45,6 +45,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      `PosixFileSystem` handed on; `time` set in `http::ServerOptions`;
      `StreamListener` given the clock (Dannan's CHANGELOG, 0.15.0 and 0.16.0;
      Dagda's `docs/migration.md`). `init` and the tests' fixtures likewise.
+   - `ilm`'s root and its tests: `dns::ResolverOptions` now requires the time,
+     the entropy and the file system, and `http::ClientOptions::tls.trust` must
+     name the roots (the system's are `listen::ClientTrust(environment)`):
+     with none named every https request fails.
    **Found, 2026-12-24: 0.1.2 on Dannan 0.16.0 is 0.1.2 on Dagda 0.10.0.**
    Dagda 0.8.6 is on Dannan 0.14.2; the prefix's Dagda is its develop (0.9.0
    and 0.10.0, neither released, its CMake version still 0.8.6). So the tag
@@ -52,9 +56,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    to LDC, with the other way: tag 0.1.2 without what needs 0.16.0. Open until
    answered; the branch goes on. **Next**:
    0. The two library fixes and the root's port, above; the red run again.
-   1. `auth::authenticate_token`, split out of `authenticate`, and the token's
-      expiry on `Authenticated`, which the verifier's code calls; then green,
-      the whole suite, a commit.
+   1. The code from `build/scratch/admin-impl/` and `PackStore`'s `add_owner`;
+      then green, the whole suite, a commit. (`auth::authenticate_token`, which
+      the verifier calls, is in the worktree.)
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/`, CORS, one OpenAPI document, the
       `/health` test.
