@@ -10,8 +10,9 @@
 // every object's type and size; what is encoded parses back and finds every
 // id, in either object format; a multi-pack index names its packs in number
 // order and is built from the packs' own indexes, the newest holding an
-// object winning; an id not there is not found; and every malformation of
-// stored bytes is refused, the version first.
+// object winning; an id not there is not found; a pack's index is as many
+// bytes as is said before it is made; and every malformation of stored bytes
+// is refused, the version first.
 
 #include <gtest/gtest.h>
 
@@ -78,6 +79,15 @@ TEST(GitPackIndex, APacksIndexRoundTripsAndFindsEveryIdInBothFormats) {
     EXPECT_FALSE(index.find(id(format, 0x80, 3)));
     EXPECT_FALSE(index.find(id(format, 0x7f, 1)));
   }
+}
+
+// By the layout in pack_index.h: 20 bytes of header, 16 of length and piece
+// size, 257 piece ids of 32, 1024 of fan-out, and five entries of an id and 21.
+TEST(GitPackIndex, APacksIndexIsTheSizeSaidBeforeItIsMade) {
+  EXPECT_EQ(pack_index_size(ObjectFormat::sha1, 5, stored().length, stored().piece_bytes), 9489u);
+  EXPECT_EQ(pack_index_size(ObjectFormat::sha256, 5, stored().length, stored().piece_bytes), 9549u);
+  for (const auto format : {ObjectFormat::sha1, ObjectFormat::sha256})
+    EXPECT_EQ(encode_pack_index(format, stored(), in_one_pack(format)).size(), pack_index_size(format, 5, stored().length, stored().piece_bytes));
 }
 
 TEST(GitPackIndex, AMultiPackIndexNamesItsPacksInNumberOrder) {

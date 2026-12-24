@@ -1015,6 +1015,43 @@ TEST_F(RepackRunTest, MaxBytesCapsARunAndTheNextRollsTheRest) {
   for (const auto& [id, looked] : read_back(1, ids)) EXPECT_TRUE(looked) << id.hex();
 }
 
+// The rolled pack's index must fit what a peer takes in one object
+// (repo/pack_store.h): the newest packs past it are left to the next run,
+// before anything is copied. Four blobs of 3000 bytes that do not compress, in
+// pieces of 1000: by the format (git/pack_index.h) two make an index of 1366
+// bytes, three of 1503, and the multi-pack index over three packs is 1304.
+TEST_F(RepackRunTest, ARollUpWhoseIndexNoPeerWouldTakeIsMadeOfFewerPacks) {
+  create();
+  PackStoreOptions limited;
+  limited.piece_bytes = piece_bytes;
+  limited.max_index_bytes = 1400;
+  packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), limited);
+  std::mt19937_64 seeded(11);
+  std::vector<git::ObjectId> ids;
+  for (int n = 0; n < 4; ++n) {
+    std::string blob(3000, '\0');
+    for (auto& c : blob) c = static_cast<char>(seeded());
+    ids.push_back(push_blobs(0, {blob}).front());
+  }
+  MaintenanceOptions options;
+  options.repack.spool = spool;
+  options.repack.auto_packs = 1;
+  auto run = make_maintenance(0, options);
+
+  const auto first = maintain(0, run);
+  ASSERT_TRUE(first && first->finished) << (first ? first->why : "never answered");
+  EXPECT_EQ(first->repacked, 1u);
+  EXPECT_EQ(loaded(0)->packs.size(), 3u) << "two rolled, two left";
+
+  const auto second = maintain(0, run);
+  ASSERT_TRUE(second && second->finished) << (second ? second->why : "never answered");
+  EXPECT_EQ(second->repacked, 1u);
+  const auto snapshot = loaded(1);
+  ASSERT_TRUE(snapshot);
+  EXPECT_EQ(snapshot->packs.size(), 2u) << "the rest rolled by the next run";
+  for (const auto& [id, looked] : read_back(1, ids)) EXPECT_TRUE(looked) << id.hex();
+}
+
 TEST_F(RepackRunTest, AShortSpoolRefusesTheRepackWithItsLogLine) {
   make();
   push_blobs(0, {"one"});

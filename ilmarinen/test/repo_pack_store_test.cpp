@@ -10,8 +10,8 @@
 // DATA object named by its SHA-256, and any range of the pack is read back
 // on another node, across pieces and in the last, shorter one; its index is a
 // CONTROL object put on one node and read on another, two readers at once
-// sharing one load; an index fewer nodes hold than asked is not taken; an
-// index no node holds, and a piece not the length its place takes, fail the
+// sharing one load; an index fewer nodes hold than asked is not taken, nor
+// one larger than a peer takes, which is not put at all; an index no node holds, and a piece not the length its place takes, fail the
 // read; a range past the pack is refused before anything starts. The caches
 // keep at least the newest value whole, dropping the least recent past their
 // bound (discipline 5).
@@ -273,6 +273,29 @@ TEST_F(PackStoreTest, AnIndexFewerNodesHoldThanAskedIsNotTaken) {
   EXPECT_FALSE(put->finished);
   EXPECT_EQ(put->held_by, 3u);
   EXPECT_NE(put->why.find("short of 4"), std::string::npos) << put->why;
+}
+
+// An index past what a peer takes in one object would be held by its writer
+// alone for good, whatever its commit said: it is not put. One of exactly the
+// bound is.
+TEST_F(PackStoreTest, AnIndexLargerThanAPeerTakesIsNotPut) {
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  PackStoreOptions options = small();
+  options.max_index_bytes = bytes.size() - 1;
+  auto store = make(0, options);
+  const auto refused = call<IndexWritten>(world, [&](auto executor, auto done) { store->write_index(bytes, deadline, executor, done); });
+  ASSERT_TRUE(refused) << "never answered";
+  EXPECT_FALSE(refused->finished) << "an index no peer takes was taken";
+  EXPECT_EQ(refused->held_by, 0u);
+  EXPECT_NE(refused->why.find(std::to_string(bytes.size()) + " bytes"), std::string::npos) << refused->why;
+  EXPECT_FALSE(stores.api(0).control().has(dagda::store::object_id(bytes))) << "it was put all the same";
+
+  options.max_index_bytes = bytes.size();
+  store = make(0, options);
+  const auto taken = call<IndexWritten>(world, [&](auto executor, auto done) { store->write_index(bytes, deadline, executor, done); });
+  ASSERT_TRUE(taken && taken->finished) << (taken ? taken->why : "never answered");
+  EXPECT_GE(taken->held_by, 2u);
 }
 
 // The repack's writes (TODO/2026-12-13-repack.md, step 4): its pieces at

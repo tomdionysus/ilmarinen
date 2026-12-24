@@ -304,8 +304,9 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     });
   }
 
-  // The header counts 32 bits of objects: past them, the newest sources are
-  // left to the next run (a roll-up of fewer, never a refusal).
+  // The header counts 32 bits of objects, and the new pack's index must be one
+  // another node takes: past either, the newest sources are left to the next
+  // run (a roll-up of fewer, never a refusal).
   void trim_count() {
     std::vector<uint64_t> kept;
     try {
@@ -313,12 +314,15 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the repack could not be counted: ") + error.what());
     }
+    const auto& store = _packs->options();
     uint64_t count = 0;
+    uint64_t length = 0;
     size_t keep = 0;
-    // Oldest first: the newest past the count are dropped.
+    // Oldest first: the newest past the count or the index are dropped.
     for (; keep < _sources.size(); ++keep) {
       count += kept[keep];
-      if (count > UINT32_MAX) break;
+      length += _sources[keep].length;
+      if (count > UINT32_MAX || git::pack_index_size(_roll_snapshot->meta.format, count, length, store.piece_bytes) > store.max_index_bytes) break;
     }
     _sources.resize(keep);
     if (_sources.size() < 2) return skip_repack();

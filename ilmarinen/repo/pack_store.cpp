@@ -267,6 +267,11 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
     if (finish->ended()) return;
     IndexWritten out;
     out.id = dagda::store::object_id(bytes);
+    if (bytes.size() > self->_options.max_index_bytes) {
+      out.why = "the index " + text_of(out.id) + " is " + std::to_string(bytes.size()) + " bytes, past the " + std::to_string(self->_options.max_index_bytes) +
+                " another node takes in one object";
+      return finish->finish(std::move(out));
+    }
     try {
       if (!self->_context.control().put(out.id, bytes)) {
         out.why = "the index " + text_of(out.id) + ": this node's control store did not take it";

@@ -39,6 +39,10 @@ deletions; and a repack that every node takes part in.
 - A push's commands and its pack are named in one commit.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
+- A push of more than about 3.27 million objects at once (2.53 million in a
+  SHA-256 repository) is refused with its reason, and can be pushed in parts.
+  Before, it was acknowledged, but its index was larger than one node can send
+  another, so only the node that took it could ever serve it.
 
 ### Administration interface
 

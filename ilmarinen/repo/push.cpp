@@ -380,6 +380,15 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void store(uint64_t length) {
     const auto rest = left();
     if (!rest) return fail("the push: past its deadline");
+    // Its index is one object every node must be able to take: past that, only
+    // this node could ever serve the push.
+    const uint64_t objects = received.object_count();
+    const auto index_bytes = git::pack_index_size(format, objects, length, packs->options().piece_bytes);
+    if (const auto most = packs->options().max_index_bytes; index_bytes > most) {
+      unpack_error = "the pack holds " + std::to_string(objects) + " objects, and their index of " + std::to_string(index_bytes) + " bytes is past the " +
+                     std::to_string(most) + " one node can send another; push it in parts";
+      return run_command();
+    }
     packs->write_pieces(stored_in, length, *rest, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
                           if (!pieces.finished) {
                             self->unpack_error = unstored;
