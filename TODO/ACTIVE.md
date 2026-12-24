@@ -24,7 +24,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dannan's develop on a branch and merges only after the tag.
    Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`, on the
    empty branch feature/plugin-api (`build/wt-api`). **Next to
-   build**, tests first: the verifier and the roster's list source. The
+   build**, tests first: the verifier and the cluster list's source, on
+   the shared prefix the design names; then the wiring in the root. The
    standalone page signs on through the kit's own sign-on (Decisions).
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,

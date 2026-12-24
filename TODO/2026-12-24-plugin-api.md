@@ -66,6 +66,19 @@ manifest's 404 and HEAD change with it).
 - Every collaborator outlives the routes, so the Api and what it holds are
   destroyed after the HTTP server, in the root's `on_stop`, and the pool is
   joined before the sign-on goes.
+- The cluster list maps `DannanRoutes::members()`, which is public and reads the
+  partition view: present is up, draining is leaving, silent and departed are
+  down. Never joining. A member's `address` is its node record's host and port.
+  The record holds no program version, so each of our nodes says its own in an
+  advert, `ilmarinen/version`; a member without one has an empty `version`,
+  never a guess.
+- The code is `ilmarinen/admin/`, namespace `ilmarinen::admin`:
+  `token_verifier.{h,cpp}` and `cluster_members.{h,cpp}`.
+- Built on the shared prefix of Dannan's develop on every build node,
+  `/root/dagda-0160/prefix` (Dannan) and `/root/dagda-0160/dagda-prefix` (Dagda
+  0.8.6 on it), with the branch's Dannan pin at 0.16.0. It has no `sign_on.h`:
+  the sign-on waits for a newer prefix, once Dannan's kit branch is on its
+  develop.
 
 ## To settle while building
 
