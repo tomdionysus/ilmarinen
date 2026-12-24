@@ -13,11 +13,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
 1. **0.1.2's gate.** The candidate is **34ff020**, local: 2b83391,
-   then `docs/ilm.md` and `cli_jq_test.cpp` alone. LDC agreed the split
-   (2026-12-24): local check, release (g++) and tsan stand from 2b83391; asan,
-   hosted CI and CodeQL run on the tip, the hosted logs showing
-   `ARunThatWouldPassASmallerStackIsRefused` passing by name; the set gives
-   `git diff --stat 2b83391..34ff020`. Both remotes have 485e8c5.
+   then `docs/ilm.md` and `cli_jq_test.cpp` alone. The whole gate runs on
+   34ff020: check, release (g++), the red runs, tsan, asan, hosted CI and
+   CodeQL, the hosted logs showing `ARunThatWouldPassASmallerStackIsRefused`
+   passing by name. (LDC had let release and tsan stand from 2b83391; both runs
+   were lost with their machine, 2026-12-24, with no result.) Both remotes
+   have 485e8c5.
    It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
    is cut from it. The changelog, LLMS.yaml and README are gone over for it.
    - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
@@ -36,10 +37,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      LDC ruled the refusal stays (2026-12-24): a wrong date printed silently
      is no capability lost. Fixes go on develop
      as the next commit, never by force.
-   - Running on 2b83391, corvus-mars, each once: `relred`, check and release
+   - Queued on 34ff020, any machine, each once: `relred`, check and release
      (g++), then the two new tests seen red (`red.sh` breaks the node's tree
      only and puts it back; LDC is told what was broken and what it printed);
-     and tsan. Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
+     then tsan, queued when relred has its cores (one place in the queue a
+     session). Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
    - **asan on 2b83391 stopped** in `CliJq.ARunThatWouldPassItsStackIsRefused`
      (2026-12-24, corvus-neptune): stack-buffer-overflow in libgcc's unwinder,
      200 tests passed before it, the rest not run. Read as a false report, not
@@ -49,8 +51,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      already unwound stay marked. 34ff020 adds the same
      refusal with 48 MiB for the filter, run everywhere, and skips the
      full-size one under asan alone, at compile time, with its reason (LDC
-     accepted it, 2026-12-24). asan on 34ff020, the whole suite, is in the
-     queue: if the smaller one passes, the report was false; if it reports, it
+     accepted it, 2026-12-24). asan on 34ff020, the whole suite, is
+     running (corvus-jupiter): if the smaller one passes, the report was false; if it reports, it
      is a real fault and goes to LDC at once.
    - When release is green: push develop to both remotes, then hosted CI and
      CodeQL.
@@ -58,6 +60,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
      main and the deploy each wait for his fresh yes.
+   Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
+   of nodes, coming and going, each adding redundancy and capacity, none
+   special, no permanent role; a whole copy on every node is right for small
+   data all nodes read. The audit went to LDC that day; no code changes until
+   LDC and Tom sequence them. Gaps: refs, push and LFS entries and pack indexes
+   are whole on every node (`repo/shard.cpp:669`, `repo/pack_store.cpp:274`;
+   Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
+   and repack counts it (`repo/maintenance.cpp:565`). Asked of LDC: whether the
+   next minor's whole-cluster stop still stands.
 2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
    move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
    stops the whole cluster, and that stop is planned and backed up). It may be
