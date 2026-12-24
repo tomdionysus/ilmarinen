@@ -313,7 +313,8 @@ TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
   size_t reached = 0;
   const std::function<void(size_t)> down = [&](size_t left) {
     volatile char here[page];
-    here[0] = here[page - 1] = 1;
+    here[0] = 1;
+    here[page - 1] = 1;
     reached += page;
     if (left > page) down(left - page);
     here[0] = 2;
