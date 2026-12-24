@@ -12,8 +12,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **485e8c5**, develop on both remotes,
-   on Dannan 0.14.2 and Dagda 0.8.6; 0.1.2 is cut from it, not 633bd36. The
+1. **0.1.2's gate.** The candidate is **2b83391**, local; both remotes
+   have 485e8c5, its parent. On Dannan 0.14.2 and Dagda 0.8.6; 0.1.2 is cut from it, not 633bd36. The
    changelog, LLMS.yaml and README are gone over for it.
    - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
      errors, which the local gate had not run (its suite was clang's). Two
@@ -21,15 +21,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      64-bit sums), and an array written and never read in
      `cli_system_test.cpp` (485e8c5: the stack test reads its pages back). The
      rest of the tree compiled there with `ninja -k 0`.
-   - On 485e8c5, each once: asan running (corvus-neptune); check and release
-     (g++) in the queue; hosted CI and CodeQL running from the push. **tsan is
-     still to be queued**, once release has its cores (a session holds one
-     place): corvus-mars went down under its run, so it is a cold build
-     elsewhere. `COMMIT=485e8c5 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
-     in `build/scratch`; logs `{rel,asan,tsan}.log` there.
-   - `DatesAreExactToTheEdgesOfTheirRange` is to be seen red by hand, the sum
-     broken in the node's tree only; LDC is told what was broken and what it
-     printed.
+   - 485e8c5 failed on one test, locally and in all three hosted suites (1122
+     passed, 1 failed, 4 disabled): the new date test expected two strings in
+     quotes. 2b83391 corrects them; ilm's code is the same. Fixes go on develop
+     as the next commit, never by force.
+   - On 2b83391, each once: asan running (corvus-neptune); `relred` in the
+     queue: check and release (g++), then the two new tests seen red
+     (`DatesAreExactToTheEdgesOfTheirRange`, `TheBodyHasTheStackItAskedFor`;
+     `red.sh` breaks the node's tree only and puts it back). LDC is told what
+     was broken and what it printed.
+   - When release is green: push develop to both remotes, then hosted CI and
+     CodeQL. **tsan is still to be queued**, once `relred` has its cores (a
+     session holds one place): corvus-mars is down, so it is a cold build
+     elsewhere. `COMMIT=2b83391 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
+     in `build/scratch`; logs `{rel,red,asan,tsan}.log` there.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
