@@ -25,8 +25,8 @@ override_dh_auto_configure:
 		-DILMARINEN_SYSTEM_DEPENDENCIES=ON \
 		-DILMARINEN_BUILD_TESTING=$(TESTS)
 
-# Into debian/tmp, so debian/ilmarinen.install says what ships: with one
-# binary package dh_auto_install would install straight into the package.
+# Into debian/tmp, so that each package's .install file (ilmarinen, ilm)
+# says what it ships.
 override_dh_auto_install:
 	dh_auto_install --destdir=debian/tmp
 

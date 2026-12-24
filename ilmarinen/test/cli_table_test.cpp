@@ -74,6 +74,16 @@ TEST(CliTable, AValueIsOneLineOfText) {
             "^[[1m");
 }
 
+// Text of many lines keeps them and its tabs, and nothing else that would do
+// more to a terminal than be read.
+TEST(CliTable, ManyLinesKeepTheirLinesAlone) {
+  EXPECT_EQ(many_lines("# A\r\n\n\tb  c\n"), "# A\n\n\tb  c\n");
+  EXPECT_EQ(many_lines("ab\rc\x1b[2J\x08\x7f"), "ab^Mc^[[2J^H^?");
+  EXPECT_EQ(many_lines("\xc2\x9b"
+                       "1m\xff\xe6\x97\xa5"),
+            "^[[1m\xef\xbf\xbd\xe6\x97\xa5");
+}
+
 TEST(CliTable, HowLongAgoIsInGhsWords) {
   EXPECT_EQ(how_long_ago(59s), "less than a minute ago");
   EXPECT_EQ(how_long_ago(-5min), "less than a minute ago");
@@ -85,6 +95,33 @@ TEST(CliTable, HowLongAgoIsInGhsWords) {
   EXPECT_EQ(how_long_ago(30 * 24h), "about 1 month ago");
   EXPECT_EQ(how_long_ago(364 * 24h), "about 12 months ago");
   EXPECT_EQ(how_long_ago(800 * 24h), "about 2 years ago");
+}
+
+// What a template colours or links takes no room on the terminal, and what is
+// cut keeps its colour to the end and is closed after it (--template, gh's
+// text.Truncate).
+TEST(CliTable, AnEscapeTakesNoRoom) {
+  EXPECT_EQ(shown_width("\x1b[0;1;31mab\x1b[0m"), 2U);
+  EXPECT_EQ(shown_width("\x1b]8;;https://x/1\x1b\\One\x1b]8;;\x1b\\"), 3U);
+  EXPECT_EQ(shown_width("\x1b]8;;https://x/1\x07One\x1b]8;;\x07"), 3U);
+  EXPECT_EQ(shown_width("a\x1b"), 1U);
+}
+
+TEST(CliTable, WhatIsCutIsClosed) {
+  EXPECT_EQ(cut_to_width("abcdefghijklmnop", 10), "abcdefg...");
+  EXPECT_EQ(cut_to_width("abcdefg", 4), "abcd");
+  EXPECT_EQ(cut_to_width("abc", 10), "abc");
+  EXPECT_EQ(cut_to_width("\x1b[0;31mabcdefghijkl\x1b[0m", 10), "\x1b[0;31mabcdefg...\x1b[0m");
+  EXPECT_EQ(cut_to_width("\x1b[0;31mab\x1b[0m", 10), "\x1b[0;31mab\x1b[0m");
+  EXPECT_EQ(cut_to_width("\x1b]8;;https://x/1\x1b\\abcdefghijkl\x1b]8;;\x1b\\", 10), "\x1b]8;;https://x/1\x1b\\abcdefg...\x1b]8;;\x1b\\");
+  // A colour ended before the cut is not ended again.
+  EXPECT_EQ(cut_to_width("\x1b[31ma\x1b[0mbcdefghijkl", 10), "\x1b[31ma\x1b[0mbcdefg...");
+}
+
+TEST(CliTable, RowsAreLaidOutAsATablesAre) {
+  EXPECT_EQ(laid_out({{"#1", "One", "a"}, {"#12", "Two...", ""}}, 80), "#1   One     a\n#12  Two...  \n");
+  EXPECT_EQ(laid_out({{"\x1b[0;31ma\x1b[0m", "x"}, {"bbb", "y"}}, 80), "\x1b[0;31ma\x1b[0m    x\nbbb  y\n");
+  EXPECT_EQ(laid_out({}, 80), "");
 }
 
 }  // namespace

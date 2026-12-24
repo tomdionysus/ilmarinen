@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -77,14 +78,24 @@ class Configuration {
   bool set(const std::string& key, const std::string& value, const std::optional<std::string>& host = std::nullopt);
   // The setting api.max_body: the longest answer taken from a forge, in bytes.
   uint64_t longest_answer();
+  // The settings jq.max_bytes, jq.max_depth, jq.max_calls and
+  // jq.max_value_depth.
+  JqLimits jq_limits();
   // Every known setting with its value.
   std::vector<std::pair<std::string, std::string>> list(const std::optional<std::string>& host = std::nullopt);
 
  private:
+  // A setting that is a number above 0; std::runtime_error, naming the file, when it is not.
+  uint64_t number(std::string_view key);
   YAML::Node& load(std::optional<YAML::Node>& document, const char* name);
   YAML::Node& settings() { return load(_settings, "config.yml"); }
   YAML::Node& signed_in() { return load(_hosts, "hosts.yml"); }
+  // Throws, and leaves the file as it was, when the text would not be read
+  // back as the document.
   void save(const YAML::Node& document, const char* name);
+  // Throws for something in hosts.yml that is there and is not a map, which
+  // writing under it would lose.
+  void refuse_unless_map(const YAML::Node& entry, const std::string& name) const;
 
   const dannan::config::Environment& _environment;
   Files& _files;

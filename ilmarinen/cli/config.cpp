@@ -66,7 +66,11 @@ Command config_command(Configuration& configuration, Terminal& terminal) {
       "- `editor`: the text editor program to use for authoring text\n"
       "- `prompt`: toggle interactive prompting in the terminal `{enabled | disabled}` (default `enabled`)\n"
       "- `pager`: the terminal pager program to send standard output to\n"
-      "- `api.max_body`: the longest answer taken from a forge, in bytes (default `67108864`)";
+      "- `api.max_body`: the longest answer taken from a forge, in bytes (default `67108864`)\n"
+      "- `jq.max_bytes`: the longest `--jq` filter, and the longest string it may make by repeating one, in bytes (default `16777216`)\n"
+      "- `jq.max_depth`: how deep a `--jq` filter may nest (default `10000`)\n"
+      "- `jq.max_calls`: how deep a `--jq` filter's definitions may call one another (default `10000`)\n"
+      "- `jq.max_value_depth`: how deep a value a `--jq` filter makes may nest (default `100000`)";
   out.commands = {std::move(get), std::move(listing), std::move(set)};
   return out;
 }

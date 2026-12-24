@@ -69,6 +69,22 @@ class Cancelled : public std::runtime_error {
 // Every command under `root` with its flags, as `ilm help reference` shows.
 std::string reference(const Command& root);
 
+// A manual page in roff, section 1: its name is the command's words joined
+// by '-', "ilm-repo-list".
+struct ManualPage {
+  std::string name;
+  std::string text;
+};
+
+// A page for each command and help topic under `root`, itself included, and
+// none for a hidden one, from what their help says (gh's man pages); in the
+// order of the tree, each command before what is under it.
+std::vector<ManualPage> manual_pages(const Command& root, const std::string& version);
+
+// `manuals <directory>`, hidden: writes each of `root`'s pages there as
+// <name>.1, for the build. `root` and `files` outlive it.
+Command manuals_command(const Command& root, std::string version, Files& files);
+
 // Runs `words`, what follows the program's name, and answers the exit status.
 int dispatch(const Command& root, const std::vector<std::string>& words, Terminal& terminal);
 

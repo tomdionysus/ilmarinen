@@ -8,7 +8,11 @@
 #include "ilmarinen/cli/command.h"
 
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
 #include <string_view>
+
+#include "ilmarinen/cli/jq.h"
 
 namespace ilmarinen::cli {
 namespace {
@@ -186,7 +190,120 @@ void refer(const Found& at, std::string& out) {
   }
 }
 
+// Text as roff prints it: a backslash and a minus as themselves, and a line
+// roff would read as a request kept as text.
+std::string roff(std::string_view text) {
+  std::string out;
+  bool line_start = true;
+  for (const char c : text) {
+    if (line_start && (c == '.' || c == '\'')) out += "\\&";
+    if (c == '\\') {
+      out += "\\e";
+    } else if (c == '-') {
+      out += "\\-";
+    } else {
+      out += c;
+    }
+    line_start = c == '\n';
+  }
+  return out;
+}
+
+// Text in no-fill, as help lays it out.
+std::string unfilled(std::string_view text) {
+  std::string out = ".nf\n" + roff(text);
+  if (!out.ends_with('\n')) out += '\n';
+  return out + ".fi\n";
+}
+
+std::string page_name(const std::string& path) {
+  std::string out = path;
+  std::replace(out.begin(), out.end(), ' ', '-');
+  return out;
+}
+
+std::string option(const Flag& flag) {
+  std::string out = ".TP\n";
+  if (flag.shorthand) out += "\\fB\\-" + std::string(1, flag.shorthand) + "\\fR, ";
+  out += "\\fB\\-\\-" + roff(flag.name) + "\\fR";
+  if (flag.kind != Flag::Kind::toggle) out += " \\fI" + roff(flag.value.empty() ? std::string("string") : flag.value) + "\\fR";
+  return out + "\n" + roff(flag.usage) + "\n";
+}
+
+void pages_of(const Found& at, const std::string& parent, const std::string& version, std::vector<ManualPage>& out) {
+  const Command& command = *at.command;
+  const std::string name = page_name(at.path);
+  std::string text = ".TH \"" + roff(name);
+  for (auto& c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  text += "\" \"1\" \"\" \"ilm " + roff(version) + "\" \"ilm manual\"\n";
+  text += ".SH NAME\n" + roff(name) + " \\- " + roff(command.summary) + "\n";
+  if (command.topic) {
+    text += ".SH DESCRIPTION\n" + unfilled(command.description);
+  } else {
+    text += ".SH SYNOPSIS\n\\fB" + roff(use_line(at)) + "\\fR\n";
+    text += ".SH DESCRIPTION\n" + unfilled(command.description.empty() ? command.summary : command.description);
+    if (!command.aliases.empty()) {
+      const auto prefix = at.path.substr(0, at.path.size() - command.name.size());
+      std::string aliases;
+      for (const auto& each : command.aliases) aliases += prefix + each + "\n";
+      text += ".SH ALIASES\n" + unfilled(aliases);
+    }
+    if (!command.flags.empty()) {
+      auto flags = command.flags;
+      std::sort(flags.begin(), flags.end(), [](const Flag& a, const Flag& b) { return a.name < b.name; });
+      text += ".SH OPTIONS\n";
+      for (const auto& flag : flags) text += option(flag);
+    }
+    text += ".SH OPTIONS INHERITED FROM PARENT COMMANDS\n.TP\n\\fB\\-\\-help\\fR\nShow help for command\n";
+    if (!command.json_fields.empty()) {
+      auto fields = command.json_fields;
+      std::sort(fields.begin(), fields.end());
+      std::string joined;
+      for (const auto& each : fields) joined += (joined.empty() ? "" : ", ") + each;
+      text += ".SH JSON FIELDS\n" + roff(joined) + "\n";
+    }
+    if (!command.examples.empty()) text += ".SH EXAMPLE\n" + unfilled(command.examples);
+  }
+  std::vector<std::string> see;
+  if (!parent.empty()) see.push_back(parent);
+  std::vector<Found> under;
+  for (const auto& each : command.commands) {
+    if (each.hidden) continue;
+    under.push_back({&each, at.path + " " + each.name});
+    see.push_back(page_name(under.back().path));
+  }
+  if (!see.empty()) {
+    text += ".SH SEE ALSO\n";
+    for (size_t i = 0; i < see.size(); ++i) text += (i ? ", " : "") + ("\\fB" + roff(see[i]) + "\\fR(1)");
+    text += "\n";
+  }
+  out.push_back({name, std::move(text)});
+  for (const auto& each : under) pages_of(each, name, version, out);
+}
+
 }  // namespace
+
+std::vector<ManualPage> manual_pages(const Command& root, const std::string& version) {
+  std::vector<ManualPage> out;
+  pages_of({&root, root.name}, "", version, out);
+  return out;
+}
+
+Command manuals_command(const Command& root, std::string version, Files& files) {
+  Command out;
+  out.name = "manuals";
+  out.summary = "Write ilm's manual pages into a directory";
+  out.operands = "<directory>";
+  out.least = 1;
+  out.most = 1;
+  out.hidden = true;
+  out.run = [&root, version = std::move(version), &files](const Arguments& arguments) {
+    const std::filesystem::path directory(arguments.positional()[0]);
+    for (const auto& page : manual_pages(root, version)) files.replace(directory / (page.name + ".1"), page.text);
+    return 0;
+  };
+  return out;
+}
 
 std::string field_lines(std::vector<std::string> fields) {
   std::sort(fields.begin(), fields.end());
@@ -210,6 +327,8 @@ int dispatch(const Command& root, const std::vector<std::string>& words, Termina
     return 1;
   } catch (const Cancelled&) {
     return 2;
+  } catch (const JqHalted& halted) {
+    return halted.status;
   } catch (const SignInNeeded& error) {
     terminal.error(std::string(error.what()) + "\n");
     return 4;

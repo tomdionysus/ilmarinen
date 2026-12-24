@@ -5,7 +5,8 @@
 # Copyright (C) 2026 Tom Cully <mail@tomcully.com>
 # Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 #
-# Builds the Debian package (ilmarinen, and its debug symbols) on Debian trixie
+# Builds the Debian packages (ilmarinen, the node; ilm, the command line; and
+# their debug symbols) on Debian trixie
 # from a git checkout, natively for the machine's architecture, against the
 # installed libdannan-dev and libdagda-dev. The packages are written to
 # build-deb/.
@@ -87,9 +88,22 @@ END
 dpkg-buildpackage -us -uc -b "$@"
 
 mkdir -p build-deb
-for f in ../ilmarinen_"$version"_*.deb ../ilmarinen-dbgsym_"$version"_*.deb ../ilmarinen_"$version"_*.buildinfo ../ilmarinen_"$version"_*.changes; do
+for f in ../ilmarinen_"$version"_*.deb ../ilmarinen-dbgsym_"$version"_*.deb ../ilm_"$version"_*.deb ../ilm-dbgsym_"$version"_*.deb \
+  ../ilmarinen_"$version"_*.buildinfo ../ilmarinen_"$version"_*.changes; do
   if [ -e "$f" ]; then mv "$f" build-deb/; fi
 done
+
+# ilm is for a user's own machine, not a node: its package depends on no store.
+set -- build-deb/ilm_"$version"_*.deb
+[ -e "$1" ] || { echo "build-deb.sh: no ilm package was built" >&2; exit 1; }
+depends=$(dpkg-deb -f "$1" Depends)
+echo "build-deb.sh: ilm depends on: $depends"
+case "$depends" in
+  *dagda*)
+    echo "build-deb.sh: ilm's package depends on Dagda" >&2
+    exit 1
+    ;;
+esac
 ls -l build-deb/*"$version"*
 if [ -n "$stage" ]; then
   mkdir -p "$stage/ilmarinen"

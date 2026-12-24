@@ -58,22 +58,24 @@ bool within(const Range (&ranges)[count], char32_t code) {
 
 size_t columns_of(char32_t code) { return within(unseen, code) ? 0 : within(wide, code) ? 2 : 1; }
 
-std::string cut(const std::string& text, size_t width) {
-  if (shown_width(text) <= width) return text;
-  const std::string_view tail = width >= cut_short.size() + 2 ? cut_short : std::string_view();
-  size_t used = tail.size();
-  std::string out;
-  for (size_t at = 0; at < text.size();) {
-    const auto next = character_at(text, at);
-    const size_t more = columns_of(next.code);
-    if (used + more > width) break;
-    out += text.substr(at, next.length);
-    used += more;
-    at += next.length;
+// The length of the escape sequence at `at`, or none: a CSI up to its final
+// byte, an OSC up to its BEL or ST, or an escape and the byte after it.
+size_t escape_at(std::string_view text, size_t at) {
+  if (text[at] != '\x1b') return 0;
+  if (at + 1 >= text.size()) return 1;
+  if (text[at + 1] == '[') {
+    for (size_t end = at + 2; end < text.size(); ++end)
+      if (text[end] >= 0x40 && text[end] <= 0x7e) return end + 1 - at;
+    return text.size() - at;
   }
-  out += tail;
-  // A wide character left out can leave a column over.
-  return out + std::string(width - used, ' ');
+  if (text[at + 1] == ']') {
+    for (size_t end = at + 2; end < text.size(); ++end) {
+      if (text[end] == '\a') return end + 1 - at;
+      if (text[end] == '\x1b' && end + 1 < text.size() && text[end + 1] == '\\') return end + 2 - at;
+    }
+    return text.size() - at;
+  }
+  return 2;
 }
 
 // gh's rule: columns narrower than an even share keep their width, the others
@@ -111,29 +113,48 @@ std::vector<size_t> widths_of(const std::vector<std::vector<std::string>>& rows,
 
 std::string counted(int64_t count, const std::string& unit) { return "about " + std::to_string(count) + " " + unit + (count == 1 ? "" : "s") + " ago"; }
 
+// `text` without what a control character would do to a terminal.
+void show(std::string& out, std::string_view text, const Character& what) {
+  const auto code = what.code;
+  if (code < 0x20 || code == 0x7f)
+    out += {'^', static_cast<char>(code ^ 0x40)};
+  else if (code >= 0x80 && code < 0xa0)
+    // The one character form of an escape and the one after it.
+    out += {'^', '[', static_cast<char>(code - 0x40)};
+  else if (code == 0xfffd)
+    out += "\xef\xbf\xbd";
+  else
+    out += text;
+}
+
 }  // namespace
 
 std::string one_line(std::string_view text) {
   std::string out;
   bool space = false;
   for (size_t at = 0; at < text.size();) {
-    const auto [code, length] = character_at(text, at);
-    if (code == ' ' || (code >= '\t' && code <= '\r')) {
+    const auto next = character_at(text, at);
+    if (const auto code = next.code; code == ' ' || (code >= '\t' && code <= '\r')) {
       space = !out.empty();
     } else {
       if (space) out += ' ';
       space = false;
-      if (code < 0x20 || code == 0x7f)
-        out += {'^', static_cast<char>(code ^ 0x40)};
-      else if (code >= 0x80 && code < 0xa0)
-        // The one character form of an escape and the one after it.
-        out += {'^', '[', static_cast<char>(code - 0x40)};
-      else if (code == 0xfffd)
-        out += "\xef\xbf\xbd";
-      else
-        out += text.substr(at, length);
+      show(out, text.substr(at, next.length), next);
     }
-    at += length;
+    at += next.length;
+  }
+  return out;
+}
+
+std::string many_lines(std::string_view text) {
+  std::string out;
+  for (size_t at = 0; at < text.size();) {
+    const auto next = character_at(text, at);
+    if (next.code == '\n' || next.code == '\t')
+      out += text[at];
+    else if (!text.substr(at).starts_with("\r\n"))
+      show(out, text.substr(at, next.length), next);
+    at += next.length;
   }
   return out;
 }
@@ -141,9 +162,59 @@ std::string one_line(std::string_view text) {
 size_t shown_width(std::string_view text) {
   size_t out = 0;
   for (size_t at = 0; at < text.size();) {
+    if (const size_t escape = escape_at(text, at)) {
+      at += escape;
+      continue;
+    }
     const auto next = character_at(text, at);
     out += columns_of(next.code);
     at += next.length;
+  }
+  return out;
+}
+
+std::string cut_to_width(std::string_view text, size_t width) {
+  if (shown_width(text) <= width) return std::string(text);
+  const std::string_view tail = width >= cut_short.size() + 2 ? cut_short : std::string_view();
+  size_t used = tail.size();
+  bool coloured = false, linked = false;
+  std::string out;
+  for (size_t at = 0; at < text.size();) {
+    if (const size_t escape = escape_at(text, at)) {
+      const auto sequence = text.substr(at, escape);
+      if (sequence.starts_with("\x1b[") && sequence.ends_with('m')) coloured = sequence != "\x1b[0m" && sequence != "\x1b[m";
+      if (sequence.starts_with("\x1b]8;")) linked = !sequence.starts_with("\x1b]8;;\x1b") && !sequence.starts_with("\x1b]8;;\a");
+      out += sequence;
+      at += escape;
+      continue;
+    }
+    const auto next = character_at(text, at);
+    const size_t more = columns_of(next.code);
+    if (used + more > width) break;
+    out += text.substr(at, next.length);
+    used += more;
+    at += next.length;
+  }
+  out += tail;
+  if (linked) out += "\x1b]8;;\x1b\\";
+  if (coloured) out += "\x1b[0m";
+  // A wide character left out can leave a column over.
+  return out + std::string(width - used, ' ');
+}
+
+std::string laid_out(const std::vector<std::vector<std::string>>& rows, size_t width) {
+  std::string out;
+  if (rows.empty()) return out;
+  if (rows.front().empty()) return std::string(rows.size(), '\n');
+  const auto widths = widths_of(rows, width);
+  for (const auto& row : rows) {
+    for (size_t column = 0; column < row.size(); ++column) {
+      const auto shown = cut_to_width(row[column], widths[column]);
+      if (column > 0) out += between;
+      out += shown;
+      if (column + 1 < row.size()) out += std::string(widths[column] - shown_width(shown), ' ');
+    }
+    out += "\n";
   }
   return out;
 }
@@ -168,17 +239,7 @@ std::string Table::text(std::optional<size_t> width) const {
     }
     return out;
   }
-  const auto widths = widths_of(_rows, *width);
-  for (const auto& row : _rows) {
-    for (size_t column = 0; column < row.size(); ++column) {
-      const auto shown = cut(row[column], widths[column]);
-      if (column > 0) out += between;
-      out += shown;
-      if (column + 1 < row.size()) out += std::string(widths[column] - shown_width(shown), ' ');
-    }
-    out += "\n";
-  }
-  return out;
+  return laid_out(_rows, *width);
 }
 
 std::string how_long_ago(std::chrono::seconds ago) {

@@ -32,6 +32,10 @@
 // - a repository's copy census is an administrator's admin token's only: its pack's index and
 //   pieces, each with Dagda's copy count, every copy held once made; 404 to anyone else, even its
 //   owner, 401 to anonymous, 503 until the shard spaces are open;
+// - a repository's README is GitHub's answer, for whoever may read the repository: at the default
+//   branch, or at a branch, a tag or an object; its content in base64, left out past the bound; 404
+//   where there is no such ref or no README; a stored object missing is damage, answered 500,
+//   counted and logged;
 // - this node's check against its peers, with the copies it owes, and its CONTROL claims, read or
 //   made again, are an administrator's admin token's only, as the census is; each names the node
 //   that answers. A check that does not pass is 200 with its evidence: a peer missing from those
@@ -53,7 +57,9 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dannan/http/server.h"
@@ -165,10 +171,11 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     options.lookup = deadline;
     options.write = deadline;
     options.public_url = "https://git.example.org";
-    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, &wall);
+    options.readme_content = readme_content;
+    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
-      api->serve_repositories(repositories.at(0),
+      api->serve_repositories(repositories.at(0), packs.at(0),
                               std::make_shared<const repo::CopyCensus>(
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
@@ -356,6 +363,9 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
+  std::atomic<uint64_t> damage{0};
+  // The most bytes of a README served with its content.
+  uint64_t readme_content = 1024;
   // The repositories whose purge the service asked for.
   std::vector<directory::RepoId> purges_asked;
   // Whether every token made before this version is in its user's index.
@@ -934,6 +944,172 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenADefaultBranchIs503AndChangesNo
   EXPECT_EQ(remove(path_of(repo.id), ada_write).status, 204u);
 }
 
+// Commits made here and stored in one pack, each with one file.
+struct ReadmeCommits {
+  std::vector<std::pair<git::ObjectType, std::string>> objects;
+
+  git::ObjectId add(git::ObjectType type, const std::string& content) {
+    objects.emplace_back(type, content);
+    return git::object_id(git::ObjectFormat::sha1, type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
+  }
+  git::ObjectId commit_naming(const std::string& name, const git::ObjectId& blob) {
+    const auto tree = add(git::ObjectType::tree, repo::testing::StoredRepository::entry("100644", name, blob));
+    return add(git::ObjectType::commit, repo::testing::StoredRepository::commit(tree, std::nullopt, 1700000000));
+  }
+  git::ObjectId commit(const std::string& name, const std::string& content) { return commit_naming(name, add(git::ObjectType::blob, content)); }
+  std::vector<uint8_t> pack() const {
+    std::vector<uint8_t> out;
+    git::PackWriter writer(git::ObjectFormat::sha1, static_cast<uint32_t>(objects.size()),
+                           [&](std::span<const uint8_t> b) { out.insert(out.end(), b.begin(), b.end()); });
+    for (const auto& [type, content] : objects)
+      writer.add_object(type, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(content.data()), content.size()));
+    writer.finish();
+    return out;
+  }
+};
+
+class ApiReadmeTest : public ApiServiceTest {
+ protected:
+  // Stores `made` in repository `id`, its refs as given.
+  void push(const directory::RepoId& id, const ReadmeCommits& made, const std::vector<std::pair<std::string, git::ObjectId>>& refs) {
+    const auto pack = store_pack(0, id, made.pack());
+    ASSERT_TRUE(pack);
+    std::vector<repo::Operation> ops{*pack};
+    for (const auto& [name, to] : refs) ops.push_back(repo::UpdateRef{id, name, git::ObjectId::null(git::ObjectFormat::sha1), to});
+    const auto pushed = commit(0, std::move(ops), true);
+    ASSERT_TRUE(pushed.done()) << pushed.why;
+  }
+  static std::string readme(const std::string& path, const std::string& ref = {}) {
+    return "/api/v1/repos/" + path + "/readme" + (ref.empty() ? "" : "?ref=" + ref);
+  }
+};
+
+TEST_F(ApiReadmeTest, IsTheDefaultBranchsAsGitHubAnswersIt) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine", "public");
+  ReadmeCommits made;
+  const auto text = made.add(git::ObjectType::blob, "# Engine\n");
+  const auto main = made.commit_naming("ReadMe.md", text);
+  push(id, made, {{"refs/heads/main", main}});
+  const auto answer = get(readme("Ada/ENGINE"));
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  EXPECT_EQ(answer.value(), (json::value{{"type", "file"},
+                                         {"name", "ReadMe.md"},
+                                         {"path", "ReadMe.md"},
+                                         {"sha", text.hex()},
+                                         {"size", 9},
+                                         {"encoding", "base64"},
+                                         {"content", "IyBFbmdpbmUK"}}));
+}
+
+TEST_F(ApiReadmeTest, IsReadAtABranchATagOrAnObject) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine", "public");
+  ReadmeCommits made;
+  const auto main = made.commit("README", "main");
+  const auto dev = made.commit("README.dev", "dev");
+  const auto old = made.commit("README.old", "old");
+  const auto none = made.commit("a", "none");
+  const auto tag =
+      made.add(git::ObjectType::tag, "object " + old.hex() + "\ntype commit\ntag v1\ntagger A U Thor <author@example.com> 1700000300 +0000\n\nt\n");
+  push(id, made,
+       {{"refs/heads/main", main},
+        {"refs/heads/fix/dev", dev},
+        {"refs/heads/both", dev},
+        {"refs/heads/bare", none},
+        {"refs/tags/v1", tag},
+        {"refs/tags/both", old}});
+  const auto path_at = [&](const std::string& ref) {
+    const auto answer = get(readme("ada/engine", ref));
+    return answer.status == 200 ? std::string(answer.value().at("path").as_string()) : std::to_string(answer.status) + " " + answer.code();
+  };
+  EXPECT_EQ(path_at(""), "README");
+  EXPECT_EQ(path_at("fix/dev"), "README.dev");
+  EXPECT_EQ(path_at("fix%2Fdev"), "README.dev");
+  EXPECT_EQ(path_at("refs/heads/fix/dev"), "README.dev");
+  EXPECT_EQ(path_at("v1"), "README.old");
+  EXPECT_EQ(path_at("refs/tags/both"), "README.old");
+  EXPECT_EQ(path_at("both"), "README.dev") << "a branch before a tag";
+  EXPECT_EQ(path_at(old.hex()), "README.old");
+  EXPECT_EQ(path_at("bare"), "404 not_found");
+  EXPECT_EQ(path_at("gone"), "404 not_found");
+  EXPECT_EQ(path_at(std::string(40, 'f')), "404 not_found");
+  // The two are told apart by what they say, which `ilm repo view` reads.
+  const auto said_at = [&](const std::string& ref) { return get(readme("ada/engine", ref)).value().at("error").at("message").as_string(); };
+  EXPECT_EQ(said_at("bare"), "README not found");
+  EXPECT_EQ(said_at("gone"), "ref not found");
+  EXPECT_EQ(path_at("v1&ref=both"), "422 invalid");
+  EXPECT_EQ(get("/api/v1/repos/ada/engine/readme?ref=").status, 422u);
+  EXPECT_EQ(damage.load(), 0u);
+}
+
+TEST_F(ApiReadmeTest, IsForWhoeverMayReadTheRepository) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto bob_write = api_token(api_user("bob"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+  // Nothing pushed: no README yet.
+  EXPECT_EQ(get(readme("ada/engine"), ada_write).status, 404u);
+  ReadmeCommits made;
+  const auto main = made.commit("README", "x");
+  push(id, made, {{"refs/heads/main", main}});
+  EXPECT_EQ(get(readme("ada/engine"), ada_write).status, 200u);
+  EXPECT_EQ(get(readme("ada/engine"), root_admin).status, 200u);
+  EXPECT_EQ(get(readme("ada/engine"), bob_write).status, 404u);
+  EXPECT_EQ(get(readme("ada/engine")).status, 401u);
+  EXPECT_EQ(get(readme("ada/gone"), ada_write).status, 404u);
+  EXPECT_EQ(get(readme("ada/gone")).status, 401u);
+}
+
+TEST_F(ApiReadmeTest, PastTheBoundItsContentIsLeftOut) {
+  readme_content = 4;
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine", "public");
+  ReadmeCommits made;
+  const auto at = made.commit("README", "four");
+  const auto past = made.commit("README", "fives");
+  push(id, made, {{"refs/heads/main", at}, {"refs/heads/past", past}});
+  const auto whole = get(readme("ada/engine")).value();
+  EXPECT_EQ(whole.at("encoding").as_string(), "base64");
+  EXPECT_EQ(whole.at("content").as_string(), "Zm91cg==");
+  const auto answer = get(readme("ada/engine", "past"));
+  ASSERT_EQ(answer.status, 200u) << answer.body;
+  const auto left = answer.value();
+  EXPECT_EQ(left.at("encoding").as_string(), "none");
+  EXPECT_EQ(left.at("content").as_string(), "");
+  EXPECT_EQ(left.at("size").to_number<int64_t>(), 5);
+}
+
+TEST_F(ApiReadmeTest, AMissingStoredObjectIsDamageAndTheNextRequestIsServed) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine", "public");
+  ReadmeCommits made;
+  const auto main = made.commit("README", "x");
+  std::array<uint8_t, 20> raw{};
+  raw.fill(7);
+  const auto broken = made.commit_naming("README", *git::ObjectId::from_raw(git::ObjectFormat::sha1, raw));
+  push(id, made, {{"refs/heads/main", main}, {"refs/heads/broken", broken}});
+  const auto answer = get(readme("ada/engine", "broken"));
+  EXPECT_EQ(answer.status, 500u) << answer.body;
+  EXPECT_EQ(answer.code(), "damaged");
+  EXPECT_EQ(damage.load(), 1u);
+  EXPECT_EQ(faults.load(), 0u);
+  EXPECT_EQ(get(readme("ada/engine")).status, 200u);
+}
+
+TEST_F(ApiReadmeTest, UntilTheShardSpacesAreOpenIs503) {
+  serve(false);
+  const auto ada = make_user("ada");
+  make_repo(directory::Owner::of(ada.id), "engine", directory::Visibility::public_);
+  const auto answer = get(readme("ada/engine"));
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+}
+
 TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
   serve();
   const auto ada = api_user("ada");
@@ -1284,6 +1460,39 @@ TEST_F(ApiServiceTest, EveryUserAndRepositoryIsListedToAnAdministratorOnly) {
     EXPECT_EQ(get(target, root_write).status, 403u) << target << ": an administrator's token without admin";
     EXPECT_EQ(get(target).status, 401u) << target;
   }
+}
+
+TEST_F(ApiServiceTest, AUserIsFoundByNameInAListOfOneOrNone) {
+  serve();
+  const auto ada = make_user("ada");
+  const directory::Org org{directory::OrgId::random(), "forge", "Smiths", 0};
+  write([&](auto executor, auto done) { names->create_org(org, ada.id, deadline, executor, done); });
+  // 32 hex digits are a name as well as the shape of an id.
+  const auto digits = make_user(std::string(32, 'a'));
+
+  const auto expect_one = [&](const std::string& name, const directory::User& user) {
+    const auto answer = get("/api/v1/users?name=" + name, root_admin);
+    ASSERT_EQ(answer.status, 200u) << answer.body;
+    const auto value = answer.value();
+    ASSERT_TRUE(value.is_array() && value.as_array().size() == 1) << answer.body;
+    EXPECT_EQ(value.as_array().front().at("id").as_string(), dannan::identity::to_string(user.id));
+    EXPECT_EQ(value.as_array().front().at("name").as_string(), user.name);
+    EXPECT_EQ(answer.header("Link"), "");
+  };
+  expect_one("ada", ada);
+  // In any case, as in a path.
+  expect_one("ADA", ada);
+  expect_one(digits.name, digits);
+  for (const std::string name : {"nobody", "forge", "ad", "a%2Fb"}) {
+    const auto none = get("/api/v1/users?name=" + name, root_admin);
+    EXPECT_EQ(none.status, 200u) << name;
+    EXPECT_EQ(none.body, "[]") << name;
+  }
+  for (const auto* wrong : {"?name=", "?name=ada&name=root"}) EXPECT_EQ(get(std::string("/api/v1/users") + wrong, root_admin).status, 422u) << wrong;
+
+  EXPECT_EQ(get("/api/v1/users?name=ada", token_for(ada, {"repo:write"})).status, 403u);
+  EXPECT_EQ(get("/api/v1/users?name=ada", root_write).status, 403u);
+  EXPECT_EQ(get("/api/v1/users?name=ada").status, 401u);
 }
 
 TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {

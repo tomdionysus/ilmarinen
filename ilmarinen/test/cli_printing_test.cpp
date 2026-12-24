@@ -40,5 +40,13 @@ TEST(CliPrinting, EscapesAndBinaryAreKnown) {
   EXPECT_FALSE(is_binary("a\tb\r\n\xc3\xa9 \x1b[1m"));
 }
 
+// The forge's text in a value, its keys too, with each escape shown as "^[".
+TEST(CliPrinting, AValuesEscapesCanBeShown) {
+  const auto held = dannan::json::parse(R"({"\u001bk":["a\u001b]0;b",1,null,{"c":"\u001b"}],"d":true})").value();
+  EXPECT_EQ(json_text(escapes_shown(held)), R"({"^[k":["a^[]0;b",1,null,{"c":"^["}],"d":true})");
+  const auto clean = dannan::json::parse(R"({"k":["a",1.5,null]})").value();
+  EXPECT_EQ(escapes_shown(clean), clean);
+}
+
 }  // namespace
 }  // namespace ilmarinen::cli

@@ -1,0 +1,106 @@
+.\"
+.\" Ilmarinen - The Forge
+.\"
+.\" Copyright (C) 2026 Tom Cully <mail@tomcully.com>
+.\" Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
+.\"
+.TH "ILMARINEND" "8" "" "Ilmarinen" "System Manager's Manual"
+.SH NAME
+ilmarinend \- a node of an Ilmarinen forge, a distributed git server
+.SH SYNOPSIS
+.B ilmarinend
+[\fB\-\-config\fR \fIfile\fR] [\fIsetting flags\fR]
+.br
+.B ilmarinend
+[\fB\-\-config\fR \fIfile\fR] [\fIsetting flags\fR] \fBinit\fR
+.br
+.B ilmarinend
+[\fB\-\-config\fR \fIfile\fR] \fB\-\-init\-custody\fR | \fB\-\-show\-identity\fR
+.br
+.B ilmarinend
+\fB\-\-help\fR | \fB\-\-version\fR
+.SH DESCRIPTION
+.B ilmarinend
+is one node of an Ilmarinen cluster. Every node serves every repository to
+the standard git client over smart HTTP, and the REST API under
+\fB/api/v1\fR. Nodes find one another through Dannan, the network layer, and
+keep what they hold in Dagda, the store, which each node runs. Every node is
+the same.
+.PP
+Run with no command, it serves until a signal stops it, then drains: it says
+it is not ready, serves on for \fBhttps.drain_grace_ms\fR, and stops within
+\fBnode.drain_ms\fR.
+.SH COMMANDS
+.TP
+.B init
+Makes the cluster, once, on one node with its service stopped: writes the
+shard count (\fBinit.shards\fR, 16 unless set, fixed from then on) and the
+first user, the administrator (\fBinit.admin\fR, \fBadmin\fR unless set), and
+prints that user's personal access token, scoped \fBadmin\fR, once on
+standard output. Run again, it changes nothing and prints no token. Until
+the cluster is made, every node reports itself not ready and answers git
+with 503.
+.SH OPTIONS
+.TP
+.BI \-\-config " file"
+The configuration, YAML; the package's is \fI/etc/ilmarinen/config.yaml\fR.
+.TP
+.B \-\-init\-custody
+Makes the node's key custody, prints its root once on standard output, and
+exits. The root is to be sealed as the systemd credential the service loads,
+never kept in clear.
+.TP
+.B \-\-show\-identity
+Prints the node's id and public key, and exits.
+.TP
+.B \-\-help
+Lists every setting, with its flag, its variable and its default, and exits.
+.TP
+.B \-\-version
+Prints the version and Dannan's, and exits.
+.SH SETTINGS
+Each setting is read from the configuration file, from a flag and from an
+environment variable: \fBhttps.listen.port\fR is
+\fB\-\-https\-listen\-port\fR and \fBILMARINEN_HTTPS_LISTEN_PORT\fR. A
+setting that cannot be used stops the start with exit status 2, naming it.
+\fBilmarinend \-\-help\fR lists them all. Among them:
+.TP
+.B cluster.key, cluster.state, cluster.bootstrap
+The cluster's key file, the node's state directory, and the peers it first
+dials.
+.TP
+.B storage.data.path
+The store's directory, where packs' bytes live.
+.TP
+.B https.listen.address, https.listen.port, https.tls.certificate, https.tls.key
+Where git and the API are served, and the TLS pair.
+.TP
+.B https.public_url
+The cluster's URL as clients call it; clone URLs and Git LFS's action URLs
+begin with it.
+.TP
+.B https.trusted_proxies
+The load balancers whose PROXY v2 header and forwarded fields are believed.
+.TP
+.B log.level, log.format
+What is logged, and as text or JSON.
+.SH FILES
+.TP
+.I /etc/ilmarinen/config.yaml
+The configuration.
+.TP
+.I /etc/ilmarinen/cluster.key
+The cluster's key.
+.TP
+.I /etc/ilmarinen/tls/cert.pem, /etc/ilmarinen/tls/key.pem
+The node's TLS certificate chain and key.
+.TP
+.I /var/lib/ilmarinen
+The node's state.
+.SH EXIT STATUS
+0 when it stops as asked, 2 when a setting cannot be used, and another
+non-zero value on any other failure.
+.SH SEE ALSO
+.BR ilm (1),
+.BR git (1),
+.BR systemd\-creds (1)

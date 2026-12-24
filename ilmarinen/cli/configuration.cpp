@@ -29,11 +29,19 @@ struct Known {
   bool number = false;
 };
 constexpr std::string_view max_body = "api.max_body";
-constexpr std::array<Known, 5> known{{{"git_protocol", "https", {"https", "ssh"}},
+constexpr std::string_view jq_bytes = "jq.max_bytes";
+constexpr std::string_view jq_depth = "jq.max_depth";
+constexpr std::string_view jq_calls = "jq.max_calls";
+constexpr std::string_view jq_value_depth = "jq.max_value_depth";
+constexpr std::array<Known, 9> known{{{"git_protocol", "https", {"https", "ssh"}},
                                       {"editor", "", {}},
                                       {"prompt", "enabled", {"enabled", "disabled"}},
                                       {"pager", "", {}},
-                                      {max_body, "67108864", {}, true}}};
+                                      {max_body, "67108864", {}, true},
+                                      {jq_bytes, "16777216", {}, true},
+                                      {jq_depth, "10000", {}, true},
+                                      {jq_calls, "10000", {}, true},
+                                      {jq_value_depth, "100000", {}, true}}};
 
 // Digits alone, above 0.
 std::optional<uint64_t> number_of(const std::string& text) {
@@ -61,12 +69,33 @@ std::optional<std::string> scalar(const YAML::Node& map, const std::string& key)
   return found.Scalar();
 }
 
+// The keys that are names: a list or a map may be a key in YAML, and names no
+// host, account or setting.
 std::vector<std::string> keys(const YAML::Node& map) {
   std::vector<std::string> out;
   if (map && map.IsMap())
-    for (const auto& each : map) out.push_back(each.first.Scalar());
+    for (const auto& each : map)
+      if (each.first.IsScalar()) out.push_back(each.first.Scalar());
   std::sort(out.begin(), out.end());
   return out;
+}
+
+// As a file's text; nothing when it cannot be written.
+std::optional<std::string> emitted(const YAML::Node& document) {
+  YAML::Emitter text;
+  text << document;
+  if (!text.good()) return std::nullopt;
+  return std::string(text.c_str(), text.size()) + "\n";
+}
+
+// Whether the text is read as what it was written from. The emitter has faults
+// (what follows an empty list as a key is lost), and they are not the file's.
+bool reads_back(const std::string& text) {
+  try {
+    return emitted(YAML::Load(text)) == text;
+  } catch (const YAML::Exception&) {
+    return false;
+  }
 }
 
 }  // namespace
@@ -119,9 +148,10 @@ YAML::Node& Configuration::load(std::optional<YAML::Node>& document, const char*
 }
 
 void Configuration::save(const YAML::Node& document, const char* name) {
-  YAML::Emitter text;
-  text << document;
-  _files.replace(directory() / name, std::string(text.c_str(), text.size()) + "\n");
+  const auto path = directory() / name;
+  const auto text = emitted(document);
+  if (!text || !reads_back(*text)) throw std::runtime_error(path.string() + " is left as it was: what is in it cannot be written again without loss");
+  _files.replace(path, *text);
 }
 
 std::vector<std::string> Configuration::hosts() { return keys(signed_in()); }
@@ -162,7 +192,22 @@ std::optional<Configuration::Token> Configuration::token(const std::string& host
   return std::nullopt;
 }
 
+void Configuration::refuse_unless_map(const YAML::Node& entry, const std::string& name) const {
+  if (entry && !entry.IsNull() && !entry.IsMap()) throw std::runtime_error((directory() / "hosts.yml").string() + ": " + name + " is not a map");
+}
+
 void Configuration::sign_in(const std::string& host, const std::string& user, const dannan::identity::Secret& token) {
+  const YAML::Node& all = signed_in();
+  const YAML::Node entry = all[host];
+  refuse_unless_map(entry, host);
+  if (entry && entry.IsMap()) {
+    const YAML::Node users = entry["users"];
+    refuse_unless_map(users, "users of " + host);
+    if (users && users.IsMap()) {
+      const YAML::Node its = users[user];
+      refuse_unless_map(its, user + " of " + host);
+    }
+  }
   auto changed = YAML::Clone(signed_in());
   changed[host]["users"][user]["oauth_token"] = text_of(token);
   changed[host]["user"] = user;
@@ -223,6 +268,9 @@ bool Configuration::set(const std::string& key, const std::string& value, const 
     if (key == "users" || key == "user") throw UsageError("\"" + key + "\" is not a setting: see `ilm auth`");
     const auto all = hosts();
     if (std::find(all.begin(), all.end(), *host) == all.end()) throw UsageError("not signed in to " + *host);
+    const YAML::Node& entries = signed_in();
+    const YAML::Node entry = entries[*host];
+    refuse_unless_map(entry, *host);
     auto changed = YAML::Clone(signed_in());
     changed[*host][key] = value;
     save(changed, "hosts.yml");
@@ -236,11 +284,15 @@ bool Configuration::set(const std::string& key, const std::string& value, const 
   return found != known.end();
 }
 
-uint64_t Configuration::longest_answer() {
-  const auto out = number_of(get(std::string(max_body)).value_or(""));
-  if (!out) throw std::runtime_error((directory() / "config.yml").string() + ": " + std::string(max_body) + " is not a number above 0");
+uint64_t Configuration::number(std::string_view key) {
+  const auto out = number_of(get(std::string(key)).value_or(""));
+  if (!out) throw std::runtime_error((directory() / "config.yml").string() + ": " + std::string(key) + " is not a number above 0");
   return *out;
 }
+
+uint64_t Configuration::longest_answer() { return number(max_body); }
+
+JqLimits Configuration::jq_limits() { return {number(jq_bytes), number(jq_depth), number(jq_calls), number(jq_value_depth)}; }
 
 std::vector<std::pair<std::string, std::string>> Configuration::list(const std::optional<std::string>& host) {
   std::vector<std::pair<std::string, std::string>> out;

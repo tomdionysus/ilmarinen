@@ -1,3 +1,4 @@
 usr/bin/ilmarinend
 usr/lib/systemd/system/ilmarinen.service
 etc/ilmarinen/config.yaml
+usr/share/man/man8/ilmarinend.8

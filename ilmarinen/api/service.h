@@ -23,6 +23,7 @@
 //   GET    /api/v1/repos/{id}                    a repository (whoever may read it)
 //   PATCH  /api/v1/repos/{id}                    change it: its name, visibility, description, default branch (those who administer it)
 //   DELETE /api/v1/repos/{id}                    delete it (the same)
+//   GET    /api/v1/repos/{owner}/{repo}/readme   its README, at its default branch or `ref` (whoever may read it)
 //   GET    /api/v1/repos/{id}/copies             its stored objects' copy counts (administrators)
 //   GET    /api/v1/node/peers?expect=N           whether this node holds all N peers hold (administrators)
 //   GET    /api/v1/node/claims                   the CONTROL objects this node holds no claim on (administrators)
@@ -51,7 +52,9 @@
 //
 // A request whose work throws ends alone on a fault (http/route_guard.h):
 // answered 500 if nothing was answered, logged as an error with its method
-// and path, and counted in the `faults` the root hands in.
+// and path, and counted in the `faults` the root hands in. One that finds the
+// repository's stored objects damaged is answered 500 too, logged with the
+// repository, and counted apart, in the root's `damage`.
 //
 // Thread-safe. Every handler continues on a strand of its own made from
 // `executor`; it waits only on the directory's and the shard spaces' calls,
@@ -77,6 +80,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
 
@@ -95,6 +99,12 @@ struct ApiOptions {
   std::chrono::milliseconds claims{240000};
   // A refill of this node's stores over every space, whole.
   std::chrono::milliseconds refill{240000};
+  // Finding a README and reading it, whole, once the repository is loaded.
+  std::chrono::milliseconds readme{60000};
+  // The most bytes of a README answered with its content, which is held whole
+  // in memory and may be asked for by anyone of a public repository. A larger
+  // one is answered without it, as GitHub answers past 1 MiB.
+  uint64_t readme_content = uint64_t{8} << 20;
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;
   // What a 503 tells the client to wait.
@@ -121,14 +131,17 @@ std::string_view openapi_document();
 class ApiService : public std::enable_shared_from_this<ApiService> {
  public:
   // `wall` stamps what is made and is what a token's expiry is compared with.
-  // `faults` counts the requests whose work threw; it outlives the service.
+  // `faults` counts the requests whose work threw, `damage` those that found
+  // damaged stored state; both outlive the service.
   static std::shared_ptr<ApiService> make(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
-                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
+                                          dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage,
+                                          const dannan::contract::WallClock* wall);
 
-  // The shard spaces, once open, the copy census over them, and what is told
+  // The shard spaces, once open, the packs they name, the copy census over them, and what is told
   // of each repository deleted here (repo/purge.h); it returns at once.
   using Deleted = std::function<void(const directory::RepoId&)>;
-  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<const repo::CopyCensus> census, Deleted deleted);
+  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::PackStore> packs,
+                          std::shared_ptr<const repo::CopyCensus> census, Deleted deleted);
   // The checks of this node, once the shard spaces are open.
   void serve_node(std::shared_ptr<const NodeChecks> checks);
   // Whether the index of users' tokens and keys is whole (directory.h,
@@ -142,11 +155,12 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   struct Call;
 
   ApiService(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options, dannan::status::ScopedLogger log,
-             std::atomic<uint64_t>& faults, const dannan::contract::WallClock* wall);
+             std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall);
 
  private:
   friend struct Call;
   std::shared_ptr<const repo::Repositories> repositories() const;
+  std::shared_ptr<repo::PackStore> packs() const;
   std::shared_ptr<const repo::CopyCensus> census() const;
   std::shared_ptr<const NodeChecks> node_checks() const;
   Deleted deleted() const;
@@ -159,9 +173,11 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   const ApiOptions _options;
   const dannan::status::ScopedLogger _log;
   std::atomic<uint64_t>& _faults;
+  std::atomic<uint64_t>& _damage;
   const dannan::contract::WallClock* const _wall;
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
+  std::shared_ptr<repo::PackStore> _packs DANNAN_GUARDED_BY(_mutex);
   std::shared_ptr<const repo::CopyCensus> _census DANNAN_GUARDED_BY(_mutex);
   Deleted _deleted DANNAN_GUARDED_BY(_mutex);
   std::function<bool()> _owned_whole DANNAN_GUARDED_BY(_mutex);

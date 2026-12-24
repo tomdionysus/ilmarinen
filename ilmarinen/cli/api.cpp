@@ -19,6 +19,7 @@
 #include "ilmarinen/cli/fields.h"
 #include "ilmarinen/cli/jq.h"
 #include "ilmarinen/cli/printing.h"
+#include "ilmarinen/cli/template.h"
 
 namespace ilmarinen::cli {
 namespace {
@@ -149,6 +150,7 @@ struct Api {
   Forge& forge;
   Files& files;
   Terminal& terminal;
+  const Surroundings& surroundings;
   std::function<std::string(const std::string&)> placeholder;
 
   struct Output {
@@ -159,25 +161,42 @@ struct Api {
     bool paginate;
     bool slurp;
     std::optional<Jq> filter;
+    std::optional<Template> made;
   };
 
   // Each result as it comes, so that a failure keeps those before it.
   void filter(const ClientResponse& answer, const Output& how) const {
     const auto read = is_json(answer) ? dannan::json::parse(answer.body) : std::nullopt;
     if (!read) throw std::runtime_error("the response is not JSON, so `--jq` cannot be used on it");
-    how.filter->run(*read, [&](const dannan::json::value& result) {
-      const auto line = jq_line(result, terminal.output_is_terminal());
-      if (!how.escapes && has_escapes(line)) throw std::runtime_error(escapes_refused);
-      terminal.out(line);
-    });
+    const auto allowed = [&how](std::string text) {
+      if (!how.escapes && has_escapes(text)) throw std::runtime_error(escapes_refused);
+      return text;
+    };
+    how.filter->run(
+        *read, surroundings, [&](std::string_view text) { terminal.error(allowed(std::string(text))); },
+        [&](const dannan::json::value& result) { terminal.out(allowed(jq_line(result, terminal.output_is_terminal()))); });
+  }
+
+  // A page through the template, whose table gathers across pages. The forge's
+  // escapes are refused as a filter's are; the template's own colours are not
+  // the forge's.
+  void format(const ClientResponse& answer, const Output& how, TemplateRun& run) const {
+    const auto read = is_json(answer) ? dannan::json::parse(answer.body) : std::nullopt;
+    if (!read) throw std::runtime_error("the response is not JSON, so `--template` cannot be used on it");
+    if (!how.escapes && escapes_shown(*read) != *read) throw std::runtime_error(escapes_refused);
+    run.page(*read);
   }
 
   // Prints one answer; false when it is a failure. `any` is joined's.
-  bool print(const ClientResponse& answer, const Output& how, bool first, bool last, bool& any) const {
+  bool print(const ClientResponse& answer, const Output& how, bool first, bool last, bool& any, TemplateRun* run) const {
     if (how.include || how.verbose) terminal.out(head_of(answer));
     if (answer.status == 204) return true;
     if (how.filter && answer.status <= 299) {
       filter(answer, how);
+      return true;
+    }
+    if (run && answer.status <= 299) {
+      format(answer, how, *run);
       return true;
     }
     const bool json = is_json(answer);
@@ -208,9 +227,10 @@ struct Api {
     if (paginate && asked != Verb::get) throw UsageError("the `--paginate` option is not supported for non-GET requests");
     if (paginate && input) throw UsageError("the `--paginate` option is not supported with `--input`");
     const auto query = given.value("jq").value_or("");
-    if (given.on("slurp") && !query.empty()) throw UsageError("the `--slurp` option is not supported with `--jq` or `--template`");
+    const auto formed = given.value("template").value_or("");
+    if (given.on("slurp") && (!query.empty() || !formed.empty())) throw UsageError("the `--slurp` option is not supported with `--jq` or `--template`");
     if (given.on("slurp") && !paginate) throw UsageError("`--paginate` required when passing `--slurp`");
-    if (int{given.on("silent")} + int{given.on("verbose")} + int{!query.empty()} > 1)
+    if (int{given.on("silent")} + int{given.on("verbose")} + int{!query.empty()} + int{!formed.empty()} > 1)
       throw UsageError("only one of `--template`, `--jq`, `--silent`, or `--verbose` may be used");
 
     const Output how{given.on("include"),
@@ -219,7 +239,8 @@ struct Api {
                      given.on("allow-escape-sequences"),
                      paginate,
                      given.on("slurp"),
-                     query.empty() ? std::nullopt : std::optional<Jq>(Jq(query))};
+                     query.empty() ? std::nullopt : std::optional<Jq>(Jq(query, surroundings.jq_limits(), surroundings.stack)),
+                     formed.empty() ? std::nullopt : std::optional<Template>(Template(formed))};
 
     Forge::Ask ask;
     if (const auto limit = given.value("timeout")) ask.deadline = duration_of(*limit);
@@ -247,14 +268,22 @@ struct Api {
     }
     if (!ask.path.starts_with("https://") && !ask.path.starts_with("http://")) ask.host = forge.host(given.value("hostname"));
 
+    // go-gh's: its table is always in columns, 80 wide off a terminal, and
+    // drawn after the last page where the template did not draw it.
+    std::optional<TemplateRun> run;
+    if (how.made)
+      run.emplace(*how.made, surroundings.wall, terminal.width().value_or(80), terminal.colour(), [this](std::string_view text) { terminal.out(text); });
     bool any = false;
     for (bool first = true;; first = false) {
       auto request = forge.request(ask);
       if (how.verbose) terminal.out(shown(request));
       const auto answer = forge.send(std::move(request), ask.deadline);
       const auto next = paginate && answer.status <= 299 ? next_page(answer) : std::nullopt;
-      if (!print(answer, how, first, !next, any)) return 1;
-      if (!next) return 0;
+      if (!print(answer, how, first, !next, any, run ? &*run : nullptr)) return 1;
+      if (!next) {
+        if (run) run->finish();
+        return 0;
+      }
       if (how.include) terminal.out("\n");
       ask.path = *next;
       ask.body.clear();
@@ -269,7 +298,8 @@ struct Api {
 
 }  // namespace
 
-Command api_command(Forge& forge, Files& files, Terminal& terminal, std::function<std::string(const std::string& name)> placeholder) {
+Command api_command(Forge& forge, Files& files, Terminal& terminal, const Surroundings& surroundings,
+                    std::function<std::string(const std::string& name)> placeholder) {
   using enum Flag::Kind;
   Command out;
   out.name = "api";
@@ -297,6 +327,7 @@ Command api_command(Forge& forge, Files& files, Terminal& terminal, std::functio
       {"paginate", 0, toggle, "", "Make additional HTTP requests to fetch all pages of results"},
       {"input", 0, value, "file", "The file to use as body for the HTTP request (\"-\" reads standard input)"},
       {"jq", 'q', value, "string", "Query to select values from the response using jq syntax"},
+      {"template", 't', value, "string", "Format JSON output using a Go template; see \"ilm help formatting\""},
       {"silent", 0, toggle, "", "Do not print the response body"},
       {"verbose", 0, toggle, "", "Include the full HTTP request and response in the output"},
       {"timeout", 0, value, "duration", "How long to wait for each answer, e.g. \"90s\", \"1h\" (default \"10m\")"},
@@ -307,7 +338,7 @@ Command api_command(Forge& forge, Files& files, Terminal& terminal, std::functio
       "$ ilm api users --paginate --jq '.[].name'\n"
       "$ ilm api repos -f name=engine -F private=true\n"
       "$ ilm api -X PATCH repos/{owner}/{repo} -f default_branch=main";
-  out.run = [api = Api{forge, files, terminal, std::move(placeholder)}](const Arguments& given) { return api.run(given); };
+  out.run = [api = Api{forge, files, terminal, surroundings, std::move(placeholder)}](const Arguments& given) { return api.run(given); };
   return out;
 }
 

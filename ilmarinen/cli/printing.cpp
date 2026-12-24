@@ -63,6 +63,31 @@ std::string indented(std::string_view json) {
 
 bool has_escapes(std::string_view text) { return text.find('\x1b') != std::string_view::npos; }
 
+namespace {
+
+std::string shown(std::string_view text) {
+  std::string out;
+  for (const char c : text) out += c == '\x1b' ? std::string_view("^[") : std::string_view(&c, 1);
+  return out;
+}
+
+}  // namespace
+
+dannan::json::value escapes_shown(const dannan::json::value& value) {
+  if (value.is_string()) return dannan::json::value(shown(value.get_string()));
+  if (value.is_array()) {
+    dannan::json::array out;
+    for (const auto& each : value.get_array()) out.push_back(escapes_shown(each));
+    return out;
+  }
+  if (value.is_object()) {
+    dannan::json::object out;
+    for (const auto& member : value.get_object()) out[shown(member.key())] = escapes_shown(member.value());
+    return out;
+  }
+  return value;
+}
+
 bool is_binary(std::string_view bytes) {
   return std::any_of(bytes.begin(), bytes.end(), [](unsigned char c) { return (c < 0x20 && !(c >= '\b' && c <= '\r') && c != '\x1b') || c == 0x7f; });
 }

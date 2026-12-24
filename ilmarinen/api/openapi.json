@@ -48,9 +48,10 @@
     "/api/v1/users": {
       "get": {
         "summary": "Every user",
-        "description": "An administrator's admin token only; in order of id.",
+        "description": "An administrator's admin token only; in order of id. With name, only the user who has that name: a list of one, or of none.",
         "operationId": "listUsers",
-        "parameters": [{"$ref": "#/components/parameters/PerPage"},
+        "parameters": [{"name": "name", "in": "query", "description": "A user's name, in any case", "schema": {"type": "string", "minLength": 1}},
+                       {"$ref": "#/components/parameters/PerPage"},
                        {"$ref": "#/components/parameters/After"}],
         "responses": {
           "200": {"description": "A page of the list", "headers": {"Link": {"$ref": "#/components/headers/Link"}},
@@ -320,6 +321,27 @@
         }
       }
     },
+    "/api/v1/repos/{owner}/{repo}/readme": {
+      "get": {
+        "summary": "A repository's README",
+        "description": "Whoever may read the repository; anonymous for a public one. Anyone else is told 404, or 401 when anonymous. Found as GitHub finds it: in .github, then the root, then docs, README.md before other names. 404 when there is no such ref or no README.",
+        "operationId": "getRepoReadme",
+        "security": [{"token": []}, {}],
+        "parameters": [
+          {"name": "owner", "in": "path", "required": true, "description": "The name of the user or organisation that owns it", "schema": {"type": "string"}},
+          {"name": "repo", "in": "path", "required": true, "description": "The repository's name", "schema": {"type": "string"}},
+          {"name": "ref", "in": "query", "description": "A ref by its full name, a branch, a tag or an object's id, looked for in that order; the default branch unless given", "schema": {"type": "string", "minLength": 1}}
+        ],
+        "responses": {
+          "200": {"description": "The README", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Readme"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "500": {"description": "The repository's stored objects are damaged", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/repos/{id}/copies": {
       "get": {
         "summary": "How many copies of a repository's stored objects the cluster holds",
@@ -446,7 +468,7 @@
             "type": "object",
             "required": ["code", "message"],
             "properties": {
-              "code": {"type": "string", "enum": ["malformed", "invalid", "unauthenticated", "forbidden", "not_found", "conflict", "unsupported_media_type", "unavailable"]},
+              "code": {"type": "string", "enum": ["malformed", "invalid", "unauthenticated", "forbidden", "not_found", "conflict", "unsupported_media_type", "damaged", "unavailable"]},
               "message": {"type": "string"}
             }
           }
@@ -729,6 +751,19 @@
               }
             }
           }
+        }
+      },
+      "Readme": {
+        "type": "object",
+        "required": ["type", "name", "path", "sha", "size", "encoding", "content"],
+        "properties": {
+          "type": {"type": "string", "enum": ["file"]},
+          "name": {"type": "string"},
+          "path": {"type": "string", "description": "From the repository's root; a symbolic link by its own name."},
+          "sha": {"type": "string", "description": "The id of the blob that holds its content."},
+          "size": {"type": "integer", "minimum": 0},
+          "encoding": {"type": "string", "enum": ["base64", "none"], "description": "none when the content is left out: the README is larger than 8 MiB."},
+          "content": {"type": "string"}
         }
       },
       "Copies": {

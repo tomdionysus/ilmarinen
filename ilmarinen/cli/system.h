@@ -9,8 +9,11 @@
 
 #include <boost/asio/io_context.hpp>
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
 
+#include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
 #include "dannan/http/client.h"
@@ -45,21 +48,29 @@ class DiskFiles : public Files {
   explicit DiskFiles(dannan::storage::FileSystem& files);
   std::optional<std::string> read(const std::filesystem::path& path, size_t limit) override;
   void replace(const std::filesystem::path& path, std::string_view contents) override;
+  std::unique_ptr<NewFile> create(const std::filesystem::path& path) override;
 
  private:
   dannan::storage::FileSystem& _files;
 };
 
-// Over three open descriptors, which stay their owner's. Nothing is held back
-// on the way out. What could not be written to the output throws
+// Whether output may be coloured, by gh's rule: CLICOLOR_FORCE, unless "0",
+// colours it whatever else is set; a non-empty NO_COLOR or CLICOLOR=0 refuses
+// it; otherwise it is coloured where it goes to a terminal.
+bool colour_wanted(const dannan::config::Environment& environment, bool to_terminal);
+
+// Over three open descriptors, which stay their owner's, and the environment,
+// which must outlive it, for colour. Nothing is held back on the way out. What could not be written to the output throws
 // std::runtime_error; to the error stream it is let go, there being nowhere
 // left to say so.
 class StreamTerminal : public Terminal {
  public:
-  StreamTerminal(int input, int output, int error);
+  StreamTerminal(int input, int output, int error, const dannan::config::Environment& environment);
   bool input_is_terminal() const override;
   bool output_is_terminal() const override;
+  bool output_is_exposed() const override;
   std::optional<size_t> width() const override;
+  bool colour() const override;
   void out(std::string_view text) override;
   void error(std::string_view text) override;
   std::string read_all(size_t limit) override;
@@ -72,6 +83,7 @@ class StreamTerminal : public Terminal {
   int _input;
   int _output;
   int _error;
+  const dannan::config::Environment& _environment;
   // Read and not yet asked for.
   std::string _read;
 };
@@ -83,6 +95,33 @@ class ProcessRunner : public Runner {
  public:
   int run(const std::vector<std::string>& words) override;
   Ended capture(const std::vector<std::string>& words, size_t limit) override;
+};
+
+// The zone the system's TZ names, or its default, read once when made. The
+// abbreviations it knows are the ones it shows on 1 January and 1 July of each
+// year from 1970 to 2037, which covers every rule a zone has used since
+// abbreviations settled, as Go asks of its Local zone.
+class SystemTimeZone : public TimeZone {
+ public:
+  SystemTimeZone();
+  Zone at(int64_t unix_seconds) const override;
+  bool knows(std::string_view abbreviation) const override;
+
+ private:
+  std::vector<std::string> _known;
+};
+
+// This process's environment. An entry with no name is left out.
+class SystemVariables : public Variables {
+ public:
+  std::map<std::string, std::string> all() const override;
+};
+
+// A thread of its own for each body, its stack as large as was asked; the
+// pages of it are the system's until they are used.
+class ThreadStack : public DeepStack {
+ public:
+  void run(size_t bytes, const std::function<void()>& body) override;
 };
 
 // This program's own path, for git to run it by; `name`, what it was started

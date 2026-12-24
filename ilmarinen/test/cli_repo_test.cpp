@@ -32,6 +32,13 @@ std::string repo(const std::string& name, const std::string& visibility = "priva
          R"(","default_branch":"main","object_format":"sha1","created_at":"2026-12-14T12:00:00Z","clone_url":"https://h/ada/)" + name + R"(.git"})";
 }
 
+const std::string no_readme = R"({"error":{"code":"not_found","message":"README not found"}})";
+
+// A README as the forge gives it: `content` is base64.
+std::string readme(const std::string& content, const std::string& encoding = "base64") {
+  return R"({"type":"file","name":"README.md","path":"README.md","sha":"0c","size":9000000,"encoding":")" + encoding + R"(","content":")" + content + R"("})";
+}
+
 struct CliRepo : ::testing::Test {
   testing::FakeEnvironment environment;
   testing::FakeFiles files;
@@ -39,6 +46,10 @@ struct CliRepo : ::testing::Test {
   testing::FakeTerminal terminal;
   testing::FakeRunner runner;
   FixedWall wall;
+  testing::FakeZone zone;
+  testing::FakeVariables variables;
+  testing::FakeStack stack;
+  Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   struct Page {
     std::string body;
     std::string next = {};
@@ -72,7 +83,7 @@ struct CliRepo : ::testing::Test {
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(repo_command(forge, configuration, environment, terminal, runner, wall, "/bin/ilm"));
+    root.commands.push_back(repo_command(forge, configuration, environment, terminal, runner, surroundings, "/bin/ilm"));
     return dispatch(root, words, terminal);
   }
   // The one request that was not a GET.
@@ -194,6 +205,7 @@ TEST_F(CliRepo, JsonHasTheFieldsNamedAsGhNamesThem) {
 
 TEST_F(CliRepo, ViewMeansTheOneNamedOrTheUsersOwnOrTheWorkingTrees) {
   pages["https://h/api/v1/repos/ada/notes"] = {repo("notes", "private", "My notes")};
+  pages["https://h/api/v1/repos/ada/notes/readme"] = {no_readme, {}, 404};
   const std::string shown = "name:\tada/notes\ndescription:\tMy notes\n";
   EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
   EXPECT_EQ(terminal.printed, shown);
@@ -211,14 +223,75 @@ TEST_F(CliRepo, ViewMeansTheOneNamedOrTheUsersOwnOrTheWorkingTrees) {
 TEST_F(CliRepo, ViewOnATerminalSaysWhereToCloneItFrom) {
   terminal.out_terminal = true;
   pages["https://h/api/v1/repos/ada/notes"] = {repo("notes")};
+  pages["https://h/api/v1/repos/ada/notes/readme"] = {no_readme, {}, 404};
   EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
-  EXPECT_EQ(terminal.printed, "ada/notes\nNo description provided\n\nClone this repository: https://h/ada/notes.git\n");
+  EXPECT_EQ(terminal.printed,
+            "ada/notes\nNo description provided\n\nThis repository does not have a README\n\nClone this repository: https://h/ada/notes.git\n");
+}
+
+// "# Notes\n\x1b[2Jx\n": whole for a program, and on a terminal, where it is
+// another user's text, with its control characters shown.
+TEST_F(CliRepo, ViewShowsTheReadme) {
+  pages["https://h/api/v1/repos/ada/notes"] = {repo("notes", "private", "x")};
+  pages["https://h/api/v1/repos/ada/notes/readme"] = {readme("IyBOb3RlcwobWzJKeAo=")};
+  EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
+  EXPECT_EQ(terminal.printed, "name:\tada/notes\ndescription:\tx\n--\n# Notes\n\x1b[2Jx\n\n");
+  terminal.out_terminal = true;
+  EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
+  EXPECT_EQ(terminal.printed, "ada/notes\nx\n\n# Notes\n^[[2Jx\n\nClone this repository: https://h/ada/notes.git\n");
+}
+
+TEST_F(CliRepo, ViewShowsTheReadmeOfTheBranchNamed) {
+  pages["https://h/api/v1/repos/ada/notes"] = {repo("notes", "private", "x")};
+  pages["https://h/api/v1/repos/ada/notes/readme?ref=fix%2Fa%26b"] = {readme("YQ==")};
+  for (const char* const flag : {"--branch", "-b"}) {
+    EXPECT_EQ(run({"view", "ada/notes", flag, "fix/a&b"}), 0) << terminal.complained;
+    EXPECT_EQ(terminal.printed, "name:\tada/notes\ndescription:\tx\n--\na\n");
+  }
+  pages["https://h/api/v1/repos/ada/notes/readme?ref=gone"] = {R"({"error":{"code":"not_found","message":"ref not found"}})", {}, 404};
+  EXPECT_EQ(run({"view", "ada/notes", "--branch", "gone"}), 1) << "a branch that is not there was taken for one without a README";
+  EXPECT_TRUE(terminal.complained.starts_with("HTTP 404: ref not found")) << terminal.complained;
+}
+
+// None of these is a repository without a README, and none is said to be.
+TEST_F(CliRepo, AReadmeThatCannotBeShownIsNotSaidToBeMissing) {
+  pages["https://h/api/v1/repos/ada/notes"] = {repo("notes", "private", "x")};
+  const std::string shown = "name:\tada/notes\ndescription:\tx\n";
+  const std::map<std::string, Page> instead{
+      {"README.md is 9000000 bytes, more than h sends: clone the repository to read it", {readme("", "none")}},
+      {"h does not serve READMEs", {"nothing is here\n", {}, 404}},  // a forge before 0.1.2
+  };
+  for (const auto& [why, page] : instead) {
+    pages["https://h/api/v1/repos/ada/notes/readme"] = page;
+    terminal.out_terminal = false;
+    EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
+    EXPECT_EQ(terminal.printed, shown);
+    EXPECT_EQ(terminal.complained, why + "\n");
+    terminal.out_terminal = true;
+    EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
+    EXPECT_NE(terminal.printed.find("\n\n" + why + "\n\n"), std::string::npos) << terminal.printed;
+  }
+  pages["https://h/api/v1/repos/ada/notes/readme"] = {R"({"error":{"code":"damaged","message":"an object is not there"}})", {}, 500};
+  EXPECT_EQ(run({"view", "ada/notes"}), 1);
+  EXPECT_TRUE(terminal.complained.starts_with("HTTP 500: an object is not there")) << terminal.complained;
+  for (const auto& body : {std::string("{}"), std::string("not json"), readme("!"), readme("YQ==", "rot13")}) {
+    pages["https://h/api/v1/repos/ada/notes/readme"] = {body};
+    EXPECT_EQ(run({"view", "ada/notes"}), 1) << body;
+    EXPECT_TRUE(terminal.complained.starts_with("h answered with something that is not a README")) << terminal.complained;
+  }
+}
+
+TEST_F(CliRepo, JsonAsksForNoReadme) {
+  pages["https://h/api/v1/repos/ada/notes"] = {repo("notes")};
+  EXPECT_EQ(run({"view", "ada/notes", "--json", "name"}), 0) << terminal.complained;
+  EXPECT_EQ(requester.asked.size(), 1U);
 }
 
 // What a description holds is another user's text.
 TEST_F(CliRepo, ADescriptionCannotReachTheTerminal) {
   terminal.out_terminal = true;
   pages["https://h/api/v1/repos/ada/notes"] = {repo("notes", "private", "a\\u001b[2Jb\\nname:\\tx")};
+  pages["https://h/api/v1/repos/ada/notes/readme"] = {no_readme, {}, 404};
   EXPECT_EQ(run({"view", "ada/notes"}), 0) << terminal.complained;
   EXPECT_NE(terminal.printed.find("\na^[[2Jb name: x\n"), std::string::npos) << terminal.printed;
 }

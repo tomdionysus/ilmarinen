@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -17,10 +18,57 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/contract/time_source.h"
 #include "ilmarinen/cli/ports.h"
 
 // The command line's ports, held in memory, for its tests.
 namespace ilmarinen::cli::testing {
+
+// 2026-12-16T12:00:00Z.
+struct FakeWall final : dannan::contract::WallClock {
+  uint64_t unix_ms() const noexcept override { return 1797422400000; }
+};
+
+// A zone whose rules are fixed: each starts at its instant and lasts until the
+// next; before the first, the first. By default the zone gojq's own tests run
+// in (TZ=Etc/GMT+7): seven hours west, named "-07".
+struct FakeZone final : TimeZone {
+  struct Rule {
+    int64_t from = 0;
+    Zone zone;
+  };
+  std::vector<Rule> rules{{0, {-25200, "-07"}}};
+  Zone at(int64_t unix_seconds) const override {
+    const Rule* found = &rules.front();
+    for (const auto& rule : rules) {
+      if (rule.from <= unix_seconds) found = &rule;
+    }
+    return found->zone;
+  }
+  bool knows(std::string_view abbreviation) const override {
+    for (const auto& rule : rules) {
+      if (rule.zone.abbreviation == abbreviation) return true;
+    }
+    return false;
+  }
+};
+
+struct FakeVariables final : Variables {
+  std::map<std::string, std::string> set;
+  std::map<std::string, std::string> all() const override { return set; }
+};
+
+// The caller's own stack; `asked` keeps what each run wanted.
+struct FakeStack final : DeepStack {
+  std::vector<size_t> asked;
+  void run(size_t bytes, const std::function<void()>& body) override {
+    asked.push_back(bytes);
+    body();
+  }
+};
+
+// Little enough for the caller's own stack.
+inline JqLimits few_jq_limits() { return {size_t{64} << 10, 100, 100, 100}; }
 
 struct FakeEnvironment : dannan::config::Environment {
   std::map<std::string, std::string> set;
@@ -43,17 +91,45 @@ struct FakeFiles : Files {
     ++written;
     held[path.string()] = std::string(contents);
   }
+  // When set, a file made cannot be written.
+  bool full = false;
+  std::unique_ptr<NewFile> create(const std::filesystem::path& path) override {
+    if (!held.emplace(path.string(), "").second) throw std::runtime_error(path.string() + " is already there");
+    return std::make_unique<Made>(*this, path.string());
+  }
+
+ private:
+  struct Made : NewFile {
+    Made(FakeFiles& files, std::string path) : _files(files), _path(std::move(path)) {}
+    ~Made() override {
+      if (!_kept) _files.held.erase(_path);
+    }
+    void keep(std::string_view contents) override {
+      if (_files.full) throw std::runtime_error("write " + _path + ": no space");
+      _files.held[_path] = std::string(contents);
+      _kept = true;
+    }
+
+   private:
+    FakeFiles& _files;
+    std::string _path;
+    bool _kept = false;
+  };
 };
 
 struct FakeTerminal : Terminal {
   bool in_terminal = false;
   bool out_terminal = false;
+  bool out_exposed = false;
+  bool colours = false;
   std::optional<size_t> columns;
   std::string input;
   std::string printed;
   std::string complained;
   bool input_is_terminal() const override { return in_terminal; }
   bool output_is_terminal() const override { return out_terminal; }
+  bool output_is_exposed() const override { return out_exposed; }
+  bool colour() const override { return colours; }
   std::optional<size_t> width() const override { return columns; }
   void out(std::string_view text) override { printed += text; }
   void error(std::string_view text) override { complained += text; }

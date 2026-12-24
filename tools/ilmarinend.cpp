@@ -362,7 +362,7 @@ int main(int argc, char** argv) {
                                  damage, spool, entropy, &dannan::contract::system_wall_clock(), maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
-    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults,
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage,
                                         &dannan::contract::system_wall_clock());
     dannan::http::Router router;
     api_service->route(router);
@@ -443,7 +443,7 @@ int main(int argc, char** argv) {
             api_service->serve_owned([walk] { return walk->done(); });
             auto& objects = store->context().objects();
             api_service->serve_repositories(
-                repositories,
+                repositories, packs,
                 std::make_shared<const repo::CopyCensus>(
                     repositories, packs,
                     [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,

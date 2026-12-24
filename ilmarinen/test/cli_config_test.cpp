@@ -69,7 +69,9 @@ TEST_F(CliConfig, AnUnknownKeyIsSetWithAWarningAndABadValueIsRefused) {
 
 TEST_F(CliConfig, EverySettingIsListed) {
   EXPECT_EQ(run({"list", "--host", "h"}), 0);
-  EXPECT_EQ(terminal.printed, "git_protocol=ssh\neditor=\nprompt=enabled\npager=\napi.max_body=67108864\n");
+  EXPECT_EQ(terminal.printed,
+            "git_protocol=ssh\neditor=\nprompt=enabled\npager=\napi.max_body=67108864\n"
+            "jq.max_bytes=16777216\njq.max_depth=10000\njq.max_calls=10000\njq.max_value_depth=100000\n");
 }
 
 TEST_F(CliConfig, AQuestionNeedsATerminalOnBothSidesAndPromptsEnabled) {
