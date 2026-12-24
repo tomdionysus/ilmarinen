@@ -37,13 +37,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `/X25519:P-256:P-384`; `tls.relaxations.https.key_exchange.refuse` and
    `.https.certificate.refuse`). Every new test was seen red by its own
    assertion, in two runs (373 passed, 21 failed; then, with the TLS lists
-   wrong on purpose, 388 passed, 6 failed). The whole suite runs on it now,
-   on corvus-neptune. `install.md` and `LLMS.yaml` are written on the branch;
+   wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. The whole suite's result (`build/scratch/admin.log`; to run it again,
-      `sh ./queued.sh admin 2 "<job>" --any` there, tests by `admin.filter`),
-      then a commit on the branch.
+   1. **Three failures** of the whole suite there (2026-12-24, Release,
+      corvus-neptune: 1141 passed, 3 failed, 4 disabled), then a commit:
+      - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: the test
+        reads the server's log when the client's handshake ends, which in TLS
+        1.3 is before the server's; it must wait for the stream to be served.
+      - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`
+        (`repo_purge_test.cpp:283`: the late push does not come back when the
+        sides meet) and `PurgeTest.StopWaitsForAStepInFlight` (`:391`: no body
+        reached the seam in 60 s, and the repository was not purged). Both
+        pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
+        fault of Dagda's goes to Dagda and LDC at once.
+      Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
+      To run again: `sh ./queued.sh admin 2 "<job>" --any` in
+      `build/scratch`, tests by `admin.filter`. Never edit a queued script
+      while a run of it is waiting: the shell reads it as it goes.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
       are added first), CORS, one OpenAPI document, the `/health` test.
@@ -66,11 +77,10 @@ coordinating session: "carry on with
 0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
-In order:
-1. All of it is on develop, b89277b, pushed (COMPLETED.md; the order above).
-3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
+- All of it is on develop, b89277b, pushed (COMPLETED.md; the order above).
+- feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. Open on `ilm`:
+- Open on `ilm`:
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
