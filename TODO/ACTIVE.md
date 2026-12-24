@@ -51,7 +51,13 @@ In order:
    again there (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`;
    it lists every clang error, not the first alone). Open on `ilm`:
    - **Next, the pager**, on feature/ilm-pager (`build/wt-pager`, from
-     c8f5374), test first; no code yet. gh's rules, read from its trunk
+     c8f5374), test first. Written 2026-12-24, not
+     committed: the code, its tests, `docs/ilm.md`, the help topic and the
+     changelog. The tests go red first against stubs, from the copy
+     `build/scratch/pager-tree` (`F=<filter> pager.sh`, by `queued.sh`, log
+     `pager.log`); then the copy is made anew from wt-pager for the green
+     run and the whole suite, `HelpIsNotPaged`, `IsNotUsedOffATerminal` and
+     `IsNotStartedForNoOutput` are seen red by hand, and it is merged. gh's rules, read from its trunk
      2026-12-24: `ILM_PAGER` when set, even to nothing, which pages nothing;
      else the `pager` setting if not empty; else `PAGER`. None when that is
      empty or `cat`, or standard output is no terminal; none for `api
