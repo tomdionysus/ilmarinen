@@ -22,7 +22,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
-   Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`. **Next to
+   Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`, on the
+   empty branch feature/plugin-api (`build/wt-api`). **Next to
    build**, tests first: the verifier and the roster's list source. The
    standalone page signs on through the kit's own sign-on (Decisions).
 Who waits on what: the plugin's use in the live console waits on Dannan
