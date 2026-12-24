@@ -11,51 +11,53 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**The order now** (Tom, 2026-12-23; Decisions):
-1. **The Tir Admin plugin, what is available now**, is on local develop
-   (COMPLETED.md, 2026-12-23 and 24). Hosted CI has not run it.
-   - Step 4's path is `/admin/`: it does not clash with the git routes, which
-     are added first (2026-12-24-plugin-api.md).
-2. The rest of 0.1.2, below: check and clang are green on 633bd36.
-   `release`, `issue`, `pr` and `workflow` are out of it
-   (Tom, 2026-12-24; Decisions; LDC told).
-3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
-   errors, whoami, cluster, node, the manifest), which may be built against
-   Dannan's develop on a branch and merges only after the tag.
-   Design: `2026-12-24-plugin-api.md`, on feature/plugin-api
-   (`build/wt-api`), nothing committed there yet. **In hand**: the port to
-   Dannan 0.16.0 and Dagda's develop, with the verifier and the cluster list
-   (`ilmarinen/admin/`), the store's key as **version 1** of the cluster key
-   file (version 2's cannot open the data), the roots `ilm` asks for over TLS
-   alone, the piece cache's memory owner by name, and the TLS lists
-   (`ilmarinen/http/tls.{h,cpp}`: the hybrid, then `/X25519:P-256:P-384`;
-   `tls.relaxations.https.key_exchange.refuse` and `.https.certificate.refuse`).
-   All of it is written with its real code. Every new test was seen red by
-   its own assertion, in two runs (373 passed, 21 failed; then, with the TLS
-   lists wrong on purpose, 388 passed, 6 failed). The whole suite is queued
-   on it, with the correct TLS lists and a shutdown of their tests that no
-   longer waits five seconds: neither has run. `install.md` and `LLMS.yaml`
-   are written on the branch; the changelog, and what README says of traffic
-   between nodes, are left until it is known which version takes 0.16.0.
-   **Found, 2026-12-24: 0.1.2 on Dannan 0.16.0 is 0.1.2 on Dagda 0.10.0.**
-   Dagda 0.8.6 is on Dannan 0.14.2; the prefix's Dagda is its develop (0.9.0
-   and 0.10.0, neither released, its CMake version still 0.8.6). So the tag
-   waits for both one-way moves and its deploy stops the whole cluster. Told
-   to LDC, with the other way: tag 0.1.2 without what needs 0.16.0. Open until
-   answered; the branch goes on. **Next**:
+**The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
+1. **0.1.2's gate.** Develop is b89277b, version 0.1.2, on Dannan 0.14.2 and
+   Dagda 0.8.6, pushed to both remotes 2026-12-24 on Tom's word ("Push when
+   you need to"). Its code is 633bd36's; after that come only documents and
+   the version number. The changelog, LLMS.yaml and README are gone over for it.
+   - Green on 633bd36: check, clang, the suite in Release.
+   - Running or queued, once each on 633bd36: tsan (corvus-mars), asan (in
+     the queue). Scripts: `build/scratch/{san,asan,tsan}.sh`, logs beside
+     them; queue with `FOR=240m sh ./queued.sh <asan|tsan> 2 "<job>" --any`,
+     one at a time, as a session holds one place in the queue.
+   - Hosted CI and CodeQL run on b89277b.
+   - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
+     main and the deploy each wait for his fresh yes.
+2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
+   move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
+   stops the whole cluster, and that stop is planned and backed up). It may be
+   built on feature/plugin-api (`build/wt-api`), behind 0.1.2, and merges only
+   after both tags. Design: `2026-12-24-plugin-api.md`. **In hand there**,
+   uncommitted: the port to Dannan 0.16.0 and Dagda's develop, with the
+   verifier and the cluster list (`ilmarinen/admin/`), the store's key as
+   **version 1** of the cluster key file (version 2's cannot open the data),
+   the roots `ilm` asks for over TLS alone, the piece cache's memory owner by
+   name, and the TLS lists (`ilmarinen/http/tls.{h,cpp}`: the hybrid, then
+   `/X25519:P-256:P-384`; `tls.relaxations.https.key_exchange.refuse` and
+   `.https.certificate.refuse`). Every new test was seen red by its own
+   assertion, in two runs (373 passed, 21 failed; then, with the TLS lists
+   wrong on purpose, 388 passed, 6 failed). The whole suite runs on it now,
+   on corvus-neptune. `install.md` and `LLMS.yaml` are written on the branch;
+   the changelog and what README says of traffic between nodes are not.
+   **Next**:
    1. The whole suite's result (`build/scratch/admin.log`; to run it again,
       `sh ./queued.sh admin 2 "<job>" --any` there, tests by `admin.filter`),
       then a commit on the branch.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
-      the page and module under `/admin/`, CORS, one OpenAPI document, the
-      `/health` test.
+      the page and module under `/admin/` (no clash with the git routes, which
+      are added first), CORS, one OpenAPI document, the `/health` test.
    3. The standalone page's sign-on through the kit's own (Decisions), once a
       prefix holds it.
+   4. The rest of that repin, below: `fold_case`, `refuse_wide_integers`,
+      ReturnedPeerTest.
+   Where it falls beside SSH's 0.2.0 and `release`, `issue`+`pr` and
+   `workflow` is asked of Tom after 0.1.2.
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
 Tom's yes: Lugh makes its own change and Ilmarinen reads the diff first.
-The GitHub Actions are pinned by commit at their latest, on local develop;
+The GitHub Actions are pinned by commit at their latest;
 React Router 8 is not taken, as tir-admin-ui's range and Debian's Node 20
 hold 7.
 
@@ -65,15 +67,10 @@ coordinating session: "carry on with
 builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
 The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
 In order:
-1. Local develop is 633bd36: feature/deps, feature/admin-plugin and
-   feature/ilm-rest squashed onto eb6087b, the changelog's 0.1.2 (gone over
-   again at the release) and the pager. Whole suite green (COMPLETED.md).
-2. It stays unpushed without Tom's yes; the pushed develop, 398643b, is green
-   on hosted CI.
+1. All of it is on develop, b89277b, pushed (COMPLETED.md; the order above).
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. `ilm`'s pager is on local develop, 633bd36, check and clang green
-   (COMPLETED.md). Open on `ilm`:
+4. Open on `ilm`:
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
@@ -96,13 +93,8 @@ In order:
      a session's mirror token can write every other session's repository;
      and the credential stored on a machine serves any session on it for
      any repository of the user, so the scope must be usable per session).
-5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
-   green on the develop 0.1.2 is cut from (LDC), so another push of develop,
-   on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
-
-**On the remotes**: develop 398643b, and the branches pushed 2026-12-21 on
-Tom's word. Everything since is local: develop to 633bd36 and this plan's
-branch.
+**On the remotes**: develop b89277b, and the branches pushed 2026-12-21 on
+Tom's word. This plan's branch is local.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Waiting: its
@@ -332,7 +324,7 @@ must fix it, before any fix.
 | Who | Waits on |
 |---|---|
 | Ilmarinen | Dannan 0.16.0 (the missed return), Dagda (`Control::offer` bounded, no release named), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled; the advert-cap warning, heads count and open refusal flag, taken at the repin), Dagda (c), the advert aggregate (Dannan's 64 adverts a node hold about 28 shards; `init.shards` keeps its 1 to 1024, never lowered to fit; LDC, 2026-12-23) |
-| Ilmarinen | Tom: any further push of develop, 0.1.2's tag, the deploy; signing 0.1.1's packages |
+| Ilmarinen | Tom: 0.1.2's tag, the deploy; signing 0.1.1's packages |
 | Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
 | Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
 
@@ -507,12 +499,22 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. Any push of develop past 398643b, the tag, the
-deploy and any change to a live node are Tom's, each on a fresh yes.
-Questions go by AskUserQuestion.
+Nothing for the job in hand. The tag, the merge to main, the deploy and any
+change to a live node are Tom's, each on a fresh yes. Questions go by
+AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-24, Tom (through LDC): "Tag what is done now". 0.1.2 is cut from
+  develop as it stands, on Dannan 0.14.2 and Dagda 0.8.6, once the sanitizers
+  and hosted CI are green. The plugin's API side, the standalone page's
+  sign-on, `fold_case`, the wide-integer refusal and the move to Dannan 0.16.0
+  go to the next minor, as Dannan 0.16.0 brings Dagda 0.10.0, two one-way
+  moves and a stop of the whole cluster. This replaces "0.1.2's tag waits" in
+  the two entries of 2026-12-23 below, and "in 0.1.2" in that of 2026-12-24
+  on the page's sign-on.
+- 2026-12-24, Tom (AskUserQuestion, on the push of develop for 0.1.2): "Push
+  when you need to".
 - 2026-12-23, Tom (asked directly, after his word through LDC that "Your
   Tir Admin plugin should be higher priority"): the plugin ships in 0.1.2,
   not 0.2.0, and what is available is built now, ahead of the rest of 0.1.2:
