@@ -64,11 +64,30 @@ In order:
      ignored; ilm waits for it. gh pages `api` (from before the request),
      `repo list` and `repo view` (after the answer, `--json` too, not
      `--web`); the listings of `token`, `user` and `node` follow `repo list`.
-     Where gh is at fault ilm is not: a value of spaces alone is no pager
-     (gh's code indexes an empty list). The process goes behind a port
-     (`cli/ports.h`), its adapter in `cli/system.{h,cpp}`. Then
-     `docs/ilm.md`, `ilm help environment` ("a terminal paging program to
-     send standard output to, e.g. `less`") and the changelog.
+     `repo list` and `repo view` (after the answer, `--json` too, not
+     `--web`); the listings of `token`, `user` and `node` follow `repo list`.
+     ilm's own, 2026-12-24:
+     - The pager starts at a command's first output, not before the request:
+       one place does it for every command (gh's failures and `--silent`
+       then need no case of their own), and one wording, "failed to start
+       pager: ...".
+     - A value of spaces alone is no pager (gh's code indexes an empty list).
+     - A `node` check left early keeps its own exit code: 1 for one that did
+       not pass is never hidden by 0.
+     - Ctrl-C while ilm waits on the pager is the pager's (SIGINT, SIGQUIT
+       and SIGPIPE ignored for that wait alone); during a request it stops
+       ilm as ever.
+     Its shape: port `Pager` (`start(words, environment)`, `write`,
+     `finish`) and `PagerClosed`, a std::exception and no runtime_error, in
+     `cli/ports.h`; `ProcessPager` in `cli/system.{h,cpp}`; `shell_words`,
+     `PagedTerminal` (a Terminal over a Terminal and a Pager) and
+     `page_output(root, terminal)`, which wraps the `run` of each command
+     whose new `Command::pages` says so, in `cli/pager.{h,cpp}`; wired in
+     `tools/ilm.cpp`; `FakePager` in `test/cli_fakes.h`. Tests in
+     `cli_pager_test.cpp`, `cli_system_test.cpp`, `cli_node_test.cpp`, seen
+     red against stubs first. Then `docs/ilm.md`, `ilm help environment`
+     ("a terminal paging program to send standard output to, e.g. `less`")
+     and the changelog.
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
