@@ -16,15 +16,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    (COMPLETED.md, 2026-12-23 and 24). Hosted CI has not run it.
    - Step 4's path is `/admin/`: it does not clash with the git routes, which
      are added first (2026-12-24-plugin-api.md).
-2. The rest of 0.1.2, below: now the gate with `ilm`'s pager in it.
+2. The rest of 0.1.2, below: check and clang are green on 633bd36.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
    Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`. **Next to
-   build**, tests first: the verifier and the roster's list source.
-   With Tom: how a person signs on to the standalone page in 0.1.2.
+   build**, tests first: the verifier and the roster's list source. The
+   standalone page signs on through the kit's own sign-on (Decisions).
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
@@ -46,9 +46,8 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**: `ilm`'s pager is on local develop, 633bd36 (COMPLETED.md); its
-   check and clang run is queued (`build/scratch/gate.sh`, by `queued.sh`,
-   log `gate.log`). Open on `ilm`:
+4. `ilm`'s pager is on local develop, 633bd36, check and clang green
+   (COMPLETED.md). Open on `ilm`:
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
@@ -94,6 +93,14 @@ of Dannan's `Nodes::members()`, departed and stood-down members included
 (feature/lease-majority); register commits still count the active nodes.
 Checked that day: no test here assumes the old count (every split is three
 nodes, {0} against {1,2}); the full suite at the repin shows it.
+
+**The HTTPS listener's groups at that repin** (LDC, 2026-12-24, Louhi's
+finding): Dannan 0.15.0 on requires a group list from the root. Write
+`X25519MLKEM768/X25519:P-256:P-384`, never `:` after the hybrid: `:` puts it
+and X25519 in one tuple, and OpenSSL 3.5 then takes whichever key share was
+sent. The test, red first with `:`: a client offering both but sending only an
+X25519 share ends on X25519MLKEM768. Today ilmarinend sets no list, so
+OpenSSL's default stands.
 
 **At the repin to Dannan 0.16.0** (Tom, 2026-12-20, through Lir): memory
 owners widen to 64 bits and are registered by name, the number hashed
@@ -555,6 +562,11 @@ Questions go by AskUserQuestion.
   reproducible builds. The skill is installed at
   /usr/share/ilm/skills/ilm/SKILL.md, as a system package must not write
   into a user's ~/.claude.
+- 2026-12-24, Tom (AskUserQuestion): the standalone admin page signs on in
+  0.1.2 through Dannan 0.16.0's `admin::PasswordSignOn`, its administrators
+  in each node's configuration with hashed passwords. It works with the store
+  down and stores nothing new; each node is configured, and a session is one
+  node's. Passwords on accounts, and waiting for Lugh, were not taken.
 - 2026-12-24, Tom (AskUserQuestion), on the four designs: `release`, then
   `issue` and `pr`, then `workflow` come after 0.1.2, each its own minor
   version; this replaces the part of 2026-12-22 below that put them in
