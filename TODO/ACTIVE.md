@@ -22,8 +22,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now jq's fuzz target's first run and the depth
-   of a value a filter builds (LDC, 2026-12-24), then on.
+2. The rest of 0.1.2, below: now the depth of a value a filter builds (LDC,
+   2026-12-24), then jq's fuzz target's first run, the other CLI fuzz
+   targets, the deb and the docs. `release`, `issue`, `pr` and `workflow` are
+   out of it (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
@@ -147,12 +149,21 @@ In order:
      commit, then on the commit the whole suite once and the jq fuzz target
      under clang and ASan (build/scratch/jq12.sh). **Next**: the other fuzz
      targets (template, config, API answers, credential input, regexp).
-     **Owed before 7303c69 is called gated or pushed** (LDC, 2026-12-24): the
-     whole suite once on the commit itself, its count to LDC; and a value
-     nested past the stack refused by name, red first, as
-     `jq.max_value_depth` (the jq design, "Limits"). Its mend,
-     a JSON value copied and freed without recursion, is Dannan's and is to
-     be asked for with the measured depth. Until the
+     Red seen 2026-12-24 (mars, Release, jq11): 7303c69's code ends in a
+     segmentation fault on the wrapped value and has no setting; its green
+     runs after the probe. Probe, 8 MiB stack, bytes a level and the depth
+     that ends the process: array copy 144, 58601; free 80, 105464; compare
+     48, 174783; object copy 240, 35170; free 64, 131825. So 2 KiB a level
+     is ample.
+     **To mend**: `AnErrorsDeepValueStaysOnTheFiltersStack` passed on the old
+     code too, as 100000 levels are freed within 8 MiB: it goes to 200000
+     with its own limits, and is seen red with `Jq::run`'s rethrow taken out.
+     **Owed** (LDC, 2026-12-24): the whole suite once on the commit holding
+     the limits and this refusal together, its count to LDC with the commit's
+     name; 7303c69 alone is not needed.
+     Dannan has the request for a JSON value copied, freed and compared
+     without recursion (2026-12-24): recorded, in no release, checked and put
+     to Tom after its 0.16.0. Object compare's figure is owed to it. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
@@ -172,13 +183,11 @@ In order:
      with debhelper, dpkg-dev, lintian and the 0.8.6 debs installed inside
      it; no system package is touched (LDC, 2026-12-23: the nodes stay alike,
      Lir builds against their 0.8.5). After
-     jq, the designs of release, pr, issue and workflow (to Tom before
-     building, in one round): release is drafted
-     (`TODO/2026-12-24-release.md`), issue and pr are drafted together
-     (`TODO/2026-12-24-issue-pr.md`), workflow is drafted
-     (`TODO/2026-12-24-workflow.md`); Tom answered on 2026-12-24
-     (Decisions): all four come after 0.1.2, so none holds it. Then the fuzz targets (jq, template, config files, API
-     answers, credential input); docs.
+     jq, the fuzz targets, each a file in `ilmarinen/fuzz` and a name in
+     `ILMARINEN_FUZZ_TARGETS`, on the fakes of `test/cli_fakes.h`: template,
+     regexp, the two configuration files, what git writes to `ilm auth
+     git-credential`, and a forge's answers (`next_page`, `error_message`,
+     `owner_of`, listings); then docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
    - After 0.1.2's steps, the stack web and API standard (Tom, 2026-12-23,
