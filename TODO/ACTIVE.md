@@ -23,19 +23,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      rest of the tree compiled there with `ninja -k 0`.
    - 485e8c5 failed on one test, locally and in all three hosted suites (1122
      passed, 1 failed, 4 disabled): the new date test expected two strings in
-     quotes. 2b83391 corrects them; ilm's code is the same. Fixes go on develop
+     quotes. 2b83391 corrects them; ilm's code is the same. The reference
+     bears it out (LDC's condition; `build/scratch/ref.sh`, `ref.log`): gh
+     2.102.0's `--jq` and `jq -r` 1.7.1 print the word bare, plain `jq` quotes
+     it. gh does not refuse those two dates but wraps round; ilm refuses them
+     on purpose (`cli/timefmt.h`), told in `docs/ilm.md` by 1bf9da2,
+     docs only, on top of 2b83391. Fixes go on develop
      as the next commit, never by force.
-   - On 2b83391, each once: asan running (corvus-neptune); `relred` in the
-     queue: check and release (g++), then the two new tests seen red
-     (`DatesAreExactToTheEdgesOfTheirRange`, `TheBodyHasTheStackItAskedFor`;
-     `red.sh` breaks the node's tree only and puts it back). LDC is told what
-     was broken and what it printed.
+   - On 2b83391, each once: asan running (corvus-neptune); `relred` running
+     (corvus-mars, from 14:19Z): check and release (g++), then the two new
+     tests seen red (`DatesAreExactToTheEdgesOfTheirRange`,
+     `TheBodyHasTheStackItAskedFor`; `red.sh` breaks the node's tree only and
+     puts it back; LDC is told what was broken and what it printed); tsan in
+     the queue for any node. Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
    - When release is green: push develop to both remotes, then hosted CI and
-     CodeQL. **tsan is still to be queued**, once `relred` has its cores (a
-     session holds one place). corvus-mars, back since 14:19Z, has the part
-     built tsan tree of the lost run; on another node it is a cold build.
-     `COMMIT=2b83391 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
-     in `build/scratch`; logs `{rel,red,asan,tsan}.log` there.
+     CodeQL.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
