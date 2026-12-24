@@ -22,6 +22,7 @@ add_executable(ilmarinen_tests
   cli_manual_test.cpp
   cli_git_test.cpp
   cli_json_output_test.cpp
+  cli_pager_test.cpp
   cli_printing_test.cpp
   cli_prompt_test.cpp
   cli_repo_test.cpp

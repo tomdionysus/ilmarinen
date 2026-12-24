@@ -247,6 +247,7 @@ Command token_command(Forge& forge, Configuration& configuration, Files& files, 
   lists.flags = {{"limit", 'L', value, "int", "Maximum number of tokens to list (default 30)"}, user};
   for (auto& each : json_flags(true)) lists.flags.push_back(std::move(each));
   lists.json_fields = token_fields();
+  lists.pages = [](const Arguments&) { return true; };
   lists.run = [session](const Arguments& arguments) { return list(session, arguments); };
   out.commands.push_back(std::move(lists));
 

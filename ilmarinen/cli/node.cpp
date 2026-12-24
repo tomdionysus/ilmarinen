@@ -135,17 +135,21 @@ struct Finding {
 int report(const Session& session, const std::optional<JsonOutput>& output, const json::value& answer, const Finding& finding) {
   auto& terminal = session.terminal;
   const bool drawn = terminal.output_is_terminal();
-  if (output) {
-    json::object out;
-    const auto all = camel(answer);
-    for (const auto& name : output->fields()) {
-      const auto* const value = all.as_object().if_contains(name);
-      out[name] = value ? *value : json::value(nullptr);
+  try {
+    if (output) {
+      json::object out;
+      const auto all = camel(answer);
+      for (const auto& name : output->fields()) {
+        const auto* const value = all.as_object().if_contains(name);
+        out[name] = value ? *value : json::value(nullptr);
+      }
+      output->print(out, terminal, session.surroundings);
+    } else {
+      if (drawn) terminal.out("\n" + one_line(finding.summary) + "\n\n");
+      terminal.out(finding.table.text(drawn ? std::optional(terminal.width().value_or(80)) : std::nullopt));
     }
-    output->print(out, terminal, session.surroundings);
-  } else {
-    if (drawn) terminal.out("\n" + one_line(finding.summary) + "\n\n");
-    terminal.out(finding.table.text(drawn ? std::optional(terminal.width().value_or(80)) : std::nullopt));
+  } catch (const PagerClosed&) {
+    // What the check found stands, however much of it was read.
   }
   if (!finding.passed && (output || !drawn)) terminal.error(one_line(finding.summary) + "\n");
   return finding.passed ? 0 : 1;
@@ -259,6 +263,7 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
                      const Surroundings& surroundings) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
   const Session session{forge, configuration, environment, terminal, git, surroundings};
+  const auto always = [](const Arguments&) { return true; };
   const Flag hostname{"hostname", 0, value, "string", "The forge to ask, or one node of it by a name of its own"};
 
   Command out;
@@ -276,6 +281,7 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
   one.flags = {{"expect", 0, value, "int", "How many other nodes the cluster has; each must have answered"}, hostname};
   for (auto& each : json_flags(true)) one.flags.push_back(std::move(each));
   one.json_fields = peers_fields();
+  one.pages = always;
   one.run = [session](const Arguments& arguments) { return peers(session, arguments); };
   out.commands.push_back(std::move(one));
 
@@ -288,6 +294,7 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
   one.flags = {{"again", 0, toggle, "", "Make the claims again on every node first"}, hostname};
   for (auto& each : json_flags(true)) one.flags.push_back(std::move(each));
   one.json_fields = claims_fields();
+  one.pages = always;
   one.run = [session](const Arguments& arguments) { return claims(session, arguments); };
   out.commands.push_back(std::move(one));
 
@@ -300,6 +307,7 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
   one.flags = {hostname};
   for (auto& each : json_flags(true)) one.flags.push_back(std::move(each));
   one.json_fields = refill_fields();
+  one.pages = always;
   one.run = [session](const Arguments& arguments) { return refill(session, arguments); };
   out.commands.push_back(std::move(one));
 
@@ -313,6 +321,7 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
   one.most = 1;
   one.flags = json_flags(true);
   one.json_fields = copies_fields();
+  one.pages = always;
   one.run = [session](const Arguments& arguments) { return copies(session, arguments); };
   out.commands.push_back(std::move(one));
   return out;

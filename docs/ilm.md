@@ -61,12 +61,25 @@ says so. `ilm config list` prints each setting, and
 | `git_protocol` | `https` | The protocol for git: `https` or `ssh` |
 | `editor` | none | Kept, as `gh` keeps it; no command uses it yet |
 | `prompt` | `enabled` | Whether a command may ask questions on a terminal |
-| `pager` | none | Kept, as `gh` keeps it; no command uses it yet |
+| `pager` | none | The program that shows long output; see below |
 | `api.max_body` | 67108864 | The longest answer taken from a forge, in bytes |
 | `jq.max_bytes` | 16777216 | The longest filter, and the longest string one makes by repeating another, in bytes |
 | `jq.max_depth` | 10000 | Levels of nesting in a filter |
 | `jq.max_calls` | 10000 | Definitions called one inside another |
 | `jq.max_value_depth` | 100000 | Levels of nesting in a value a filter makes |
+
+## Long output
+
+On a terminal, `api`, `repo list`, `repo view`, `token list`, `user list` and
+the `node` checks print through a pager when one is named: by `ILM_PAGER`,
+else the `pager` setting, else `PAGER`. An empty `ILM_PAGER`, or `cat`, turns
+it off, and so does `ilm api --silent`. The name may carry arguments, quoted as
+in a shell, though no shell runs it. `LESS` is set to `FRX` and `LV` to `-c`
+where they are not set.
+
+Leaving the pager early is no failure: the exit code is 0, except that a `node`
+check that did not pass is still 1. A pager that cannot start is told of on
+standard error, and the output is printed without it.
 
 ## JSON, filters and templates
 

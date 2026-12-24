@@ -31,6 +31,7 @@
 #include "ilmarinen/cli/configuration.h"
 #include "ilmarinen/cli/forge.h"
 #include "ilmarinen/cli/node.h"
+#include "ilmarinen/cli/pager.h"
 #include "ilmarinen/cli/repo.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/root.h"
@@ -52,13 +53,15 @@ int main(int argc, char** argv) try {
 
   const cli::SystemTimeZone zone;
   const cli::SystemVariables variables;
-  cli::StreamTerminal terminal(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
+  cli::StreamTerminal streams(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
   cli::HttpRequester requester(context, resolve, {}, dannan::contract::steady_time_source());
 
   const std::string version(kVersion);
   cli::Configuration configuration(environment, files);
+  cli::ProcessPager pager;
+  cli::PagedTerminal terminal(streams, pager, environment, variables, configuration);
   cli::ThreadStack stack;
   const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables, stack, [&] { return configuration.jq_limits(); }};
   cli::Forge forge(requester, configuration, "ilm/" + version);
@@ -78,6 +81,7 @@ int main(int argc, char** argv) try {
   commands.push_back(cli::token_command(forge, configuration, files, terminal, surroundings));
   commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, surroundings));
   auto root = cli::root_command(version, std::move(commands), terminal);
+  cli::page_output(root, terminal);
   root.commands.push_back(cli::manuals_command(root, version, files));
   return cli::dispatch(root, std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc), terminal);
 } catch (const std::exception& e) {

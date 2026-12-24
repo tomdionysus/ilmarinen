@@ -19,6 +19,8 @@ deletions; and a repack that every node takes part in.
 - `--json`, `--jq` and `--template`. `--jq` is jq as `gh` has it, with its
   limits as settings; the `i` flag is refused where a pattern would need its
   case folded.
+- Long output goes through the pager that `ILM_PAGER`, the `pager` setting or
+  `PAGER` names, by `gh`'s rules.
 
 ### REST API
 

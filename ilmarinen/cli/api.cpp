@@ -338,6 +338,7 @@ Command api_command(Forge& forge, Files& files, Terminal& terminal, const Surrou
       "$ ilm api users --paginate --jq '.[].name'\n"
       "$ ilm api repos -f name=engine -F private=true\n"
       "$ ilm api -X PATCH repos/{owner}/{repo} -f default_branch=main";
+  out.pages = [](const Arguments& given) { return !given.on("silent"); };
   out.run = [api = Api{forge, files, terminal, surroundings, std::move(placeholder)}](const Arguments& given) { return api.run(given); };
   return out;
 }

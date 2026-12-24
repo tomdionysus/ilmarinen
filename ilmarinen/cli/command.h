@@ -50,6 +50,8 @@ struct Command {
   std::string version = {};
   // A group has commands and no `run`.
   std::vector<Command> commands = {};
+  // Whether what it prints is shown through the pager (cli/pager.h); never when unset.
+  std::function<bool(const Arguments&)> pages = {};
   // Answers the exit status.
   std::function<int(const Arguments&)> run = {};
 };

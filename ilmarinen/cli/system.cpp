@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <csignal>
 #include <ctime>
@@ -96,19 +97,33 @@ int write_all(int fd, std::string_view text) {
   return 0;
 }
 
-// `output`, when it is one, becomes the program's standard output.
-pid_t start(const std::vector<std::string>& words, std::optional<int> output) {
+// What a program is started with in place of this one's own.
+struct Given {
+  std::optional<int> input = {};
+  std::optional<int> output = {};
+  const std::map<std::string, std::string>* environment = nullptr;
+};
+
+pid_t start(const std::vector<std::string>& words, const Given& given) {
   if (words.empty()) throw std::invalid_argument("no program to run");
   std::vector<char*> arguments;
   arguments.reserve(words.size() + 1);
   for (const auto& word : words) arguments.push_back(const_cast<char*>(word.c_str()));
   arguments.push_back(nullptr);
+  std::vector<std::string> entries;
+  std::vector<char*> variables;
+  if (given.environment) {
+    for (const auto& [name, value] : *given.environment) entries.push_back(name + "=" + value);
+    for (auto& entry : entries) variables.push_back(entry.data());
+    variables.push_back(nullptr);
+  }
   posix_spawn_file_actions_t actions;
   int failed = ::posix_spawn_file_actions_init(&actions);
   if (failed != 0) throw std::runtime_error("cannot run " + words[0] + ": " + reason(failed));
-  if (output) failed = ::posix_spawn_file_actions_adddup2(&actions, *output, STDOUT_FILENO);
+  if (given.input) failed = ::posix_spawn_file_actions_adddup2(&actions, *given.input, STDIN_FILENO);
+  if (failed == 0 && given.output) failed = ::posix_spawn_file_actions_adddup2(&actions, *given.output, STDOUT_FILENO);
   pid_t child = -1;
-  if (failed == 0) failed = ::posix_spawnp(&child, arguments[0], &actions, nullptr, arguments.data(), environ);
+  if (failed == 0) failed = ::posix_spawnp(&child, arguments[0], &actions, nullptr, arguments.data(), given.environment ? variables.data() : environ);
   ::posix_spawn_file_actions_destroy(&actions);
   if (failed != 0) throw std::runtime_error("cannot run " + words[0] + ": " + reason(failed));
   return child;
@@ -121,6 +136,35 @@ int wait_for_end(pid_t child) {
   }
   return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
+
+// Both ends are closed in any program started, unless it is given one.
+std::pair<int, int> open_pipe() {
+  int ends[2] = {-1, -1};
+  if (::pipe(ends) != 0) throw std::runtime_error("cannot run a program: " + reason(errno));
+  for (const int fd : ends) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
+  return {ends[0], ends[1]};
+}
+
+// While one is held the keyboard's signals do not end this program, and a
+// write that nobody will read fails instead of ending it.
+class SignalsLeft {
+ public:
+  SignalsLeft() {
+    struct sigaction ignored{};
+    ignored.sa_handler = SIG_IGN;
+    ::sigemptyset(&ignored.sa_mask);
+    for (size_t i = 0; i < numbers.size(); ++i) ::sigaction(numbers[i], &ignored, &_before[i]);
+  }
+  ~SignalsLeft() {
+    for (size_t i = 0; i < numbers.size(); ++i) ::sigaction(numbers[i], &_before[i], nullptr);
+  }
+  SignalsLeft(const SignalsLeft&) = delete;
+  SignalsLeft& operator=(const SignalsLeft&) = delete;
+
+ private:
+  static constexpr std::array<int, 3> numbers{SIGINT, SIGQUIT, SIGPIPE};
+  std::array<struct sigaction, 3> _before{};
+};
 
 // Named by its path: Dannan's file system removes by name.
 class NewDiskFile : public NewFile {
@@ -276,15 +320,13 @@ std::optional<std::string> StreamTerminal::read_line(size_t limit) {
   return line;
 }
 
-int ProcessRunner::run(const std::vector<std::string>& words) { return wait_for_end(start(words, std::nullopt)); }
+int ProcessRunner::run(const std::vector<std::string>& words) { return wait_for_end(start(words, {})); }
 
 Runner::Ended ProcessRunner::capture(const std::vector<std::string>& words, size_t limit) {
-  int ends[2] = {-1, -1};
-  if (::pipe(ends) != 0) throw std::runtime_error("cannot run a program: " + reason(errno));
-  Descriptor from(ends[0]);
-  Descriptor to(ends[1]);
-  for (const int fd : ends) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-  const pid_t child = start(words, to.get());
+  const auto [out, in] = open_pipe();
+  Descriptor from(out);
+  Descriptor to(in);
+  const pid_t child = start(words, {.output = to.get()});
   to.close();
   Ended ended;
   ssize_t got = 0;
@@ -297,6 +339,41 @@ Runner::Ended ProcessRunner::capture(const std::vector<std::string>& words, size
   if (got < 0) throw std::runtime_error("cannot read what " + words[0] + " says: " + reason(number));
   if (got > 0) throw std::runtime_error(words[0] + " said more than " + std::to_string(limit) + " bytes");
   return ended;
+}
+
+ProcessPager::~ProcessPager() { close(); }
+
+void ProcessPager::start(const std::vector<std::string>& words, const std::map<std::string, std::string>& environment) {
+  if (_child >= 0) throw std::logic_error("a pager is open already");
+  const auto [out, in] = open_pipe();
+  const Descriptor from(out);
+  _to = in;
+  try {
+    _child = cli::start(words, {.input = from.get(), .environment = &environment});
+  } catch (...) {
+    close();
+    throw;
+  }
+}
+
+void ProcessPager::write(std::string_view text) {
+  if (_to < 0) throw std::logic_error("no pager is open");
+  const SignalsLeft left;
+  const int failed = write_all(_to, text);
+  if (failed == EPIPE) throw PagerClosed();
+  if (failed != 0) throw std::runtime_error("cannot write to the pager: " + reason(failed));
+}
+
+void ProcessPager::finish() {
+  if (_child < 0) return;
+  const SignalsLeft left;
+  close();
+  wait_for_end(std::exchange(_child, -1));
+}
+
+void ProcessPager::close() {
+  if (_to >= 0) ::close(_to);
+  _to = -1;
 }
 
 std::map<std::string, std::string> SystemVariables::all() const {

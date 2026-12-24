@@ -250,6 +250,7 @@ Command user_command(Forge& forge, Configuration& configuration, Terminal& termi
   lists.description = "List the forge's users, in order of id.";
   lists.flags = with_json({{"limit", 'L', value, "int", "Maximum number of users to list (default 30)"}});
   lists.json_fields = user_fields();
+  lists.pages = [](const Arguments&) { return true; };
   lists.run = [session](const Arguments& arguments) { return list(session, arguments); };
   out.commands.push_back(std::move(lists));
 

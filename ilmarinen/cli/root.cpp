@@ -40,6 +40,10 @@ are in the first of these there is a setting for:
   - $XDG_CONFIG_HOME/ilm
   - $HOME/.config/ilm
 
+ILM_PAGER, PAGER (in order of precedence): a terminal paging program to send standard
+output to, e.g. `less`. The `pager` setting comes between the two. Setting ILM_PAGER
+to nothing, or to `cat`, turns paging off.
+
 NO_COLOR: set to any value to keep colour out of what is printed.
 
 CLICOLOR: set to "0" to keep colour out of what is printed.

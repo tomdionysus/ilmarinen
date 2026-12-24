@@ -306,6 +306,78 @@ TEST(CliSystemVariables, TheyAreAllThisProcessHas) {
   EXPECT_FALSE(SystemVariables().all().contains("ILM_TEST_VARIABLE"));
 }
 
+struct CliProcessPager : ::testing::Test {
+  dannan::test::TempDir directory;
+  DiskFiles files{dannan::storage::posix_file_system()};
+  ProcessPager pager;
+  // A shell script as the pager; what it puts in $OUT is what `wrote` answers.
+  void start(const std::string& script, std::map<std::string, std::string> environment = {}) {
+    environment["OUT"] = (directory.path() / "out").string();
+    environment["PATH"] = std::getenv("PATH");
+    pager.start({"sh", "-c", script}, environment);
+  }
+  std::string wrote() { return files.read(directory.path() / "out", 100).value_or("nothing"); }
+  // More than a pipe holds.
+  const std::string much = std::string(size_t{4} << 20, 'x');
+};
+
+TEST_F(CliProcessPager, ReadsWhatIsWrittenAndIsWaitedFor) {
+  start("cat > \"$OUT\"");
+  pager.write("one\n");
+  pager.write("two\n");
+  pager.finish();
+  EXPECT_EQ(wrote(), "one\ntwo\n");
+  // Another may follow it.
+  start("cat > \"$OUT\"");
+  pager.write("three\n");
+  pager.finish();
+  EXPECT_EQ(wrote(), "three\n");
+}
+
+TEST_F(CliProcessPager, HasTheEnvironmentGivenAlone) {
+  ::setenv("ILM_TEST_VARIABLE", "ours", 1);
+  start("printf '%s|%s' \"$LESS\" \"${ILM_TEST_VARIABLE-none}\" > \"$OUT\"", {{"LESS", "F R=X"}});
+  ::unsetenv("ILM_TEST_VARIABLE");
+  pager.finish();
+  EXPECT_EQ(wrote(), "F R=X|none");
+}
+
+TEST_F(CliProcessPager, OneLeftEarlyTakesNoMore) {
+  start("exit 7");
+  EXPECT_THROW(pager.write(much), PagerClosed);
+  pager.finish();
+}
+
+TEST_F(CliProcessPager, OneThatIsNotThereCannotStart) {
+  try {
+    pager.start({"ilm-has-no-such-pager", "-R"}, {});
+    ADD_FAILURE() << "it started";
+  } catch (const std::runtime_error& error) {
+    EXPECT_STREQ(error.what(), "cannot run ilm-has-no-such-pager: No such file or directory");
+  }
+  EXPECT_THROW(pager.start({}, {}), std::invalid_argument);
+}
+
+// The script interrupts this program once while it writes, with the pipe full,
+// and once while it waits for the end.
+TEST_F(CliProcessPager, AnInterruptWhileItIsWaitedForIsNotOurs) {
+  const auto handlers = [] {
+    std::vector<void (*)(int)> out;
+    for (const int number : {SIGINT, SIGQUIT, SIGPIPE}) {
+      struct sigaction now{};
+      EXPECT_EQ(::sigaction(number, nullptr, &now), 0);
+      out.push_back(now.sa_handler);
+    }
+    return out;
+  };
+  const auto before = handlers();
+  start("head -c 1 > /dev/null; kill -INT $PPID; cat > /dev/null; kill -INT $PPID; echo done > \"$OUT\"");
+  pager.write(much);
+  pager.finish();
+  EXPECT_EQ(wrote(), "done\n");
+  EXPECT_EQ(handlers(), before);
+}
+
 // More than any main thread is given by default, every page of it written.
 TEST(CliThreadStack, TheBodyHasTheStackItAskedFor) {
   constexpr size_t page = 4096;
