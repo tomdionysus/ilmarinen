@@ -64,12 +64,10 @@ In order:
      ignored; ilm waits for it. gh pages `api` (from before the request),
      `repo list` and `repo view` (after the answer, `--json` too, not
      `--web`); the listings of `token`, `user` and `node` follow `repo list`.
-     `repo list` and `repo view` (after the answer, `--json` too, not
-     `--web`); the listings of `token`, `user` and `node` follow `repo list`.
      ilm's own, 2026-12-24:
      - The pager starts at a command's first output, not before the request:
-       one place does it for every command (gh's failures and `--silent`
-       then need no case of their own), and one wording, "failed to start
+       one place does it for every command, and a failure before any output
+       is told with no pager open. One wording, "failed to start
        pager: ...".
      - A value of spaces alone is no pager (gh's code indexes an empty list).
      - A `node` check left early keeps its own exit code: 1 for one that did
