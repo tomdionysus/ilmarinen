@@ -22,10 +22,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now the depth of a value a filter builds (LDC,
-   2026-12-24), then jq's fuzz target's first run, the other CLI fuzz
-   targets, the deb and the docs. `release`, `issue`, `pr` and `workflow` are
-   out of it (Tom, 2026-12-24; Decisions; LDC told).
+2. The rest of 0.1.2, below: now the five other CLI fuzz targets, then the
+   deb and the docs. `release`, `issue`, `pr` and `workflow` are out of it
+   (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
@@ -134,27 +133,13 @@ In order:
      are committed on feature/ilm-rest, tip 8e0812e, whole suite 1085
      passed, 0 failed, 4 disabled (COMPLETED.md; the disabled are
      CaseIgnoredAsGojqTestsIt until Dannan 0.16.0 and three until the Dagda
-     repin). jq.max_bytes, max_depth and max_calls
-     are in at 7303c69. Whole suite, Release, just before that commit's
-     formatting: 1091 passed, 1 failed, 4 disabled; the failure was the
-     smoke test's list, which did not name the new fuzz target `jq`, mended
-     in 7303c69 and not yet run. CLI and smoke tests at
-     7303c69 (Release, 2026-12-24): 321 passed, 0 failed, 1 disabled. The
-     fuzz target itself has not run: its build found no Dannan source beside
-     the tree on that node; it runs with the commit below.
-     **Now**: `jq.max_value_depth` (the jq design, "Limits"). Red seen
-     (7303c69's code: a segmentation fault), then CLI, smoke and IoC tests
-     green 2026-12-24 (mars, Release): 329 passed, 0 failed, 1 disabled.
-     build/scratch/jq13.sh is running: it formats, sees the last new test
-     (`AnErrorsDeepValueStaysOnTheFiltersStack`, now 200000 levels, as 100000
-     passed on the old code) red without `Jq::run`'s rethrow and green with
-     it, commits only on both, then runs jq12.sh on that commit: the whole
-     suite once and the jq fuzz target 60 s under clang and ASan. The
-     suite's count then goes to LDC with the commit's name. wt-cli is not
-     edited while it runs.
-     **Next**: the other fuzz targets, drafted and not yet compiled in
-     build/scratch/fuzz-new; the smoke test's list of names is extended
-     first, as the red.
+     repin). jq's four limits are in at
+     53b2ec3: whole suite 1096 passed, 0 failed, 4 disabled, and the jq fuzz
+     target clean (COMPLETED.md, 2026-12-24).
+     **Now**: the five other CLI fuzz targets, uncommitted in wt-cli;
+     build/scratch/jq14.sh runs them red, green and 60 s each under clang and
+     ASan. Then the debs and the docs (docs/, README and LLMS.yaml do not
+     mention the jq settings yet).
      Dannan has every figure for a JSON value without recursion: recorded, in
      no release, put to Tom after its 0.16.0. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's

@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-24: jq's limits are settings, and a deep value is refused
+
+feature/ilm-rest, local: 7303c69 (`jq.max_bytes`, `jq.max_depth`,
+`jq.max_calls`, the measured stack, the jq fuzz target) and 53b2ec3
+(`jq.max_value_depth`, default 100000). Whole suite once at 53b2ec3,
+corvus-jupiter, Release: 1096 passed, 0 failed, 4 disabled. The jq fuzz
+target's first run, same commit, clang and ASan, 60 s: 199,331 runs, no
+finding.
+
+Red first: 7303c69's code ended in a segmentation fault on a value wrapped
+past the stack. The test for an error's deep value passed on the old code at
+100000 levels, which are freed within 8 MiB; at 200000 it ends in a
+segmentation fault without `Jq::run`'s rethrow and passes with it. The
+measured bytes a level are in the jq design, "Limits".
+
 ## 2026-12-23: the admin screens as a page and as a Tir Admin plugin
 
 478f52e on feature/admin-plugin, local. `admin/` is on route objects and
