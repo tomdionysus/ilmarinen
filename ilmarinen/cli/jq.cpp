@@ -2544,8 +2544,9 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
     case Kind::compare:
       return run(kid(1), in, scope, [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(holds(node.name, a, b)); }); });
     case Kind::arithmetic:
-      return run(kid(1), in, scope,
-                 [&](const value& b) { return run(kid(0), in, scope, [&](const value& a) { return emit(operated(node.name[0], a, b, scope->machine->limits)); }); });
+      return run(kid(1), in, scope, [&](const value& b) {
+        return run(kid(0), in, scope, [&](const value& a) { return emit(operated(node.name[0], a, b, scope->machine->limits)); });
+      });
     case Kind::assign:
       return assign(node, in, scope, emit);
     case Kind::attempt:
@@ -2631,6 +2632,7 @@ bool run(const Node& node, const value& in, const Scope* scope, const Emit& emit
 // What `path(f)` follows: the filters that name a place in their input. Any
 // other gives values, which are refused as paths.
 bool trace(const Node& node, const Located& in, const Scope* scope, const Trace& emit) {
+  scope->machine->used.check();
   const auto kid = [&](size_t i) -> const Node& { return *node.kids[i]; };
   switch (node.kind) {
     case Kind::identity:

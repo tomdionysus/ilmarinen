@@ -52,9 +52,10 @@ std::string run(const std::string& filter, const std::string& input = "null", co
   ThreadStack stack;
   const Surroundings surroundings{wall, zone, variables, stack, [] { return roomy; }};
   try {
-    Jq(filter, limits, stack).run(
-        json(input), surroundings, [](std::string_view text) { ADD_FAILURE() << "on the error stream: " << text; },
-        [&out](const dannan::json::value& v) { out += jq_line(v, false); });
+    Jq(filter, limits, stack)
+        .run(
+            json(input), surroundings, [](std::string_view text) { ADD_FAILURE() << "on the error stream: " << text; },
+            [&out](const dannan::json::value& v) { out += jq_line(v, false); });
   } catch (const JqError& error) {
     out += std::string("! ") + error.what();
   }
@@ -84,9 +85,10 @@ Ending ending(const std::string& filter, const std::string& input = "null") {
   ThreadStack stack;
   const Surroundings surroundings{wall, zone, variables, stack, [] { return roomy; }};
   try {
-    Jq(filter, limits, stack).run(
-        json(input), surroundings, [&out](std::string_view text) { out.complained += text; },
-        [&out](const dannan::json::value& v) { out.printed += jq_line(v, false); });
+    Jq(filter, limits, stack)
+        .run(
+            json(input), surroundings, [&out](std::string_view text) { out.complained += text; },
+            [&out](const dannan::json::value& v) { out.printed += jq_line(v, false); });
   } catch (const JqError& error) {
     out.complained += std::string("! ") + error.what();
     out.status = 1;
@@ -421,7 +423,7 @@ TEST(CliJq, DefinitionsReductionsLabelsAndPatterns) {
       // A definition that calls itself is bounded, and refused cleanly past
       // the bound, never by the stack (TODO/2026-12-22-jq.md, "Limits").
       {"def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; f(999)", "null", "999\n"},
-      {"def f: f; f", "null", "! a definition called past 1000 levels"},
+      {"def f: f; f", "null", "! a definition called past 10000 levels (see jq.max_calls in `ilm config`)"},
       // reduce and foreach.
       {"reduce .[] as $x (0; . + $x)", "[1,2,3]", "6\n"},
       {"reduce .[] as [$a, $b] (0; . + $a * $b)", "[[1,2],[3,4]]", "14\n"},
@@ -923,9 +925,12 @@ TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
 TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
   const std::string nested = std::string(4000, '[') + "f" + std::string(4000, ']');
   const auto out = run("def f: " + nested + "; f");
-  EXPECT_NE(out.find("jq.max_calls"), std::string::npos) << out.substr(0, 200);
-  const auto paths = run("def f: " + std::string(4000, '(') + "f" + std::string(4000, ')') + "; path(f)");
-  EXPECT_NE(paths.find("jq.max_calls"), std::string::npos) << paths.substr(0, 200);
+  EXPECT_NE(out.find("deeper than the stack"), std::string::npos) << out.substr(0, 200);
+  // The same along a path, where each level is a pipe within the last.
+  std::string piped = "f";
+  for (int i = 0; i < 4000; ++i) piped = "(.|" + piped + ")";
+  const auto paths = run("def f: " + piped + "; path(f)");
+  EXPECT_NE(paths.find("deeper than the stack"), std::string::npos) << paths.substr(0, 200);
 }
 
 // Step 7, from gojq v0.12.20's cli/test.yaml, "debug/0 function" to "env in

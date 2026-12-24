@@ -26,7 +26,9 @@ struct CliJsonOutput : ::testing::Test {
   testing::FakeStack stack;
   Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
 
-  std::optional<JsonOutput> read(const std::vector<std::string>& words) { return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}, surroundings); }
+  std::optional<JsonOutput> read(const std::vector<std::string>& words) {
+    return JsonOutput::asked(Arguments(json_flags(true), words), {"name", "id"}, surroundings);
+  }
   std::string refusal(const std::vector<std::string>& words) {
     try {
       read(words);
