@@ -3,6 +3,56 @@
 Every release of Ilmarinen, newest first. Versions are semver; the tag, the
 CMake project version, the package and `ilmarinend --version` are one number.
 
+## 0.1.2
+
+`ilm`, a command line for the forge; the REST API's lists, changes and
+deletions; and a repack that every node takes part in.
+
+### `ilm`, the command line
+
+- A new Debian package, `ilm`, for a user's own machine; it needs no node
+  and no store. It has the grammar, flags, output and exit codes of GitHub's
+  `gh`, with a manual page for each command and a Claude skill
+  (`docs/ilm.md`).
+- `auth`, `repo`, `token`, `user`, `node`, `api` and `config`. `ilm auth
+  setup-git` makes it git's credential helper.
+- `--json`, `--jq` and `--template`. `--jq` is jq as `gh` has it, with its
+  limits as settings; the `i` flag is refused where a pattern would need its
+  case folded.
+
+### REST API
+
+- Lists, in pages with a `Link` to the next, of users, repositories, an
+  owner's repositories and a user's tokens.
+- Users changed and deleted. Repositories read by owner and name, changed,
+  renamed and deleted; what a deleted one held is removed afterwards.
+- `GET /api/v1/user`, the token's own user and scopes, and a repository's
+  README.
+
+### Git
+
+- Repositories are repacked as they grow, under a lease that one node holds,
+  while pushes and clones go on.
+- A push's commands and its pack are named in one commit.
+- A snapshot is no longer bounded at 4096 packs, and a listing that names more
+  ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
+
+### Administration interface
+
+- The first screens, over the REST API, built both as a page of its own and
+  as a plugin for Tir Admin. No node serves them yet.
+
+### For the operator
+
+- Leftover push and Git LFS spool files are removed at start.
+- `gate.backoff_most_ms`: how long a starting node waits before it asks
+  again, once reads of its peers' heads keep failing.
+- Damaged stored objects are answered `damaged` and counted apart from other
+  failures.
+- `docs/install.md`: replacing a node's DATA disk, and what a push
+  acknowledged on one node's disk risks.
+- Built on Dagda 0.8.6.
+
 ## 0.1.1
 
 For the operator who upgrades or restores a node (`docs/install.md`). Each
