@@ -31,31 +31,31 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    0.16.0's named memory owners (`MemoryOwner::hosted_first` is gone): the
    piece cache's owner is now the name `ilmarinen/piece_cache`, its test in the
    same red run, and `PackStore`'s `add_owner` call follows it. The second
-   build, past every error, has two left in the library, and the tests and the
-   root were not reached:
-   - `cli/system.cpp:205`: `http::Client` takes the time before the options.
-   - `node/settings.cpp:150`: `dagda::NodeOptions` has no `key`. The root makes
-     it, `StorageKey(v1.derive(storage_key_label_v1, 32))` from the cluster key
-     file loaded as **version 1** (SHA-256, HKDF-SHA256, `cluster_key_v1`; the
-     v2 key cannot open the data), and gives it to `dagda::Node(context,
-     WrapSuite, key, options)`. `NodeOptions` now requires `wall`, `files` and
-     `store_files` (`PosixLocalStoreFiles`).
-   - The root then: `run_node_program(argc, argv, suite, spec, host)` with one
-     `StandardSuite`; one steady and one wall clock and one
-     `PosixFileSystem` handed on; `time` set in `http::ServerOptions`;
-     `StreamListener` given the clock (Dannan's CHANGELOG, 0.15.0 and 0.16.0;
-     Dagda's `docs/migration.md`). `init` and the tests' fixtures likewise.
-   - `ilm`'s root and its tests: `dns::ResolverOptions` now requires the time,
-     the entropy and the file system, and `http::ClientOptions::tls.trust` must
-     name the roots (the system's are `listen::ClientTrust(environment)`):
-     with none named every https request fails.
+   build had two errors left in the library. The port is written in the
+   worktree (uncommitted, not built yet): `http::Client`'s order; the store's
+   key, `node::storage_key`, from the cluster key file as **version 1** (the
+   v2 key cannot open the data; Dannan's pinned answer is its test); both
+   roots' clocks, disk, environment, entropy and suite; `HttpRequester` asks
+   for the roots at the first request over TLS alone; the IoC check's
+   "stack adapter" pattern. `storage_key` is a stub and the trust call is
+   left out until red is seen (`admin-impl/storage_key.txt`, `trust.txt`).
+   Left of the port:
+   - **TLS lists.** Dannan 0.15.0 requires `listen::TlsTuning::groups` and
+     `signature_algorithms` of every listener and client, and
+     `classical.groups`/`classical.certificate` (`classical.peer` for a
+     client) for any that is not post-quantum. The HTTPS listener takes
+     `X25519MLKEM768/X25519:P-256:P-384` (LDC) and ECDSA/Ed25519
+     certificates; `ilm` offers the same. Neither root sets them yet, so
+     the listener would not start and every https request would fail. A test
+     of the handshake, first: a client offering X25519 alone is served.
+   - The simulated-store tests, if Dagda's fixtures changed shape.
    **Found, 2026-12-24: 0.1.2 on Dannan 0.16.0 is 0.1.2 on Dagda 0.10.0.**
    Dagda 0.8.6 is on Dannan 0.14.2; the prefix's Dagda is its develop (0.9.0
    and 0.10.0, neither released, its CMake version still 0.8.6). So the tag
    waits for both one-way moves and its deploy stops the whole cluster. Told
    to LDC, with the other way: tag 0.1.2 without what needs 0.16.0. Open until
    answered; the branch goes on. **Next**:
-   0. The two library fixes and the root's port, above; the red run again.
+   0. The TLS lists, above; then the red run (`queued.sh admin 2 ... --any`).
    1. The code from `build/scratch/admin-impl/` and `PackStore`'s `add_owner`;
       then green, the whole suite, a commit. (`auth::authenticate_token`, which
       the verifier calls, is in the worktree.)
