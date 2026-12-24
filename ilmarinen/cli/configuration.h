@@ -90,7 +90,12 @@ class Configuration {
   YAML::Node& load(std::optional<YAML::Node>& document, const char* name);
   YAML::Node& settings() { return load(_settings, "config.yml"); }
   YAML::Node& signed_in() { return load(_hosts, "hosts.yml"); }
+  // Throws, and leaves the file as it was, when the text would not be read
+  // back as the document.
   void save(const YAML::Node& document, const char* name);
+  // Throws for something in hosts.yml that is there and is not a map, which
+  // writing under it would lose.
+  void refuse_unless_map(const YAML::Node& entry, const std::string& name) const;
 
   const dannan::config::Environment& _environment;
   Files& _files;
