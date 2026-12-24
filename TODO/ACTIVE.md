@@ -174,7 +174,8 @@ In order:
      Lir builds against their 0.8.5). After
      jq, the designs of release, pr, issue and workflow (to Tom before
      building, in one round): release is drafted
-     (`TODO/2026-12-24-release.md`), the other three are not begun. Then the fuzz targets (jq, template, config files, API
+     (`TODO/2026-12-24-release.md`), issue and pr are drafted together
+     (`TODO/2026-12-24-issue-pr.md`), workflow is not begun. Then the fuzz targets (jq, template, config files, API
      answers, credential input); docs.
    - Then the full suite once at the branch's tip, which has had only
      filtered runs, and the branch squashed onto develop.
