@@ -92,6 +92,11 @@ struct PackBytes {
 // entry outside the pack.
 std::vector<uint8_t> encode_pack_index(ObjectFormat format, const PackBytes& bytes, std::vector<IndexEntry> entries);
 
+// The bytes encode_pack_index gives for `objects` entries of a pack of
+// `length` bytes, neither zero, cut at `piece_bytes`: known before a piece of
+// it is written.
+uint64_t pack_index_size(ObjectFormat format, uint64_t objects, uint64_t length, uint64_t piece_bytes);
+
 // The multi-pack index of `entries` over `packs`, pack number n being
 // packs[n]. Throws std::invalid_argument for an id not of `format`, the same
 // id twice, the same pack named twice, or a pack number not below the count.

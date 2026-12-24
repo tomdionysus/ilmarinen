@@ -64,6 +64,7 @@
 #include <vector>
 
 #include "dagda/context.h"
+#include "dagda/store/messages.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/retained_memory.h"
@@ -90,6 +91,9 @@ struct PackStoreOptions {
   // Control::offer). Left: this node lost for good before it is back in touch
   // takes with it the pushes only it held.
   size_t index_holders = 1;
+  // The largest index put here, in bytes: what a peer takes in one object. The
+  // store takes a larger one on this node and no other could ever hold it.
+  uint64_t max_index_bytes = dagda::store::message::max_object_bytes;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;
   size_t reach_cache_bytes = size_t{64} << 20;
@@ -165,7 +169,8 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
                     boost::asio::any_io_executor executor, Wrote done);
   // A pack's index, put here and offered; unfinished when fewer than
-  // `index_holders` nodes hold it after. Throws for no bytes.
+  // `index_holders` nodes hold it after, or when it is larger than
+  // `max_index_bytes`: then it is not put at all. Throws for no bytes.
   void write_index(std::vector<uint8_t> bytes, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);
   // As above, unfinished when fewer than `holders` nodes hold it after.
   // Throws also for holders of zero.
