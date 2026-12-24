@@ -2,7 +2,7 @@
 
 2026-12-24. LDC sequenced it that day: planned work for 0.2.0, its one-way
 record change made at the same announced whole-cluster stop as Dagda 0.9.0 and
-0.10.0. LDC accepted draft 1 in shape; this is draft 2, with LDC's four mends.
+0.10.0. This is draft 2, accepted by LDC the same day (the end of the paper).
 It is built after 0.1.2 is tagged. Every statement about the code is from
 reading it (Ilmarinen 34ff020; Dagda's working tree, whose wire bounds are
 0.8.6's) or from Dagda's answer of the same day, not from a run.
@@ -136,8 +136,9 @@ its own. Nothing goes inline in the record, and draft 1's question is closed.
   one. Ours has none: nothing in our settings gives Dagda's node a cache. So
   without one, a node that owns no copy reads it again after each restart, or
   once it leaves memory. The copy is best effort either way.
-  **Recommended**: an optional cache in the node's settings (a path and a
-  size), off by default. With as many copies as nodes it is never needed.
+  So the node's settings gain an optional cache, a path and a size, off by
+  default. `install.md` says when to turn it on: a node far from the copies, or
+  slow first reads. With as many copies as nodes it is never needed.
 - **Memory**: as now until step 6, a whole index; after it, a bounded number of
   pieces.
 
@@ -279,8 +280,15 @@ By the piece:
 23. A piece whose fields point outside the pack, the pack list or the table
     fails the read, naming the index.
 
+The cache and the pack limit:
+24. With a cache set, a node that owns no copy reads an index again after a
+    restart without the network; with none set, nothing is kept.
+25. A pack of more than 65,536 pieces is taken. Red first.
+
 By gate:
-24. Real `git` clones, pushes and fetches through each node, one node down.
+26. Real `git` clones, pushes and fetches through each node, one node down.
+27. The rehearsal measures and reports the largest LFS object and the largest
+    pack in the copy of the live data.
 
 An entry, a list and a piece of an index are a peer's bytes: the entry's fuzz
 target takes version 2, and the list and the partial reader get their own.
@@ -294,11 +302,19 @@ target takes version 2, and the list and the partial reader get their own.
    0.1.2's refusal go.
 5. The move, its marker and the refusal to serve (15 to 19).
 6. By the piece: lookup, walk, write (20 to 23).
-7. The gate (24), and a rehearsal on a copy of the live data before the stop.
+7. The cache setting (24) and the pack limit (25), a commit each.
+8. The gate (26), and a rehearsal on a copy of the live data before the stop
+   (27).
+
+## Decided (LDC, 2026-12-24)
+
+Draft 2 is accepted, all of it for 0.2.0, after 0.1.2:
+1. LFS objects take the same record change in the same move: one stop, not two.
+   The shard that cannot be reconciled is the worse fault; test 4 proves it red
+   first.
+2. The on-disk block cache: a setting, off by default, with a size.
+3. The 1 TiB pack limit goes, red first.
 
 ## Open
 
-1. **LDC**: LFS objects in the same record change and move, as written above. I
-   recommend it: the form is the same, and later it would need a second stop.
-2. **LDC**: the optional block cache, as its own small change in 0.2.0.
-3. **Dagda**: whether 0.10.0 changes what `replicated` counts. Dagda will say.
+**Dagda**: whether 0.10.0 changes what `replicated` counts. Dagda will say.
