@@ -14,17 +14,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 **The order now** (Tom, 2026-12-23; Decisions):
 1. **The Tir Admin plugin, what is available now**, is on local develop
    (COMPLETED.md, 2026-12-23 and 24). Hosted CI has not run it.
-   - Open, for step 4: the path `ilmarinend` serves the page and the module
-     at. The design names none. Both are built for `/admin/`
-     (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
-     owner's name (reserved owner names, 0.2.0 list) or shown not to clash
-     with `/<owner>/<repository>`.
+   - Step 4's path is `/admin/`: it does not clash with the git routes, which
+     are added first (2026-12-24-plugin-api.md).
 2. The rest of 0.1.2, below: now the gate with `ilm`'s pager in it.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
+   Drafted 2026-12-24, nothing built: `2026-12-24-plugin-api.md`. **Next to
+   build**, tests first: the verifier and the roster's list source.
+   With Tom: how a person signs on to the standalone page in 0.1.2.
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin will change the live HAProxies on
