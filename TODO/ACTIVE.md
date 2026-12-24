@@ -27,19 +27,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      `tsan.log` in `build/scratch` when it ends).
    - **In hand, before the tag** (LDC, 2026-12-24; Decisions): a push whose
      index would pass Dagda's `max_object_bytes` (128 MiB) is refused with its
-     reason. Uncommitted in `build/wt-main`: six tests written, and only what
-     they need to compile (`PackStoreOptions::max_index_bytes`, which nothing
-     reads yet; `git::pack_index_size`, a stub returning 0). Not run. In order:
-     the tests seen red on a claimed node; `write_index` refusing past the bound
-     before its put (`repo/pack_store.cpp:261`); the push refusing by size before
-     a piece is stored (`repo/push.cpp:380`), the client told "the pack holds N
-     objects ... push it in parts"; `trim_count()` leaving out the newest packs
-     past the bound (`repo/maintenance.cpp:309`); the changelog's line in the
-     same commit; push; then the whole gate once on the new tip.
+     reason. Uncommitted in `build/wt-main`: seven tests, the refusal in
+     `write_index` and in the push before a piece is stored, `trim_count()`
+     leaving out the newest packs past the bound, and the changelog's line. The
+     red run (the tests alone, `build/scratch/idx-red`) and the green one are
+     queued as one job (`idx.sh`, claim `idx`, log `idx.log` in
+     `build/scratch`). Then: one commit, push, and the whole gate once on the
+     new tip. The purge diagnostic of item 2 (`diag.sh`) gave up its place to
+     it and is queued again after.
    - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
      read): the largest loose metadata object is 6.7 MB, so no index there
-     covers more than about 163,000 objects, a twentieth of the bound. To be
-     sent to LDC, with tsan's counts.
+     covers more than about 163,000 objects, a twentieth of the bound. Sent
+     to LDC; tsan's counts follow when it ends.
    - LDC puts the tag to Tom when the whole set is green on the new tip. The
      tag, the merge to main and the deploy each wait for his fresh yes. A fix
      goes on develop as the next commit, never by force.
@@ -52,9 +51,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
-   Pack indexes as DATA go in 0.2.0 (Decisions): `2026-12-24-pack-indexes.md`
-   is still a note, to be made a design paper with its tests listed, for LDC's
-   review. Issue numbers are given under a
+   Pack indexes as DATA go in 0.2.0 (Decisions): the design is
+   `2026-12-24-pack-indexes.md`, for LDC's review; Dagda is asked what a node
+   keeps of a piece it read. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
    is settled before they are built. Tom's answer on stops (2026-12-24,
    through LDC): a one-time whole-cluster stop for a format change stays

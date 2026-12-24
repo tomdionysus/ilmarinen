@@ -1,13 +1,15 @@
-# Pack indexes as DATA, with a cache
+# Pack indexes as DATA, with a cache: design for 0.2.0, not built
 
-A note for LDC and Tom to sequence, 2026-12-24. Paper only: nothing here is
-built or run, and every statement about the code is from reading it (Ilmarinen
-34ff020; Dagda's working tree, whose wire bounds are 0.8.6's).
+2026-12-24. LDC sequenced it that day: planned work for 0.2.0, its one-way
+record change made at the same announced whole-cluster stop as Dagda 0.9.0 and
+0.10.0. For LDC's review; nothing is built before it. Every statement about the
+code is from reading it (Ilmarinen 34ff020; Dagda's working tree, whose wire
+bounds are 0.8.6's), not from a run.
 
-**Recommendation**: keep each index as pieces of DATA, as a pack and an LFS
-object are kept, its pieces named in the repository's record. It needs nothing
-new from Dagda or Dannan. It closes one gap against Tom's storage order and one
-cap that is a defect today (below).
+**The design in one line**: each index is kept as pieces of DATA, as a pack and
+an LFS object are, its pieces named in the repository's record. It needs
+nothing new from Dagda or Dannan. It closes one gap against Tom's storage order
+(whole copies of what grows with content) and removes one cap (below).
 
 ## Today
 
@@ -36,18 +38,27 @@ SHA-256) therefore cannot leave the node that made it.** By the code:
 - A repository that large in many packs cannot be given a multi-pack index: the
   majority is never reached, and maintenance fails each time.
 
-git has no such limit, and large public repositories pass it. Not shown by a
-run. It is in 0.1.1 and in 0.1.2's candidate. Cutting the index into pieces
-removes it, in this layer; raising Dagda's bound would only move it.
+git has no such limit, and large public repositories pass it. 0.1.1 has the
+defect; 0.1.2 refuses such a push with its reason and leaves the cap. Cutting
+the index into pieces removes it, in this layer; raising Dagda's bound would
+only move it.
 
 ## The change
 
-1. **Record.** The pack, multi-pack and reachability entries carry where the
-   index's bytes are, a `git::PackBytes` (length, piece size, piece ids), as an
-   LFS entry does. An index is still named by the hash of its whole bytes, so
-   what refers to a pack by name does not change, and a reader checks the
-   joined bytes against that name. 32 bytes a piece: an index of 40 million
-   objects is about 100 pieces, 3 KB in the record.
+1. **Record** (`repo/records.h`), the entry version going from 1 to 2:
+   - `<repo>/pack/<id>` holds an optional `git::PackBytes` (length, piece size,
+     piece ids) in place of a bool: where the index's bytes are, none being a
+     removal. A pack is present while any candidate has a value, as now.
+   - `<repo>/midx` and `<repo>/reach` hold the index's id with its
+     `PackBytes`; the zero id stays the deletion.
+   - An index is still named by the hash of its whole bytes, so what refers to
+     a pack by name does not change, and a reader checks the joined bytes
+     against that name. Two nodes that cut one index at different sizes leave
+     two candidates, and either serves, as for an LFS object.
+   - 32 bytes a piece: an index of 40 million objects is about 100 pieces of 16
+     MiB, 3 KB in the record. These names stay on every node.
+   - `AddPack`, `SetMultiPackIndex` and `SetReachIndex` (`repo/shard.h`) carry
+     the `PackBytes`.
 2. **Write.** Through `write_pieces`: `persisted` for a push, `replicated` for
    a repack, the levels their packs have already. `index_holders` and the
    roster majority go. An index is then as durable as its pack and no more,
@@ -56,9 +67,10 @@ removes it, in this layer; raising Dagda's bound would only move it.
    the cache in memory. The load reads pieces, a few at once, in place of
    `Control::get`. Dagda reads from this node's disk where it holds a piece,
    and from a peer where it does not.
-4. **Claims.** The index's pieces go with the pack's in the commit's DATA
-   claims. `ControlClaims` is left with the tree's own nodes. A purge releases
-   them as it does a pack's.
+4. **Claims.** `introduced()` (`repo/shard.cpp:429`) names the index's pieces
+   among the commit's DATA, beside the pack's, and no index among its CONTROL.
+   `ControlClaims` is left with the tree's own nodes. A purge releases them as
+   it does a pack's.
 5. **Refill.** It fetches the index's pieces as DATA. It must read an index
    whole to list the pack's pieces, as now.
 
@@ -95,24 +107,84 @@ written as DATA and named again before the old claims are released.
 0.10.0 on upgrades go node by node, and a change of record form would then have
 to be read in both forms by a mixed cluster.
 
-## Tests first
+## Limits
 
-- An index over 128 MiB, made with a small bound injected in place of the real
-  one, is read on a node that did not write it. Fails today.
-- A repack ends with one member of three gone for good, the replication set
-  being on the other two.
-- A push cut off from the others: taken where the indexes are held, refused
-  with its reason where not.
-- A piece missing or changed is refused by name, never served.
-- The move: every repository reads the same before and after, and nothing is
-  left claimed in CONTROL but tree nodes.
+| Limit | Value | git's equivalent |
+|---|---|---|
+| Bytes of one index | none of ours; the pieces its record may name | none |
+| Pieces an index's record may name | to be 16,384, so that 2^32 objects fit at 16 MiB a piece (10,496 with SHA-1, 13,568 with SHA-256); LFS's 8,192 is too few | 2^32 objects in a pack, from its header |
+| Memory to load an index | the whole index, once a load | git maps the file and reads what it needs |
 
-## To decide
+The second must be checked against the bound on an entry's own bytes before it
+is fixed: 16,384 names are 512 KiB. The third is not a refusal, but on a small
+node it is where a very large repository would stop. Reading an index by the
+piece is what removes it, and pieces make that possible: the fan-out says which
+piece holds an id. It is not in this step; LDC may want it named as the next.
 
-1. **LDC and Tom: when.** Recommended: with the Dagda 0.9.0 and 0.10.0 move.
-2. **LDC: the cap until then.** Recommended: refuse a push whose index is past
-   the bound, saying why, rather than acknowledge one that no other node can
-   read. It is a small change, and it makes the cap honest without lifting it.
-   Whether it goes in 0.1.2 or the next patch is LDC's and Tom's to say.
-3. **Dagda, to confirm**: whether a node keeps on disk a piece it fetched for a
-   read, which decides how often a first read is slow.
+## Tests, written first
+
+Each is seen red before its code. The fixtures are the three-node simulated
+store (`test/fixtures/sim_repositories.h`), with 1000-byte pieces.
+
+Records (`repo_records_test.cpp`):
+1. A pack, multi-pack and reachability entry round-trip with their
+   `PackBytes`; a version 1 entry is refused; so is one whose pieces are not
+   what its length takes, or more than the limit.
+2. One pack added on two nodes with different piece sizes merges to two
+   candidates and is present once.
+
+Pack store (`repo_pack_store_test.cpp`):
+3. An index of several pieces, larger than `max_object_bytes` as injected, is
+   read whole on a node that did not write it. This is the cap, gone.
+4. A piece missing, of the wrong length, or changed fails the read, naming the
+   index, and nothing is cached.
+5. Two readers at once share one load.
+
+Shard and claims (`repo_shard_test.cpp` and the claims' tests):
+6. A commit that adds a pack introduces the index's pieces as DATA and no
+   index as CONTROL; a removal and a purge leave no piece claimed.
+
+Push and maintenance (`repo_push_test.cpp`, `repo_repack_run_test.cpp`):
+7. The push that 0.1.2 refuses for its index is taken, and served by another
+   node. 0.1.2's refusal test is changed to this, with its reason in the
+   commit, not deleted.
+8. A push to a node cut off from the others is taken where it holds the
+   indexes, and refused with its reason where it does not.
+9. A repack ends with one member of three gone for good, the pieces' majority
+   being on the other two.
+10. A repack stopped between its index's pieces and its commit leaves nothing
+    named and nothing claimed.
+
+Refill and the copy census:
+11. A node whose DATA disk was replaced gets the index's pieces back, and the
+    census counts them.
+
+The move:
+12. A store written by 0.1.2 reads the same after the move: every ref, every
+    object, every LFS object. Nothing is left claimed in CONTROL but tree
+    nodes. Stopped at any step and run again, it ends the same.
+13. By gate, real `git` clones, pushes and fetches through each node, one node
+    down.
+
+The decoder of an entry is a parser of a peer's bytes: its fuzz target takes
+version 2.
+
+## Order of the work
+
+1. Records and their merge (tests 1 and 2).
+2. The pack store's write and read (3 to 5).
+3. The shard's operations and claims (6).
+4. Push, maintenance, refill and census (7 to 11), and `index_holders` gone.
+5. The move (12), then the gate (13) and a rehearsal on a copy of the live
+   data before the stop.
+
+## Open
+
+1. **LDC**: whether reading an index by the piece follows as its own step.
+2. **Dagda**, asked 2026-12-24: whether a node keeps on disk a piece it fetched
+   for a read, which decides how often a first read is slow; and what counts
+   towards `replicated`.
+3. **Dagda, to ask at review**: most indexes are small (a push of ten objects
+   is about 1.5 KB). CONTROL packs small objects together; whether DATA does,
+   or each becomes a file of its own, was not read. If it does not, a small
+   index may be better kept inline in the record, up to a size to be chosen.
