@@ -49,7 +49,8 @@ In order:
 4. **Now**: `tools/ci.sh check` and `clang` once on local develop
    (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`). Open on
    `ilm`:
-   - Settings `editor` and `pager` are kept and shown, but no command reads
+   - Next, waiting on nobody, on a new branch from develop, test first:
+     settings `editor` and `pager` are kept and shown, but no command reads
      them, where gh pages long output. docs/ilm.md says so; a gap to close.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
      refused by name until then (`CaseIgnoredAsGojqTestsIt` is disabled for
@@ -75,14 +76,9 @@ In order:
    green on the develop 0.1.2 is cut from (LDC), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
-**Pushed 2026-12-21** (Tom: "push everything"), to origin and forge: develop
-1a8be56, feature/ilm abb24a3, feature/index-holders 599fc81,
-feature/dagda-0.8.6, feature/dagda-086 and this plan's branch, whose commits
-naming addresses were squashed first. Local since: develop's merges of
-feature/index-holders and the fixture's mend (167f123), and develop's merge
-into feature/ilm (ae7a4a0, then a954dbf), and feature/ioc-check's 0531d70 and 0260e85.
-feature/ilm-cli has not been pushed. 398643b followed the same day, on
-its own yes.
+**On the remotes**: develop 398643b, and the branches pushed 2026-12-21 on
+Tom's word. Everything since is local: develop to 739ec8b and this plan's
+branch.
 
 **ramaroja, the fourth node, is done** (2026-12-19/20; the record is
 `TODO/COMPLETED.md`). Waiting: its
