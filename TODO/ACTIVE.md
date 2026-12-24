@@ -16,19 +16,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda 0.8.6, pushed to both remotes 2026-12-24 on Tom's word ("Push when
    you need to"). Its code is 633bd36's; after that come only documents and
    the version number. The changelog, LLMS.yaml and README are gone over for it.
-   - Green on 633bd36: check, clang, the suite in Release.
-   - Running or queued, once each on 633bd36: tsan (corvus-mars), asan (in
-     the queue). Scripts: `build/scratch/{san,asan,tsan}.sh`, logs beside
-     them; queue with `FOR=240m sh ./queued.sh <asan|tsan> 2 "<job>" --any`,
-     one at a time, as a session holds one place in the queue.
-   - Hosted, on b89277b: CodeQL, check, clang and admin green; **release and
-     coverage red** (2026-12-24): g++ refuses `__int128` in
-     `cli/timefmt.cpp:22` under `-Wpedantic -Werror`. The local gate missed
-     it: its suite was built by clang, and the plain g++ builds only warned.
-     In hand: the one-line fix, then `tools/ci.sh release` (g++, warnings as
-     errors, the whole suite) on a node, as the build stopped at that file and
-     may hold more; then a push and hosted CI again. The sanitizers build with
-     warnings allowed, so their runs on 633bd36 stand.
+   - **Hosted CI was red on b89277b** (2026-12-24): g++ refuses `__int128`
+     in `cli/timefmt.cpp` under `-Wpedantic -Werror`, so release and coverage
+     did not build. The local gate missed it: its suite was built by clang, and
+     the plain g++ builds only warned.
+   - **The candidate is e2e4ee6**, local on develop: the times worked out in
+     checked 64-bit sums, no `__int128`. 0.1.2 is cut from it, not 633bd36.
+     Running on it, once each: check and release (g++, corvus-jupiter), asan
+     (corvus-neptune), tsan (corvus-mars). Scripts `build/scratch/{rel,san,
+     asan,tsan}.sh`, commit by `COMMIT=`, logs beside them.
+   - Next: check and release green, then push develop to both remotes; hosted
+     CI and CodeQL on the same commit; `DatesAreExactToTheEdgesOfTheirRange`
+     seen red by hand, with the sum broken on the node only.
+   - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
+     errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
      main and the deploy each wait for his fresh yes.
 2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
@@ -59,7 +60,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
         fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        queued (`build/scratch/diag.sh`, `diag/`, laid over the tree on the
+        ready, to be queued after the gate (`build/scratch/diag.sh`, `diag/`, laid over the tree on the
         node only; result `diag.log`).
       Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
