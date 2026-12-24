@@ -12,8 +12,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **2b83391**, local; both remotes
-   have 485e8c5, its parent. It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
+1. **0.1.2's gate.** The candidate is **1bf9da2**, local: 2b83391 and
+   two lines of `docs/ilm.md`. The local gate runs on 2b83391, hosted CI and
+   CodeQL on 1bf9da2 (LDC agreed, 2026-12-24); the set names both, with the
+   `git diff --stat` between them. Both remotes have 485e8c5. It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
    is cut from it. The changelog, LLMS.yaml and README are gone over for it.
    - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
      errors, which the local gate had not run (its suite was clang's). Two
@@ -27,8 +29,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      bears it out (LDC's condition; `build/scratch/ref.sh`, `ref.log`): gh
      2.102.0's `--jq` and `jq -r` 1.7.1 print the word bare, plain `jq` quotes
      it. gh does not refuse those two dates but wraps round; ilm refuses them
-     on purpose (`cli/timefmt.h`), told in `docs/ilm.md` by 1bf9da2,
-     docs only, on top of 2b83391. Fixes go on develop
+     on purpose (`cli/timefmt.h`), told in `docs/ilm.md` by 1bf9da2.
+     LDC ruled the refusal stays (2026-12-24): a wrong date printed silently
+     is no capability lost. Fixes go on develop
      as the next commit, never by force.
    - On 2b83391, each once: asan running (corvus-neptune); `relred` running
      (corvus-mars, from 14:19Z): check and release (g++), then the two new
