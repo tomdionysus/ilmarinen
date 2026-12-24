@@ -27,7 +27,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    the cluster list (`ilmarinen/admin/`): their tests and stubs are in the
    worktree, queued for a build that must show them red
    (`build/scratch/admin.sh`, log `admin.log`); the code to follow is in
-   `build/scratch/admin-impl/` until then. **Next**:
+   `build/scratch/admin-impl/` until then. The first build stopped on Dannan
+   0.16.0's named memory owners (`MemoryOwner::hosted_first` is gone): the
+   piece cache's owner is now the name `ilmarinen/piece_cache`, its test in the
+   same red run, and `PackStore`'s `add_owner` call follows it. **Next**:
    1. `auth::authenticate_token`, split out of `authenticate`, and the token's
       expiry on `Authenticated`, which the verifier's code calls; then green,
       the whole suite, a commit.
