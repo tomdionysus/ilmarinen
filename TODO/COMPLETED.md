@@ -23,6 +23,9 @@ hand on corvus-saturn, with the terminal and empty-text tests taken out and
 the pager on for every command: 3 failed. Whole suite on the real code,
 corvus-saturn, Release: 1122 passed, 0 failed, 4 disabled.
 
+`tools/ci.sh check` and `clang` on 633bd36, corvus-saturn, from a fresh
+clone: both exit 0; clang 1122 passed, 0 failed, 4 disabled.
+
 ## 2026-12-24: check and clang on local develop
 
 c8f5374, not pushed, corvus-neptune, from a fresh clone (`build/scratch/gate.sh`).

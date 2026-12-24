@@ -52,12 +52,8 @@ clock, the manifest, the module. None of `api/service.cpp`'s.
 
 ## Signing on to the standalone page
 
-Not decided, for Tom. A token is never pasted into a page. The kit has
-`admin::PasswordSignOn`: users in the node's own configuration (`admin.users`),
-sessions in one node's memory. Ilmarinen's accounts are in Dagda and have no
-password today, and its configuration is to be in the replicated store.
-The choice: the kit's sign-on as it is for 0.1.2 (recommended: nothing new is
-stored, and it works with the directory down; each node is configured, and a
-page that lands on another node signs on again), or accounts with a password
-in the directory (a record, an API, an `ilm` command and shared sessions: its
-own version), or no standalone sign-on until Lugh.
+Decided (Tom, 2026-12-24): the kit's `admin::PasswordSignOn`, as it is. Its
+users are in the node's own configuration (`admin.users`), its sessions in one
+node's memory, so a page that lands on another node signs on again. A token is
+never pasted into a page. The verifiers are joined by the kit's `FirstOf`,
+sessions by their prefix `dss_`, ours by `ilm_`.
