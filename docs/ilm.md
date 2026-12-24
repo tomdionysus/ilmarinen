@@ -89,6 +89,8 @@ standard error, and the output is printed without it.
 Filters behave as `gh`'s do, whose jq is gojq. The differences:
 
 - An integer past 64 bits loses its last digits.
+- A date whose seconds do not fit 64 bits is refused (`number is out of
+  range`). `gh` wraps round and prints a wrong one.
 - The `i` flag of a regular expression is refused where the pattern would
   need case folded.
 - `jq.max_bytes`, `jq.max_depth` and `jq.max_calls` stop a filter that would
