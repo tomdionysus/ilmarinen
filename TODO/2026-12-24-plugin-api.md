@@ -39,6 +39,34 @@ clock, the manifest, the module. None of `api/service.cpp`'s.
   (0.2.0's list). A test holds both: a fetch from `admin/<repository>`, and
   the page.
 
+## Read in the code, 2026-12-24
+
+The branch is feature/plugin-api (`build/wt-api`, from 633bd36), empty so far.
+Dannan's kit is read in its worktree `dannan/build/kit/wt-kit`
+(feature/admin-kit-asks, not yet on its develop: `Call`'s constructor, the
+manifest's 404 and HEAD change with it).
+
+- `/health` stays as it is: Dannan's HTTP server answers it from the node's
+  readiness, before the router, because the root gives the Server
+  `&context.readiness()`. The HAProxies depend on its 503. The kit's own
+  `/health` (always 200, "while the process answers at all" in Tir Admin's
+  contract) is therefore never reached. Kept so, the readiness given; a test
+  holds the 503. The difference from the contract is to be told to Tir Admin.
+  `/ready` is new, from the same readiness.
+- The verifier is given the bearer's text alone. `auth::authenticate` takes the
+  whole Authorization field, so its part from the token's text on becomes a
+  function of its own that both call. `Authenticated` gains the token's expiry
+  (`directory::Token`'s `expires`), for the verdict's.
+- `admin::DannanRoutes` needs `Context::nodes()`, `Context::hlc()`, the steady
+  time, the wall clock, `Node::votes()` and `NodeConfig::clock_offset_bound`.
+- `admin::PasswordSignOn` needs the Suite's Argon2id, SHA3-256 and Entropy, a
+  hashing executor (the blocking pool) which is stopped before it is
+  destroyed, and a `UserStore` over the node's configuration, read again on
+  reload. Its `unknown_cost` is the cost the users' forms are made at.
+- Every collaborator outlives the routes, so the Api and what it holds are
+  destroyed after the HTTP server, in the root's `on_stop`, and the pool is
+  joined before the sign-on goes.
+
 ## To settle while building
 
 - `GET /api/v1/openapi.json` is ours, open to anyone, and the kit adds its own
