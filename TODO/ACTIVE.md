@@ -17,15 +17,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    eb6087b (COMPLETED.md, 2026-12-23). Tir Admin mounted it in the built
    console and found no fault (2026-12-24, COMPLETED.md). Next, waiting on
    nobody: squashed onto develop with the whole suite's counts and
-   feature/deps's Actions pins, after the CLI fuzz targets are committed.
+   feature/deps's Actions pins.
    Hosted CI has not run it.
    - Open, for step 4: the path `ilmarinend` serves the page and the module
      at. The design names none. Both are built for `/admin/`
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now the five other CLI fuzz targets, then the
-   deb and the docs. `release`, `issue`, `pr` and `workflow` are out of it
+2. The rest of 0.1.2, below: now the suite at `ilm`'s tip, then the debs.
+   `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
@@ -50,153 +50,28 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**, on feature/ilm-rest (`build/wt-cli`, 193b55b, not pushed): the
-   repack's lost-node tests, the skill, the README, `ilm user`, `ilm token`
-   with its `--output`, `ilm node`, `--template`'s engine (4bfe986,
-   814c6d4) and its wiring (193b55b) are committed. LDC accepted the skill
-   at 50b6bb8 and the engine. The wiring: red 15 failed, 48 passed; green
-   349 passed, 0 failed (filter `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`,
-   2026-12-22). The nesting bound's test (4b6ae19) was seen red once with
-   the bound lifted by hand (stopped by the call bound instead, wrong
-   message, no stack overflow), then green, template suite 38 of 38.
-   - LDC asked (2026-12-22) that every new test that passed in the red run
-     be seen red by hand. Two did; the other 46 passes were tests already
-     there. Both seen red 2026-12-22 (neptune, `build/scratch/red-two.sh`):
-     `CliJsonOutput.AFilterIsUsedBeforeATemplate` with the filter skipped
-     under a template (printed "a!"), and
-     `CliApi.AFailureIsNotPutThroughTheTemplate` with a failed answer
-     templated ("<no value>" printed, exit 0); then 2 of 2 green. LDC told.
-   - Next, test first: the Debian package `ilm`. Plan: a check in
-     `tools/ci.sh release` that the built `ilm` NEEDS no libdagda (readelf
-     -d), red before any change; a second binary package `ilm` in
-     `debian/control` (`debian/ilm.install`: usr/bin/ilm and the skill at
-     usr/share/ilm/skills/ilm/SKILL.md), the CMake install of both under
-     ILMARINEN_SYSTEM_DEPENDENCIES, and a check that the built ilm .deb
-     depends on no Dagda package. The packages are built by
-     `tools/build-deb.sh`; lintian fails on any warning, and ilm has no
-     manual page (ilmarinend's is let through for 0.1.1 only), so one is
-     needed or the exception widened: ask Tom if it blocks.
-     **Red seen 2026-12-22**: `ci.sh ilm-alone release` (`ilm_alone()`,
-     uncommitted in wt-cli) on neptune's build: `ilm` NEEDS
-     libdagda.so.0.8.6, exit 1. Cause, read from the objects: the CLI's
-     only outside symbol is `api::parse_rfc3339` (`api/model.cpp`); that
-     object pulls in `directory/records.cpp` and `repo/copy_census.cpp`,
-     which reach Dagda. Fix committed in wt-cli: 3755fdc (the ci.sh step),
-     3b0d48f (`api/times.{h,cpp}`), 9b2e8f9 (build-deb.sh refuses a build
-     with no ilm package or one depending on Dagda: its red is to be seen at
-     9b2e8f9), 45a3974 (the `ilm` package: debian/control, debian/ilm.install,
-     CMake installs of ilm and SKILL.md). Green owed on neptune:
-     `build/scratch/ilm-green.sh` (suite filter, then `ci.sh ilm-alone`),
-     run under the red-two claim once that ends; the deb red and green need a
-     node with dpkg-dev, debhelper and the Dagda packages (0.1.1's arm64 debs
-     were built on one): find it under a claim.
-   - **Manual pages, done** (wt-cli edb0ac6, f33584f, 2d9943a, not
-     pushed): the hidden `ilm manuals <dir>` writes a roff page per command
-     and topic from the command tree at build time (41 pages), installed to
-     share/man/man1 by the ilm package; `man/ilmarinend.8` is hand-written
-     and installed by the ilmarinen package. Seen 2026-12-22 on neptune:
-     red 5 of 5 failed against the stub; green, filter
-     `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`, 354 passed, 0 failed; `ci.sh
-     ilm-alone release` exit 0 (the times move, 3b0d48f, is the green of
-     the ilm-alone red); `man --warnings` clean on all 42 pages.
-     packages.yml's 0.1.1-only lintian exception stays (it names that tag).
-   - **Finding, 2026-12-22**: the Dagda 0.8.6 pin (1a8be56, pushed) left
-     debian/control's Build-Depends at libdagda-dev (>= 0.8.5), (<< 0.8.6~)
-     while CMake finds Dagda 0.8.6 EXACT: no deb builds from develop. Fix
-     after its red: (>= 0.8.6), (<< 0.8.7~). The deb build is the test.
-     neptune alone has debhelper, dpkg-dev and lintian, with libdagda-dev
-     0.8.5 installed; the green needs 0.8.6's -dev there (from
-     /home/tom/ilmarinen/debs-0.8.6). Asked LDC whether any session builds
-     against the installed 0.8.5; waiting for its word.
-   - **Now: all of jq** (Tom, 2026-12-22: all of it in 0.1.2), designed in `TODO/2026-12-22-jq.md` (reference gojq
-     v0.12.20, what gh embeds; seven steps, each test first; the limits
-     table). Step 1, the language: its tests are written in wt-cli
-     (`CliJq.DefinitionsReductionsLabelsAndPatterns`, and the refusals it
-     changes in `WhatItHasNotIsRefusedByNameBeforeItRuns`), 3944540, and
-     the code, done in wt-cli. Red on neptune 2026-12-22: those 2 failed,
-     13 passed; green, `Skill*:Cli*:Api*:*Ioc*:*OpenApi*`: 355 passed, 0
-     failed (24b6689). Step 2, paths and assignment: tests committed in
-     wt-cli (3786058, `CliJq.PathsAndAssignment`; the four assignment
-     refusals became features). Green at wt-cli's code commit (red
-     at 3786058: PathsAndAssignment and the refusal test failed, 14 passed;
-     green: 356 passed, 0 failed). A path-tracing runner beside `run` (identity, `..`,
-     index, slice, iterate, pipe, comma, `//`, if, `?`, bind, define,
-     invoke, label, and the builtins empty, error, select, recurse,
-     first, limit, getpath), then getpath, setpath, delpaths (deepest
-     first), del, paths, pick, tostream, fromstream, truncate_stream, and
-     the assignments at jq's precedence (below `//`, above `or`, non-
-     associative, right side `either()`); `|=` takes the first result
-     and deletes a path that gives none; gojq's 536870912 index bound.
-     Step 3 (the remaining builtins but regular expressions, dates,
-     format/1 and the environment) green at wt-cli's code commit: red at
-     d8663b1, TheRemainingBuiltins failed, 16 passed; first green found
-     glibc's cbrt an ulp off (Decisions), fixed; green 357 passed, 0 failed.
-     Steps 4 to 7 (regular expressions, dates, formats, the environment)
-     are committed on feature/ilm-rest, tip 8e0812e, whole suite 1085
-     passed, 0 failed, 4 disabled (COMPLETED.md; the disabled are
-     CaseIgnoredAsGojqTestsIt until Dannan 0.16.0 and three until the Dagda
-     repin). jq's four limits are in at
-     53b2ec3: whole suite 1096 passed, 0 failed, 4 disabled, and the jq fuzz
-     target clean (COMPLETED.md, 2026-12-24).
-     **Now**: the five other CLI fuzz targets, uncommitted in wt-cli. Run
-     2026-12-24 (jupiter, 60 s each, clang and ASan): template and regexp
-     clean (198,953 and 177,980 runs); three found something:
-     - cli_configuration, a fault: a key in hosts.yml that is a list, a map
-       or null was read as the name "", and every command that looks for an
-       account failed with YAML's own message, naming no file. Mended: such
-       a key is passed over and kept. With it, by reading: signing in under
-       a host, `users` or a user that is not a map failed the same way or
-       wrote over a list; now refused, naming the file and the entry.
-     - forge_answer, a fault: a next page that is no URL failed with the
-       URL reader's bare message, or as a mistake in the command with its
-       usage. Now it is said to be the forge's.
-     - git_credential, the target's own: a host in the question that held
-       the token's text, said back. It now asks whether another token
-       changes the message.
-     The mends and their tests are in wt-cli; build/scratch/jq15.sh (log
-     jq15.log), queued, runs them red on the old sources, once with a token
-     leaked by hand, then green, replays the three inputs and runs those
-     three targets 60 s each. It commits nothing: read it, commit. wt-cli is
-     not edited while it runs.
-     **Then** the docs, checked against the code 2026-12-24 and ready:
-     `python3 ../scratch/ilm-docs-apply.py`, run in wt-cli, writes
-     docs/ilm.md (from build/scratch/ilm-doc-draft.md) and its entries in
-     README.md and LLMS.yaml; look at the diff, commit. LLMS.yaml's other
-     lines are gone over at the release (its constraints on the REST API,
-     and `checked_against`, are 0.1.1's).
-     **Then** the debs: debian/control still bounds libdagda-dev at 0.8.5
-     (`(>= 0.8.5)`, `(<< 0.8.6~)`) and becomes `(>= 0.8.6)`, `(<< 0.8.7~)`.
-     **Found 2026-12-24**: the settings `editor` and `pager` are kept and
-     shown but no command reads them, where gh pages long output; to be
-     closed or stated.
-     Dannan has every figure for a JSON value without recursion: recorded, in
-     no release, put to Tom after its 0.16.0. Until the
-     0.16.0 repin a pattern that folds case is refused by name, after Go's
-     parse, so Go's parse errors still come first. `find_all` reports what
-     gojq does: Go's FindAll plus the empty match after a non-empty one
-     (gojq's probe, equal to dropping Go's skip unless the last match was
-     the same empty one). gojq's notes: build/scratch/gojq-regex-notes.txt.
-     The code:
-     `cli/regexp.{h,cpp}` (Go's regexp/syntax parser with its error texts, a
-     Pike VM, leftmost-first, gojq's empty-match probe), Unicode 17.0.0
-     category and script tables generated at build from vendored
-     UnicodeData.txt and Scripts.txt, and the builtins as gojq's builtin.jq
-     defines them. The integer cap: Tom, 2026-12-23, Dannan 0.16.0's opt-in refusal of
-     integers past 64 bits (`json::ParseOptions{.refuse_wide_integers}`,
-     on Dannan develop 59cca094, untagged; LDC says when 0.16.0 is) is turned on in `--jq` at that repin; exact big
-     integers at Dannan 0.17.0 (the jq design's limits table).
-   - Next on packages: the deb red (at 9b2e8f9) and green with lintian, on
-     neptune under a claim, in a throwaway debian:trixie Docker container
-     with debhelper, dpkg-dev, lintian and the 0.8.6 debs installed inside
-     it; no system package is touched (LDC, 2026-12-23: the nodes stay alike,
-     Lir builds against their 0.8.5). After
-     jq, the fuzz targets, each a file in `ilmarinen/fuzz` and a name in
-     `ILMARINEN_FUZZ_TARGETS`, on the fakes of `test/cli_fakes.h`: template,
-     regexp, the two configuration files, what git writes to `ilm auth
-     git-credential`, and a forge's answers (`next_page`, `error_message`,
-     `owner_of`, listings); then docs.
-   - Then the full suite once at the branch's tip, which has had only
-     filtered runs, and the branch squashed onto develop.
+4. **Now**, on feature/ilm-rest (`build/wt-cli`, b5e29aa, local, clean): the
+   code, the manual pages, the five fuzz targets, docs/ilm.md and the
+   package's build bounds (Dagda 0.8.6) are committed (COMPLETED.md). Owed,
+   in order:
+   - The whole suite once at b5e29aa (`build/scratch/suite.sh <address>`,
+     queued 2026-12-24; log `suite.log`). wt-cli is not edited meanwhile.
+   - `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain` seen red
+     by hand (`reads_back` made to say no): it passed in its red run.
+   - The debs, with `tools/build-deb.sh`, in a throwaway debian:trixie
+     container on a claimed node, with debhelper, dpkg-dev, lintian and the
+     0.8.6 debs installed inside it; no node's system package is touched
+     (LDC, 2026-12-23). Red at 9b2e8f9, whose check wants an `ilm` package
+     that depends on no Dagda; green at the tip, lintian without a warning.
+     packages.yml lets lintian's warnings through for 0.1.1 only, and stays.
+   - Then the branch squashed onto develop.
+   - Settings `editor` and `pager` are kept and shown, but no command reads
+     them, where gh pages long output. docs/ilm.md says so; a gap to close.
+   - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
+     refused by name until then (`CaseIgnoredAsGojqTestsIt` is disabled for
+     it), and `json::ParseOptions{.refuse_wide_integers}` in `--jq`. Exact
+     big integers at Dannan 0.17.0. A JSON value without recursion is with
+     Dannan, in no release, put to Tom after its 0.16.0.
    - After 0.1.2's steps, the stack web and API standard (Tom, 2026-12-23,
      /Users/tom/devroot/CLAUDE-STYLE-2026-web-and-api.md, section 7): the common
      error codes (malformed to invalid, unauthenticated to unauthorized,

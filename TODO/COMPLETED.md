@@ -2,6 +2,44 @@
 
 The record, newest first.
 
+## 2026-12-24: five more fuzz targets for `ilm`, and what they found
+
+feature/ilm-rest, local: 679a270 (the mends and their tests), 89c120b (the
+targets cli_configuration, forge_answer, git_credential, regexp, template),
+b042ed2 (docs/ilm.md, README.md, LLMS.yaml), b5e29aa (debian/control builds
+against Dagda 0.8.6; it still asked for 0.8.5, so no deb built).
+
+Found in `ilm`, all mended:
+- A list, map or null as a key in hosts.yml made every command that looks up
+  an account fail with YAML's bare message. Such keys are passed over and
+  kept. By reading: signing in under an entry that is not a map failed the
+  same way or wrote over it; now refused by name.
+- yaml-cpp writes an empty list as a key so that what follows is lost on
+  reading: signing in said nothing and kept no account. The text is now read
+  back before the file is replaced, which is else left as it was.
+- A next page that is no URL was told as the user's mistake; now the forge's.
+A fourth finding was the credential target's own check, mended.
+
+corvus-jupiter, clang and ASan, 60 s each, no finding at the end: template
+198,953 runs, regexp 177,980, forge_answer 57,842, git_credential 116,020,
+cli_configuration 21,498. The mends' tests: red 4 failed, 328 passed, and for
+the read-back 2 failed, 17 passed; a token leaked by hand was caught; green
+334 passed, 0 failed (`Cli*:FuzzSmoke*:*Ioc*`).
+
+## 2026-12-22: `ilm` needs no Dagda, and has manual pages
+
+feature/ilm-rest, local. `ilm` loaded libdagda through
+`api::parse_rfc3339`, whose object reached the store: moved to
+`api/times.{h,cpp}` (3b0d48f), with `ci.sh ilm-alone` (3755fdc) red before and
+green after, `build-deb.sh` refusing an `ilm` package that depends on Dagda
+(9b2e8f9, its red still owed) and the `ilm` package (45a3974). The hidden
+`ilm manuals <dir>` writes a page per command and topic at build time (41),
+and `man/ilmarinend.8` is by hand (edb0ac6, f33584f, 2d9943a): red 5 of 5
+failed, green 354 passed, 0 failed; `man --warnings` clean on all 42.
+`--template` (4bfe986, 814c6d4, 193b55b): red 15 failed, 48 passed; green 349
+passed, 0 failed. jq's steps 1 to 3, the same day: green 355, 356 and 357
+passed, 0 failed.
+
 ## 2026-12-24: the Tir Admin plugin mounts in the built console
 
 478f52e, run by the Tir Admin session once each in headless Chromium, Firefox
