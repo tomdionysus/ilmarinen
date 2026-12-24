@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-23. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-24. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -22,7 +22,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: jq's limits, its fuzz target, then on.
+2. The rest of 0.1.2, below: now jq's fuzz target's first run and the depth
+   of a value a filter builds (LDC, 2026-12-24), then on.
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
@@ -138,8 +139,13 @@ In order:
      in 7303c69 and not yet run. **Now**: that target under clang and ASan,
      once, with the CLI and smoke tests where the build is warm
      (build/scratch/jq10.sh, log jq10.log). **Next**: the other fuzz targets
-     (template, config, API answers, credential input, regexp). A value
-     nested past the stack is known and left (the jq design, "Limits"). Until the
+     (template, config, API answers, credential input, regexp).
+     **Owed before 7303c69 is called gated or pushed** (LDC, 2026-12-24): the
+     whole suite once on the commit itself, its count to LDC; and a value
+     nested past the stack refused by name, red first, as
+     `jq.max_value_depth` (the jq design, "Limits"; not built). Its mend,
+     a JSON value copied and freed without recursion, is Dannan's and is to
+     be asked for with the measured depth. Until the
      0.16.0 repin a pattern that folds case is refused by name, after Go's
      parse, so Go's parse errors still come first. `find_all` reports what
      gojq does: Go's FindAll plus the empty match after a non-empty one
@@ -603,6 +609,11 @@ Questions go by AskUserQuestion.
   ilmarinen:<area>.write and ilmarinen:admin, admin including the others,
   applied by the service. So 0.1.2's tag now waits on the plugin too: its
   API side on Dannan 0.16.0's kit, and Lugh on the cluster for its use there.
+- 2026-12-24, LDC: the crash on a deeply nested value is not left: Dannan is
+  asked for the mend, and until it lands ilm refuses by name at what the stack
+  is measured to carry. Mine, the same day: the setting is its own,
+  `jq.max_value_depth`, as `jq.max_depth` (a filter's nesting, 10000) is far
+  below what the stack carries for a value and would refuse values that work.
 - 2026-12-23, mine: jq step 7 follows gojq's command where gh leaves a hole
   that costs the user something, and gh elsewhere. gh gives gojq only the
   environment, so in gh `debug`, `stderr` and `input_filename` are not
@@ -617,12 +628,10 @@ Questions go by AskUserQuestion.
 - 2026-12-23, LDC: the IoC check also names direct `time()`, `localtime_r`
   and their kin outside the adapters, as dates are where a hidden clock or
   time-zone read slips in.
-- 2026-12-22, mine: a jq definition may call itself 1000 levels deep and
-  is refused past that ("a definition called past 1000 levels"), because
-  each level is C++ stack where gojq makes tail calls jumps. It is listed
-  as a limit below gojq's in `TODO/2026-12-22-jq.md`. `while`, `until`,
-  `repeat` and `recurse/1` are to be loops, not definitions, so they never
-  meet it (done at step 3: `looped`, a stack of steps).
+- 2026-12-22, mine: how deep a jq definition may call itself is bounded,
+  because each level is C++ stack where gojq makes tail calls jumps: now
+  `jq.max_calls`, 10000 (it was 1000, fixed). `while`, `until`, `repeat` and
+  `recurse/1` are loops, not definitions, and never meet it.
 - 2026-12-22, mine: a math builtin with several arguments (pow, atan2,
   fma and the rest) takes the cartesian product of its arguments' values,
   the first argument varying fastest, as gojq's funcs evaluate them.
