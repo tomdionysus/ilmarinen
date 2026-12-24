@@ -30,7 +30,28 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    `build/scratch/admin-impl/` until then. The first build stopped on Dannan
    0.16.0's named memory owners (`MemoryOwner::hosted_first` is gone): the
    piece cache's owner is now the name `ilmarinen/piece_cache`, its test in the
-   same red run, and `PackStore`'s `add_owner` call follows it. **Next**:
+   same red run, and `PackStore`'s `add_owner` call follows it. The second
+   build, past every error, has two left in the library, and the tests and the
+   root were not reached:
+   - `cli/system.cpp:205`: `http::Client` takes the time before the options.
+   - `node/settings.cpp:150`: `dagda::NodeOptions` has no `key`. The root makes
+     it, `StorageKey(v1.derive(storage_key_label_v1, 32))` from the cluster key
+     file loaded as **version 1** (SHA-256, HKDF-SHA256, `cluster_key_v1`; the
+     v2 key cannot open the data), and gives it to `dagda::Node(context,
+     WrapSuite, key, options)`. `NodeOptions` now requires `wall`, `files` and
+     `store_files` (`PosixLocalStoreFiles`).
+   - The root then: `run_node_program(argc, argv, suite, spec, host)` with one
+     `StandardSuite`; one steady and one wall clock and one
+     `PosixFileSystem` handed on; `time` set in `http::ServerOptions`;
+     `StreamListener` given the clock (Dannan's CHANGELOG, 0.15.0 and 0.16.0;
+     Dagda's `docs/migration.md`). `init` and the tests' fixtures likewise.
+   **Found, 2026-12-24: 0.1.2 on Dannan 0.16.0 is 0.1.2 on Dagda 0.10.0.**
+   Dagda 0.8.6 is on Dannan 0.14.2; the prefix's Dagda is its develop (0.9.0
+   and 0.10.0, neither released, its CMake version still 0.8.6). So the tag
+   waits for both one-way moves and its deploy stops the whole cluster. Told
+   to LDC, with the other way: tag 0.1.2 without what needs 0.16.0. Open until
+   answered; the branch goes on. **Next**:
+   0. The two library fixes and the root's port, above; the red run again.
    1. `auth::authenticate_token`, split out of `authenticate`, and the token's
       expiry on `Authenticated`, which the verifier's code calls; then green,
       the whole suite, a commit.
