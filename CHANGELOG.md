@@ -27,7 +27,8 @@ deletions; and a repack that every node takes part in.
 - Lists, in pages with a `Link` to the next, of users, repositories, an
   owner's repositories and a user's tokens.
 - Users changed and deleted. Repositories read by owner and name, changed,
-  renamed and deleted; what a deleted one held is removed afterwards.
+  renamed and deleted. A deleted one's records are removed afterwards; its
+  disk space is not given back yet.
 - `GET /api/v1/user`, the token's own user and scopes, and a repository's
   README.
 
@@ -53,7 +54,18 @@ deletions; and a repack that every node takes part in.
   failures.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
   acknowledged on one node's disk risks.
-- Built on Dagda 0.8.6.
+- Built on Dagda 0.8.6 and Dannan 0.14.2.
+
+### Known
+
+- For a short time after a node first starts on 0.1.2, a user's token list
+  and the deletion of a user answer 503, until the node has indexed what
+  0.1.1 stored. While nodes of both versions run, a list may leave out a token
+  made on 0.1.1, until the last node to come to 0.1.2 has done so.
+- In Dagda 0.8.6: a change to a ref or an account may be lost if the node that
+  took it is lost for good soon afterwards, before it was copied; a node
+  restored from an older copy of its disk may lose acknowledged writes; and a
+  store under load may answer that it is busy after 120 seconds.
 
 ## 0.1.1
 
