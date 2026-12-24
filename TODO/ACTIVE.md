@@ -50,17 +50,25 @@ In order:
    a test (a chained assignment to a volatile), mended in c8f5374. Both run
    again there (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`;
    it lists every clang error, not the first alone). Open on `ilm`:
-   - **Next, the pager**, on a new branch from develop (feature/ilm-pager),
-     test first; no code yet. gh's rules, from memory: read cli/cli's
-     `pkg/iostreams` and `pkg/cmd/factory` before the tests are written.
-     The pager is `ILM_PAGER` when set, even to nothing, else the `pager`
-     setting, else `PAGER`; none when empty or `cat`, or when standard output
-     is no terminal. It is split into words as a shell would, `LESS=FRX` and
-     `LV=-c` are given it unless set, and leaving it early is no failure. gh
-     pages `api`, `repo list` and `repo view` of what ilm has; the listings
-     of `token`, `user` and `node` follow `repo list`. The process goes
-     behind a port (`cli/ports.h`), its adapter in `cli/system.{h,cpp}`.
-     Then `docs/ilm.md`, `ilm help environment` and the changelog.
+   - **Next, the pager**, on feature/ilm-pager (`build/wt-pager`, from
+     c8f5374), test first; no code yet. gh's rules, read from its trunk
+     2026-12-24: `ILM_PAGER` when set, even to nothing, which pages nothing;
+     else the `pager` setting if not empty; else `PAGER`. None when that is
+     empty or `cat`, or standard output is no terminal; none for `api
+     --silent`. Split by shlex, no shell; found on PATH. Its environment
+     loses `PAGER` and gains `LESS=FRX` and `LV=-c` where unset. Its input is
+     a pipe, its output and errors ours. Width and colour stay the
+     terminal's. One that cannot start is told on standard error ("failed to
+     start pager: ..."; `repo list` says "error starting pager: ...") and the
+     output goes unpaged. Left early: exit 0, nothing said; its own status is
+     ignored; ilm waits for it. gh pages `api` (from before the request),
+     `repo list` and `repo view` (after the answer, `--json` too, not
+     `--web`); the listings of `token`, `user` and `node` follow `repo list`.
+     Where gh is at fault ilm is not: a value of spaces alone is no pager
+     (gh's code indexes an empty list). The process goes behind a port
+     (`cli/ports.h`), its adapter in `cli/system.{h,cpp}`. Then
+     `docs/ilm.md`, `ilm help environment` ("a terminal paging program to
+     send standard output to, e.g. `less`") and the changelog.
    - `editor` stays kept and shown: no ilm command takes a long text yet.
      `issue` and `pr` will open it.
    - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
