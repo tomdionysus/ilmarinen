@@ -12,22 +12,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** Develop is b89277b, version 0.1.2, on Dannan 0.14.2 and
-   Dagda 0.8.6, pushed to both remotes 2026-12-24 on Tom's word ("Push when
-   you need to"). Its code is 633bd36's; after that come only documents and
-   the version number. The changelog, LLMS.yaml and README are gone over for it.
-   - **Hosted CI was red on b89277b** (2026-12-24): g++ refuses `__int128`
-     in `cli/timefmt.cpp` under `-Wpedantic -Werror`, so release and coverage
-     did not build. The local gate missed it: its suite was built by clang, and
-     the plain g++ builds only warned.
-   - **The candidate is e2e4ee6**, local on develop: the times worked out in
-     checked 64-bit sums, no `__int128`. 0.1.2 is cut from it, not 633bd36.
-     Running on it, once each: check and release (g++, corvus-jupiter), asan
-     (corvus-neptune), tsan (corvus-mars). Scripts `build/scratch/{rel,san,
-     asan,tsan}.sh`, commit by `COMMIT=`, logs beside them.
-   - Next: check and release green, then push develop to both remotes; hosted
-     CI and CodeQL on the same commit; `DatesAreExactToTheEdgesOfTheirRange`
-     seen red by hand, with the sum broken on the node only.
+1. **0.1.2's gate.** The candidate is **485e8c5**, develop on both remotes,
+   on Dannan 0.14.2 and Dagda 0.8.6; 0.1.2 is cut from it, not 633bd36. The
+   changelog, LLMS.yaml and README are gone over for it.
+   - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
+     errors, which the local gate had not run (its suite was clang's). Two
+     faults, both mended: `__int128` in `cli/timefmt.cpp` (e2e4ee6: checked
+     64-bit sums), and an array written and never read in
+     `cli_system_test.cpp` (485e8c5: the stack test reads its pages back). The
+     rest of the tree compiled there with `ninja -k 0`.
+   - On 485e8c5, each once: asan running (corvus-neptune); check and release
+     (g++) in the queue; hosted CI and CodeQL running from the push. **tsan is
+     still to be queued**, once release has its cores (a session holds one
+     place): corvus-mars went down under its run, so it is a cold build
+     elsewhere. `COMMIT=485e8c5 FOR=240m sh ./queued.sh tsan 2 "<job>" --any`
+     in `build/scratch`; logs `{rel,asan,tsan}.log` there.
+   - `DatesAreExactToTheEdgesOfTheirRange` is to be seen red by hand, the sum
+     broken in the node's tree only; LDC is told what was broken and what it
+     printed.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
