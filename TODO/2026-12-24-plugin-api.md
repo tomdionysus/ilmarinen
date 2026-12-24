@@ -51,7 +51,10 @@ manifest's 404 and HEAD change with it).
   `&context.readiness()`. The HAProxies depend on its 503. The kit's own
   `/health` (always 200, "while the process answers at all" in Tir Admin's
   contract) is therefore never reached. Kept so, the readiness given; a test
-  holds the 503. The difference from the contract was told to Tir Admin, 2026-12-24.
+  holds the 503. The contract
+  allows it (Tir Admin, 2026-12-24) if `/health` and `/ready` answer from the
+  same source: the function given to `admin::Common` reads
+  `context.readiness()`, and the test holds both.
   `/ready` is new, from the same readiness.
 - The verifier is given the bearer's text alone. `auth::authenticate` takes the
   whole Authorization field, so its part from the token's text on becomes a
