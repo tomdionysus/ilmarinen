@@ -12,13 +12,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **34ff020**, local: 2b83391,
+1. **0.1.2's gate.** The candidate is **34ff020**, pushed: 2b83391,
    then `docs/ilm.md` and `cli_jq_test.cpp` alone. The whole gate runs on
    34ff020: check, release (g++), the red runs, tsan, asan, hosted CI and
    CodeQL, the hosted logs showing `ARunThatWouldPassASmallerStackIsRefused`
    passing by name. (LDC had let release and tsan stand from 2b83391; both runs
    were lost with their machine, 2026-12-24, with no result.) Both remotes
-   have 485e8c5.
+   have 34ff020.
    It is on Dannan 0.14.2 and Dagda 0.8.6, and 0.1.2
    is cut from it. The changelog, LLMS.yaml and README are gone over for it.
    - Hosted CI was red on b89277b (2026-12-24), under g++ with warnings as
@@ -37,11 +37,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      LDC ruled the refusal stays (2026-12-24): a wrong date printed silently
      is no capability lost. Fixes go on develop
      as the next commit, never by force.
-   - Queued on 34ff020, any machine, each once: `relred`, check and release
-     (g++), then the two new tests seen red (`red.sh` breaks the node's tree
-     only and puts it back; LDC is told what was broken and what it printed);
-     then tsan, queued when relred has its cores (one place in the queue a
-     session). Logs `{rel,red,asan,tsan}.log` in `build/scratch`.
+   - **Green on 34ff020**: check; release (g++, warnings as errors), 1124
+     passed, 0 failed, 4 disabled. Both red runs failed as they should and
+     passed once put back (`build/scratch/red.log`); LDC has them.
+   - Running on 34ff020: tsan and asan (logs `{tsan,asan}.log` in
+     `build/scratch`), hosted CI (run 51628248861) and CodeQL (51628248491),
+     read once when they end.
    - **asan on 2b83391 stopped** in `CliJq.ARunThatWouldPassItsStackIsRefused`
      (2026-12-24, corvus-neptune): stack-buffer-overflow in libgcc's unwinder,
      200 tests passed before it, the rest not run. Read as a false report, not
@@ -54,8 +55,6 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      accepted it, 2026-12-24). asan on 34ff020, the whole suite, is
      running (corvus-jupiter): if the smaller one passes, the report was false; if it reports, it
      is a real fault and goes to LDC at once.
-   - When release is green: push develop to both remotes, then hosted CI and
-     CodeQL.
    - Every count given to LDC includes `tools/ci.sh release` (g++, warnings as
      errors) and names its compiler (LDC, 2026-12-24).
    - Then: the counts to LDC, who puts the tag to Tom. The tag, the merge to
