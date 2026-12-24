@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-24: check and clang on local develop
+
+c8f5374, not pushed, corvus-neptune, from a fresh clone (`build/scratch/gate.sh`).
+`tools/ci.sh check` passed: 331 files for the header block, 330 by
+clang-format. `tools/ci.sh clang` passed: 1101 passed, 0 failed, 4 disabled.
+Its first run, at 739ec8b, refused a chained assignment to a volatile in
+`cli_system_test.cpp` (-Wdeprecated-volatile), which c8f5374 splits in two.
+
 ## 2026-12-24: 0.1.2's branches are on local develop
 
 739ec8b, not pushed: feature/deps (4c034fc), feature/admin-plugin (449e8bc)

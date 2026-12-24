@@ -19,7 +19,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now `tools/ci.sh check` and one clang run.
+2. The rest of 0.1.2, below: now `ilm`'s pager.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
@@ -46,10 +46,7 @@ In order:
    on hosted CI.
 3. feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
    then put on develop anew, as its other parts are there already.
-4. **Now**: `tools/ci.sh check` passed at 739ec8b; clang refused one line of
-   a test (a chained assignment to a volatile), mended in c8f5374. Both run
-   again there (`build/scratch/gate.sh`, queued 2026-12-24, log `gate.log`;
-   it lists every clang error, not the first alone). Open on `ilm`:
+4. **Now**: check and clang pass at c8f5374 (COMPLETED.md). Open on `ilm`:
    - **Next, the pager**, on feature/ilm-pager (`build/wt-pager`, from
      c8f5374), test first. Written 2026-12-24, not
      committed: the code, its tests, `docs/ilm.md`, the help topic and the
@@ -114,7 +111,7 @@ In order:
      a session's mirror token can write every other session's repository;
      and the credential stored on a machine serves any session on it for
      any repository of the user, so the scope must be usable per session).
-5. One clang and one sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
+5. One sanitizer run; LLMS.yaml; the changelog's 0.1.2. Hosted CI must be
    green on the develop 0.1.2 is cut from (LDC), so another push of develop,
    on Tom's fresh yes, comes before its gate; then Tom's yes for the tag.
 
