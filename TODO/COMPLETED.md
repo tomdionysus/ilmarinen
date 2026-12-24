@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-24: the Debian packages, `ilm`'s among them
+
+In a throwaway debian:trixie container on corvus-mars, arm64, against the apt
+repository's Dannan 0.14.2 and Dagda 0.8.6 (`build/scratch/deb.sh`). Red at
+9b2e8f9: `libdagda-dev (<< 0.8.6~)` unmet, and with that let through,
+"no ilm package was built". Green at b5e29aa: `ilmarinen` and `ilm` built,
+`ilm` depending on no Dagda package, lintian without an error or a warning.
+In a second, clean container `ilm` installed and ran with no Dagda package
+there. The package build left the tests out (`nocheck`); the suite ran apart
+at the same commit, corvus-jupiter, Release: 1101 passed, 0 failed, 4
+disabled. packages.yml's lintian exception is for 0.1.1 alone, and stays.
+The amd64 packages are hosted CI's, at the tag.
+
 ## 2026-12-24: five more fuzz targets for `ilm`, and what they found
 
 feature/ilm-rest, local: 679a270 (the mends and their tests), 89c120b (the

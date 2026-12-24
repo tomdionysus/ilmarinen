@@ -24,7 +24,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`admin/vite.config.ts`, `BASE`), which needs `admin` refused as an
      owner's name (reserved owner names, 0.2.0 list) or shown not to clash
      with `/<owner>/<repository>`.
-2. The rest of 0.1.2, below: now the suite at `ilm`'s tip, then the debs.
+2. The rest of 0.1.2, below: now the suite at the integration commit.
    `release`, `issue`, `pr` and `workflow` are out of it
    (Tom, 2026-12-24; Decisions; LDC told).
 3. The plugin's API side on Dannan 0.16.0's kit (CORS, scopes, the common
@@ -62,12 +62,6 @@ In order:
      to see `CliConfiguration.EveryOrdinaryWayToWriteAFileIsWrittenAgain`
      fail, which passed in its red run. Then develop is fast-forwarded to it.
      The tree is not edited before that run has begun.
-   - The debs, with `tools/build-deb.sh`, in a throwaway debian:trixie
-     container (`build/scratch/deb.sh`, running, log `deb.log`), with debhelper, dpkg-dev, lintian and the
-     0.8.6 debs installed inside it; no node's system package is touched
-     (LDC, 2026-12-23). Red at 9b2e8f9, whose check wants an `ilm` package
-     that depends on no Dagda; green at the tip, lintian without a warning.
-     packages.yml lets lintian's warnings through for 0.1.1 only, and stays.
    - The changelog's 0.1.2, drafted in `build/scratch/changelog-0.1.2.md`:
      checked against the code, then committed.
    - Settings `editor` and `pager` are kept and shown, but no command reads
