@@ -23,37 +23,29 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    errors, whoami, cluster, node, the manifest), which may be built against
    Dannan's develop on a branch and merges only after the tag.
    Design: `2026-12-24-plugin-api.md`, on feature/plugin-api
-   (`build/wt-api`), nothing committed there yet. **In hand**: all of it is
-   written in the worktree and none of it has compiled whole or run. New
-   code stands as stubs until its tests are seen red; the real code is in
-   `build/scratch/admin-impl/`:
-   - the verifier and the cluster list (`ilmarinen/admin/`);
-   - `node::storage_key`, the store's key from the cluster key file as
-     **version 1** (version 2's cannot open the data; Dannan's pinned answer
-     is its test): `storage_key.txt`;
-   - `HttpRequester` asking for the roots at the first request over TLS
-     alone: `trust.txt`;
-   - the piece cache's memory owner by name: `PackStore`'s `add_owner` call;
-   - the TLS lists (`http/tls.{h,cpp}`, `http_tls_test.cpp`), which Dannan
-     0.15.0 requires of every listener and client: `tls.cpp`. The hybrid,
-     then `/X25519:P-256:P-384`; ML-DSA, ECDSA and Ed25519 certificates.
-     Both roots set them, and `tls.relaxations.https.key_exchange.refuse` and
-     `tls.relaxations.https.certificate.refuse` are settings.
-   Written with them, no stub: both roots' clocks, disk, environment, entropy
-   and suite, and the IoC check's "stack adapter" pattern. The simulated-store
-   tests may still need changes; the build will say.
+   (`build/wt-api`), nothing committed there yet. **In hand**: the port to
+   Dannan 0.16.0 and Dagda's develop, with the verifier and the cluster list
+   (`ilmarinen/admin/`), the store's key as **version 1** of the cluster key
+   file (version 2's cannot open the data), the roots `ilm` asks for over TLS
+   alone, the piece cache's memory owner by name, and the TLS lists
+   (`ilmarinen/http/tls.{h,cpp}`: the hybrid, then `/X25519:P-256:P-384`;
+   `tls.relaxations.https.key_exchange.refuse` and `.https.certificate.refuse`).
+   All of it is written with its real code. Every new test was seen red by
+   its own assertion, in two runs (373 passed, 21 failed; then, with the TLS
+   lists wrong on purpose, 388 passed, 6 failed). The whole suite is queued
+   on it, with the correct TLS lists and a shutdown of their tests that no
+   longer waits five seconds: neither has run. `install.md` and `LLMS.yaml`
+   are written on the branch; the changelog, and what README says of traffic
+   between nodes, are left until it is known which version takes 0.16.0.
    **Found, 2026-12-24: 0.1.2 on Dannan 0.16.0 is 0.1.2 on Dagda 0.10.0.**
    Dagda 0.8.6 is on Dannan 0.14.2; the prefix's Dagda is its develop (0.9.0
    and 0.10.0, neither released, its CMake version still 0.8.6). So the tag
    waits for both one-way moves and its deploy stops the whole cluster. Told
    to LDC, with the other way: tag 0.1.2 without what needs 0.16.0. Open until
    answered; the branch goes on. **Next**:
-   0. The red run: `sh ./queued.sh admin 2 "<job>" --any` in `build/scratch`
-      (log `admin.log`, tests by `admin.filter`), until it compiles; a test
-      that passes in it is seen red by hand.
-   1. The code from `build/scratch/admin-impl/` and `PackStore`'s `add_owner`;
-      then green, the whole suite (`admin.filter` = `*`), a commit. (`auth::authenticate_token`, which
-      the verifier calls, is in the worktree.)
+   1. The whole suite's result (`build/scratch/admin.log`; to run it again,
+      `sh ./queued.sh admin 2 "<job>" --any` there, tests by `admin.filter`),
+      then a commit on the branch.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/`, CORS, one OpenAPI document, the
       `/health` test.
