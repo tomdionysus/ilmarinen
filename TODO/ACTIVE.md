@@ -25,8 +25,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      accepted; the 48 MiB one passes, so the report on 2b83391 was false.
    - **Still running**: tsan (corvus-neptune, claim `tsan`, to 20:48Z; log
      `tsan.log` in `build/scratch` when it ends).
-   - Then: asan, tsan, hosted CI and CodeQL to LDC with the counts by compiler
-     (release, the red runs and the diff from 2b83391 are sent); LDC puts the
+   - Then: tsan's counts to LDC (all the rest is sent). LDC has two questions
+     from us, 2026-12-24: whether 34ff020 is tagged with the index cap told in
+     the release notes (recommended) or refuses such a push first, and when
+     indexes move to DATA. LDC puts the
      tag to Tom. The tag, the merge to main and the deploy each wait for his
      fresh yes. A fix goes on develop as the next commit, never by force.
    Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
@@ -77,8 +79,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
         fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        ready, to be queued after the gate (`build/scratch/diag.sh`, `diag/`, laid over the tree on the
-        node only; result `diag.log`).
+        queued on any node since 17:40Z, 2026-12-24 (`build/scratch/diag.sh`,
+        `diag/`, laid over the tree on the node only; result `diag.log`).
       Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
