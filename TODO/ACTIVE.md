@@ -28,21 +28,22 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted, nothing built: `repo/maintenance_schedule.{h,cpp}`
-        are written (they name `MaintenanceOwed`, `Maintained::left` and
-        `RepackLeft`, which `maintenance.h` does not have yet). Left, in order:
-        `repo_maintenance_schedule_test.cpp` (fake run, test, page and timer;
-        the design's tests 1, 3, 4, 8, 10 and the walk's), seen red against a
-        stand-in that does what develop does today, then green; `Maintenance`
-        loses the queue and gains `owed()` and what a repack left; its two
-        queue tests (`AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded`,
-        `ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks`) and the
-        fetch one move onto the schedule, none deleted; tests 2, 5, 6, 7, 9 on
-        the simulated nodes; `GitService::serve_repositories` given the
-        schedule; the root (build, start at the gate, stop before the drain
-        and the stop); both CMake lists; parked ones in the node status and
-        openapi; the purge's waits; `maintenance.h`'s and `purge.h`'s prose;
-        the changelog's known limits.
+        build/wt-main, uncommitted, **nothing compiled yet**. Written:
+        `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
+        without its queue, with `owed()` and `RepackLeft`; `GitService`, given
+        the schedule by `serve_repositories`; the root, which builds it, starts
+        it at the gate and stops it before the drain and the stop; the three
+        queue tests of `repo_maintenance_test.cpp` moved onto the schedule,
+        none deleted, and four new ones there over the simulated store (a
+        start's walk, a covered repository's repack, the lease's holder gone, a
+        deleted repository). Left, in order: compile; the red run with
+        `build/scratch/gap3/today.cpp` in place of the schedule, in the node's
+        copy only, then the green; whichever of the design's tests 2, 5, 6, 7
+        and 9 those four do not cover; the purge's waits (`fell_short()`,
+        `purge.cpp:260`: doubling, then daily, by an `After` port) with its own
+        red tests; parked and retrying repositories in the node status and
+        openapi; `purge.h`'s prose; the changelog's known limits; then `check`
+        and `release`, the commit and the push.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first (a push past 1,048,576 objects forced, and the
         index check reached by one), the LFS record change and the 1 TiB pack
