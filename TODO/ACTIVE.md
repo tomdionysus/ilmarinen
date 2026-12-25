@@ -27,9 +27,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      Dagda 0.8.6's `CaughtUpTracker` takes a watch's gate and its own hold in
      both orders (its `caught_up.cpp:294`, `:320`). By reading, both run on one
      strand and cannot deadlock; Dagda is asked to confirm and to remove the
-     cause. LDC is asked to rule: a Dagda 0.8.7 and the gate again
-     (recommended; Tom chose 0.8.6, so his yes), or the deadlock detector off
-     for the affected tests alone. Nothing is skipped or suppressed meanwhile.
+     cause. LDC: not with the detector off; a Dagda 0.8.7 and the gate again,
+     which LDC puts to Tom once Dagda answers (cause, whether develop has it,
+     the patch's size), since it moves his 0.8.6 pin. Until then nothing more
+     is pushed and no tag is asked for. Nothing is skipped or suppressed.
    - **Queued**: the 142 once from the same binary, past any report
      (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass.
    - The correction: a push of over 3.27 million objects was never
