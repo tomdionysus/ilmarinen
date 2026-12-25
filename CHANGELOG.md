@@ -79,6 +79,15 @@ deletions; and a repack that every node takes part in.
   took it is lost for good soon afterwards, before it was copied; a node
   restored from an older copy of its disk may lose acknowledged writes; and a
   store under load may answer that it is busy after 120 seconds.
+- A repository's repack and the building of its indexes are asked for by a push
+  or a fetch, and wait in memory. One asked for while 1024 others wait on that
+  node is passed over with a log line, and a node that stops forgets those
+  waiting; the next push, or the next fetch that finds the indexes behind,
+  asks again. After a build that failed, that node waits for a push. Until the
+  indexes are built, clones and fetches are served without them, more slowly.
+- That work, and the removal of a deleted repository's records, is done one
+  repository at a time on each node: no faster when the node is idle or many
+  wait, and with no setting for its share of the node.
 
 ## 0.1.1
 
