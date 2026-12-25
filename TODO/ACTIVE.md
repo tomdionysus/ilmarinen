@@ -25,10 +25,6 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    mended in 0.9.0 (COMPLETED, 2026-12-25); since then 386cde4 has had
    `check` and the g++ Release suite, and hosted CI
    (51836026486) and CodeQL (51836026388) are to be read once, for LDC.
-   **Waits on Tom, through LDC: the version bump, d5cc707.** Every bump needs
-   his fresh yes, and this one was pushed without it, on a wrong reading of
-   "0.2.0 carrying SSH too". It stays as it is until he answers; on a no, it is
-   reverted by a new commit. No tag or package meanwhile.
    Owed before 0.2.0, once each on the tip with the repin and SSH: clang, asan
    and tsan with the rest of the full matrix. 5a8b045's tsan step has had no
    complete run as committed.
@@ -708,6 +704,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- **develop calls itself 0.2.0** (Tom, 2026-12-25, through LDC: "Keep 0.2.0
+  on develop"). d5cc707 was pushed before he was asked; every version bump
+  needs his fresh yes first. No tag or package until another, after the rest
+  of 0.2.0 and the sanitizer runs. clang, asan and tsan run locally once each,
+  on the 0.2.0 tip after the repin (LDC).
 - **A Tir Admin trial comes before the rest of the plugin work** (Tom,
   2026-12-25, through LDC): on three build machines, untagged, nothing live;
   Aonbharr serves the console, Lugh signs on, the plugins are mounted. Its
