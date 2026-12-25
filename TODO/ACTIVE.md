@@ -664,6 +664,14 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A push's records are kept in spool files read and written by call, never
+  mapped** (LDC, 2026-12-25): one failing disk read of a mapped file would end
+  the whole node, every push on it and its place in the cluster, where a call
+  fails one push by name. The spool keeps `spool.reserve_bytes` free, 1 GiB by
+  default: with pack bytes unbounded as git's are, a push must not fill the
+  disk. The bound is ours, not git's, and the docs say so. Order: tables and
+  count, the index move, then pack bytes, object size, chains and outside
+  bases, all in 0.2.0.
 - **Law 2 is carried as Dagda has it** (Tom, 2026-12-25, through LDC: "Carry
   it as written"): background work must happen, within a reserved share that
   is never zero. Source: Dagda eed9af232.
