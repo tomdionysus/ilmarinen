@@ -51,7 +51,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
         `ilm_` only, by LDC's ruling; those pages should say why, not a bare
-        401); and to LDC. Tir Admin's proxy speaks TLS 1.3 to our listener,
+        401); and to LDC. The branch's changelog still heads its entries 0.1.2: 0.2.0, as
+        on develop, in that commit. Tir Admin's proxy speaks TLS 1.3 to our listener,
         whose ML-DSA-65 certificate is on the node; both `lugh` relaxations are
         refused in the trial.
         Known in the trial's build: Lugh's client d71d9ad may use its HTTPS
@@ -112,8 +113,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
         g. the run, three builds in one job (`build/scratch/bounds2b.sh`,
-           running since 2026-12-25 20:11Z, result `bounds2b.log`; its frozen `bounds-tree/` and `bounds-old/` are made, and it
-           is queued, for any node): today's code (step 1's commit) with
+           running since 2026-12-25 20:11Z, result `bounds2b.log`): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
@@ -368,45 +368,30 @@ this, and that the shard spaces open after the directory's at a start.
 **P0, 0.1.2: repack, and no request's failure may reach the event loop**
 (the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
 source management").
-0.1.2 is repack (+ C, collection, if the same design gives it, else
-0.2.0), A, the ls-refs fix, the request-path sweep, the gate's per-space
-log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
-"Resume here".
-1. A done (b12c376, pushed): `operations_max` = 4096 + 1, tied to
-   receive-pack's bound; red then green, 588 passed, 1 skipped.
+It ships in 0.2.0, not released yet; the order is "Resume here". Done, with their
+counts in COMPLETED.md: 1 (b12c376), 2a, 2b, 2c (Dagda 0.8.6, 1a8be56),
+3 (repack, d587b81) and 4 (ls-refs, e403dc2). Left of them:
 2. **The IoC check test and what it found**: done but for the merge
    (Resume here, 2; COMPLETED.md, 2026-12-21). When `ilm` merges,
    `ilmarinen/cli/system.{h,cpp}` (adapters) and `tools/ilm.cpp` (a root)
    join its exemptions, and `strip_comments` must know a character literal
    (`'"'`, in `cli/jq.cpp`).
-   Lir 12-14, the rehearsal stall: Aonbharr's pair shows plain Dagda 0.8.5
-   passes the heal cases with maintenance on (the default, and what we
-   run); the faults Dagda found need maintenance off. So the stall was not
-   those faults: the gate fix (ac49b77 and the back-off) is our mend, and
-   nothing waits on a Dagda patch. The next rehearsal, 0.1.2 on 0.8.5 with
-   the per-notice logging, is the evidence; a node back from down that
-   never reports fresh goes, with its lines, to dagda-ee and Lir.
-2a, 2b. The stop order and the spool sweep: done (COMPLETED.md).
-2c. **Dagda 0.8.6**: done, merged to develop in 1a8be56 (COMPLETED.md)
-   and pushed. The nodes' installed packages stay 0.8.5 until Lir says.
+   The next rehearsal is the evidence for the gate's mend (ac49b77): a node
+   back from down that never reports fresh goes, with its log lines, to Dagda
+   and LDC.
+2c. The nodes' installed Dagda stays 0.8.5 until the deploy.
    Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
    lost if its node goes for good soon after; Context calls during or after
    Node::stop() may crash; a node restored from an older copy may lose
    acknowledged writes. A peer under load may answer storage_busy after
    120 s.
-3. Repack (`TODO/2026-12-13-repack.md`): done, merged to develop in
-   d587b81 (COMPLETED.md, 2026-12-14): the (b) roll-up, durability
-   (replicated pieces, the index to a majority of the agreed roster), the
-   drain. The merge stands (2a's suite). feature/repack (tip 214d9db) is
-   deleted from both remotes on Tom's leave. Waiting tests: the cut-index seam test
+3. Repack (`TODO/2026-12-13-repack.md`): waiting tests: the cut-index seam test
    (Dagda 0.9.0's bounded offer), 9b's refusal (Dagda E9), test 4
    (Dannan 0.16.0's hold).
  C: Dagda 0.9.0 carries space reachability; when declared,
    `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
    (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
-4. **ls-refs past its bound**: done, merged to develop in e403dc2 and
-   pushed 2026-12-16 (COMPLETED.md), 662 passed, 2 skipped, 0 failed.
 5. 0.2.0 list: first, D, fixed pack bounds (`git/pack.h:102`), with a push past
    1,048,576 objects forced and the index check of f4889a7 reached by one (LDC); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
