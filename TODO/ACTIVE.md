@@ -23,7 +23,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    0.14.2 and Dagda 0.8.6, where it stays until 0.9.0 is tagged. 7899381 was
    green in every step but tsan, which stops at Dagda's lock-order report,
    mended in 0.9.0 (COMPLETED, 2026-12-25); since then 386cde4 has had
-   `check` and the g++ Release suite, and hosted CI is to be read once.
+   `check` and the g++ Release suite, and hosted CI
+   (51836026486) and CodeQL (51836026388) are to be read once, for LDC.
+   **Waits on Tom, through LDC: the version bump, d5cc707.** Every bump needs
+   his fresh yes, and this one was pushed without it, on a wrong reading of
+   "0.2.0 carrying SSH too". It stays as it is until he answers; on a no, it is
+   reverted by a new commit. No tag or package meanwhile.
+   Owed before 0.2.0, once each on the tip with the repin and SSH: clang, asan
+   and tsan with the rest of the full matrix. 5a8b045's tsan step has had no
+   complete run as committed.
    - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
