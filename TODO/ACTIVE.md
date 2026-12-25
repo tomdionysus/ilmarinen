@@ -21,8 +21,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      1135 passed each, the tests the sanitizers skip OK by name in all three);
      CodeQL (51709398020). `check` passed on 7899381, which differs in
      CHANGELOG.md alone. LLMS.yaml read again for the tag: no change.
-   - **Running**: tsan on 8f68847, once (`build/scratch/tsan.log`, under
-     `all.sh`): 1130 to pass and 5 to skip. Then the counts to LDC.
+   - **tsan is red on 8f68847, in Dagda**: 988 passed, the 5 agreed skipped,
+     then a lock-order report stopped it in `RepackRunTest.AStartedCloneReads
+     ThroughItsSnapshotAfterTheSourcesAreWithdrawn`; 142 tests have no result.
+     Dagda 0.8.6's `CaughtUpTracker` takes a watch's gate and its own hold in
+     both orders (its `caught_up.cpp:294`, `:320`). By reading, both run on one
+     strand and cannot deadlock; Dagda is asked to confirm and to remove the
+     cause. LDC is asked to rule: a Dagda 0.8.7 and the gate again
+     (recommended; Tom chose 0.8.6, so his yes), or the deadlock detector off
+     for the affected tests alone. Nothing is skipped or suppressed meanwhile.
+   - **Queued**: the 142 once from the same binary, past any report
+     (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass.
    - The correction: a push of over 3.27 million objects was never
      acknowledged, since a pack over 1,048,576 objects is refused as it is read,
      in 0.1.1 too; f4889a7's message says otherwise. Its trim of a roll-up is
