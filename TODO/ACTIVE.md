@@ -30,6 +30,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      the check stays; 8f68847's counts and hosted CI stand for the tip if
      `git diff --stat 8f68847..<tip>` shows CHANGELOG.md alone and `check`
      passes there. LLMS.yaml read again for the tag: current, no change.
+     `build/scratch/check.sh` runs `check` on the tip (7899381) once the
+     release step gives back its cores (`check.log`); then develop is pushed.
    - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
      read): the largest loose metadata object is 6.7 MB, so no index there
      covers more than about 163,000 objects, a twentieth of the bound. Sent
