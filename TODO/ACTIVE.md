@@ -90,14 +90,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
         `AnOfsDeltaOnWhatIsNoEntryIsRefused`). The trial
         build's second run was cut at its red stage when its node went down
-        (2026-12-25), nothing shown; our one place in the queue serves the
-        trial first (`bounds3.sh` decides by node), so step 3 may have to be
-        queued again. Step 2 is
+        (2026-12-25), nothing shown, and is queued again first, in
+        our one place; step 3 is queued when it ends. Step 2 is
         accepted by LDC on conditions: that red run is reported by name, and
         `check` and the sanitizers run at the milestone, before the branch
         merges.
-        **In hand: step 3**, applied in `build/wt-bounds`, uncommitted, queued
-        2026-12-25 (`build/scratch/bounds3-run.sh`, result `bounds3.log`): those two
+        **In hand: step 3**, applied in `build/wt-bounds`, uncommitted, not
+        yet run (`build/scratch/bounds3.sh`, result `bounds3.log`): those two
         tests red, its own three red on step 2's code, then the whole suite,
         the million-object push included. It is
         the count: `PackLimits::max_objects` goes (no setting: the header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
