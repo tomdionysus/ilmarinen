@@ -51,12 +51,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (both refused in the trial), and three tests in `http_tls_test.cpp`,
         the ML-DSA-65 one among them, which may pass in the red run and is then
         to be seen red by hand.
-        Also written, not compiled: `admin_routes_test.cpp` (groups 3 to 8; the
-        parts put together as the root will put them) and the `ILMARINEN_LUGH`
-        option (off by default, refused without system dependencies; only
-        `ilmarinend` and the tests link `lugh::client`).
-        **To write, in order:** the root's wiring in `tools/ilmarinend.cpp`;
-        the daemon test's cases.
+        Also written, not compiled: `admin_routes_test.cpp` (groups 3 to 8);
+        the `ILMARINEN_LUGH` option (off by default, refused without system
+        dependencies; only `ilmarinend` and two test files see it); the root's
+        wiring in `tools/ilmarinend.cpp`; `admin/node_health.{h,cpp}` (/ready
+        names the checks, never their reasons); two cases of the daemon's test.
+        **Next:** `build/scratch/trial1.sh <address>`, from the frozen
+        `trial-tree/`: red, green, check, the suite with Lugh, the named tests
+        without it. It waits for gap 3's run, as the queue holds one place a
+        session, and for a node with the prefix.
         `FirstOf({{ours, "ilm_"}, {lugh, {}}})` holds references: the verifiers
         outlive it.
         Read (2026-12-25): the router takes the first route added that
