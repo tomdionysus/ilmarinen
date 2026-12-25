@@ -31,19 +31,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      the two runs below end. In order:
      a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
         Lugh optional at build and at run, who a bearer is, the plugin's
-        files, the order in the root, eight groups of tests). No code or test
-        of it is written yet.
-     b. the tests that need no Lugh, red first: `admin/plugin_manifest.{h,cpp}`
-        with `test/admin_plugin_manifest_test.cpp`, and the settings
+        files, the order in the root, eight groups of tests).
+     b. written in build/wt-api, uncommitted and not compiled:
+        `admin/plugin_manifest.{h,cpp}` with its test, and the settings
         `admin.cors_origins`, `admin.plugin_path`, `lugh.issuers`, `lugh.ca`
-        in `node/settings.{h,cpp}` and `node_settings_test.cpp`;
+        with three tests in `node_settings_test.cpp`. The red run takes the
+        stubs in `build/scratch/trial-b/red`, the green one `green`;
      c. the kit's routes over a real router with both verifiers, red, in
         `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root;
-     d. a private prefix of the trial set on a build node (the one there is
-        older), the suite with Lugh and without it, `install.md`, the
-        changelog, then the report to Tir Admin to be mounted, naming the
-        OpenAPI gap.
-     **Waits on LDC** for which commit "trial-160" is: Dagda has no such ref.
+     d. red, green and the whole suite with Lugh and without it, against the
+        trial set's prefix as LDC gave it, never rebuilt by us:
+        `/root/louhi-work/stack-160/root/usr` on the build nodes (Dannan c5f15a453, Dagda 017b76403, which is
+        Louhi's local "trial-160", Lugh d71d9ad); `install.md`, the changelog;
+        then the report to Tir Admin to be mounted, naming the OpenAPI gap.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
