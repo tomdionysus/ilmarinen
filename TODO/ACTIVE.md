@@ -121,11 +121,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            takes it (2.47.3 and 2.56.1); `index-pack --stdin --fix-thin`
            refuses it in 2.47.3 and takes it in 2.56.1, holding the object
            twice; with `--strict` both refuse. So parity says we take it.
-           No change
-           to 0.1.x starts unless LDC says Tom wants it. The other two builds
-           did not compile (a missing brace in our own test, mended). Queued
-           again without the first part
-           (`bounds2c.sh`, result `bounds2c.log`):
+           No change to 0.1.x starts unless LDC says Tom wants it. Going since
+           2026-12-25 20:53Z without the first part (`bounds2c.sh`, result
+           `bounds2c.log`). Red has run: 21 tests failed; two new ones passed
+           over the stand-ins (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
+           `AnOfsDeltaOnWhatIsNoEntryIsRefused`) and get their own break first
+           in `bounds3.sh`. The green suite is going. The run is:
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
            fails; then step 2 as it is, the whole Release suite once, g++ with
@@ -743,8 +744,11 @@ AskUserQuestion.
   under a base that is not "/": a hard link, a refresh, a link that keeps the
   base; no admin work merges without them and `tir-admin-ui`'s source check.
   Tir Admin and the library design how the base is given and the manifest's
-  entry; **nothing is built before LDC accepts that and our plan, and the trial
-  stays as it is**. **Ours against it** (read 2026-12-25, plugin branch):
+  entry; **nothing is built before that design is accepted, and the trial stays as it
+  is**. LDC accepted our plan (2026-12-25), red first, after the trial: the
+  tests; then the daemon's prefix and the manifest's entry, the page answering
+  only under its own base on the shared listener; then 2c with `Location`,
+  before the repin merge; the standalone page with the shared host at 0.16.0. **Ours against it** (read 2026-12-25, plugin branch):
   - R1: none; both roots use `createBrowserRouter`.
   - R2: the plugin itself is right (its router on `host.basePath`, its API on
     `host.apiBase`, `admin/app/plugin.tsx:28,32`). Wrong: `BASE = "/admin/"` in
@@ -754,11 +758,13 @@ AskUserQuestion.
     and its refusal of another entry (`ilmarinen/admin/plugin_manifest.h:27`,
     `.cpp:60`); the older lists' `next` and the `Location` of what is made
     (2c, `ilmarinen/api/service.cpp`). In-app links written "/x" resolve under
-    the router's base (`admin/app/screens.tsx:19,20,43`); whether the check
-    allows that form is asked.
+    the router's base (`admin/app/screens.tsx:19,20,43`); allowed
+    (LDC), as is "/api/v1/..." handed to the library's client: the check flags
+    only addresses the browser sees raw.
   - R3: the daemon serves no page at all (1b). Dannan's `StaticSite` with
     `spa_fallback` answers 404 for a path whose last part has a dot, so a
-    screen for a repository named `node.js` would not survive a refresh; our
+    screen for a repository named `node.js` would not survive a refresh (with
+    Dannan: its fallback will go by a reserved assets prefix); our
     test stand does the same (`admin/test/stand.ts:96`). One listener holds
     git, the API and the admin, so the shell answers only under its own base.
   - Tests: a hard link and a link that keeps the base pass today for the plugin
