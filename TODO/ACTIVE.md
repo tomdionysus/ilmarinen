@@ -150,13 +150,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      `registers().get`). Dagda, 2026-12-25: `get` asks no peer and cannot say
      that the node is cut off or behind. So a good new token can get 401, not
      503, and a token revoked elsewhere is taken until the newer head comes.
-     Not checked: 0.1.1, and how far the caught-up gate narrows it. Proposed to
-     LDC: mended at the 0.9.0 repin, designed first, red with a cut-off node.
-     Dagda's rule for a key not found: `heads().read(converged)`, then `get_at`
-     that head; 401 only if `short_why` and `unheard` are empty, else 503. That
-     gives 503 for every unknown token while a member is down, so Dagda is
-     asked whether a majority's read is enough. The revoked token needs its own
-     answer.
+     Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
+     draft 1, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
+     `caught_up` a request, 503 when the node cannot say, no majority commits
+     (they would undo Tom's 2026-12-02 ruling). Open, for Tom through LDC:
+     whether a cut-off node takes a token it holds (recommended: yes). At the
+     0.9.0 repin.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise.

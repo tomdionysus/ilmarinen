@@ -1,0 +1,94 @@
+# Directory reads that know whether they are current
+
+Draft 1, 2026-12-25. For the coordinator, then Tom for the one question at the
+end. No code before it is agreed. Everything here is by reading: the fault has
+not been reproduced.
+
+## The fault
+
+Every read of the directory is Dagda's `registers().get`, `get` at the view
+this node holds (`directory/directory.cpp:71` and the reads beside it). It asks
+no peer and cannot say that the node is cut off or behind. So, on such a node:
+
+- a token, account, key or repository made through another node is answered as
+  not existing: 401 or 404, where the truth is "cannot say", 503;
+- a token revoked, a user suspended or an access removed through another node
+  still works until this node takes the newer head.
+
+The gate into service (`node/caught_up_gate.h`) covers only the start: it is
+told once, and falling behind later is left to each load. A fetch asks again
+for its repository's shard (design 4.5). Nothing asks for the directory.
+
+Not checked: whether 0.1.1 does the same.
+
+## What is asked of it
+
+- "It absolutely HAS to be accurate from all connected nodes, under normal
+  operation" (Tom).
+- No node is special, and every write is accepted, even by the only node
+  working (Tom, 2026-12-02, design 4.4). A node alone serves what it has.
+- Law 2: the client does not wait on what it does not need.
+
+## Not taken: a majority for every directory commit
+
+Dagda 0.9.0's `RegisterOptions::majority` makes a finished commit certain to be
+found by any majority. With half or more of the members away, no commit
+finishes: no user, token, key or repository could be made or revoked, against
+the 2026-12-02 ruling. It also rests on every node opening the space alike,
+which nothing checks. Recommended against.
+
+## Proposed
+
+One question before a request's directory reads: `caught_up(space, fresh)`,
+as a fetch asks of its shard. Dagda 0.9.0 answers true only when this node heard
+every active holder and more than half of all holders, and is behind none of
+them. Queries made together share their round trips (Dagda's contract), so many
+requests, or many bad tokens, do not multiply the traffic between nodes.
+
+| Answer | Key found | Key not found |
+|---|---|---|
+| caught up | serve | 401 or 404 |
+| behind | take the peers' head, read again, then as caught up | the same |
+| cannot say, by the deadline | the question below | 503, saying why |
+
+- All of one request's reads are made at the head the answer names (`get_at`),
+  so a token, its user and the access come from one state.
+- It is asked once a request, in the directory, for every caller: sign-in, SSH
+  keys, repository paths, the API. The purge, which reads and then writes under
+  a condition, keeps its own reads.
+- The wait is bounded by a setting of its own, short, as `catch_up_ms` is.
+- Cost: one round trip between nodes a request, shared by those in flight.
+  Measured before it is accepted, on a cluster with a distant node.
+
+**What it still cannot promise.** A write acknowledged by one node, which is
+then lost or cut off before it spreads, is not known to the rest: they answer
+401 for that token while they are most of the cluster. That is the loss design
+4.4 accepts for a push. `unheard` is logged with such an answer.
+
+**When.** At the Dagda 0.9.0 repin, in 0.2.0. Dagda 0.7.1's contract has no
+"more than half" in this answer, so there a node cut off long enough could call
+itself caught up; 0.8.6's has not been read.
+
+## Tests, each red first
+
+Real Dagda contexts on simulated nodes, with the split forced, each run once:
+
+1. A token made on A, B not having heard: B's answer is 200 once B can ask A.
+2. B cut off from the rest: a token B lacks gets 503, never 401.
+3. A token never made, all nodes connected: 401.
+4. The same with one of three down: 401, not 503.
+5. A token revoked on A, then used on B, connected: 401 on the next request.
+6. A token B holds, B cut off: as the question is answered.
+7. A repository made on A and cloned at once through B: found.
+8. Many requests at once: the queries sent to a peer stay within Dagda's bound.
+
+## The question for Tom
+
+A node cut off from most of the cluster is given a token it knows. It cannot
+tell whether the token was revoked elsewhere.
+
+- **Serve it (recommended).** As a fetch is served today, and as his
+  2026-12-02 ruling has it. A revoked token keeps working on that node until
+  the split heals.
+- Refuse it with 503. Revocation is then certain everywhere, and a node alone,
+  or the smaller side of a split, serves nothing that needs a sign-in.
