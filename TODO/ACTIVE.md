@@ -41,18 +41,16 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
         a. compile, and the red run then the green (`build/scratch/gap3.sh`,
-           waiting for two cores). It swaps in only `gap3/today.cpp` for the
-           schedule so far: `purge/today.cpp` for `repo/purge.cpp`, and
-           `PurgeTest.*`, are to be added, by moving a new file into place,
-           never by editing it.
+           waiting for two cores). The red build has today's schedule, purge,
+           `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
+           filter names the schedule's, maintenance's, purge's, API's and
+           CLI's tests.
         b. whichever of the design's tests 2, 5, 6, 7 and 9 the four over the
            store do not cover, and `Maintenance::owed` by itself.
-        c. parked and retrying repositories in `GET /api/v1/node/peers`, as
-           `maintenance: {retrying, parked: [{repository, why}]}` from
-           `MaintenanceSchedule::standing()`: `api::NodeChecks`
-           (`api/service.h:116`), `peers_json` (`api/model.cpp:369`), the root's
-           `node_checks`, `openapi.json:598`, `docs/api.md:79`, and `ilm`'s
-           fields and summary (`cli/node.cpp:164`, `:191`), tests first.
+        c. parked and retrying repositories in `GET /api/v1/node/peers`
+           (`maintenance: {retrying, parked: [{repository, why}]}`), `ilm node
+           peers`, `openapi.json` and `docs/api.md`: written with their tests,
+           not compiled; proved by the same run.
         d. the changelog's known limits (fb3a947).
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
