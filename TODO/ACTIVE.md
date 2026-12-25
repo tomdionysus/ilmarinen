@@ -237,10 +237,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (not yet run).
       Committed and develop merged in (e24a7b1, local, not pushed): its whole
       suite, release with g++, warnings as errors, 1157 passed, 4 disabled,
-      against the private prefix (2026-12-25). Next: the
-      whole suite once with warnings as errors, on the one node with its prefix only; not in
-      the queue now (gap 3 took this session's one place), so it is queued
-      again when gap 3's run has ended.
+      against the private prefix (2026-12-25). Next: the changelog and
+      README on traffic between nodes.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
