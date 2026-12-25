@@ -12,26 +12,22 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **8f68847**, on both remotes, on
-   Dannan 0.14.2 and Dagda 0.8.6. How it got here, with the counts on 34ff020,
-   is in COMPLETED (2026-12-24, 2026-12-25).
-   - **Running**, each once: `build/scratch/all.sh` queues check with release,
-     then tsan, then asan, one after another (`rel.log`, `tsan.log`,
-     `asan.log`); hosted CI is run 51709397934, CodeQL 51709398020. Expected of
-     1135: release and clang all; tsan 1130 passed and 5 skipped; asan 1133
-     passed and 2 skipped. In hosted CI's clang and release logs, read
-     `ADefinitionThatNeverEndsIsRefusedAtTheDefaultCalls` and the skipped tests
-     by name (LDC's condition). Counts to LDC.
-   - **A correction, on local develop, not pushed** (CHANGELOG.md alone): a push
-     of over 3.27 million objects was never acknowledged, since a pack over
-     1,048,576 objects is refused as it is read, in 0.1.1 too. f4889a7's
-     message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
-     check on a push is out of reach until that bound goes. LDC (2026-12-25):
-     the check stays; 8f68847's counts and hosted CI stand for the tip if
-     `git diff --stat 8f68847..<tip>` shows CHANGELOG.md alone and `check`
-     passes there. LLMS.yaml read again for the tag: current, no change.
-     `build/scratch/check.sh` runs `check` on the tip (7899381) once the
-     release step gives back its cores (`check.log`); then develop is pushed.
+1. **0.1.2's gate.** The candidate is **7899381**, on both remotes, on
+   Dannan 0.14.2 and Dagda 0.8.6: 8f68847, whose counts stand for it (LDC), and
+   CHANGELOG.md. How it got here is in COMPLETED (2026-12-24, 2026-12-25).
+   - **Green on 8f68847**, of 1135 to run, 4 disabled: check; release (g++,
+     warnings as errors) 1135 passed; asan 1133 passed, 2 skipped as agreed;
+     hosted CI (51709397934: check, admin, and release, clang and coverage at
+     1135 passed each, the tests the sanitizers skip OK by name in all three);
+     CodeQL (51709398020). `check` passed on 7899381, which differs in
+     CHANGELOG.md alone. LLMS.yaml read again for the tag: no change.
+   - **Running**: tsan on 8f68847, once (`build/scratch/tsan.log`, under
+     `all.sh`): 1130 to pass and 5 to skip. Then the counts to LDC.
+   - The correction: a push of over 3.27 million objects was never
+     acknowledged, since a pack over 1,048,576 objects is refused as it is read,
+     in 0.1.1 too; f4889a7's message says otherwise. Its trim of a roll-up is
+     the fix 0.1.2 needs; its check on a push stays, out of reach until that
+     bound goes (LDC).
    - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
      read): the largest loose metadata object is 6.7 MB, so no index there
      covers more than about 163,000 objects, a twentieth of the bound. Sent
