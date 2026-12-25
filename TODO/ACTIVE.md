@@ -31,6 +31,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      which LDC puts to Tom once Dagda answers (cause, whether develop has it,
      the patch's size), since it moves his 0.8.6 pin. Until then nothing more
      is pushed and no tag is asked for. Nothing is skipped or suppressed.
+     Dagda agrees, by reading: no deadlock on 0.8.6 on any transport, develop
+     has the same code, and the fix is one statement (the space watch's notice
+     posts instead of taking the hold inside the gate), on its develop before
+     0.9.0. It gives LDC the size of a 0.8.7.
    - **Queued**: the 142 once from the same binary, past any report
      (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass.
    - The correction: a push of over 3.27 million objects was never
