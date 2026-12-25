@@ -16,9 +16,10 @@ which law it serves and which discipline it follows.
 
 Ilmarinen is built for the people who use it and run it. A developer
 cloning, fetching or pushing, and an operator administering the cluster,
-are never kept waiting on Ilmarinen's own work: repack, garbage collection,
-replication catching up and webhook retries give way to them, and an answer
-a client is given is never a guess about what the cluster holds.
+come before Ilmarinen's own work: repack, garbage collection, replication
+catching up and webhook retries give way to them, and are nonetheless never
+left undone. An answer a client is given is never a guess about what the
+cluster holds.
 
 It is built to an elite standard of engineering practice. It recovers by
 itself from a node lost, a push cut off or a split healed, without an
@@ -124,11 +125,15 @@ guarantee, an access check or the priority contract.
 - **A loader** is durable work somebody asked for that must finish but need
   not finish first: delivering a push's webhooks, and importing or
   mirroring a repository from elsewhere.
-- **Speculative** work is everything nobody is waiting for: repack, garbage
-  collection, index rebuilding, diagnostics. Nobody waits for it, but it
-  may not be starved without bound: once a repository's packs pass a
-  bound, its repack is owed progress, because reads slow with every pack
-  left unfolded (law 4).
+- **Speculative** work, the background work of law 2, is everything nobody
+  is waiting for: repack, the building of multi-pack and reachability
+  indexes, the purge of deleted repositories, garbage collection,
+  diagnostics. Nobody waits for it, but it must happen: none of it is
+  switched off or starved because the node is busy (law 2). A repository
+  whose packs have passed the bound for a repack, one whose indexes are
+  behind its packs, a deleted one whose records still stand, and garbage
+  nothing names are all owed progress (law 4): reads slow with every pack
+  left unfolded, and a disk fills with what nobody can read.
 
 Work has exactly one class, and every part of Ilmarinen that admits, paces,
 schedules or measures work reads that one class from Dannan's work classes.
@@ -159,11 +164,17 @@ every other class on anything; work may allow itself less, never more.
    for dead.
 2. **Thou Shalt Not Make The Client Wait. And no client may be allowed to
    make another client wait.** Fetch and push, with the control work
-   required to serve them, have overwhelming priority, and equal priority:
-   a fetch never waits for a push because it is a push, nor a push for a
-   fetch. No webhook, import or repack throughput improvement is acceptable
-   if it introduces client-visible delay, stalls or latency spikes. The
-   second clause is not a footnote: protecting clients as a class against
+   required to serve them, have priority over everything but control, to a
+   point, and equal priority with each other: a fetch never waits for a push
+   because it is a push, nor a push for a fetch. Maintenance and background
+   work must happen: a share of the node's CPU, bandwidth, memory and time is
+   always reserved for it, an idle node gives it all of them, and its share
+   rises as its backlog grows, up to a bound, whatever the client is doing.
+   The loader has a reserved share of its own. Within what is left the client
+   comes first, and loader and background work may cost a client no more than
+   their shares. The shares are options with documented defaults, not part of
+   the law; none of them may be zero. The second clause is not a footnote:
+   protecting clients as a class against
    loader and speculative work is only half of the law. One client must not
    be able to consume a shared resource to the point where another cannot
    start, whether it is fetching or pushing, so every per-client resource
@@ -176,7 +187,8 @@ every other class on anything; work may allow itself less, never more.
    memory, fairness or genuine downstream throughput limits, but not by an
    artificial quiet period or the mere existence of other loader work. Its
    second clause makes it subordinate to law 2: loader work yields to a
-   client rather than negotiating with one.
+   client rather than negotiating with one, down to its reserved share and no
+   further.
 4. **Thou Shalt Not Shoot Thyself In The Foot.** No operation, code path or
    subsystem may leave a node, a repository or the cluster in a state it
    cannot recover from on its own. It is different in kind from the three
@@ -215,8 +227,10 @@ control > client >> loader > speculative
 
 Capacity is work-conserving where safe, but a lower class may have only a
 bounded amount of non-pre-emptible work outstanding when a higher class
-arrives. The non-zero loader share must still prove continued progress under
-sustained fetching and pushing, and so must a repack that is owed progress.
+arrives. The loader's share and the background share must each prove
+continued progress under sustained fetching and pushing, for every kind of
+work in the class: repack, index building, purge and garbage collection
+alike. A gate that waits for the node to be quiet breaks this.
 
 ## Self-healing disciplines
 
@@ -299,7 +313,9 @@ Any material change is reviewed against these questions, beside the gates in
   repack or another client's work? Does either yield to the other? (Law 2.)
 - Is webhook delivery or an import held back by anything other than a
   client or a genuine hard limit? (Law 3.)
-- Can a repack that is owed progress be starved? (Law 4.)
+- Can any loader or background work be switched off, given a zero share or
+  starved because the node is busy? Does an idle node give background work
+  everything, and does its share rise with its backlog? (Laws 2 and 4.)
 - If this goes wrong where nobody can reach it, does it come back on its own?
   Can an acknowledged push be lost? (Law 4.)
 - Is any retry, queue, buffer, cache, recovery loop or in-flight session
