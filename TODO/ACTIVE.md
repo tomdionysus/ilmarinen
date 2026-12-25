@@ -35,8 +35,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      detector's own limit of 64 locks held by one thread: Dagda's
      `retain_data_here` holds the claim stripes and takes one more
      (`object_lock.h:109`). **Ruled** (Decisions): it runs alone with the
-     lock-order detector off (5a8b045). Tried once on the old tsan binary
-     (`alone.sh`, `alone.log`): queued on 2026-12-25. The other 98 passed in
+     lock-order detector off (5a8b045). Tried once so on the tsan binary
+     of 8f68847: passed in 463 s with no report (2026-12-25, `alone.log`);
+     the step itself first runs in the gate. The other 98 passed in
      one run with no report; evidence over three processes, not a gate pass.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
