@@ -158,9 +158,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
      draft 3, no code: `2026-12-25-directory-reads.md`, accepted by LDC. One fresh
      `caught_up` a request, 503 when the node cannot say, no majority commits
-     (they would undo Tom's 2026-12-02 ruling). Open, for Tom through LDC:
-     whether a cut-off node takes a token it holds (recommended: yes). At the
-     0.9.0 repin.
+     (they would undo Tom's 2026-12-02 ruling). A node that
+     cannot say serves a token it holds (Tom). At the 0.9.0 repin.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise.
@@ -697,9 +696,7 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. One question for the repin, put by LDC: whether a
-node cut off, or the last one left, takes a token it holds (recommended: yes).
-The tag, the merge to main, the deploy and any
+Nothing for the job in hand. The tag, the merge to main, the deploy and any
 change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
@@ -733,7 +730,9 @@ AskUserQuestion.
   503 where the node cannot say, no majority commits (Tom's 2026-12-02 ruling
   stands), no polling stopgap. In 0.2.0 at the Dagda 0.9.0 repin, tests red
   first; the cost measured on a cluster with a distant node, and the numbers to
-  LDC before it is accepted. LDC puts the cut-off question to Tom.
+  LDC before it is accepted. **A node cut off, or the last one left, serves a
+  token it holds** (Tom, 2026-12-25, through LDC: "Serve it"); the cost: a
+  token revoked elsewhere works there until the split heals.
 - **develop calls itself 0.2.0** (Tom, 2026-12-25, through LDC: "Keep 0.2.0
   on develop"). d5cc707 was pushed before he was asked; every version bump
   needs his fresh yes first. No tag or package until another, after the rest

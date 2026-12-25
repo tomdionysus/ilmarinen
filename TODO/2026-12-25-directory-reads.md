@@ -1,7 +1,7 @@
 # Directory reads that know whether they are current
 
 Draft 3, 2026-12-25, with Dagda's readings of drafts 1 and 2. Accepted by the
-coordinator, who puts the one question at the end to Tom. No code before the
+coordinator; Tom has answered its one question (the end). No code before the
 Dagda 0.9.0 repin. Everything here is by reading: the fault has not been
 reproduced.
 
@@ -50,7 +50,7 @@ multiply the traffic between nodes.
 | Answer | Key found | Key not found |
 |---|---|---|
 | caught up | serve | 401 or 404 |
-| cannot say, by the deadline | the question below | 503, saying why |
+| cannot say, by the deadline | serve what is held | 503, saying why |
 
 A fresh answer comes true once this node has taken what it lacked, so "behind"
 needs no row. A false one comes only at the deadline, and these stay false
@@ -64,7 +64,7 @@ wait out the whole deadline, against law 2. So the node keeps the space's
 caught-up watch (`watch_caught_up`, as the gate does):
 
 - While the watch says caught up, the fresh question is asked, by its deadline.
-- While it says not, a key held is answered by the question below **at once**,
+- While it says not, a key held is served **at once**,
   and only a key not held asks, and may wait before its 503.
 - The watch's last notice alone sets that state. A fresh question that ends
   false does not: a holder that was only slow gives no notice at all, since the
@@ -111,25 +111,27 @@ Real Dagda contexts on simulated nodes, with the split forced, each run once:
 3. A token never made, all nodes connected: 401.
 4. The same with one of three crashed: 503 until it is dropped, then 401.
 5. A token revoked on A, then used on B, connected: 401 on the next request.
-6. A token B holds, B cut off: as the question is answered.
+6. A token B holds, revoked on A while B is cut off: B serves it, and refuses
+   it once the split heals.
 7. The lone survivor of a crash, of three and of two: a token it holds is
-   answered as the question has it, and at once; one it lacks gets 503; with the
-   recommended answer, a write signed in with a held token commits.
-8. A holder that answers after the deadline: that request is answered as the
-   question has it, and a later one, past the time remembered, is caught up.
+   served, and at once; one it lacks gets 503; a write signed in with a held
+   token commits.
+8. A holder that answers after the deadline: that request is served what
+   is held, and a later one, past the time remembered, is caught up.
 9. The lone survivor of three once both others are retired: a key it lacks gets
    401. That the watch turns by itself is Dagda's test, with their mend.
 10. A repository made on A and cloned at once through B: found.
 11. Many requests at once: the queries sent to a peer stay within Dagda's bound.
 
-## The question for Tom
+## Decided: a node that cannot say serves a token it holds
 
-A node cut off from most of the cluster, or the only one left after a crash,
-is given a token it knows. It cannot tell whether the token was revoked elsewhere.
+Tom, 2026-12-25, through LDC: "Serve it". A node cut off from most of the
+cluster, or the only one left after a crash, serves a token it holds, pushes
+included, though it cannot tell whether the token was revoked elsewhere.
 
-- **Serve it (recommended).** As a fetch is served today, and as his
-  2026-12-02 ruling has it. A revoked token keeps working on that node until
-  the split heals.
-- Refuse it with 503. Revocation is then certain everywhere, and a node alone,
-  or the smaller side of a split, serves nothing that needs a sign-in, and takes
-  no push. That goes against the 2026-12-02 ruling.
+**The cost, accepted**: a token revoked elsewhere, or whose user was suspended
+or lost access there, keeps working on that node until the split heals.
+
+Not taken: refusing with 503. Revocation would be certain everywhere, but a
+node alone would serve nothing that needs a sign-in and take no push, against
+his 2026-12-02 ruling.
