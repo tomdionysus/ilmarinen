@@ -44,14 +44,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         a. three tests that fail green (2026-12-25, `gap3.sh`, result
            `build/scratch/gap3.log`: red 103 passed, 32 failed, every one a
            new or extended test; green 132 passed, 3 failed), all in
-           `repo_maintenance_test.cpp`, cause not known yet:
-           `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` (:869, no run
-           ended), `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
-           (:901, the second run found the lease still held),
-           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` (:923,
-           two waits where one was expected). Find the cause, report it, mend
-           it, run those by name. Then: any new test that passed in the red
-           run is seen red by hand.
+           `repo_maintenance_test.cpp`. Read as the tests' own set-up, each
+           mended in the test, to be proved by a run of those by name:
+           `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` (one object
+           beside many is in progression, so nothing was due; it now asks for
+           a larger factor), `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
+           (a release is a majority commit, and the lease is asked for on the
+           node's own copy; it now waits until that copy has the release),
+           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` (it
+           walked a repository listed before its shard had any commit, which
+           falls short and is tried again; it is now listed once it exists).
+           Then: any new test that passed in the red run is seen red by hand.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
