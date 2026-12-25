@@ -37,11 +37,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `admin.cors_origins`, `admin.plugin_path`, `lugh.issuers`, `lugh.ca`
         with three tests in `node_settings_test.cpp`. The red run takes the
         stubs in `build/scratch/trial-b/red`, the green one `green`;
-     c. the kit's routes over a real router with both verifiers, red, in
+     c. (the root's own wiring is provable too, by the real daemon, in
+        `test/tools_ilmarinend_test.cpp`) the kit's routes over a real router with both verifiers, red, in
         `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root;
      d. red, green and the whole suite with Lugh and without it, against the
         trial set's prefix as LDC gave it, never rebuilt by us:
-        `/root/louhi-work/stack-160/root/usr` on the build nodes (Dannan c5f15a453, Dagda 017b76403, which is
+        `/root/louhi-work/stack-160/root/usr` on the build nodes, still on only
+        the one it was built on at 18:13Z (packages dannan 0.16.0, dagda 0.8.6,
+        lugh 0.8.1, so `ILMARINEN_SYSTEM_DEPENDENCIES=ON` and
+        `CMAKE_PREFIX_PATH` find them with our pins as they are) (Dannan c5f15a453, Dagda 017b76403, which is
         Louhi's local "trial-160", Lugh d71d9ad); `install.md`, the changelog;
         then the report to Tir Admin to be mounted, naming the OpenAPI gap.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
