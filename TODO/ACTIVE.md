@@ -16,6 +16,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    that tip. develop is **7899381**, on both remotes, on Dannan 0.14.2 and Dagda
    0.8.6: green in every step but tsan, which stopped in Dagda (COMPLETED,
    2026-12-25). Nothing more is pushed on develop until the pin.
+   - **On hold** (LDC, 2026-12-25): Tom is discussing Dagda's work with it
+     directly and answered its release question "Discuss", so nothing is tagged
+     until he says so there. The pin stays uncommitted; other work goes on.
    - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
      and in the package repository: hosted CI installs them from there at the
      exact version. LDC has been told.
