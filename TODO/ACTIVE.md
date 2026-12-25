@@ -115,7 +115,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         g. the run. Its first part has its answer (2026-12-25,
            `build/scratch/bounds2b.log`): on step 1's commit, 13 of 14
            `ReceivedPack` tests pass and the finding's fails with "pack index:
-           the same id twice", so the fault is real in today's code. The other
+           the same id twice", so the fault is real in today's code. By
+           reading, 0.1.1 and the live build have it too: the same resolver
+           and `received_pack.cpp`. Git, given the same pack: `unpack-objects`
+           takes it (2.47.3 and 2.56.1); `index-pack --stdin --fix-thin`
+           refuses it in 2.47.3 and takes it in 2.56.1, holding the object
+           twice; with `--strict` both refuse. So parity says we take it.
+           Whether 0.1.1 is mended before 0.2.0 is Tom's (LDC has it).
+          The other
            two builds did not compile (a missing brace in our own test,
            mended). Queued again without the first part
            (`bounds2c.sh`, result `bounds2c.log`):
