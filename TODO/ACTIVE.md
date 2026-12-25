@@ -452,6 +452,7 @@ necessary, interactive questions when one is needed.
      push (`:641`). The queue is re-derived from the repositories at start, or
      made durable: never only memory, never dropped. It needs nothing of
      Dannan 0.16.0.
+     Design, draft 1, with LDC: `TODO/2026-12-25-owed-maintenance.md`.
   2. Index building with repack, and purge, each take one repository at a time
      on a node, idle or far behind: no more on an idle node, no rise with the
      backlog.
