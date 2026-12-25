@@ -101,3 +101,72 @@ users are in the node's own configuration (`admin.users`), its sessions in one
 node's memory, so a page that lands on another node signs on again. A token is
 never pasted into a page. The verifiers are joined by the kit's `FirstOf`,
 sessions by their prefix `dss_`, ours by `ilm_`.
+
+## The trial's wiring (2026-12-25)
+
+For the Tir Admin trial (ACTIVE.md, Decisions). Read against Dannan c5f15a453
+and Lugh 2c3dfcc.
+
+**Settings**, all optional; none given, a node serves as it does today but for
+the kit's routes, which a token that administers may read:
+
+| Setting | Meaning | When not given |
+|---|---|---|
+| `admin.cors_origins` | the origins the kit's routes answer, each `https://<host>[:<port>]`, no path | none |
+| `admin.plugin_path` | the directory of the built plugin (`admin/build/plugin`) | no manifest (404), no module |
+| `lugh.issuers` | each trusted Lugh, as its tokens name it (`iss`) | Lugh is not asked |
+| `lugh.ca` | the roots the issuers' certificates chain to | the system's |
+
+A setting that cannot be used stops the start by name: a plugin directory
+without a readable manifest of contract 1 whose `entry` is a file there; an
+origin with a path; `lugh.issuers` in a build without Lugh. None of these is a
+limit of ours: no count or size is bounded.
+
+**Lugh is optional twice.** At build, `ILMARINEN_LUGH` (off by default):
+`find_package(lugh CONFIG REQUIRED)` and one definition, read in the root
+alone. At run, `lugh.issuers`. The rest of the code knows only the kit's
+`admin::Verifier`. The audience and the service are `ilmarinen`, which must be
+the application's scope prefix at Lugh.
+
+**Who a bearer is**, by `admin::FirstOf`: a credential that begins `ilm_` is
+ours alone, so a failing Lugh never answers for it nor sees it; every other
+goes to Lugh. With no Lugh, ours is the only one. The password sign-on joins
+later, by `dss_`.
+
+**The plugin's files** are read at the start: `tir-admin.json` is the manifest
+as the build wrote it (`contract`, `version`, `entry`), and the directory is
+the kit's `StaticSite` under `/admin/`, names beginning `plugin-` immutable, as
+they carry their content's hash. No `password` field until the sign-on is
+served, so the console offers Lugh's alone.
+
+**Parts**: `ilmarinen/admin/plugin_manifest.{h,cpp}`, a parser of a file from
+outside the process, through `storage::FileSystem`; the settings; the wiring,
+all in the root. The kit's Api, Common, DannanRoutes, FirstOf and StaticSite
+are concrete there and wrapped by nothing.
+
+**Order in the root.** The router: our API, git, then the Api's `install` last,
+as its fallback answers what none does. `RelyingParty::start()` before the
+listener serves, `stop()` in `on_stop` after the server is gone; the Api, the
+routes, the site and the verifiers go after the server and before the
+directory.
+
+**`/api/v1/openapi.json`** stays ours for the trial and hides the kit's, whose
+routes it does not yet describe. A known gap, told to Tir Admin; one document
+of both comes before the branch merges.
+
+**Tests, red first:**
+1. settings: each default; each refusal names its key.
+2. the manifest: a good one; none; another contract; an `entry` outside
+   `/admin/`, with `..`, or naming no file; not JSON.
+3. over a real router and the kit, with our verifier and Lugh's joined
+   (`lugh/client/testing.h` signs the tokens): `ilm_` that administers 200 on
+   whoami, one that does not 403, none 401; Lugh's token with
+   `ilmarinen:read` 200, for another audience 401, before its keys come 503;
+   an `ilm_` token is answered while Lugh's keys are missing.
+4. CORS: an allowed origin is answered on a 200, a 401, the manifest and the
+   module; another is not; a preflight needs no credential.
+5. the manifest is `no-cache`, the module at its `entry` immutable.
+6. a fetch of the repository `admin/<name>` still reaches git, and a path that
+   none matches is the kit's 404.
+7. `/health` is 503 while the node is not ready, and `/ready` agrees.
+8. built without Lugh, everything but Lugh's own cases of 3 passes.
