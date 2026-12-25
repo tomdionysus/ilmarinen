@@ -38,8 +38,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
         tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
      b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`, queued 2026-12-25 for the one node with the prefix
-        (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
+        `trial-tree/`, to be queued for the one node with the prefix once
+        gap3f has its cores (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
         the suite with Lugh, the named tests without it. The
         prefix is `/root/louhi-work/stack-160/root/usr` (only the one it was built
         on when last looked; never rebuilt by us). Any new test that passes in
@@ -55,7 +55,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; the suite has one failure (a).
+        build/wt-main, uncommitted; its run is queued (a).
         Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
@@ -68,25 +68,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. gap3d (g++ Release, -Werror, 2026-12-25): named tests 75 passed; the
-           whole suite 1165 passed, 1 failed, 4 disabled. The by-hand red and
-           `check` have not run: the script stops at a failure.
-           `PurgeTest.StopWaitsForAStepInFlight` hung for `run_paced`'s 60 s.
-           **Cause found, in the test, not in gap 3's code**: it steps the
-           simulated world on a second thread (`test/fixtures/held.h:44`),
-           while Dagda 0.8.6's `WorldBoundTransport` takes the thread that made
-           the fixture for the world's. A call made on the stepping thread is
-           posted and, run there, posts itself again for ever, so the world's
-           time stops. Seen in the stacks sampled from the same hang on the
-           plugin branch, and in 0.8.6's `sim_nodes.h:109-116`.
-           Mended in `held.h`, not run yet: the seam runs the bodies on the
-           test's own thread and calls `stop()` from the other, pinned by
-           `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`. The run
-           started at 18:47Z (`build/scratch/gap3e.sh`, from the frozen `gap3-tree/`,
-           result `gap3e.log`): both by-hand reds first, the named tests,
-           `check`, the suite once. Green: commit in build/wt-main, then
-           `version020.py` as its own commit, push, counts to LDC. Dagda told
-           of the endless repost.
+        a. gap3e (g++ Release, -Werror, 2026-12-25): both by-hand reds failed
+           as they must; named tests 101 passed, 1 failed; `check` and the
+           suite did not run, as the script stops at a failure.
+           `PurgeTest.StopWaitsForAStepInFlight`, which hung in gap3d, passes:
+           the cause was the test stepping the simulated world on a second
+           thread, mended in `test/fixtures/held.h`. The one failure was the
+           new test of that seam, `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`,
+           whose stand-in stop() waited for nothing, so its answer was a race;
+           it stops a real `StopBarrier` now, not run yet. Queued:
+           `build/scratch/gap3f.sh`, from the frozen `gap3-tree/`, result
+           `gap3f.log`: the seam's by-hand red, the named tests, `check`, the
+           suite once. Green: commit in build/wt-main, then `version020.py` as
+           its own commit, push, counts and the hang's cause to LDC.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
