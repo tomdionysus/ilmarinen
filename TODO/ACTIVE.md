@@ -744,11 +744,23 @@ AskUserQuestion.
   under a base that is not "/": a hard link, a refresh, a link that keeps the
   base; no admin work merges without them and `tir-admin-ui`'s source check.
   Tir Admin and the library design how the base is given and the manifest's
-  entry; **nothing is built before that design is accepted, and the trial stays as it
-  is**. LDC accepted our plan (2026-12-25), red first, after the trial: the
+  entry; **that design is accepted (2026-12-25): the one reference is
+  `/Users/me/devroot/tir-admin/build/designs/admin-base.md`, read before any
+  admin work**. Builds start after the trial, which stays as it is: the library
+  first, Dannan's part in **0.17.0** (not 0.16.0), then ours. For us: the
+  service is configured with its base and Dannan's kit writes it into the page;
+  `entry` has no leading slash (the console refuses the old form from its
+  0.2.0); the reserved names of its item 7, `signed-on` among them, are never
+  screens; a screen's path is made by the library's helper; the tests run by
+  the library's `checkRouting` in Playwright Test 1.66.1. **Asked of Tir
+  Admin**: a standalone page under `/admin/` would call `/admin/api/v1/...` and
+  the manifest would be at `/admin/.well-known/tir-admin.json`, while ours are
+  at the listener's root, where programs use the API; either the admin has its
+  own listener with base `/` (2b), or the kit serves both under the base too.
+  LDC accepted our plan (2026-12-25), red first, after the trial: the
   tests; then the daemon's prefix and the manifest's entry, the page answering
   only under its own base on the shared listener; then 2c with `Location`,
-  before the repin merge; the standalone page with the shared host at 0.16.0. **Ours against it** (read 2026-12-25, plugin branch):
+  before the repin merge; the standalone page with the shared host, at Dannan 0.17.0. **Ours against it** (read 2026-12-25, plugin branch):
   - R1: none; both roots use `createBrowserRouter`.
   - R2: the plugin itself is right (its router on `host.basePath`, its API on
     `host.apiBase`, `admin/app/plugin.tsx:28,32`). Wrong: `BASE = "/admin/"` in
