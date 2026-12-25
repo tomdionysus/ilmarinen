@@ -1,6 +1,6 @@
 # Directory reads that know whether they are current
 
-Draft 1, 2026-12-25. For the coordinator, then Tom for the one question at the
+Draft 2, 2026-12-25 (Dagda's reading of draft 1 taken in). For the coordinator, then Tom for the one question at the
 end. No code before it is agreed. Everything here is by reading: the fault has
 not been reproduced.
 
@@ -40,16 +40,34 @@ which nothing checks. Recommended against.
 ## Proposed
 
 One question before a request's directory reads: `caught_up(space, fresh)`,
-as a fetch asks of its shard. Dagda 0.9.0 answers true only when this node heard
-every active holder and more than half of all holders, and is behind none of
-them. Queries made together share their round trips (Dagda's contract), so many
-requests, or many bad tokens, do not multiply the traffic between nodes.
+as a fetch asks of its shard. In Dagda 0.9.0, on a space opened with
+`defaults()`, it is true only when this node heard every active holder and more
+than half of all holders, and is behind none of them (Dagda, by reading). Calls
+made together share their asks, so many requests, or many bad tokens, do not
+multiply the traffic between nodes.
 
 | Answer | Key found | Key not found |
 |---|---|---|
 | caught up | serve | 401 or 404 |
-| behind | take the peers' head, read again, then as caught up | the same |
 | cannot say, by the deadline | the question below | 503, saying why |
+
+A fresh answer comes true once this node has taken what it lacked, so "behind"
+needs no row. A false one comes only at the deadline, and these stay false
+(Dagda; "down" is a crash or a cut, never an orderly stop or a retired member):
+
+- three nodes, one down: until Dannan drops it, about 30 s; then true;
+- three nodes, two down, or two nodes, one down: until one returns or is retired.
+
+Asked before every read, as draft 1 had it, each request in those states would
+wait out the whole deadline, against law 2. So the node keeps the space's
+caught-up watch (`watch_caught_up`, as the gate does):
+
+- While the watch says caught up, the fresh question is asked, by its deadline.
+- While it says not, a key held is answered by the question below **at once**,
+  and only a key not held asks, and may wait before its 503.
+- A fresh question that ends false is taken as the watch saying not, until its
+  next notice, so a node just cut off makes one round of requests wait, not all.
+  To be proved: that a notice always follows; the gate met one that did not.
 
 - All of one request's reads are made at the head the answer names (`get_at`),
   so a token, its user and the access come from one state.
@@ -57,8 +75,11 @@ requests, or many bad tokens, do not multiply the traffic between nodes.
   keys, repository paths, the API. The purge, which reads and then writes under
   a condition, keeps its own reads.
 - The wait is bounded by a setting of its own, short, as `catch_up_ms` is.
-- Cost: one round trip between nodes a request, shared by those in flight.
-  Measured before it is accepted, on a cluster with a distant node.
+- Cost: one round trip between nodes a request, and under load up to about
+  100 ms more, since Dagda asks a peer again at most once in that time. Measured
+  before it is accepted, on a cluster with a distant node. If it is too much for
+  keys that are found, the other choice is to ask only for keys not found: then
+  a revoked token also works on a connected node until the newer head arrives.
 
 **What it still cannot promise.** A write acknowledged by one node, which is
 then lost or cut off before it spreads, is not known to the rest: they answer
@@ -76,19 +97,23 @@ Real Dagda contexts on simulated nodes, with the split forced, each run once:
 1. A token made on A, B not having heard: B's answer is 200 once B can ask A.
 2. B cut off from the rest: a token B lacks gets 503, never 401.
 3. A token never made, all nodes connected: 401.
-4. The same with one of three down: 401, not 503.
+4. The same with one of three crashed: 503 until it is dropped, then 401.
 5. A token revoked on A, then used on B, connected: 401 on the next request.
 6. A token B holds, B cut off: as the question is answered.
-7. A repository made on A and cloned at once through B: found.
-8. Many requests at once: the queries sent to a peer stay within Dagda's bound.
+7. The lone survivor of a crash, of three and of two: a token it holds is
+   answered as the question has it, and at once; one it lacks gets 503; with the
+   recommended answer, a write signed in with a held token commits.
+8. A repository made on A and cloned at once through B: found.
+9. Many requests at once: the queries sent to a peer stay within Dagda's bound.
 
 ## The question for Tom
 
-A node cut off from most of the cluster is given a token it knows. It cannot
-tell whether the token was revoked elsewhere.
+A node cut off from most of the cluster, or the only one left after a crash,
+is given a token it knows. It cannot tell whether the token was revoked elsewhere.
 
 - **Serve it (recommended).** As a fetch is served today, and as his
   2026-12-02 ruling has it. A revoked token keeps working on that node until
   the split heals.
 - Refuse it with 503. Revocation is then certain everywhere, and a node alone,
-  or the smaller side of a split, serves nothing that needs a sign-in.
+  or the smaller side of a split, serves nothing that needs a sign-in, and takes
+  no push. That goes against the 2026-12-02 ruling.

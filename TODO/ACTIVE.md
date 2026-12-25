@@ -54,6 +54,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         401); and to LDC. Tir Admin's proxy speaks TLS 1.3 to our listener,
         whose ML-DSA-65 certificate is on the node; both `lugh` relaxations are
         refused in the trial.
+        Known in the trial's build: Lugh's client d71d9ad may use its HTTPS
+        client after it is gone when the node stops during a key fetch
+        (`tools/ilmarinend.cpp:359`; by reading, not seen). Mended in
+        feature/admin-verifier 902ce5f: taken at the next build, before this
+        branch merges, with its optional `settings.keys.logger`.
      d. **Then, its own commit there:** a whole HTTPS request through ilm's
         `HttpRequester` to a loopback server with its own CA, and one refused
         under another CA; red first with the trust line removed (LDC). Draft,
@@ -151,7 +156,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      that the node is cut off or behind. So a good new token can get 401, not
      503, and a token revoked elsewhere is taken until the newer head comes.
      Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
-     draft 1, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
+     draft 2, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
      `caught_up` a request, 503 when the node cannot say, no majority commits
      (they would undo Tom's 2026-12-02 ruling). Open, for Tom through LDC:
      whether a cut-off node takes a token it holds (recommended: yes). At the
