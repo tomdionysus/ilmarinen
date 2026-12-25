@@ -128,6 +128,16 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            extended, and both CMakeLists. The start's sweep takes the tables
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
+        g. the run, three builds in one job (`build/scratch/bounds2.sh`, not
+           written yet): today's code (step 1's commit) with
+           `bounds/received-red-test.cpp`, where only the finding's test fails;
+           step 2 with stand-ins that break one thing each in the resolver, the
+           tables, the push's table options and the sweep, where each new test
+           fails; then step 2 as it is, the whole Release suite once, g++ with
+           warnings as errors, without the million-object push. The fuzz
+           targets need no build of their own: `FuzzSmoke` runs them in it.
+           The resolver's test of a base the pack holds too was mended
+           (2026-12-25): its ids fell so that it could not have failed.
         Then step 3, the count: `PackLimits::max_objects` goes (no setting: the
         header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
         `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
