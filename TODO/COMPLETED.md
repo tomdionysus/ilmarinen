@@ -18,6 +18,15 @@ The record, newest first.
   tsan 41 passed and 5 skipped, asan 44 passed and 2 skipped, of 46. Seen red
   in a release build with the checks broken by hand: both endless definitions
   by the wrong message, the smallest stack's by SIGSEGV (status 139).
+- **The gate on 8f68847**, 1135 to run, 4 disabled: check; release (g++,
+  warnings as errors) 1135 passed; asan 1133 passed, the 2 agreed skipped;
+  hosted CI (51709397934: check, admin, and release, clang and coverage at 1135
+  passed each) and CodeQL (51709398020) passed. The tests the sanitizers skip
+  passed by name in release, clang and coverage. **tsan is no pass**: 988
+  passed, the 5 agreed skipped, then a lock-order report in Dagda 0.8.6 stopped
+  it in `RepackRunTest.AStartedCloneReadsThroughItsSnapshotAfterTheSourcesAre
+  Withdrawn`; 142 without a result. Dagda has fixed it, red then green.
+- **7899381**, the changelog corrected and nothing else: check passed.
 
 ## 2026-12-24: 0.1.2's gate, what it found before 34ff020
 

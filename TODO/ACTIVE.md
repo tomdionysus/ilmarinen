@@ -12,35 +12,25 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **7899381**, on both remotes, on
-   Dannan 0.14.2 and Dagda 0.8.6: 8f68847, whose counts stand for it (LDC), and
-   CHANGELOG.md. How it got here is in COMPLETED (2026-12-24, 2026-12-25).
-   - **Green on 8f68847**, of 1135 to run, 4 disabled: check; release (g++,
-     warnings as errors) 1135 passed; asan 1133 passed, 2 skipped as agreed;
-     hosted CI (51709397934: check, admin, and release, clang and coverage at
-     1135 passed each, the tests the sanitizers skip OK by name in all three);
-     CodeQL (51709398020). `check` passed on 7899381, which differs in
-     CHANGELOG.md alone. LLMS.yaml read again for the tag: no change.
-   - **tsan is red on 8f68847, in Dagda**: 988 passed, the 5 agreed skipped,
-     then a lock-order report stopped it in `RepackRunTest.AStartedCloneReads
-     ThroughItsSnapshotAfterTheSourcesAreWithdrawn`; 142 tests have no result.
-     Dagda 0.8.6's `CaughtUpTracker` takes a watch's gate and its own hold in
-     both orders (its `caught_up.cpp:294`, `:320`). By reading, both run on one
-     strand and cannot deadlock; Dagda is asked to confirm and to remove the
-     cause. **Tom, 2026-12-25, through LDC: "Yes, 0.8.7"**: Dagda cuts 0.8.7
-     from 0.8.6 with the lock-order fix alone. By reading, Dagda agrees nothing
-     deadlocks on 0.8.6; its fix (2fa7b135b, local to it) is seen red then
-     green under tsan. When LDC says 0.8.7 is tagged and packaged: pin it, run
-     the whole gate once on that tip (check, release, asan, tsan, clang, hosted
-     CI, CodeQL), then LDC puts the tag to Tom. Nothing is skipped or
-     suppressed, and nothing more is pushed until then.
-   - **Queued**: the 142 once from the same binary, past any report
-     (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass.
-   - The correction: a push of over 3.27 million objects was never
-     acknowledged, since a pack over 1,048,576 objects is refused as it is read,
-     in 0.1.1 too; f4889a7's message says otherwise. Its trim of a roll-up is
-     the fix 0.1.2 needs; its check on a push stays, out of reach until that
-     bound goes (LDC).
+1. **0.1.2 moves to Dagda 0.8.7** (Decisions), and its whole gate runs once on
+   that tip. develop is **7899381**, on both remotes, on Dannan 0.14.2 and Dagda
+   0.8.6: green in every step but tsan, which stopped in Dagda (COMPLETED,
+   2026-12-25). Nothing more is pushed on develop until the pin.
+   - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
+     and in the package repository: hosted CI installs them from there at the
+     exact version. LDC has been told.
+   - **Then**: the pin (`CMakeLists.txt:76`, the packages in
+     `.github/workflows/ci.yml:52`, CHANGELOG's two mentions, LLMS.yaml read
+     again), 0.8.7 fetched into `build/scratch/san-deps/dagda.git`; push
+     develop; check, release, asan and tsan on the nodes and clang, hosted CI
+     and CodeQL, once each. Then the counts to LDC, which puts the tag to Tom.
+   - **Running**: the 142 tests tsan never finished, once, on 8f68847, past any
+     report (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass;
+     the result to LDC. The first tsan build is on a node that is down.
+   - A push of over 3.27 million objects was never acknowledged, since a pack
+     over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
+     message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
+     check on a push stays, out of reach until that bound goes (LDC).
    - Live sizes, read only, 2026-12-24, on three of the four nodes (forge4 not
      read): the largest loose metadata object is 6.7 MB, so no index there
      covers more than about 163,000 objects, a twentieth of the bound. Sent
@@ -579,6 +569,12 @@ AskUserQuestion.
 
 ## Decisions
 
+- **0.1.2 pins Dagda 0.8.7** (Tom, 2026-12-25, through LDC: "Yes, 0.8.7"),
+  cut from 0.8.6 with the lock-order fix alone. ThreadSanitizer reports that
+  `CaughtUpTracker` takes a watch's gate and its own hold in both orders. Both
+  run on one strand, so by Dagda's reading and ours it cannot deadlock; but
+  turning the detector off would accept a report on a reading, and what the
+  strand guarantees may change later unseen (LDC). Nothing is suppressed.
 - **An index too large to leave its node** (LDC, 2026-12-24, on my report that
   such a push was acknowledged, which was wrong: "Resume here"): 0.1.2 refuses
   the push, since an acknowledged push that can never leave its node is a
