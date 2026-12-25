@@ -38,7 +38,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
         tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
      b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`, queued for the one node with the prefix (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
+        `trial-tree/`, queued for any of the three nodes with the prefix (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
         the suite with Lugh, the named tests without it. The
         prefix is `/root/louhi-work/stack-160/root/usr` (only the one it was built
         on when last looked; never rebuilt by us). Any new test that passes in
