@@ -746,7 +746,7 @@ AskUserQuestion.
   base; no admin work merges without them and `tir-admin-ui`'s source check.
   Tir Admin and the library design how the base is given and the manifest's
   entry; **that design is accepted (2026-12-25): the one reference is
-  `/Users/me/devroot/tir-admin/build/designs/admin-base.md`, read before any
+  `/Users/me/devroot/tir-admin/docs/admin-base.md`, read before any
   admin work**. Builds start after the trial, which stays as it is: the library
   first, Dannan's part in **0.17.0** (not 0.16.0), then ours. For us: the
   service is configured with its base and Dannan's kit writes it into the page;
@@ -764,7 +764,9 @@ AskUserQuestion.
   repositories and tokens routes that programs use at the root. A new port on
   the live nodes goes to LDC first, with its number. An admin API with no
   page, module or manifest entry may merge on Dannan 0.16.0; the page waits
-  for 0.17.0. Tom: user apps follow the same routing rule, so any public page
+  for 0.17.0. Tom, through LDC: no page is released before it follows the rule,
+  so 0.2.0 on Dannan 0.16.0 carries the admin API alone, with no plugin module
+  or manifest, unless it waits for 0.17.0. Tom: user apps follow the same routing rule, so any public page
   of ours comes under items 1 to 3, 7, 8, 10 and 11 of that design.
   LDC accepted our plan (2026-12-25), red first, after the trial: the
   tests; then the daemon's prefix and the manifest's entry; then 2c with `Location`,
