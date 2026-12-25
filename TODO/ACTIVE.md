@@ -18,6 +18,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    2026-12-25). Nothing more is pushed on develop until the pin. Three
    commits wait there locally, all in 0.1.2 (LDC): **5a8b045** (the lone tsan
    test), **3a18f8e** (law 2's new text) and the changelog's known limits.
+   - **On hold, 2026-12-25**: Dagda says there will be no 0.8.7, by Tom's
+     decision that day, and that the lock-order mend goes in 0.9.0. It goes
+     against the decision below and LDC's last word, so LDC is asked to confirm
+     it, and to rule: 0.1.2 on 0.8.6, with one tsan suppression for that
+     single inversion until the 0.9.0 repin (recommended). Nothing is
+     changed or pushed until it answers; what follows holds only if 0.8.7 does.
    - 0.8.7 is approved by Tom in Dagda's session and is branched (LDC,
      2026-12-25).
    - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
