@@ -67,6 +67,9 @@ struct Authenticated {
   bool administer = false;
   // With `user`: the token's scopes, as its record names them.
   std::vector<std::string> scopes;
+  // With `user`: when the token expires, wall-clock nanoseconds since the Unix
+  // epoch; none for a token that never does.
+  std::optional<int64_t> expires_ns;
   std::string why;
 };
 
@@ -74,5 +77,10 @@ struct Authenticated {
 // wall-clock nanoseconds since the Unix epoch, for the token's expiry.
 void authenticate(std::shared_ptr<const directory::Directory> directory, std::optional<std::string_view> field, int64_t now_ns,
                   std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Authenticated)> done);
+
+// The same, by a token's text alone, as the administration API's kit hands it
+// on: never anonymous. `text` is read before this returns.
+void authenticate_token(std::shared_ptr<const directory::Directory> directory, std::string_view text, int64_t now_ns, std::chrono::milliseconds deadline,
+                        boost::asio::any_io_executor executor, std::function<void(Authenticated)> done);
 
 }  // namespace ilmarinen::auth

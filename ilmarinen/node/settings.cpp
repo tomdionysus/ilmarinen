@@ -14,8 +14,10 @@
 #include <string>
 #include <utility>
 
+#include "dannan/identity/cluster_key.h"
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/http/tls.h"
 
 namespace ilmarinen::node {
 
@@ -100,6 +102,8 @@ void add_settings(config::Reader& reader) {
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
+  dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::key_exchange_relaxation, http::key_exchange_allows);
+  dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::certificate_relaxation, http::certificate_allows);
 }
 
 void require_node(const config::Settings& settings, const dannan::NodeConfig& node) {
@@ -124,6 +128,8 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.https.public_url = *url;
   }
   out.https.listener = dannan::supervise::listener_settings(settings, "https", https_default_port);
+  out.https.key_exchange = dannan::supervise::relaxation_setting(settings, http::key_exchange_relaxation, http::key_exchange_allows);
+  out.https.certificate = dannan::supervise::relaxation_setting(settings, http::certificate_relaxation, http::certificate_allows);
   for (const auto& text : settings.list("https.trusted_proxies")) {
     try {
       out.https.trusted_proxies.push_back(dannan::listen::Prefix::parse(text));
@@ -143,11 +149,18 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   return out;
 }
 
+std::shared_ptr<const dagda::domain::StorageKey> storage_key(const config::Settings& settings, dannan::storage::FileSystem& files,
+                                                             const dannan::crypto::Hash& sha256, std::shared_ptr<const dannan::crypto::Kdf> hkdf_sha256) {
+  const auto path = settings.path_of("cluster.key");
+  if (!path) throw config::ConfigError("cluster.key is required: the store's key is derived from it");
+  const auto cluster = dannan::identity::load_cluster_key(files, *path, sha256, std::move(hkdf_sha256), dannan::identity::cluster_key_v1);
+  return std::make_shared<const dagda::domain::StorageKey>(cluster.derive(dagda::domain::storage_key_label_v1, 32));
+}
+
 dagda::NodeOptions store_options(const config::Settings& settings, const dannan::NodeConfig& node) {
   require_node(settings, node);
   dagda::NodeOptions out;
   out.state = node.state_path / "dagda";
-  out.key = std::make_shared<const dagda::domain::StorageKey>(dagda::domain::StorageKey::derive_v1(node.key));
   out.heads = true;
   constexpr int64_t most = std::numeric_limits<int64_t>::max();
   const auto path = settings.path_of("storage.data.path");

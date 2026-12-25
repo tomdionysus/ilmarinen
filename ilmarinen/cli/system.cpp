@@ -194,15 +194,16 @@ class NewDiskFile : public NewFile {
 
 }  // namespace
 
-HttpRequester::HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, dannan::http::ClientOptions options,
-                             const dannan::contract::TimeSource& time)
-    : _context(context), _resolver(std::move(resolver)), _options(std::move(options)), _time(time) {}
+HttpRequester::HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, Trust trust,
+                             dannan::http::ClientOptions options, const dannan::contract::TimeSource& time)
+    : _context(context), _resolver(std::move(resolver)), _trust(std::move(trust)), _options(std::move(options)), _time(time) {}
 
 dannan::contract::Outcome<dannan::http::ClientResponse> HttpRequester::send(dannan::http::ClientRequest request, const Allowance& allowance) {
   auto options = _options;
   options.answer_limit = allowance.answer;
   options.redirects = 0;
-  dannan::http::Client client(_context.get_executor(), _resolver(), std::move(options), &_time);
+  if (!request.url.starts_with("http://")) options.tls.trust = _trust();
+  dannan::http::Client client(_context.get_executor(), _resolver(), &_time, std::move(options));
   std::optional<dannan::contract::Outcome<dannan::http::ClientResponse>> out;
   client.send(std::move(request), allowance.deadline, _context.get_executor(),
               [&out](dannan::contract::Outcome<dannan::http::ClientResponse> answer) { out.emplace(std::move(answer)); });

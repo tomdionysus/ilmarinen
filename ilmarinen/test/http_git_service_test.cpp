@@ -257,7 +257,8 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     if (more) more(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &time;
-    server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
+    server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router), nullptr,
+                                                    dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "http"));
     dannan::listen::ListenerConfig config;
     config.name = "https";
     config.host = "127.0.0.1";

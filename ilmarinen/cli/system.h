@@ -17,6 +17,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/dns/resolver.h"
 #include "dannan/http/client.h"
+#include "dannan/listen/connector.h"
 #include "dannan/storage/file_system.h"
 #include "ilmarinen/cli/ports.h"
 
@@ -24,19 +25,22 @@ namespace ilmarinen::cli {
 
 // The real side of each port (cli/ports.h), made by the program's root alone.
 
-// Over Dannan's HTTP client, which checks a certificate against the system's
-// roots. The resolver is asked for at the first request, so that a command
-// that sends none needs no DNS settings. The context must be run by nothing
-// else. All must outlive it.
+// Over Dannan's HTTP client, which checks a certificate against the roots
+// `trust` gives. The resolver is asked for at the first request and the roots
+// at the first over TLS, so that a command that sends none needs neither DNS
+// settings nor a bundle of roots. The context must be run by nothing else. All
+// must outlive it.
 class HttpRequester : public Requester {
  public:
-  HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, dannan::http::ClientOptions options,
+  using Trust = std::function<std::shared_ptr<const dannan::listen::ClientTrust>()>;
+  HttpRequester(boost::asio::io_context& context, std::function<dannan::dns::Resolver&()> resolver, Trust trust, dannan::http::ClientOptions options,
                 const dannan::contract::TimeSource& time);
   dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) override;
 
  private:
   boost::asio::io_context& _context;
   std::function<dannan::dns::Resolver&()> _resolver;
+  Trust _trust;
   dannan::http::ClientOptions _options;
   const dannan::contract::TimeSource& _time;
 };

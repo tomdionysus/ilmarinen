@@ -7,6 +7,8 @@
 
 add_executable(ilmarinen_tests
   access_test.cpp
+  admin_cluster_members_test.cpp
+  admin_token_verifier_test.cpp
   api_model_test.cpp
   api_service_test.cpp
   auth_token_test.cpp
@@ -48,6 +50,7 @@ add_executable(ilmarinen_tests
   git_ref_name_test.cpp
   git_tree_test.cpp
   http_git_service_test.cpp
+  http_tls_test.cpp
   lfs_batch_test.cpp
   node_caught_up_gate_test.cpp
   node_counters_test.cpp

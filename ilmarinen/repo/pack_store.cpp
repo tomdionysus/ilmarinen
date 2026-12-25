@@ -157,6 +157,7 @@ PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedge
       _reaches(options.reach_cache_bytes) {
   if (_options.piece_bytes == 0) throw std::invalid_argument("pack store: pieces of no bytes");
   if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
+  _memory.add_owner(std::string(piece_cache_owner_name));
 }
 
 // Writing: each piece read from the spool on `blocking`, then written, at

@@ -62,6 +62,14 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      addresses.
    - `https.public_url`: the cluster's URL as clients call it; the REST
      API's clone URLs and Git LFS's action URLs begin with it.
+   - `tls.relaxations.https.key_exchange.refuse`: `true` turns away clients
+     that have no post-quantum key exchange. Many git clients have none, so
+     they are served unless this is set, each with a warning in the log; a
+     client that has the hybrid X25519MLKEM768 is always asked for it.
+   - `tls.relaxations.https.certificate.refuse`: `true` refuses an ECDSA or
+     Ed25519 certificate on the listener. Public authorities issue no
+     post-quantum one, so a node given only such a certificate then does not
+     start.
    - `lfs.max_object_bytes`: the longest Git LFS object taken, 2 GiB unless
      set.
    - `ls_refs.max_prefixes`: how many ref prefixes a client may name in one

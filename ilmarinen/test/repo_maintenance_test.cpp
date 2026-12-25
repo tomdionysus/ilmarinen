@@ -53,6 +53,8 @@
 #include <vector>
 
 #include "dagda/store/messages.h"
+#include "dannan/contract/time_source.h"
+#include "dannan/status/log.h"
 #include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/reach_index.h"
 #include "ilmarinen/repo/reach_view.h"
@@ -81,7 +83,7 @@ class MaintenanceTest : public testing::SimRepositories {
     for (size_t i = 0; i < nodes.size(); ++i)
       maintenance.push_back(Maintenance::make(
           stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
-          dannan::status::ScopedLogger(dannan::status::null_sink(), "maint")));
+          dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint")));
   }
 
   // The stored repository's pack on node 0, main at c3 and the tag v3.
@@ -181,7 +183,7 @@ class MaintenanceTest : public testing::SimRepositories {
     options.lease = std::chrono::seconds(5);
     auto alone = Maintenance::make(
         stores.api(0), [this] { return members(0); }, stepped.packs, files, world.io.get_executor(),
-        dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+        dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
     auto ended = std::make_shared<std::optional<Maintained>>();
     alone->maintain(repositories.at(0), a_repo(), world.io.get_executor(), [ended](Maintained got) { *ended = std::move(got); });
     bool cut = false;
@@ -427,7 +429,8 @@ struct Hold {
 };
 class HoldingTransport final : public dannan::net::Transport {
  public:
-  HoldingTransport(std::shared_ptr<dannan::net::Transport> inner, std::shared_ptr<Hold> hold) : _inner(std::move(inner)), _hold(std::move(hold)) {}
+  HoldingTransport(std::shared_ptr<dannan::net::Transport> inner, std::shared_ptr<Hold> hold, const dannan::contract::TimeSource* time)
+      : _inner(std::move(inner)), _hold(std::move(hold)), _time(time) {}
   void listen() override { _inner->listen(); }
   void start() override { _inner->start(); }
   uint16_t bound_port() const override { return _inner->bound_port(); }
@@ -436,7 +439,7 @@ class HoldingTransport final : public dannan::net::Transport {
   std::shared_ptr<dannan::net::CallHandle> call(const dannan::membership::NodeRecord& peer, dannan::net::MessageType type, dannan::net::Bytes payload,
                                                 dannan::sched::FrameType frame, boost::asio::any_io_executor executor, dannan::net::Client::Done done,
                                                 dannan::net::CallWatch watch = {}) override {
-    if (_hold->takes(type)) return std::make_shared<dannan::net::CallHandle>();
+    if (_hold->takes(type)) return std::make_shared<dannan::net::CallHandle>(_time);
     return _inner->call(peer, type, std::move(payload), frame, std::move(executor), std::move(done), watch);
   }
   std::shared_ptr<dannan::net::CallHandle> call(const dannan::net::Endpoint& endpoint, dannan::net::MessageType type, dannan::net::Bytes payload,
@@ -471,6 +474,7 @@ class HoldingTransport final : public dannan::net::Transport {
  private:
   const std::shared_ptr<dannan::net::Transport> _inner;
   const std::shared_ptr<Hold> _hold;
+  const dannan::contract::TimeSource* const _time;
 };
 
 // What a node owes is paid as soon as those it owes are back, and one call that
@@ -526,13 +530,13 @@ class OwedCopiesTest : public MaintenanceTest {
  private:
   explicit OwedCopiesTest(const std::shared_ptr<Hold>& hold)
       : MaintenanceTest(no_timers(),
-                        [hold](size_t i, dannan::NodeConfig& config) {
+                        [this, hold](size_t i, dannan::NodeConfig& config) {
                           // Every membership pass is over before the others are back, so both returns are told.
                           config.exchange_budget = std::chrono::milliseconds(100);
                           if (i != 0) return;
-                          config.transport = [hold,
+                          config.transport = [hold, time = nodes.network().time(),
                                               transport = config.transport](dannan::net::TransportHooks hooks) -> std::shared_ptr<dannan::net::Transport> {
-                            return std::make_shared<HoldingTransport>(transport(std::move(hooks)), hold);
+                            return std::make_shared<HoldingTransport>(transport(std::move(hooks)), hold, time);
                           };
                         }),
         _hold(hold) {}
@@ -714,7 +718,7 @@ TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) 
   options.waiting = 1;
   auto bounded = Maintenance::make(
       stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
-      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+      dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
   std::vector<std::pair<RepoId, Maintained>> ended;
   const auto told = [&](const RepoId& repo) { return [&ended, repo](Maintained got) { ended.emplace_back(repo, std::move(got)); }; };
   // The first starts at once, the second waits, a third is past the bound;
@@ -778,7 +782,7 @@ TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks
   options.reach.reader.max_object_size = 1;  // every object past the bound: the build cannot read one
   auto failing = Maintenance::make(
       stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
-      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+      dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
   std::vector<Maintained> ended;
   const auto told = [&ended](Maintained got) { ended.push_back(std::move(got)); };
 

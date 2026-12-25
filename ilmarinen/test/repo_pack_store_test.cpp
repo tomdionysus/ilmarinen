@@ -200,7 +200,7 @@ TEST_F(PackStoreTest, CachedPiecesAreChargedAtTheirSizeAndShedForForeground) {
   // All foreground may hold once what sheds is shed: it waits only after
   // asking the cache to let go, which it does.
   const uint64_t room = before.capacity_bytes - before.control_reserve_bytes - (before.used_bytes - before.reclaimable_bytes);
-  auto lease = memory.acquire(WorkClass::foreground, dannan::sched::MemoryOwner::hosted_first, room, dannan::contract::Clock::now() + std::chrono::seconds(10));
+  auto lease = memory.acquire(WorkClass::foreground, dannan::sched::MemoryOwner::hosted, room, dannan::contract::Clock::now() + std::chrono::seconds(10));
   ASSERT_TRUE(lease) << "foreground waited out its deadline behind the piece cache";
   EXPECT_EQ(held(1, piece_cache_owner), 0u);
   EXPECT_GT(memory.stats().shed_requests, before.shed_requests);
@@ -211,6 +211,20 @@ TEST_F(PackStoreTest, CachedPiecesAreChargedAtTheirSizeAndShedForForeground) {
   ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
   EXPECT_EQ(again->bytes, std::vector<uint8_t>(bytes.begin() + 900, bytes.begin() + 1100));
   EXPECT_EQ(held(1, piece_cache_owner), 2000u);
+}
+
+// Status names who holds a node's memory: the cache's figure is given by name,
+// not by a bare number.
+TEST_F(PackStoreTest, ThePieceCachesMemoryIsGivenByName) {
+  const auto written = write(0, pack_bytes(2500));
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  const auto got = read(1, written->bytes, 0, 2500);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  const auto stats = nodes.node(1).memory().stats();
+  ASSERT_EQ(stats.owner_bytes.count(piece_cache_owner), 1u);
+  const auto name = stats.owner_names.find(piece_cache_owner);
+  ASSERT_NE(name, stats.owner_names.end()) << "the piece cache's figure has no name";
+  EXPECT_EQ(name->second, "ilmarinen/piece_cache");
 }
 
 TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {

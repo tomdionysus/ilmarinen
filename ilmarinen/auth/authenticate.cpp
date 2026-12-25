@@ -87,35 +87,44 @@ void authenticate(std::shared_ptr<const directory::Directory> directory, std::op
     presented_text = std::move(credentials->password);
   }
   const auto password = presented_text->reveal();
-  auto token = parse_token(std::string_view(reinterpret_cast<const char*>(password.data()), password.size()));
+  authenticate_token(std::move(directory), std::string_view(reinterpret_cast<const char*>(password.data()), password.size()), now_ns, deadline,
+                     std::move(executor), std::move(done));
+}
+
+void authenticate_token(std::shared_ptr<const directory::Directory> directory, std::string_view text, int64_t now_ns, std::chrono::milliseconds deadline,
+                        boost::asio::any_io_executor executor, std::function<void(Authenticated)> done) {
+  auto token = parse_token(text);
   if (!token) return post(executor, std::move(done), refused("the password is not a personal access token"));
 
   const auto id = token->id;
   auto presented = std::make_shared<TokenText>(std::move(*token));
-  directory->token(
-      id, deadline, executor, [directory, presented, now_ns, deadline, executor, done = std::move(done)](directory::Found<directory::Token> read) mutable {
-        if (!read.finished) return done(failed("the token could not be read: " + read.why));
-        if (!read.value) return done(refused("no such token"));
-        const auto verdict = check_token(*read.value, *presented, now_ns);
-        if (verdict == TokenVerdict::wrong) return done(refused("the token does not match"));
-        if (verdict == TokenVerdict::expired) return done(refused("the token has expired"));
-        const auto scope = scope_level(read.value->scopes);
-        const bool admin_scope = grants_admin(read.value->scopes);
-        directory->user(read.value->user, deadline, executor,
-                        [scope, admin_scope, scopes = read.value->scopes, done = std::move(done)](directory::Found<directory::Named<directory::User>> user) {
-                          if (!user.finished) return done(failed("the token's user could not be read: " + user.why));
-                          if (!user.value) return done(refused("the token's user is gone"));
-                          if (user.value->entry.record.state != directory::UserState::active) return done(refused("the token's user is suspended"));
-                          if (!user.value->holds_name) return done(refused("the token's user must be renamed before signing in"));
-                          Authenticated out;
-                          out.result = Authenticated::Result::user;
-                          out.user = user.value->entry.record;
-                          out.scope = scope;
-                          out.administer = admin_scope && out.user->admin;
-                          out.scopes = scopes;
-                          done(std::move(out));
-                        });
-      });
+  directory->token(id, deadline, executor,
+                   [directory, presented, now_ns, deadline, executor, done = std::move(done)](directory::Found<directory::Token> read) mutable {
+                     if (!read.finished) return done(failed("the token could not be read: " + read.why));
+                     if (!read.value) return done(refused("no such token"));
+                     const auto verdict = check_token(*read.value, *presented, now_ns);
+                     if (verdict == TokenVerdict::wrong) return done(refused("the token does not match"));
+                     if (verdict == TokenVerdict::expired) return done(refused("the token has expired"));
+                     const auto scope = scope_level(read.value->scopes);
+                     const bool admin_scope = grants_admin(read.value->scopes);
+                     directory->user(read.value->user, deadline, executor,
+                                     [scope, admin_scope, scopes = read.value->scopes, expires_ns = read.value->expires_ns,
+                                      done = std::move(done)](directory::Found<directory::Named<directory::User>> user) {
+                                       if (!user.finished) return done(failed("the token's user could not be read: " + user.why));
+                                       if (!user.value) return done(refused("the token's user is gone"));
+                                       if (user.value->entry.record.state != directory::UserState::active)
+                                         return done(refused("the token's user is suspended"));
+                                       if (!user.value->holds_name) return done(refused("the token's user must be renamed before signing in"));
+                                       Authenticated out;
+                                       out.result = Authenticated::Result::user;
+                                       out.user = user.value->entry.record;
+                                       out.scope = scope;
+                                       out.administer = admin_scope && out.user->admin;
+                                       out.scopes = scopes;
+                                       out.expires_ns = expires_ns;
+                                       done(std::move(out));
+                                     });
+                   });
 }
 
 }  // namespace ilmarinen::auth

@@ -276,6 +276,8 @@ TEST_F(PurgeTest, ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart) {
   const auto pushed = commit(1, {UpdateRef{repo.id, "refs/heads/late", null, commit_id(2)}});
   ASSERT_TRUE(pushed.done()) << pushed.why;
   nodes.network().heal();
+  // A node can only be told by peers it knows again.
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); }));
   for (int attempt = 0; attempt < 200 && keys(repo.id).empty(); ++attempt) {
     converge(0, repo.id);
     dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));

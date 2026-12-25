@@ -17,6 +17,8 @@ configure_file(api/openapi.cpp.in "${PROJECT_BINARY_DIR}/generated/ilmarinen/api
 add_library(ilmarinen STATIC
   "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp"
   access/access.cpp
+  admin/cluster_members.cpp
+  admin/token_verifier.cpp
   api/model.cpp
   api/service.cpp
   api/times.cpp
@@ -63,6 +65,7 @@ add_library(ilmarinen STATIC
   http/git_service.cpp
   http/outbox.cpp
   http/route_guard.cpp
+  http/tls.cpp
   lfs/batch.cpp
   node/await_shards.cpp
   node/caught_up_gate.cpp

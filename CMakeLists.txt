@@ -65,8 +65,9 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # the control session; on the stack's Boost 1.92.0. 0.14.1: an exchange released late no longer
 # answers the next request on its connection. 0.14.2: an exchange that ended badly gives its place
 # back, so a long-running server does not come to answer 503 to everything.
-set(ILMARINEN_DANNAN_TAG "0.14.2")
-set(ILMARINEN_DANNAN_VERSION "0.14.2")
+# 0.16.0: the admin kit (dannan/admin/). Not tagged yet: this branch merges only once it is.
+set(ILMARINEN_DANNAN_TAG "0.16.0")
+set(ILMARINEN_DANNAN_VERSION "0.16.0")
 # Dagda 0.8.5: CONTROL objects and claims owed to the nodes that were away, with their copy count
 # (contract 8), and the collector over every open register space; repair that does not stall, a
 # collector that keeps what a newly accepted head names, and journals that a refused write or a

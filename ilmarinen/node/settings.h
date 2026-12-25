@@ -29,6 +29,10 @@
 //     https.tls.key, https.tls.ca: the HTTPS listener smart HTTP is served on
 //     (design 6.1), named as Dannan's helper names every listener. TLS always:
 //     a node serving without a certificate and its key is refused at start.
+//   tls.relaxations.https.key_exchange.refuse and
+//     tls.relaxations.https.certificate.refuse: whether the listener turns
+//     away clients with no post-quantum key exchange, and a classical
+//     certificate of its own (http/tls.h); default no, with a WARN at each use.
 //   https.trusted_proxies: the load balancers (CIDRs) whose PROXY protocol v2
 //     header is required and believed, and whose forwarded fields are
 //     (design 6.4); empty by default.
@@ -64,15 +68,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "dagda/domain/storage_key.h"
 #include "dagda/node.h"
 #include "dannan/config/config.h"
+#include "dannan/crypto/relaxation.h"
+#include "dannan/crypto/suite.h"
 #include "dannan/listen/limits.h"
 #include "dannan/node.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/shard.h"
@@ -85,6 +94,9 @@ inline constexpr const char* default_config = "/etc/ilmarinen/config.yaml";
 
 struct HttpsSettings {
   dannan::supervise::ListenerSettings listener;
+  // What it takes that is not post-quantum: http/tls.h.
+  dannan::crypto::Relaxation key_exchange;
+  dannan::crypto::Relaxation certificate;
   std::vector<dannan::listen::Prefix> trusted_proxies;
   std::chrono::milliseconds idle{120000};
   // (fall + 1) x inter of HAProxy's health check: see https.drain_grace_ms.
@@ -133,7 +145,14 @@ bool valid_public_url(std::string_view url) noexcept;
 // Ilmarinen's settings, checked.
 NodeSettings node_settings(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
 
-// The node's Dagda store, as the header says.
+// The key the store's data is sealed under, from the cluster key file read
+// through `files`. The file is read as version 1 of the cluster key, with
+// SHA-256 and its HKDF, which is what every store was sealed under: the key a
+// node of today proves itself with is version 2's, and opens none of it.
+std::shared_ptr<const dagda::domain::StorageKey> storage_key(const dannan::config::Settings& settings, dannan::storage::FileSystem& files,
+                                                             const dannan::crypto::Hash& sha256, std::shared_ptr<const dannan::crypto::Kdf> hkdf_sha256);
+
+// The node's Dagda store, as the header says; its ports are the root's to set.
 dagda::NodeOptions store_options(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
 
 // The pack store's options on this node: its pieces cut at the store's

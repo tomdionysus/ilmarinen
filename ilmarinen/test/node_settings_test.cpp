@@ -14,10 +14,17 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/encoding/base.h"
+#include "dannan/storage/file_system.h"
+#include "dannan/test/fixtures/temp_dir.h"
 #include "ilmarinen/node/settings.h"
 
 namespace ilmarinen::node {
@@ -62,7 +69,21 @@ TEST(NodeSettings, TheStoresDataDirectoryIsRequired) {
   ASSERT_EQ(options.pool.backends.size(), 1u);
   EXPECT_EQ(options.state, std::filesystem::path("/var/lib/ilmarinen/dagda"));
   EXPECT_TRUE(options.heads);
-  ASSERT_TRUE(options.key);
+}
+
+// The answer is the one Dannan and Dagda pin for version 1 of this file: another
+// key, version 2's included, opens nothing a store holds.
+TEST(NodeSettings, TheStoresKeyIsTheClusterKeyFilesVersionOne) {
+  dannan::test::TempDir directory;
+  const auto path = directory.path() / "cluster.key";
+  std::ofstream(path, std::ios::binary) << "known answer secret\n";
+  dannan::storage::PosixFileSystem files;
+  const dannan::crypto::openssl::EvpHash sha256(dannan::crypto::algorithm::sha256);
+  const auto hkdf = std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha256);
+  EXPECT_THROW((void)storage_key(read({}), files, sha256, hkdf), config::ConfigError);
+  const auto key = storage_key(read({"--cluster-key", path.string()}), files, sha256, hkdf);
+  ASSERT_TRUE(key);
+  EXPECT_EQ(dannan::encoding::hex(key->bytes()), "57632772427dd7afc4b4523f54d127611d6f3bc1d1611897957ef88d23c1cb21");
 }
 
 TEST(NodeSettings, ANodeNeedsItsStateAndTheClusterKey) {
@@ -106,6 +127,16 @@ TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
                           "https://git.example.org:65536", "https://git.example.org:", "https://user@git.example.org", "https://[]", "git.example.org"})
     EXPECT_FALSE(valid_public_url(bad)) << bad;
   EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
+}
+
+TEST(NodeSettings, ClassicalTlsIsTakenUnlessRefusedByName) {
+  const auto defaults = node_settings(read({}), a_node()).https;
+  EXPECT_FALSE(defaults.key_exchange.refuse);
+  EXPECT_FALSE(defaults.certificate.refuse);
+  const auto strict = node_settings(read({"--tls-relaxations-https-key-exchange-refuse"}), a_node()).https;
+  EXPECT_TRUE(strict.key_exchange.refuse);
+  EXPECT_FALSE(strict.certificate.refuse);
+  EXPECT_TRUE(node_settings(read({"--tls-relaxations-https-certificate-refuse"}), a_node()).https.certificate.refuse);
 }
 
 TEST(NodeSettings, TheBoundOnRefPrefixesIsGitsUnlessSet) {

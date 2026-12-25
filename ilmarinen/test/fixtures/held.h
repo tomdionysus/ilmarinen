@@ -9,8 +9,10 @@
 
 // A seam that shows whether a component's stop() is a barrier
 // (node/stop_barrier.h), with no time in it: a body of the component, run on
-// another thread, is held where the test put the seam until stop() has
-// returned, which is the fault, or is seen waiting for that body.
+// the test's thread, is held where the test put the seam until stop(), called
+// on another, has returned, which is the fault, or is seen waiting for that
+// body. The bodies run on the test's thread because a simulated world is
+// stepped by the thread that made it and no other (Dagda's sim_nodes.h).
 
 #include <gtest/gtest.h>
 
@@ -35,7 +37,7 @@ class Held {
     _outlived = _stopped.load();
   }
 
-  // Runs `io` on another thread until a body is held, then `stop` on this one.
+  // Runs `io` on this thread; `stop` on another, once a body is held.
   ::testing::AssertionResult stop_is_a_barrier(boost::asio::io_context& io, const std::function<void()>& stop) {
     io.restart();
     return stop_is_a_barrier([&io] { io.run(); }, stop);
@@ -43,16 +45,17 @@ class Held {
   // As above, where `run` runs what there is to run.
   ::testing::AssertionResult stop_is_a_barrier(const std::function<void()>& run, const std::function<void()>& stop) {
     std::atomic<bool> missed{false};
-    std::thread runner([&] {
-      run();
-      if (_entered.exchange(true)) return;
+    std::thread stopper([&] {
+      _entered.wait(false);
+      stop();
+      _stopped = true;
+    });
+    run();
+    if (!_entered.exchange(true)) {
       missed = true;
       _entered.notify_all();
-    });
-    _entered.wait(false);
-    stop();
-    _stopped = true;
-    runner.join();
+    }
+    stopper.join();
     if (missed) return ::testing::AssertionFailure() << "no body reached the seam";
     if (_outlived) return ::testing::AssertionFailure() << "stop() returned while a body still ran";
     return ::testing::AssertionSuccess();

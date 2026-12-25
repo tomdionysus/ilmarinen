@@ -52,17 +52,26 @@
 #include <vector>
 
 #include "dagda/context.h"
+#include "dagda/domain/storage_key.h"
+#include "dagda/domain/wrap.h"
 #include "dagda/node.h"
+#include "dagda/store/local_store_files.h"
+#include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
+#include "dannan/crypto/algorithm.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/crypto/openssl/standard.h"
 #include "dannan/http/server.h"
-#include "dannan/identity/crypto.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/listener.h"
+#include "dannan/storage/file_system.h"
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/directory/index_walk.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/http/tls.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/counters.h"
@@ -204,6 +213,17 @@ std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, dannan::C
 }  // namespace
 
 int main(int argc, char** argv) {
+  // What stands for everything outside the process; all of it outlives the store and the services.
+  const dannan::config::ProcessEnvironment environment;
+  // The one steady time source every deadline below is measured by.
+  const dannan::contract::SteadyTimeSource steady_time;
+  const dannan::contract::SystemWallClock wall;
+  dannan::storage::PosixFileSystem files;
+  dagda::store::PosixLocalStoreFiles store_files;
+  const dannan::crypto::openssl::StandardSuite crypto;
+  const auto& suite = crypto.suite();
+  const dagda::domain::WrapSuite wrap{suite.exchange, suite.kdf, suite.frames, suite.entropy, suite.verifier, suite.hash};
+
   dannan::supervise::ProgramSpec spec;
   spec.name = "ilmarinend";
   spec.prefix = std::string(node::settings_prefix);
@@ -215,20 +235,24 @@ int main(int argc, char** argv) {
   // (exit 2), naming it.
   node::NodeSettings settings;
   dagda::NodeOptions store_options;
+  std::shared_ptr<const dagda::domain::StorageKey> storage_key;
   repo::PackStoreOptions pack_options;
   spec.configure = [&](const dannan::config::Settings& read, dannan::NodeConfig& config) {
     node::require_node(read, config);
     settings = node::node_settings(read, config);
     store_options = node::store_options(read, config);
+    store_options.wall = &wall;
+    store_options.files = &files;
+    store_options.store_files = &store_files;
+    storage_key = node::storage_key(read, files, dannan::crypto::openssl::EvpHash(dannan::crypto::algorithm::sha256),
+                                    std::make_shared<const dannan::crypto::openssl::EvpHkdf>(dannan::crypto::algorithm::sha256));
     pack_options = node::pack_options(store_options);
   };
   // The store is made on the Dannan node before it starts, registering Dagda's message types
   // before the routes freeze.
   std::unique_ptr<dagda::Node> store;
-  spec.prepare = [&](dannan::Node& built) { store = std::make_unique<dagda::Node>(built.context(), std::move(store_options)); };
+  spec.prepare = [&](dannan::Node& built) { store = std::make_unique<dagda::Node>(built.context(), wrap, storage_key, std::move(store_options)); };
 
-  // The one steady time source every deadline below is measured by.
-  const dannan::contract::SteadyTimeSource steady_time;
   // The requests that ended on a fault: counted by the git service, read by
   // the counters line; declared before both, so it outlives them.
   std::atomic<uint64_t> faults{0};
@@ -237,10 +261,7 @@ int main(int argc, char** argv) {
   // The node's spool files, on its disk; it outlives the git service.
   repo::FileSpool spool;
   // What the git service names its spool files from; it outlives the service.
-  const repo::Entropy entropy = [](std::span<uint8_t> out) {
-    const auto drawn = dannan::identity::random_bytes(out.size());
-    std::copy(drawn.begin(), drawn.end(), out.begin());
-  };
+  const repo::Entropy entropy = [&suite](std::span<uint8_t> out) { suite.entropy.fill(out); };
   std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
@@ -359,15 +380,15 @@ int main(int argc, char** argv) {
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
-                                 damage, spool, entropy, &dannan::contract::system_wall_clock(), maintenance);
+                                 damage, spool, entropy, &wall, maintenance);
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
-    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage,
-                                        &dannan::contract::system_wall_clock());
+    api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage, &wall);
     dannan::http::Router router;
     api_service->route(router);
     git->route(router);
     dannan::http::ServerOptions server_options;
+    server_options.time = &steady_time;
     server_options.trusted_proxies = settings.https.trusted_proxies;
     const auto requests_limit = server_options.in_flight;
     refusals = std::make_shared<node::RefusalsLog>(
@@ -384,8 +405,9 @@ int main(int argc, char** argv) {
     https.port = settings.https.listener.port;
     https.certificates = certificates;
     https.tls.alpn = {"http/1.1"};
+    https.tls.tuning = http::server_tuning(settings.https.key_exchange, settings.https.certificate, program.logger("ilmarinen.tls"));
     https.proxies = settings.https.trusted_proxies;
-    listener = std::make_unique<dannan::listen::StreamListener>(program.io(), std::move(https));
+    listener = std::make_unique<dannan::listen::StreamListener>(program.io(), std::move(https), &steady_time);
     server->serve(*listener);
     log.info("serving smart HTTP on port " + std::to_string(listener->port()));
     program.on_reload([&, log] {
@@ -430,8 +452,7 @@ int main(int argc, char** argv) {
             return;
           }
           if (git) git->serve_repositories(repositories);
-          auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
-                                                     program_ptr->logger("ilmarinen.purge"));
+          auto purge = std::make_shared<repo::Purge>(directory, repositories, wall, blocking->get_executor(), program_ptr->logger("ilmarinen.purge"));
           auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
               [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
                                   std::function<void(ilmarinen::directory::Indexed)> done) {
@@ -513,7 +534,7 @@ int main(int argc, char** argv) {
   // `ilmarinend init`: the helper once more without the word, joining as this node to make the
   // cluster, then stopping.
   spec.commands["init"] = [&](const dannan::config::Settings&) -> int {
-    const auto reader = node::program_reader(dannan::config::process_environment());
+    const auto reader = node::program_reader(environment);
     const auto rest = node::arguments_without(reader, std::vector<std::string>(argv + 1, argv + argc), "init");
     if (!rest) throw std::runtime_error("init: the command word could not be told from the flags");
     std::vector<std::string> words{argv[0]};
@@ -524,7 +545,7 @@ int main(int argc, char** argv) {
 
     auto init_spec = spec;
     init_spec.commands.clear();
-    return dannan::supervise::run_node_program(static_cast<int>(words.size()), args.data(), init_spec, [&](dannan::supervise::Program& program) {
+    return dannan::supervise::run_node_program(static_cast<int>(words.size()), args.data(), suite, init_spec, [&](dannan::supervise::Program& program) {
       auto log = program.logger("ilmarinen.init");
       program.on_stop([&] {
         if (store) store->stop();
@@ -533,7 +554,7 @@ int main(int argc, char** argv) {
       store->context().require_version(dagda::context_version);
       log.info("making the cluster with " + std::to_string(settings.init_shards) + " shards");
       const auto names = open_directory(store->context(), program.io().get_executor());
-      const node::Administrator admin{settings.init_admin, static_cast<int64_t>(dannan::contract::system_wall_clock().unix_ms()) * 1'000'000};
+      const node::Administrator admin{settings.init_admin, static_cast<int64_t>(wall.unix_ms()) * 1'000'000};
       const auto made = wait_for<node::Initialised>(
           [&](auto done) { node::initialise(names, settings.init_shards, admin, init_deadline, program.io().get_executor(), done); });
       if (!made.finished) throw std::runtime_error("init: " + made.why);
@@ -553,5 +574,5 @@ int main(int argc, char** argv) {
     });
   };
 
-  return dannan::supervise::run_node_program(argc, argv, spec, serve);
+  return dannan::supervise::run_node_program(argc, argv, suite, spec, serve);
 }

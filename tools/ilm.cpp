@@ -14,6 +14,7 @@
 #include <boost/asio/io_context.hpp>
 #include <cstdio>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -21,8 +22,13 @@
 #include <vector>
 
 #include "dannan/config/config.h"
+#include "dannan/config/environment.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/openssl/adapters.h"
 #include "dannan/dns/resolver.h"
+#include "dannan/http/client.h"
+#include "dannan/listen/connector.h"
+#include "dannan/status/log.h"
 #include "dannan/storage/file_system.h"
 #include "ilmarinen/cli/api.h"
 #include "ilmarinen/cli/auth.h"
@@ -38,32 +44,52 @@
 #include "ilmarinen/cli/system.h"
 #include "ilmarinen/cli/token.h"
 #include "ilmarinen/cli/user.h"
+#include "ilmarinen/http/tls.h"
 #include "ilmarinen/version.h"
 
 int main(int argc, char** argv) try {
   using namespace ilmarinen;
 
-  const auto& environment = dannan::config::process_environment();
+  const dannan::config::ProcessEnvironment environment;
+  const dannan::contract::SteadyTimeSource time;
+  const dannan::contract::SystemWallClock wall;
+  dannan::storage::PosixFileSystem disk;
+  dannan::crypto::openssl::SystemEntropy entropy;
   boost::asio::io_context context;
   std::optional<dannan::dns::Resolver> resolver;
   const auto resolve = [&]() -> dannan::dns::Resolver& {
-    if (!resolver) resolver.emplace(context.get_executor(), dannan::dns::ResolverOptions{});
+    if (!resolver) {
+      dannan::dns::ResolverOptions options;
+      options.time = &time;
+      options.entropy = &entropy;
+      options.files = &disk;
+      resolver.emplace(context.get_executor(), std::move(options));
+    }
     return *resolver;
+  };
+  // The system's.
+  std::shared_ptr<const dannan::listen::ClientTrust> roots;
+  const auto trust = [&] {
+    if (!roots) roots = std::make_shared<const dannan::listen::ClientTrust>(environment);
+    return roots;
   };
 
   const cli::SystemTimeZone zone;
   const cli::SystemVariables variables;
   cli::StreamTerminal streams(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
-  cli::DiskFiles files(dannan::storage::posix_file_system());
+  cli::DiskFiles files(disk);
   cli::ProcessRunner runner;
-  cli::HttpRequester requester(context, resolve, {}, dannan::contract::steady_time_source());
+  // What the forge's TLS lacks is its operator's to be warned of, in its log, not this user's.
+  dannan::http::ClientOptions client;
+  client.tls.tuning = http::client_tuning({std::make_shared<dannan::status::NullSink>(), "tls"});
+  cli::HttpRequester requester(context, resolve, trust, std::move(client), time);
 
   const std::string version(kVersion);
   cli::Configuration configuration(environment, files);
   cli::ProcessPager pager;
   cli::PagedTerminal terminal(streams, pager, environment, variables, configuration);
   cli::ThreadStack stack;
-  const cli::Surroundings surroundings{dannan::contract::system_wall_clock(), zone, variables, stack, [&] { return configuration.jq_limits(); }};
+  const cli::Surroundings surroundings{wall, zone, variables, stack, [&] { return configuration.jq_limits(); }};
   cli::Forge forge(requester, configuration, "ilm/" + version);
   const auto placeholder = [&](const std::string& name) {
     if (name == "branch") return cli::current_branch(runner);

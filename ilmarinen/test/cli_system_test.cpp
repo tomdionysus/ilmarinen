@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -29,6 +30,8 @@
 #include <utility>
 
 #include "dannan/contract/time_source.h"
+#include "dannan/crypto/openssl/adapters.h"
+#include "dannan/listen/connector.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/test/fixtures/temp_dir.h"
 #include "ilmarinen/cli/system.h"
@@ -63,14 +66,16 @@ struct Pipe {
 
 TEST(CliDiskFiles, AFileNotThereIsNothing) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   EXPECT_EQ(files.read(directory.path() / "none", 100), std::nullopt);
   EXPECT_EQ(files.read(directory.path() / "none" / "below", 100), std::nullopt);
 }
 
 TEST(CliDiskFiles, AFileIsReplacedWholeForItsOwnerAlone) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto path = directory.path() / "ilm" / "hosts.yml";
   files.replace(path, "first, and longer");
   files.replace(path, "second");
@@ -81,7 +86,8 @@ TEST(CliDiskFiles, AFileIsReplacedWholeForItsOwnerAlone) {
 
 TEST(CliDiskFiles, OneLongerThanTheLimitFailsNamingItAndNotItsContents) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto path = directory.path() / "hosts.yml";
   files.replace(path, "ilm_secret");
   try {
@@ -96,7 +102,8 @@ TEST(CliDiskFiles, OneLongerThanTheLimitFailsNamingItAndNotItsContents) {
 
 TEST(CliDiskFiles, ALinkedFileIsReplacedWhereItPoints) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto kept = directory.path() / "dotfiles" / "config.yml";
   const auto link = directory.path() / "config.yml";
   files.replace(kept, "old");
@@ -108,7 +115,8 @@ TEST(CliDiskFiles, ALinkedFileIsReplacedWhereItPoints) {
 
 TEST(CliDiskFiles, ANewFileIsItsOwnersAloneAndHoldsWhatWasKept) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto path = directory.path() / "token.txt";
   auto made = files.create(path);
   EXPECT_EQ(fs::status(path).permissions(), fs::perms::owner_read | fs::perms::owner_write) << "before anything is in it";
@@ -121,7 +129,8 @@ TEST(CliDiskFiles, ANewFileIsItsOwnersAloneAndHoldsWhatWasKept) {
 
 TEST(CliDiskFiles, ANewFileNeverTakesANameThatIsTaken) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto held = directory.path() / "held", link = directory.path() / "link", dangling = directory.path() / "dangling";
   files.replace(held, "ilm_working\n");
   fs::create_symlink(held, link);
@@ -136,7 +145,8 @@ TEST(CliDiskFiles, ANewFileNeverTakesANameThatIsTaken) {
 // An interrupted command leaves one behind, which only its user may remove.
 TEST(CliDiskFiles, ATakenNameIsSaidToBeEmptyOnlyWhenItIs) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   const auto empty = directory.path() / "one", held = directory.path() / "two", below = directory.path() / "three";
   files.replace(empty, "");
   files.replace(held, "ilm_working\n");
@@ -160,7 +170,8 @@ TEST(CliDiskFiles, ATakenNameIsSaidToBeEmptyOnlyWhenItIs) {
 
 TEST(CliDiskFiles, ANewFileNotKeptIsRemoved) {
   dannan::test::TempDir directory;
-  DiskFiles files(dannan::storage::posix_file_system());
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files(disk);
   files.create(directory.path() / "token.txt").reset();
   EXPECT_FALSE(fs::exists(directory.path() / "token.txt"));
 }
@@ -308,7 +319,8 @@ TEST(CliSystemVariables, TheyAreAllThisProcessHas) {
 
 struct CliProcessPager : ::testing::Test {
   dannan::test::TempDir directory;
-  DiskFiles files{dannan::storage::posix_file_system()};
+  dannan::storage::PosixFileSystem disk;
+  DiskFiles files{disk};
   ProcessPager pager;
   // A shell script as the pager; what it puts in $OUT is what `wrote` answers.
   void start(const std::string& script, std::map<std::string, std::string> environment = {}) {
@@ -483,20 +495,31 @@ class OneAnswer {
 
 class CliHttpRequester : public ::testing::Test {
  protected:
+  const dannan::contract::SteadyTimeSource time;
+  dannan::crypto::openssl::SystemEntropy entropy;
+  dannan::storage::PosixFileSystem disk;
   boost::asio::io_context context;
   std::optional<dannan::dns::Resolver> resolver;
+  size_t roots_asked = 0;
   HttpRequester requester{context,
                           [this]() -> dannan::dns::Resolver& {
                             if (!resolver) {
                               // Never asked: the tests' hosts are addresses.
                               dannan::dns::ResolverOptions options;
                               options.servers = {{boost::asio::ip::address_v4::loopback(), 9}};
+                              options.time = &time;
+                              options.entropy = &entropy;
+                              options.files = &disk;
                               resolver.emplace(context.get_executor(), options);
                             }
                             return *resolver;
                           },
+                          [this]() -> std::shared_ptr<const dannan::listen::ClientTrust> {
+                            ++roots_asked;
+                            throw std::runtime_error("no roots");
+                          },
                           {},
-                          dannan::contract::steady_time_source()};
+                          time};
 };
 
 TEST_F(CliHttpRequester, AnExchangeIsMadeAndTheNextOneAfterIt) {
@@ -525,7 +548,17 @@ TEST_F(CliHttpRequester, AnAnswerPastTheLimitFails) {
   EXPECT_EQ(answer.fault, dannan::contract::Fault::invalid);
 }
 
+// A machine with no bundle of roots still runs every command that needs none.
+TEST_F(CliHttpRequester, TheRootsAreAskedForByTlsAlone) {
+  OneAnswer forge("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+  EXPECT_TRUE(requester.send({dannan::http::Verb::get, forge.url(), {}, ""}, {std::chrono::seconds(30), 100}).ok());
+  EXPECT_EQ(roots_asked, 0u);
+  EXPECT_THROW(requester.send({dannan::http::Verb::get, "https://127.0.0.1:9/", {}, ""}, {std::chrono::seconds(30), 100}), std::runtime_error);
+  EXPECT_EQ(roots_asked, 1u);
+}
+
 TEST(CliHttpRequesterAlone, NothingIsResolvedBeforeTheFirstRequest) {
+  const dannan::contract::SteadyTimeSource time;
   boost::asio::io_context context;
   bool asked = false;
   HttpRequester requester(
@@ -534,7 +567,7 @@ TEST(CliHttpRequesterAlone, NothingIsResolvedBeforeTheFirstRequest) {
         asked = true;
         throw std::runtime_error("no servers");
       },
-      {}, dannan::contract::steady_time_source());
+      [] { return nullptr; }, {}, time);
   EXPECT_FALSE(asked);
   EXPECT_THROW(requester.send({dannan::http::Verb::get, "https://forge.example/", {}, ""}, {std::chrono::seconds(1), 10}), std::runtime_error);
   EXPECT_TRUE(asked);

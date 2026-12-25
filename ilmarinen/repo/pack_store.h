@@ -61,6 +61,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "dagda/context.h"
@@ -131,11 +132,11 @@ struct RangeRead {
   std::string why;
 };
 
-// Ilmarinen's owner of the node's retained memory for its piece cache.
-// Dannan's owners are below hosted_first and Dagda's start just after it;
-// Ilmarinen's start at hosted_first + 16.
-inline constexpr dannan::sched::MemoryOwner piece_cache_owner =
-    static_cast<dannan::sched::MemoryOwner>(static_cast<uint16_t>(dannan::sched::MemoryOwner::hosted_first) + 16);
+// Ilmarinen's owner of the node's retained memory for its piece cache, by its
+// name, which is what the owner is: Dannan works its number out from it. The
+// PackStore takes the name into use, so the node's figures give it.
+inline constexpr std::string_view piece_cache_owner_name = "ilmarinen/piece_cache";
+inline constexpr dannan::sched::MemoryOwner piece_cache_owner = dannan::sched::memory_owner(piece_cache_owner_name);
 
 // A git::PackName as Dagda names the object, and back.
 dagda::store::ObjectId object_of(const git::PackName& name);

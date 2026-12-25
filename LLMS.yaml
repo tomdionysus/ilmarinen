@@ -314,10 +314,10 @@ standards:
     url: https://www.rfc-editor.org/rfc/rfc8446
     relationship: uses
     conformance: >-
-      RSA certificates and signatures are refused. With OpenSSL 3.5 or later a
-      client that offers the post-quantum hybrid X25519MLKEM768 gets it, and
-      classical key exchange is still accepted; traffic between nodes uses
-      X25519 alone.
+      RSA certificates and signatures are refused. A client that supports the
+      post-quantum hybrid X25519MLKEM768 is always asked for it. Classical key
+      exchange (X25519, P-256, P-384) is accepted with a warning in the log,
+      unless tls.relaxations.https.key_exchange.refuse is set.
   - name: TLS 1.2
     title: The Transport Layer Security (TLS) Protocol Version 1.2
     publisher: IETF

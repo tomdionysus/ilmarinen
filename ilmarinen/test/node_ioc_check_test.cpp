@@ -99,6 +99,11 @@ std::vector<Pattern> patterns() {
        {"SteadyTimeSource", "SystemWallClock", "steady_time_source", "system_wall_clock", "process_environment"},
        std::regex(R"(\b(?:SteadyTimeSource|SystemWallClock|steady_time_source|system_wall_clock|process_environment)\b)"),
        "const auto& wall = dannan::contract::system_wall_clock();"},
+      // The adapters the stack's libraries bring: made by the root, taken as ports.
+      {"stack adapter",
+       {"ProcessEnvironment", "PosixFileSystem", "PosixLocalStoreFiles", "StandardSuite", "SystemEntropy", "Evp"},
+       std::regex(R"(\b(?:ProcessEnvironment|PosixFileSystem|PosixLocalStoreFiles|StandardSuite|SystemEntropy|Evp[A-Z]\w*)\b)"),
+       "const dannan::crypto::openssl::StandardSuite crypto;"},
       // Every lock is one of Dannan's (dannan/contract/thread_safety.h), so
       // the thread-safety analysis sees every one.
       {"unchecked lock",
