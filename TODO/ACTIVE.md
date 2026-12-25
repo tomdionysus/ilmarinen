@@ -96,14 +96,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         of the world's time after the heal. The test asks 200 times, about
         20 s. All that time the converged read finished with no reason given,
         members 3 of 3, while the nodes did not all know one another. Why it
-        takes so long, and how long on Dagda 0.8.6, is not known. To settle
-        before the wait is changed: ours, Dagda's or Dannan's.
-      - `PurgeTest.StopWaitsForAStepInFlight` spins: after the step `converge`
-        the world's time stands still until the 60 s bound. It alone steps the
-        world from a second thread, and Dagda's fixture binds the world to the
-        thread that made it (`dagda/test/fixtures/sim_nodes.h:399`): the
-        suspect, not proved. One run with its stacks sampled is queued
-        (`spin.sh`; `spin.log`, `spin-gdb.log`).
+        takes so long, and how long on Dagda 0.8.6, is not known. By reading
+        only, Dagda has two waits near that long: a peer's head it could not
+        accept is left alone for 30 s (`dagda/heads/exchange.cpp:40`), and a
+        failed maintenance run waits 30 s (`exchange.h:101`). Next: one run
+        that prints the nodes' own log lines with the world's time, which
+        names every head refused and every survey that failed. The wait in the
+        test is not changed until the cause is known.
+      - `PurgeTest.StopWaitsForAStepInFlight`: **cause proved, ours**
+        (2026-12-25, stacks sampled in one run). `Held::stop_is_a_barrier`
+        stepped the world from a second thread; Dagda's fixture posts a call
+        made off the world's thread to itself, so it was posted for ever and
+        the world's time stood still. The helper (`test/fixtures/held.h`) now
+        runs the bodies on the test's thread and calls `stop()` on another.
+        Written, uncommitted; a build with warnings as errors and the tests
+        that use the helper are running (`named.sh`, `named.log`). LDC told.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
