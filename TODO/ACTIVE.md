@@ -22,14 +22,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      passed and 2 skipped. In hosted CI's clang and release logs, read
      `ADefinitionThatNeverEndsIsRefusedAtTheDefaultCalls` and the skipped tests
      by name (LDC's condition). Counts to LDC.
-   - **A correction, committed on local develop, not pushed**: the changelog
-     said a push of over 3.27 million objects had been acknowledged with an
-     index no other node could take. It could not be: a pack over 1,048,576
-     objects is refused as it is read, in 0.1.1 too. f4889a7's message says the
-     same wrong thing. Its check on a push is unreachable until that bound goes
-     (D, 0.2.0) and is right then; its trim of a roll-up is needed now. Asked of
-     LDC: whether the counts on 8f68847 stand for a tip that differs only in
-     CHANGELOG.md.
+   - **A correction, on local develop, not pushed** (CHANGELOG.md alone): a push
+     of over 3.27 million objects was never acknowledged, since a pack over
+     1,048,576 objects is refused as it is read, in 0.1.1 too. f4889a7's
+     message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
+     check on a push is out of reach until that bound goes. LDC (2026-12-25):
+     the check stays; 8f68847's counts and hosted CI stand for the tip if
+     `git diff --stat 8f68847..<tip>` shows CHANGELOG.md alone and `check`
+     passes there. LLMS.yaml read again for the tag: current, no change.
    - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
      read): the largest loose metadata object is 6.7 MB, so no index there
      covers more than about 163,000 objects, a twentieth of the bound. Sent
@@ -275,7 +275,8 @@ log, Dagda 0.8.6, and `ilm` (item 6; Tom, 2026-12-16). The order is
    repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
 4. **ls-refs past its bound**: done, merged to develop in e403dc2 and
    pushed 2026-12-16 (COMPLETED.md), 662 passed, 2 skipped, 0 failed.
-5. 0.2.0 list: D, fixed pack bounds (`git/pack.h:102`); E, the walk's
+5. 0.2.0 list: first, D, fixed pack bounds (`git/pack.h:102`), with a push past
+   1,048,576 objects forced and the index check of f4889a7 reached by one (LDC); E, the walk's
    2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
    (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
    (`http/git_service.h:109`): settings at git's values, unbounded where
