@@ -49,10 +49,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` was the
            fixture's fault, **proved** by a probe that stopped nothing and
            named a wait written after that test had ended; the fixture now
-           stops each schedule as its test ends. Running: the whole Release
-           suite and the by-hand red (`build/scratch/gap3c.sh`, results
-           `gap3b.log` and `gap3c.log`). `check` exited 128 there, the synced
-           copy having no `.git`: it runs from a clone of the commit
+           stops each schedule as its test ends. The whole
+           suite was stopped by me part way (1066 passed, 1 failed): the
+           board lost its claim in a network outage at 17:10Z. The one,
+           `RepackRunTest.AShortSpoolRefusesTheRepackWithItsLogLine`, was a
+           defect of this work: the log line had been reworded. Its wording is
+           put back in `repo/maintenance.cpp`, the test untouched. Queued:
+           `build/scratch/gap3d.sh` (named tests, the whole Release suite, the
+           by-hand red), result `gap3d.log`; wt-main is not edited until it
+           ends. `check` needs a `.git`, so it runs from a clone of the commit
            (`check.sh`), before the push.
            The by-hand red of `APushDuringARunThatFailsIsItsNextTry` was seen.
         b. the design's tests over the store are all written now (test 6, work
@@ -85,7 +90,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            Release, g++ -Werror; `build/scratch/bounds.log`). Three new tests
            passed red too: `RecordsComeBackInTheOrderAppended`,
            `WhatFitsTheBufferMakesNoFile` and `NoSpoolIsLeftByAPush...`.
-           Queued: `bounds1b.sh`, result `bounds1b.log`: those three red by
+           Running on a claimed node: `bounds1b.sh`, result `bounds1b.log`: those three red by
            hand, then `check` and the whole suite once, without the
            million-object push, which is left out until step 3. A later fix
            goes in `build/wt-bounds` and in the frozen copy the script builds,
