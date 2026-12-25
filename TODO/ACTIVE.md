@@ -86,7 +86,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. **Two purge tests**, then a commit. Last whole suite (2026-12-24,
+   1. **Two purge tests.** Last whole suite (2026-12-24,
       Release): 1141 passed, 3 failed, 4 disabled. The three have since passed
       when run by name (2026-12-25, Release, warnings allowed; the split test
       in a copy that waits longer):
@@ -94,7 +94,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
       - `PurgeTest.StopWaitsForAStepInFlight`: ours, fixed.
         `Held::stop_is_a_barrier` (`test/fixtures/held.h`) stepped the world
         from a second thread, so its time stood still. The bodies now run on
-        the test's thread and `stop()` on another. Uncommitted.
+        the test's thread and `stop()` on another.
       - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`: the
         late push comes back 27.6 s after the heal, and the test waits about
         20 s. In the log (`build/scratch/diag-world.log`), Dannan's calls to
@@ -104,11 +104,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         with no reason given. So the likely cause is that node 0 has no peers
         to ask until those calls expire; what its roster held was not printed.
         Not known: why develop passes on Dannan 0.14.2, and whether a real
-        transport waits as long. Put to Dannan, Dagda and LDC. The test now
+        transport waits as long. Put to Dannan, Dagda and LDC;
+        Dannan checks it before 0.16.0 ships, with its own test first. The test now
         waits for the nodes to know one another before it reads
-        (uncommitted, not yet run).
-      Next: merge develop in, then the whole suite once with warnings as
-      errors.
+        (not yet run).
+      Committed and develop merged in (e24a7b1, local, not pushed). Next: the
+      whole suite once with warnings as errors, waiting for cores.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
