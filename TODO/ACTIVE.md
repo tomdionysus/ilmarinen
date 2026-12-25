@@ -11,21 +11,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**The order now** (Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0"):
-1. **0.1.2 ships on Dagda 0.9.0**, which follows Dannan 0.16.0; there is no
-   Dagda 0.8.7, no release on 0.8.6 and no tsan suppression (Decisions).
+**The order now** (Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0", then
+"0.2.0 carrying SSH too"):
+1. **The next release is 0.2.0; there is no 0.1.2.** It holds everything
+   planned for 0.1.2, SSH, the plugin's API side, law 2's three gaps, pack
+   indexes as DATA, Dannan 0.16.0 and Dagda 0.9.0, and ships when Dagda 0.9.0
+   is tagged and SSH is done. No Dagda 0.8.7, no release on 0.8.6 and no tsan
+   suppression (Decisions). Where a line below or in Decisions says 0.1.2 for
+   work not yet released, read 0.2.0.
    develop is **7899381** on both remotes, on Dannan 0.14.2 and Dagda 0.8.6,
    where it stays until 0.9.0 is tagged: green in every step but tsan, which
    stops at Dagda's lock-order report, mended in 0.9.0 (COMPLETED,
    2026-12-25). Local, not pushed: 5a8b045 (the lone tsan test), 3a18f8e
    (law 2's new text), fb3a947 (the changelog's known limits).
-   - **Meanwhile on develop** (LDC), in this order, each test red first:
+   - **Meanwhile on develop** (LDC), in this order, each test red first; each
+     step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **Next to build.**
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first (a push past 1,048,576 objects forced, and the
         index check reached by one), the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
+     3. SSH: develop merged into feature/ssh (373 commits behind), then the
+        rest of `2026-12-07-ssh.md`.
+     4. the version and the changelogs on develop say 0.2.0, not 0.1.2.
    - **Waits on LDC's word** that Dagda 0.9.0 is tagged. Then: the pins to
      Dannan 0.16.0 and Dagda 0.9.0, with the port made on feature/plugin-api
      (item 2); the lone tsan case removed, since 0.9.0 has 32 stripes; what
@@ -35,9 +44,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - The tag, the merge to main and the deploy each wait for Tom's fresh yes.
      The deploy now carries a one-way move: a whole-cluster stop, planned,
      announced and backed up, with his yes.
-   - Asked of LDC: whether a release holding all this is still 0.1.2 or is
-     0.2.0, whether law 2's gaps 1 and 2 (Dannan 0.16.0's shares) go in it,
-     and whether develop may be pushed again meanwhile.
+   - At that repin, law 2's gaps 1 and 2 on Dannan's shares, tests red first.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise.
@@ -59,10 +66,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    allowed, announced, with his yes and a way back; upgrades node by node are
    required from Dagda 0.10.0. Dannan 0.16.0 now waits for Dannan's placement
    design, so everything here that needs it waits longer.
-2. **The next minor**: the plugin's API side, on Dannan 0.16.0's kit, and the
+2. **Also in 0.2.0, on its own branch until the tags**: the plugin's API side, on Dannan 0.16.0's kit, and the
    move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
    stops the whole cluster, and that stop is planned and backed up). It may be
-   built on feature/plugin-api (`build/wt-api`), behind 0.1.2, and merges only
+   built on feature/plugin-api (`build/wt-api`), and merges only
    after both tags. Design: `2026-12-24-plugin-api.md`. **In hand there**,
    committed, local: the port to Dannan 0.16.0 and Dagda's develop, with the
    verifier and the cluster list (`ilmarinen/admin/`), the store's key as
@@ -117,8 +124,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
       prefix holds it.
    4. The rest of that repin, below: `fold_case`, `refuse_wide_integers`,
       ReturnedPeerTest.
-   Where it falls beside SSH's 0.2.0 and `release`, `issue`+`pr` and
-   `workflow` is asked of Tom after 0.1.2.
+   `release`, `issue`+`pr` and `workflow` come after 0.2.0; their order is
+   asked of Tom then.
 Who waits on what: the plugin's use in the live console waits on Dannan
 0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
 told us 2026-12-23). Lugh and Tir Admin each change the live HAProxies for
@@ -612,7 +619,14 @@ AskUserQuestion.
   suite keeps the detector. Dagda cuts its claim stripes from 64 to 32 in
   0.9.0, so the special case goes at that repin.
 
-- **0.1.2 waits for Dagda 0.9.0** (Tom, 2026-12-25, through LDC: "Wait for
+- **The release is 0.2.0 and carries SSH** (Tom, 2026-12-25, through LDC:
+  "0.2.0 carrying SSH too"); no 0.1.2 is made. Reason: it now holds Dannan
+  0.16.0, Dagda 0.9.0's one-way move, our own record change and a planned stop
+  of the whole cluster, which is a minor's work, and SSH held that number.
+  Law 2's gaps 1 and 2 go in it (LDC). develop is pushed as each step lands
+  green (LDC; Tom, 2026-12-24: "Push when you need to"). The tag and any
+  deploy still need his fresh yes.
+- **0.1.2 waits for Dagda 0.9.0** (superseded in its number by the entry above; Tom, 2026-12-25, through LDC: "Wait for
   Dagda 0.9.0"; his "Yes, 0.8.7" of that day is superseded, there being no
   0.8.7). ThreadSanitizer reports on 0.8.6 that `CaughtUpTracker` takes a
   watch's gate and its own hold in both orders. By Dagda's reading it cannot
