@@ -38,13 +38,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
         tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
      b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`: red (stubs in `build/scratch/trial-b/red`), green, check,
-        the suite with Lugh, the named tests without it. It waits for gap 3's
-        run, as the queue holds one place a session, and for a node with the
-        prefix `/root/louhi-work/stack-160/root/usr` (only the one it was built
+        `trial-tree/`, queued 2026-12-25 for the one node with the prefix
+        (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
+        the suite with Lugh, the named tests without it. The
+        prefix is `/root/louhi-work/stack-160/root/usr` (only the one it was built
         on when last looked; never rebuilt by us). Any new test that passes in
         the red run (the ML-DSA-65 one may) is then seen red by hand.
-     c. `install.md` and the changelog; the commit; the report to Tir Admin to be
+     c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
         `ilm_` only, by LDC's ruling; those pages should say why, not a bare
@@ -81,8 +81,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            plugin branch, and in 0.8.6's `sim_nodes.h:109-116`.
            Mended in `held.h`, not run yet: the seam runs the bodies on the
            test's own thread and calls `stop()` from the other, pinned by
-           `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`. The run is
-           queued (`build/scratch/gap3e.sh`, from the frozen `gap3-tree/`,
+           `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`. The run
+           started at 18:47Z (`build/scratch/gap3e.sh`, from the frozen `gap3-tree/`,
            result `gap3e.log`): both by-hand reds first, the named tests,
            `check`, the suite once. Green: commit in build/wt-main, then
            `version020.py` as its own commit, push, counts to LDC. Dagda told
@@ -130,10 +130,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `table_resolver.h`; its tests and `received_pack_fuzz.cpp` moved.
            `repo_pack_tables_test.cpp` (6 tests), an id named as two types, and
            the memory test (the design's test 3) are written too.
-        e. **written as an anchored patch, not applied**:
-           `build/scratch/bounds/step-e.py <tree>`, next to be applied;
-           its dry run applies and
-           is formatted. `Push` makes the tables (`push-<name>.<table>`,
+        e. **written and applied, not compiled**: `Push` makes the tables (`push-<name>.<table>`,
            `PushOptions::tables` their memory), drops them when the pack is
            refused, when its index is made and at the end, reads the outside
            candidates and makes the index off the io thread, and asks the
@@ -142,8 +139,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
         g. the run, three builds in one job (`build/scratch/bounds2.sh`,
-           written, not run; it needs `bounds-tree/` made again from step 2
-           with step e, and `bounds-old/` from step 1's commit): today's code (step 1's commit) with
+           not run; its frozen `bounds-tree/` and `bounds-old/` are made, and it
+           is queued after the trial's run): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
