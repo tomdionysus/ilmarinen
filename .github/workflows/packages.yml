@@ -75,7 +75,7 @@ jobs:
             test "$found" = "$VERSION"
           done
 
-      # 0.1.1 ships without a manual page for ilmarinend; 0.1.2 adds one. The
+      # 0.1.1 ships without a manual page for ilmarinend; 0.2.0 adds one. The
       # warning is let through for that tag alone, and every other is clean.
       - name: Lint
         env:

@@ -9,7 +9,7 @@
 
 // The walk that indexes every user's SSH keys and tokens
 // (Directory::index_owned), page by page, once in this node's life. A build
-// before 0.1.2 wrote keys and tokens with no index entry, so until the walk
+// before 0.2.0 wrote keys and tokens with no index entry, so until the walk
 // is done this node cannot say that a user's list is whole, and done() is
 // what the lists wait for.
 //
