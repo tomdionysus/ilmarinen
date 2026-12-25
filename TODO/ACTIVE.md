@@ -28,9 +28,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      again), 0.8.7 fetched into `build/scratch/san-deps/dagda.git`; push
      develop; check, release, asan and tsan on the nodes and clang, hosted CI
      and CodeQL, once each. Then the counts to LDC, which puts the tag to Tom.
-   - **Running**: the 142 tests tsan never finished, once, on 8f68847, past any
-     report (`build/scratch/rest.sh`, `rest.log`): evidence, not a gate pass;
-     the result to LDC. The first tsan build is on a node that is down.
+   - **A second tsan stop, also in Dagda** (2026-12-25): of the 142 tests tsan
+     never finished, 43 passed with no report, then
+     `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned` hung on the
+     detector's own limit of 64 locks held by one thread: Dagda's
+     `retain_data_here` holds the claim stripes and takes one more
+     (`object_lock.h:109`). 0.8.7 with the lock-order fix alone is expected to
+     hang there too. LDC is asked: fewer locks in Dagda (recommended), or that
+     test skipped under tsan. The other 98 are queued once
+     (`build/scratch/rest2.sh`, `rest2.log`): evidence, not a gate pass.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
