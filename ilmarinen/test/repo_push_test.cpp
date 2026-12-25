@@ -16,7 +16,9 @@
 // fails its feed; a push whose index no other node could be sent is refused
 // with its reason before a piece of it is stored; the push says when its body is whole without its end,
 // as a stream transport needs (design 6.3); a push of a pack and as
-// many commands as receive-pack takes is committed whole; and a spool read
+// many commands as receive-pack takes is committed whole; a push of more
+// than 2^20 objects, which git has no bound on, is committed and served from
+// another node (TODO/2026-12-25-pack-bounds.md, test 1); and a spool read
 // failing while the pieces are written ends the push with the spool's path,
 // nothing committed.
 
@@ -130,6 +132,13 @@ class PushTest : public testing::SimRepositories {
     return nullptr;
   }
 
+  // Node 0's pack store cutting packs into pieces of `bytes`.
+  void pieces_of(uint64_t bytes) {
+    PackStoreOptions options;
+    options.piece_bytes = bytes;
+    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+  }
+
   // Node 0's pack store with `most` bytes the largest index it puts.
   void largest_index(uint64_t most) {
     PackStoreOptions options;
@@ -198,6 +207,43 @@ TEST_F(PushTest, APushOfAPackAndTheMostCommandsTheProtocolTakesIsCommitted) {
   EXPECT_EQ(lines.front(), "unpack ok");
   for (size_t i = 0; i < most; ++i) EXPECT_EQ(lines[i + 1], "ok refs/heads/b" + std::to_string(i));
   ASSERT_TRUE(pushed->committed && pushed->committed->done());
+}
+
+// A pack's header counts its objects in 32 bits and git bounds them no
+// further: one commit whose tree names 2^20 - 1 files, 2^20 + 1 objects in
+// all, is taken, and another node finds every one of them.
+TEST_F(PushTest, APushOfMoreThanAMillionObjectsIsCommittedAndServedElsewhere) {
+  constexpr uint32_t files_named = (1u << 20) - 1;
+  constexpr uint32_t objects = files_named + 2;
+  pieces_of(uint64_t{1} << 20);
+  std::vector<uint8_t> pack;
+  std::vector<git::ObjectId> ids;
+  git::PackWriter writer(sha1, objects, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); }, 0);
+  const auto add = [&](git::ObjectType type, const std::string& content) {
+    const auto bytes = bytes_of(content);
+    writer.add_object(type, bytes);
+    ids.push_back(git::object_id(sha1, type, bytes));
+    return ids.back();
+  };
+  std::string tree;
+  for (uint32_t i = 0; i < files_named; ++i) {
+    // Of one width, so the order made is the tree's.
+    const auto name = std::to_string(10'000'000 + i);
+    tree += testing::StoredRepository::entry("100644", name, add(git::ObjectType::blob, name));
+  }
+  const auto tip = add(git::ObjectType::commit, testing::StoredRepository::commit(add(git::ObjectType::tree, tree), std::nullopt, 1700000800));
+  writer.finish();
+
+  const auto pushed = push(0, body({{null, tip, "refs/heads/main"}}, pack), 1 << 20);
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  ASSERT_TRUE(pushed->committed && pushed->committed->done());
+  const auto snapshot = served(2, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == tip; });
+  ASSERT_TRUE(snapshot) << "node 2 never served the push";
+  const auto locator = snapshot->locator();
+  size_t missing = 0;
+  for (const auto& id : ids) missing += locator.find(id) ? 0 : 1;
+  EXPECT_EQ(missing, 0u) << "of " << ids.size() << " objects";
 }
 
 TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
