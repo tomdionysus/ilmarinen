@@ -45,13 +45,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
            filter names the schedule's, maintenance's, purge's, API's and
            CLI's tests.
-        b. whichever of the design's tests 2, 5, 6, 7 and 9 the four over the
-           store do not cover, and `Maintenance::owed` by itself.
+        b. the design's tests over the store are all written now (test 6, work
+           queued on a node that stopped, was the last); the changelog and
+           `docs/api.md` say what the code does.
         c. parked and retrying repositories in `GET /api/v1/node/peers`
            (`maintenance: {retrying, parked: [{repository, why}]}`), `ilm node
            peers`, `openapi.json` and `docs/api.md`: written with their tests,
            not compiled; proved by the same run.
-        d. the changelog's known limits (fb3a947).
+        d. straight after its commit, `build/scratch/version020.py`: develop
+           calls itself 0.2.0, a commit of its own.
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first (a push past 1,048,576 objects forced, and the
