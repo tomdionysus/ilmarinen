@@ -43,7 +43,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         a. compile, and the red run then the green (`build/scratch/gap3.sh`,
            first run ended with nothing tested: one shadowed name in the root,
            mended, everything else compiled with g++ and warnings as errors;
-           queued again, for two cores on any node). The red build has today's schedule, purge,
+           running again since 2026-12-25 15:51Z on a build node; leave
+           `build/wt-main` alone until it ends). The red build has today's schedule, purge,
            `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
            filter names the schedule's, maintenance's, purge's, API's and
            CLI's tests.
@@ -59,8 +60,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
-        fb3a947, no change made yet), designed in `2026-12-25-pack-bounds.md`
-        (draft 1, with LDC for review): `PackLimits::max_objects`
+        fb3a947; its first test committed, not built, red until the count
+        goes), designed in `2026-12-25-pack-bounds.md` (draft 1, with LDC,
+        who is asked: spool tables mapped or read by call; and whether bytes,
+        object size, chain and outside bases may follow the index move): `PackLimits::max_objects`
         (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
