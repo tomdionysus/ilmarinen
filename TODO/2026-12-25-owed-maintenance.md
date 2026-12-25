@@ -1,9 +1,9 @@
-# Owed maintenance is never lost: design for 0.2.0, draft 1, not built
+# Owed maintenance is never lost: design for 0.2.0, accepted, not built
 
 2026-12-25. LDC placed it in 0.2.0 that day (law 2's gap 3): "the queue
 re-derived from the repositories at start, or made durable; never only
 memory", designed first, each test red first. Every statement about the code
-is from reading develop at fb3a947; nothing was run or measured.
+is from reading develop at fb3a947; nothing was run or measured. LDC accepted it the same day, on its summary.
 
 **The design in one line**: the repositories' own records already say what is
 owed, so each node reads them at its start, when its queue overflowed, and once
@@ -134,9 +134,9 @@ Time is stepped, never waited for.
 `Purge` keeps nothing in memory only: it reads every marker at start and after
 an overflow. But one that falls short is tried again only at the next deletion
 or start (`_short`), so on a quiet forge that never restarts it waits for ever.
-Recommended: the same waits and the same daily run, in the same step.
+It gets the same waits and the same daily run, in the same step (LDC,
+2026-12-25).
 
 ## To settle
 
-- LDC: whether the purge's retry goes in with this.
 - Dannan: whether there is, or will be, an event for a member that left.

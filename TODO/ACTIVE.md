@@ -105,7 +105,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         to ask until those calls expire; what its roster held was not printed.
         Not known: why develop passes on Dannan 0.14.2, and whether a real
         transport waits as long. Put to Dannan, Dagda and LDC;
-        Dannan checks it before 0.16.0 ships, with its own test first.
+        Dannan has it as its (g6), a possible 0.16.0 regression, its own test first.
         Dagda: a converged read stays finished by design; from 0.9.0
         `view->unheard` names the members not heard, and a read is whole only
         when `view->short_why` and `view->unheard` are both empty (at that
@@ -452,7 +452,8 @@ necessary, interactive questions when one is needed.
      push (`:641`). The queue is re-derived from the repositories at start, or
      made durable: never only memory, never dropped. It needs nothing of
      Dannan 0.16.0.
-     Design, draft 1, with LDC: `TODO/2026-12-25-owed-maintenance.md`.
+     Design accepted by LDC, 2026-12-25, the purge's retries with it:
+     `TODO/2026-12-25-owed-maintenance.md`.
   2. Index building with repack, and purge, each take one repository at a time
      on a node, idle or far behind: no more on an idle node, no rise with the
      backlog.
