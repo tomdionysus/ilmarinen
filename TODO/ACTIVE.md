@@ -719,11 +719,20 @@ AskUserQuestion.
   with LDC**: 2c and 3 on the plugin branch before the repin merges it; 1b with
   Dannan 0.16.0; 1a and 2b after 0.2.0. The standalone page calls the plugin's
   own `mount(root, host)`, and Tir Admin writes the one standalone host, its
-  sign-on included, in `tir-admin-ui`: we build none. **2a is
-  wanted** (Tom, 2026-12-25, through LDC: "run-time base path handling and that
-  should be in the common lib"): the admin works under any path prefix, its base
-  path found at run time by `tir-admin-ui`. Built here on the library's base
-  path once a tag has it, never one of our own. Dark and light themes come from
+  sign-on included, in `tir-admin-ui`: we build none. **2a, as
+  Tom has it now** (2026-12-25, through LDC, replacing his answer for path
+  prefixes that day): "No, drop path. Just domain. But - write in such a way as
+  the resulting SPA does not assume it's under the root (relative links etc)".
+  So an admin is served at the root of its own host name, and no code assumes
+  the root: assets resolve against the script's own address, API calls are built
+  from `host.apiBase`, the manifest's `entry` and `password` have no leading
+  slash, in-app links go through the router's base; a plain "/x" is a fault.
+  To change on the plugin branch, with 2c and 3, after the first showing and
+  before the repin merge: `base: "/admin/"` (`admin/vite.config.ts`),
+  `/api/v1` from the root (`admin/app/api.ts:16`), and the daemon's refusal of
+  an entry outside `/admin/` (`ilmarinen/admin/plugin_manifest.cpp:60`). Asked
+  of Tir Admin: what a relative `entry` resolves against, as the manifest is at
+  `/.well-known/`, and whether the trial's console takes one. Dark and light themes come from
   the library too. `https.public_url` stays, for clone and LFS addresses.
 - **Directory reads: draft 3 accepted by LDC** (2026-12-25;
   `2026-12-25-directory-reads.md`): a fresh caught-up answer before the reads,
