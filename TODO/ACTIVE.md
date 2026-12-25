@@ -441,20 +441,21 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
-- **Law 2's new text is not yet met: three gaps, all in 0.2.0, designed
-  first** (LDC, 2026-12-25; found by reading, nothing measured). In this order:
+- **Law 2's new text is not yet met: three gaps**, each designed first and
+  each test red first (LDC, 2026-12-25; found by reading, nothing measured).
+  The first goes in 0.2.0, the others in the minor that moves to Dannan
+  0.16.0; if 0.2.0 moves there itself, all three go in it.
   1. **Owed maintenance is lost** (law 4). A repository asked for while 1024
      wait is dropped (`repo/maintenance.cpp:656`); the queue is in memory, so a
      restart forgets it; after a failed build a fetch no longer asks, only a
-     push (`:641`). The queue must be durable or re-derivable from the
-     repositories, never dropped. It needs nothing of Dannan 0.16.0.
+     push (`:641`). The queue is re-derived from the repositories at start, or
+     made durable: never only memory, never dropped. It needs nothing of
+     Dannan 0.16.0.
   2. Index building with repack, and purge, each take one repository at a time
      on a node, idle or far behind: no more on an idle node, no rise with the
      backlog.
   3. Neither has a share option with a documented default.
   2 and 3 use Dannan 0.16.0's share mechanism, with no share code of our own.
-  0.2.0 is planned on Dannan 0.15.0 and 0.16.0 waits for Dannan's placement
-  design, so whether 0.2.0 waits for it, or 2 and 3 follow it, is asked of LDC.
   All three are in 0.1.2's changelog as known.
 - **Third-party dependencies to their latest** (Tom, 2026-12-23, through
   LDC: "At a low priority, update common packages and dependencies to their
