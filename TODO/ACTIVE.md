@@ -75,8 +75,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         spool refuses the pack, the rest of the body is read and dropped) and
         `docs/install.md`; three push tests and one settings test. Left:
         a. the red run, then the green: `build/scratch/bounds.sh <address>`
-           through `queued.sh`, result `build/scratch/bounds.log`; waiting for
-           two cores since 2026-12-25 16:15Z. It builds a frozen copy,
+           through `queued.sh`, result `build/scratch/bounds.log`; running
+           since 2026-12-25 16:24Z. It builds a frozen copy,
            `build/scratch/bounds-tree`: a fix goes in `build/wt-bounds` and the
            copy is synced again. Red has
            today's `push.cpp` and `settings.cpp` and a table that neither
@@ -85,8 +85,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         b. the commit on feature/pack-bounds, with a changelog line for the
            reserve.
         Then step 2: the scanner, the resolver and the received pack over
-        tables, as the design's "Step 2, worked out" has it. No code yet. Step
-        1 is committed before step 2 touches the same files.
+        tables, as the design's "Step 2, worked out" has it. **Written, new
+        files only, not compiled, in neither CMakeLists yet**:
+        `repo/pack_tables.{h,cpp}` (`TableSpace`, `PackEntries`,
+        `PackObjects`), `repo/pack_resolver.{h,cpp}` (`resolve_pack`,
+        `visit_pack`), `test/fixtures/table_resolver.h` (today's
+        `resolve_deltas` signature over them) and
+        `test/repo_pack_resolver_test.cpp` (7 tests). Step 1 is committed
+        first, by path, without these. Then, in order:
+        c. the scanner's option to keep no offsets; `git::resolve_deltas` and
+           its `Resolver` out of `git/pack.{h,cpp}`; its callers in tests,
+           fixtures and both fuzz targets onto `table_resolver.h`.
+        d. `ReceivedPack` over the tables, given its `TableSpace`; links and
+           .gitmodules names in tables, with the link filter; its `held()`;
+           test 3 again through it.
+        e. `Push`: `State` makes the `TableSpace` (`push-<name>`), the tables
+           go in `end()` and `~State`, `present_after` stops asking
+           `received.type_of`, and `outside_candidates()`, which now reads the
+           disk, moves into an `off_thread` step.
+        f. the finding below, red on today's code through `ReceivedPack`.
+        **Finding** (by reading, not yet run): a thin pack with Z a delta by id
+        on Y, and Y one on X, when the repository holds Y already. Today's
+        resolver may take Y as an outside base, and `write` then appends it to a
+        pack that has it; the index refuses an id twice, so the push fails. The
+        new resolver leaves out a base the pack holds.
      3. SSH: develop merged into feature/ssh (373 commits behind), then the
         rest of `2026-12-07-ssh.md`.
      4. the version and the changelogs on develop say 0.2.0, not 0.1.2.

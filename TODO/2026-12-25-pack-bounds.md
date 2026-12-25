@@ -153,14 +153,21 @@ The index move comes after step 3; steps 4 to 6 follow it, inside 0.2.0.
   leaves that to the resolver, and then no offsets are kept; a base that is no
   entry stays unresolved and is refused at the end.
 - **Resolving** finds the children of a base in two sorted tables, by base
-  offset and by base id. Resolved records are appended, then sorted by offset
-  and by id. More objects resolved than entries is refused at once: an object is
-  there twice. `descend` stays recursive until step 4.
-- **Outside bases**: after the whole objects, the base ids not among the
-  resolved ones are asked for, once each. One not held is skipped, and any entry
-  still unresolved at the end refuses the pack.
+  offset and by base id. Resolved records go in one table, sorted by id; an id
+  twice in it refuses the pack. `descend` stays recursive until step 4.
+- **One bit for each delta that names its base by id** is kept in memory: the
+  deltas on that id are resolved. So each entry is resolved once whatever the
+  pack repeats, and no table is read half made. It is the one thing that grows
+  with the pack: 1.2 MB for ten million such deltas.
+- **Outside bases**: after the whole objects, the base ids whose bit is clear
+  are asked for, once each. One not held is skipped, since it may be a delta on
+  another; any entry still unresolved at the end refuses the pack. A base taken
+  that the pack turns out to hold too is not one to complete it with.
 - **Links and .gitmodules names** go in tables, sorted and merged against the
-  pack's ids. `Push` stops asking the received pack for a type once the index
+  pack's ids. Every entry of every tree is a link, and successive trees share
+  most of theirs, so a filter of fixed size (the last link seen in each of 65,536
+  slots) drops what was just written; without it the table would be many times
+  the pack's own records. `Push` stops asking the received pack for a type once the index
   is there: the locator answers, and a table is never read on an io thread.
 - **Tables** are named `push-<name>.<table>`, so the start's sweep takes them,
   and are dropped wherever the push's pack is.
