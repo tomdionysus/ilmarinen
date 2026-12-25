@@ -15,10 +15,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 1. **0.1.2 moves to Dagda 0.8.7** (Decisions), and its whole gate runs once on
    that tip. develop is **7899381**, on both remotes, on Dannan 0.14.2 and Dagda
    0.8.6: green in every step but tsan, which stopped in Dagda (COMPLETED,
-   2026-12-25). Nothing more is pushed on develop until the pin.
-   - **On hold** (LDC, 2026-12-25): Tom is discussing Dagda's work with it
-     directly and answered its release question "Discuss", so nothing is tagged
-     until he says so there. The pin stays uncommitted; other work goes on.
+   2026-12-25). Nothing more is pushed on develop until the pin. Two
+   commits wait there locally: **5a8b045** (the lone tsan test) and **3a18f8e**
+   (law 2's new text; LDC asked whether to hold it until after the tag).
+   - 0.8.7 is approved by Tom in Dagda's session and is branched (LDC,
+     2026-12-25).
    - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
      and in the package repository: hosted CI installs them from there at the
      exact version. LDC has been told.
@@ -33,11 +34,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned` hung on the
      detector's own limit of 64 locks held by one thread: Dagda's
      `retain_data_here` holds the claim stripes and takes one more
-     (`object_lock.h:109`). 0.8.7 with the lock-order fix alone is expected to
-     hang there too. LDC is asked: fewer locks in Dagda (recommended), or that
-     test skipped under tsan. The other 98 then passed in one run with no
-     report, so that test alone has no tsan result; evidence over three
-     processes, not a gate pass.
+     (`object_lock.h:109`). **Ruled** (Decisions): it runs alone with the
+     lock-order detector off (5a8b045). Tried once on the old tsan binary
+     (`alone.sh`, `alone.log`): queued on 2026-12-25. The other 98 passed in
+     one run with no report; evidence over three processes, not a gate pass.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
@@ -109,8 +109,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         made off the world's thread to itself, so it was posted for ever and
         the world's time stood still. The helper (`test/fixtures/held.h`) now
         runs the bodies on the test's thread and calls `stop()` on another.
-        Written, uncommitted; a build with warnings as errors and the tests
-        that use the helper are running (`named.sh`, `named.log`). LDC told.
+        Written, uncommitted, not yet run: a build with warnings as errors
+        stopped in `cli/timefmt.cpp`, which develop fixed in e2e4ee6 and this
+        branch lacks. One build with warnings allowed now runs it beside the
+        split test's log (`diag.sh`). Then develop is merged in, and the whole
+        suite runs once with warnings as errors. LDC told.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
@@ -438,6 +441,15 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
+- **Law 2's new text is not yet met** (found 2026-12-25 by reading
+  `repo/maintenance.h` and `repo/purge.h`; nothing measured). Index building
+  with repack, and purge, each take one repository at a time on a node, idle
+  or far behind; neither has a share option; a repository past the 1024
+  waiting is dropped until a push or fetch asks again, and a failed build waits
+  for a push. No setting switches them off and no gate waits for a quiet node.
+  Recommended to LDC: 0.2.0, designed first, on Dannan's and Dagda's own share
+  mechanism. Waits on LDC and Tom for its place.
+
 - **Third-party dependencies to their latest** (Tom, 2026-12-23, through
   LDC: "At a low priority, update common packages and dependencies to their
   latest versions. There are a lot of exploits in the wild right now"). Low
@@ -591,6 +603,15 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **Law 2 is carried as Dagda has it** (Tom, 2026-12-25, through LDC: "Carry
+  it as written"): background work must happen, within a reserved share that
+  is never zero. Source: Dagda eed9af232.
+- **One test runs under tsan without the lock-order detector** (LDC,
+  2026-12-25), in its own process with race detection on: the hang is the
+  detector's limit of 64 held locks, not a reported fault. The rest of the
+  suite keeps the detector. Dagda cuts its claim stripes from 64 to 32 in
+  0.9.0, so the special case goes at that repin.
 
 - **0.1.2 pins Dagda 0.8.7** (Tom, 2026-12-25, through LDC: "Yes, 0.8.7"),
   cut from 0.8.6 with the lock-order fix alone. ThreadSanitizer reports that
