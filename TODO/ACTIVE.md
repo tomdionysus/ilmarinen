@@ -59,7 +59,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
-        fb3a947, no change made yet): `PackLimits::max_objects`
+        fb3a947, no change made yet), designed in `2026-12-25-pack-bounds.md`
+        (draft 1, with LDC for review): `PackLimits::max_objects`
         (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
