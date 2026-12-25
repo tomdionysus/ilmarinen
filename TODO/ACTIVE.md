@@ -24,6 +24,22 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    stops at Dagda's lock-order report, mended in 0.9.0 (COMPLETED,
    2026-12-25). Local, not pushed: 5a8b045 (the lone tsan test), 3a18f8e
    (law 2's new text), fb3a947 (the changelog's known limits).
+   - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
+     choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
+     (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
+     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Starts when
+     the two runs below end. In order:
+     a. an addition to `2026-12-24-plugin-api.md`: Lugh's issuers and
+        `admin.cors_origins` as settings, Lugh optional at build and at run,
+        `admin::FirstOf`'s order (`ilm_` tokens ours alone), where the built
+        module is read from, and `/api/v1/openapi.json`, which the kit and we
+        both serve;
+     b. the tests, red; then the kit's `Api`, `Common` and `DannanRoutes` in
+        the root, the manifest, the module and CORS; no Lugh is needed by the
+        tests (`lugh/client/testing.h`);
+     c. a private prefix of the trial set on a build node (the one there is
+        older), the suite, then the report to Tir Admin to be mounted.
+     **Waits on LDC** for which commit "trial-160" is: Dagda has no such ref.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
@@ -41,25 +57,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. the three tests of `repo_maintenance_test.cpp` that failed green
-           (red 103 passed, 32 failed; green 132 passed, 3 failed) pass by
-           name (2026-12-25 17:06Z). One expected 2 where
-           `Maintained::repacked` is "Repacks committed"
-           (`repo/maintenance.h:150`): the test was wrong. The abort in
-           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` was the
-           fixture's fault, **proved** by a probe that stopped nothing and
-           named a wait written after that test had ended; the fixture now
-           stops each schedule as its test ends. The whole
-           suite was stopped by me part way (1066 passed, 1 failed): the
-           board lost its claim in a network outage at 17:10Z. The one,
-           `RepackRunTest.AShortSpoolRefusesTheRepackWithItsLogLine`, was a
-           defect of this work: the log line had been reworded. Its wording is
-           put back in `repo/maintenance.cpp`, the test untouched. Queued:
-           `build/scratch/gap3d.sh` (named tests, the whole Release suite, the
-           by-hand red), result `gap3d.log`; wt-main is not edited until it
-           ends. `check` needs a `.git`, so it runs from a clone of the commit
-           (`check.sh`), before the push.
-           The by-hand red of `APushDuringARunThatFailsIsItsNextTry` was seen.
+        a. named tests pass (75 of 75, 2026-12-25); the whole Release suite and
+           the by-hand red run now: `build/scratch/gap3d.sh`, result
+           `gap3d.log`. wt-main is not edited until it ends. `check` needs a
+           `.git`, so it runs from a clone of the commit (`check.sh`), before
+           the push.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
@@ -86,15 +88,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `node/settings`, the root, `PushOptions::spool_reserve`, `Push` (a full
         spool refuses the pack, the rest of the body is read and dropped) and
         `docs/install.md`; three push tests and one settings test. Left:
-        a. red 33 passed, 12 failed; green 45 passed of 45 (2026-12-25,
-           Release, g++ -Werror; `build/scratch/bounds.log`). Three new tests
-           passed red too: `RecordsComeBackInTheOrderAppended`,
-           `WhatFitsTheBufferMakesNoFile` and `NoSpoolIsLeftByAPush...`.
-           Running on a claimed node: `bounds1b.sh`, result `bounds1b.log`: those three red by
-           hand, then `check` and the whole suite once, without the
-           million-object push, which is left out until step 3. A later fix
-           goes in `build/wt-bounds` and in the frozen copy the script builds,
-           `build/scratch/bounds-tree`, step 1's files only.
+        a. named tests: red 33 passed, 12 failed; green 45 of 45. The three
+           that had passed red were seen red by hand, and `check` passes
+           (2026-12-25). The whole Release suite runs now: `bounds1b.sh`,
+           result `bounds1b.log`, without the million-object push, which is
+           left out until step 3.
         b. the commit on feature/pack-bounds, those files alone, by path, and
            `repo_push_test.cpp` without its million-object test, which is red
            until step 3 and goes in with it; with a changelog line for the
@@ -208,44 +206,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. **Two purge tests.** Last whole suite (2026-12-24,
-      Release): 1141 passed, 3 failed, 4 disabled. The three have since passed
-      when run by name (2026-12-25, Release, warnings allowed; the split test
-      in a copy that waits longer):
-      - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: fixed.
-      - `PurgeTest.StopWaitsForAStepInFlight`: ours, fixed.
-        `Held::stop_is_a_barrier` (`test/fixtures/held.h`) stepped the world
-        from a second thread, so its time stood still. The bodies now run on
-        the test's thread and `stop()` on another.
-      - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`: the
-        late push comes back 27.6 s after the heal, and the test waits about
-        20 s. In the log (`build/scratch/diag-world.log`), Dannan's calls to
-        peers, sent just as the split began, expire at their 30 s
-        (`exchange_budget`), and the head arrives 0.3 s later. Until then the
-        nodes do not all know one another, and node 0's converged reads finish
-        with no reason given. So the likely cause is that node 0 has no peers
-        to ask until those calls expire; what its roster held was not printed.
-        Not known: why develop passes on Dannan 0.14.2, and whether a real
-        transport waits as long. Put to Dannan, Dagda and LDC;
-        Dannan has it as its (g6), a possible 0.16.0 regression, its own test first.
-        Dagda: a converged read stays finished by design; from 0.9.0
-        `view->unheard` names the members not heard, and a read is whole only
-        when `view->short_why` and `view->unheard` are both empty (at that
-        repin, check what of ours reads `why` alone). Its replicator offering a
-        new head only after every peer's claims is on its plan. The test now
-        waits for the nodes to know one another before it reads
-        (not yet run).
-      Committed and develop merged in (e24a7b1, local, not pushed): its whole
-      suite, release with g++, warnings as errors, 1157 passed, 4 disabled,
-      against the private prefix (2026-12-25). Next: the changelog and
-      README on traffic between nodes.
-      A fault of Dagda's or Dannan's goes to it and LDC at once.
-      To run again: `sh ./queued.sh admin 2 "<job>" --any` in
-      `build/scratch`, tests by `admin.filter`. The branch must also build
-      under g++ with warnings as errors: `http_tls_test.cpp` had two warnings;
-      both causes are removed. Never edit a queued script
-      while a run of it is waiting: the shell reads it as it goes.
-   2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
+   1. The changelog and README on traffic between nodes. The branch's whole
+      suite is green at e24a7b1, develop merged in (1157 passed, 4 disabled;
+      Release, g++, warnings as errors; 2026-12-25); no clang or sanitizer
+      run on it. Open from it: after a split on Dannan 0.16.0's simulated
+      nodes a late push comes back 27.6 s after the heal, likely because
+      calls lost in the split are waited out (`exchange_budget`, 30 s). Not
+      proved; whether a real transport waits as long is not known. Dannan has
+      it as its (g6), a possible 0.16.0 regression. At the Dagda 0.9.0 repin a
+      read is whole only when `view->short_why` and `view->unheard` are both
+      empty: check what of ours reads `why` alone.
+   2. The wiring in the root, now for the trial (the order above): Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
       are added first), CORS, one OpenAPI document, the `/health` test.
    3. The standalone page's sign-on through the kit's own (Decisions), once a
@@ -755,6 +726,12 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A Tir Admin trial comes before the rest of the plugin work** (Tom,
+  2026-12-25, through LDC): on three build machines, untagged, nothing live;
+  Aonbharr serves the console, Lugh signs on, the plugins are mounted. Its
+  priority is after Dannan and Dagda. The branch still merges to develop only
+  after the upstream tags. Lugh stays optional: Ilmarinen builds and serves
+  without it.
 - **A push's records are kept in spool files read and written by call, never
   mapped** (LDC, 2026-12-25): one failing disk read of a mapped file would end
   the whole node, every push on it and its place in the cluster, where a call
