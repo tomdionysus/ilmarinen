@@ -1,6 +1,6 @@
 # Directory reads that know whether they are current
 
-Draft 2, 2026-12-25 (Dagda's reading of draft 1 taken in). For the coordinator, then Tom for the one question at the
+Draft 3, 2026-12-25 (Dagda's readings of drafts 1 and 2 taken in). For the coordinator, then Tom for the one question at the
 end. No code before it is agreed. Everything here is by reading: the fault has
 not been reproduced.
 
@@ -65,9 +65,20 @@ caught-up watch (`watch_caught_up`, as the gate does):
 - While the watch says caught up, the fresh question is asked, by its deadline.
 - While it says not, a key held is answered by the question below **at once**,
   and only a key not held asks, and may wait before its 503.
-- A fresh question that ends false is taken as the watch saying not, until its
-  next notice, so a node just cut off makes one round of requests wait, not all.
-  To be proved: that a notice always follows; the gate met one that did not.
+- The watch's last notice alone sets that state. A fresh question that ends
+  false does not: a holder that was only slow gives no notice at all, since the
+  watch was true throughout, so waiting for one could last for ever (Dagda).
+- To spare the requests that follow, a false answer is remembered for one
+  deadline's length and no longer; a true one ends it early. In that time a key
+  held is answered at once, and a key not held still asks.
+
+Dagda's fault, found by this question: when a member already away is retired,
+or becomes known as stopped in an orderly way, nothing tells the watch, so a
+lone survivor's can stay false until some later `caught_up` call. Dagda mends it
+(LDC places it). Until then the effect here is small: a key not held asks, and
+that call frees the watch; meanwhile keys held are answered without the
+question. Dagda's stopgap, a fresh call every 30 s while the watch is false, is
+not taken: it is polling to cover a lower layer's fault.
 
 - All of one request's reads are made at the head the answer names (`get_at`),
   so a token, its user and the access come from one state.
@@ -103,8 +114,12 @@ Real Dagda contexts on simulated nodes, with the split forced, each run once:
 7. The lone survivor of a crash, of three and of two: a token it holds is
    answered as the question has it, and at once; one it lacks gets 503; with the
    recommended answer, a write signed in with a held token commits.
-8. A repository made on A and cloned at once through B: found.
-9. Many requests at once: the queries sent to a peer stay within Dagda's bound.
+8. A holder that answers after the deadline: that request is answered as the
+   question has it, and a later one, past the time remembered, is caught up.
+9. The lone survivor of three once both others are retired: a key it lacks gets
+   401. That the watch turns by itself is Dagda's test, with their mend.
+10. A repository made on A and cloned at once through B: found.
+11. Many requests at once: the queries sent to a peer stay within Dagda's bound.
 
 ## The question for Tom
 

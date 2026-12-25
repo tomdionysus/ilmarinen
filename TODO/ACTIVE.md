@@ -156,7 +156,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      that the node is cut off or behind. So a good new token can get 401, not
      503, and a token revoked elsewhere is taken until the newer head comes.
      Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
-     draft 2, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
+     draft 3, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
      `caught_up` a request, 503 when the node cannot say, no majority commits
      (they would undo Tom's 2026-12-02 ruling). Open, for Tom through LDC:
      whether a cut-off node takes a token it holds (recommended: yes). At the
