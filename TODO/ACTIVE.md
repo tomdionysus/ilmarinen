@@ -147,7 +147,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            (2026-12-25): its ids fell so that it could not have failed.
         Then step 3, **written as an anchored patch, not applied or compiled**
         (`build/scratch/bounds/step-3.py <tree>`, after step 2's commit; its
-        run script, `bounds3.sh`, is not written), the count: `PackLimits::max_objects` goes (no setting: the
+        run script is `bounds3.sh`, not run), the count: `PackLimits::max_objects` goes (no setting: the
         header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
         `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
         of 2^32 - 1 objects is taken and refused only for ending early, in the
