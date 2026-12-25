@@ -67,27 +67,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
-        **In hand: pack bounds' step 1.** Written in `build/wt-bounds`,
-        uncommitted, not compiled: `ilmarinen/repo/spool_table.{h,cpp}`
-        (`SpoolFull`, `SpoolRoom`, `SpoolTable` and its `Reader`). Left in it,
-        in order:
-        a. both files and a new `repo_spool_table_test.cpp` in the two
-           CMakeLists; the tests of the table (order, merges in several
-           passes, lookups through the fence, files removed on every way out,
-           a failing and a short read) and of the room (the reserve exactly
-           left is taken, one byte past it refused).
-        b. `MemorySpool`: a capacity mode, what is free being the capacity
-           less the bytes held; `set_free` stays as it is.
-        c. `repo/spool_files.cpp`: the reader by `pread`, without its mutex;
-           the IoC check already exempts that file.
-        d. the reserve: `spool.reserve_bytes`, default 1 GiB, in
-           `node/settings`, the root (`git_options.push_options`),
-           `PushOptions`, and `docs/install.md`, which says it is ours and not
-           git's. `Push` takes from one room for the `.pack`, the `.stored`
-           copy and every table, and answers `SpoolFull` as a refused pack,
-           not a fault.
-        e. push tests: refused by name at the reserve, and the spool empty
-           after every way out. `PushTest::started` passes no options today.
+        **In hand: pack bounds' step 1**, all written in `build/wt-bounds`,
+        uncommitted, not compiled: `ilmarinen/repo/spool_table.{h,cpp}` with
+        `repo_spool_table_test.cpp`; the spool's reader by `pread`; the fake
+        spool's `set_capacity`; the reserve (`spool.reserve_bytes`, 1 GiB) in
+        `node/settings`, the root, `PushOptions::spool_reserve`, `Push` (a full
+        spool refuses the pack, the rest of the body is read and dropped) and
+        `docs/install.md`; three push tests and one settings test. Left:
+        a. the red run, then the green: `build/scratch/bounds.sh <address>`
+           through `queued.sh`, result `build/scratch/bounds.log`. Red has
+           today's `push.cpp` and `settings.cpp` and a table that neither
+           sorts nor asks for room; a new test that passes red is seen red by
+           hand. The million-object push is left out until step 2.
+        b. the commit on feature/pack-bounds, with a changelog line for the
+           reserve.
         Then step 2: the scanner, the resolver and the received pack over
         tables. `PackScanner` and `resolve_deltas` keep their signatures: fuzz
         targets and about ten tests call them.
