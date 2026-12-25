@@ -115,6 +115,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      decides on a lease's `why`, or a read's, moved to `settled` and
      `view->unheard`; LLMS.yaml read; the whole gate once, tsan with the
      detector on for every test; counts to LDC.
+   - **Open, with Dannan and Dagda (LDC, 2026-12-25): who founds a cluster.**
+     Neither develop nor feature/plugin-api sets `agreement_genesis` or calls
+     `Context::founding().found()` (by search, not run). Wanted before the
+     repin: whether each hosted system calls it, and whether Dagda's leases,
+     which our repack takes, need a founded cluster.
    - The tag, the merge to main and the deploy each wait for Tom's fresh yes.
      The deploy now carries a one-way move: a whole-cluster stop, planned,
      announced and backed up, with his yes.
