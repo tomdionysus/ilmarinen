@@ -116,6 +116,8 @@ the kit's routes, which a token that administers may read:
 | `admin.plugin_path` | the directory of the built plugin (`admin/build/plugin`) | no manifest (404), no module |
 | `lugh.issuers` | each trusted Lugh, as its tokens name it (`iss`) | Lugh is not asked |
 | `lugh.ca` | the roots the issuers' certificates chain to | the system's |
+| `tls.relaxations.lugh.key_exchange.refuse` | whether a Lugh with no post-quantum key exchange is refused | no: taken, with a WARN |
+| `tls.relaxations.lugh.certificate.refuse` | whether a Lugh's classical certificate is refused | no: taken, with a WARN |
 
 A setting that cannot be used stops the start by name: a plugin directory
 without a readable manifest of contract 1 whose `entry` is a file there; an
@@ -170,3 +172,6 @@ of both comes before the branch merges.
    none matches is the kit's 404.
 7. `/health` is 503 while the node is not ready, and `/ready` agrees.
 8. built without Lugh, everything but Lugh's own cases of 3 passes.
+9. TLS: our lists meet an ML-DSA-65 certificate from an ML-DSA-65 CA over
+   X25519MLKEM768, as server and as client; each Lugh relaxation refused takes
+   its part out of the lists offered.

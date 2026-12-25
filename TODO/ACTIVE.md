@@ -46,10 +46,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         with a WARN unless a setting refuses it: two relaxations for that
         connection, still to be written, and a test against an ML-DSA-65
         certificate from an ML-DSA-65 CA, which nothing of ours has run.
-        **Open, Tir Admin's to answer:** our listener always does TLS, and its
-        plan has plain HTTP on 127.0.0.1:18478, so its proxy must speak HTTPS
-        to us; a plain listener is not added without LDC. Our older routes take
-        `ilm_` tokens alone, so a Lugh sign-on gets 401 there.
+        **Settled 2026-12-25:** Tir Admin's proxy speaks TLS 1.3 to our
+        listener, whose ML-DSA-65 certificate from the trial's CA is on the
+        node; no plain listener. LDC ruled that our older routes (users,
+        repositories, tokens) stay `ilm_` only, no quick widening: with the
+        build, Tir Admin gets the list of pages that work under a Lugh sign-on
+        and those that do not, and the latter should say why, not a bare 401.
+        **To write, in order:** a `client_tuning` taking its two relaxations
+        (`ilm` keeps `forge.*`), and
+        `tls.relaxations.lugh.{key_exchange,certificate}.refuse`, both refused
+        in the trial; the ML-DSA-65 test in `http_tls_test.cpp`;
+        `admin_routes_test.cpp`; `ILMARINEN_LUGH`; the root.
+        `FirstOf({{ours, "ilm_"}, {lugh, {}}})` holds references: the verifiers
+        outlive it.
         Read (2026-12-25): the router takes the first route added that
         matches, and never throws for a second of one pattern. So our open
         `/api/v1/openapi.json`, added first, hides the kit's; and git's
@@ -92,9 +101,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            posted and, run there, posts itself again for ever, so the world's
            time stops. Seen in the stacks sampled from the same hang on the
            plugin branch, and in 0.8.6's `sim_nodes.h:109-116`.
-           Mend, not written yet: the world stepped on the test's own thread
-           and `stop()` called on the other. Then the named tests, the by-hand
-           red, the suite once and `check` from a clone (`check.sh`).
+           Mended in `held.h`, not run yet: the seam runs the bodies on the
+           test's own thread and calls `stop()` from the other, pinned by
+           `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`. The run is
+           queued (`build/scratch/gap3e.sh`, from the frozen `gap3-tree/`,
+           result `gap3e.log`): both by-hand reds first, the named tests,
+           `check`, the suite once. Green: commit in build/wt-main, then
+           `version020.py` as its own commit, push, counts to LDC. Dagda told
+           of the endless repost.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
