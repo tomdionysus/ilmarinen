@@ -41,22 +41,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      c. the kit's routes over a real router with both verifiers, red, in
         `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root, whose
         own wiring the real daemon proves in `test/tools_ilmarinend_test.cpp`.
-        Told Tir Admin (2026-12-25), by reading: Lugh's client is to have the
-        lists `ilm` uses (X25519MLKEM768 first, mldsa65 first), classical taken
-        with a WARN unless a setting refuses it: two relaxations for that
-        connection, still to be written, and a test against an ML-DSA-65
-        certificate from an ML-DSA-65 CA, which nothing of ours has run.
         **Settled 2026-12-25:** Tir Admin's proxy speaks TLS 1.3 to our
         listener, whose ML-DSA-65 certificate from the trial's CA is on the
         node; no plain listener. LDC ruled that our older routes (users,
         repositories, tokens) stay `ilm_` only, no quick widening: with the
         build, Tir Admin gets the list of pages that work under a Lugh sign-on
         and those that do not, and the latter should say why, not a bare 401.
-        **To write, in order:** a `client_tuning` taking its two relaxations
-        (`ilm` keeps `forge.*`), and
-        `tls.relaxations.lugh.{key_exchange,certificate}.refuse`, both refused
-        in the trial; the ML-DSA-65 test in `http_tls_test.cpp`;
-        `admin_routes_test.cpp`; `ILMARINEN_LUGH`; the root.
+        Written, not compiled: `client_tuning` with its two relaxations (`ilm`
+        keeps `forge.*`), `tls.relaxations.lugh.{key_exchange,certificate}.refuse`
+        (both refused in the trial), and three tests in `http_tls_test.cpp`,
+        the ML-DSA-65 one among them, which may pass in the red run and is then
+        to be seen red by hand.
+        **To write, in order:** `admin_routes_test.cpp`; `ILMARINEN_LUGH`; the
+        root; the daemon test's cases.
         `FirstOf({{ours, "ilm_"}, {lugh, {}}})` holds references: the verifiers
         outlive it.
         Read (2026-12-25): the router takes the first route added that
