@@ -34,22 +34,19 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
      Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
      a. The code, tests and docs are written in build/wt-api, uncommitted.
-     b. **In hand: one failure.** `build/scratch/trial1.sh`, 2026-12-25, on the
-        trial set, g++ Release: 26 named tests failed in the red run, as they
-        must; green, 64 of 65 passed and `check` exit 0. The script stops
-        there, so the whole suite and the build without Lugh have not run.
-        Failed: `AdminTokenVerifierTest.ADirectoryThatCannotBeReadIsAFailure`.
-        It takes a space nobody has written as unreadable; on 017b76403 the
-        verdict is "unresolved" (no such token). **Asked of Dagda**: whether
-        that is meant, and whether a node cut off from its peers says so on
-        such a read (else a good token would get 401, not 503). LDC's lead,
-        given to Dagda: their fb3c4dea3. The test is not edited until they
-        answer (LDC). If meant, the
-        test forces an unreadable record another way. Then the run again, from
-        a fresh `trial-tree/`.
-        To be seen red by hand, as it passed over the stubs:
-        `HttpTls.AnMlDsaCertificateIsServedAndTakenWithNothingClassicalAllowed`;
-        any other new test that did is looked for in `trial1.log`.
+     b. **In hand: the run again**, queued 2026-12-25 for three nodes
+        (`build/scratch/trial1.sh`, result `trial1.log`). The first, on the
+        trial set, g++ Release: 26 named tests red over the stubs, then 64 of
+        65 green and `check` exit 0; the whole suite and the build without
+        Lugh have not run, as the script stops at a named failure. It was
+        `AdminTokenVerifierTest.ADirectoryThatCannotBeReadIsAFailure`, which
+        took a space nobody has written as unreadable. Dagda (by reading):
+        background work can found such a space; the empty answer is likely
+        their fault mended in 88cefefc3, which the trial set lacks. The test
+        now reads a space the node never opened. The red run has a break for it
+        and one for the ML-DSA-65 test, which had passed over the stubs, and a
+        `PROBE` line with the never-written space's generation, owed to Dagda
+        (0 or 1 is that fault; 2 or more, the space was founded).
      c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
@@ -110,7 +107,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
         g. the run, three builds in one job (`build/scratch/bounds2b.sh`,
-           queued 2026-12-25 for any node, result `bounds2b.log`, not run yet; its frozen `bounds-tree/` and `bounds-old/` are made, and it
+           running since 2026-12-25 20:11Z, result `bounds2b.log`; its frozen `bounds-tree/` and `bounds-old/` are made, and it
            is queued, for any node): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
@@ -148,6 +145,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      The deploy now carries a one-way move: a whole-cluster stop, planned,
      announced and backed up, with his yes.
    - At that repin, law 2's gaps 1 and 2 on Dannan's shares, tests red first.
+   - **Fault, by reading, not reproduced: the directory's reads trust what the
+     node already holds** (`directory/directory.cpp:71` and every other
+     `registers().get`). Dagda, 2026-12-25: `get` asks no peer and cannot say
+     that the node is cut off or behind. So a good new token can get 401, not
+     503, and a token revoked elsewhere is taken until the newer head comes.
+     Not checked: 0.1.1, and how far the caught-up gate narrows it. Proposed to
+     LDC: mended at the 0.9.0 repin, designed first, red with a cut-off node.
+     Dagda's rule for a key not found: `heads().read(converged)`, then `get_at`
+     that head; 401 only if `short_why` and `unheard` are empty, else 503. That
+     gives 503 for every unknown token while a member is down, so Dagda is
+     asked whether a majority's read is enough. The revoked token needs its own
+     answer.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise.
