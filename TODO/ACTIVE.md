@@ -41,7 +41,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
         a. compile, and the red run then the green (`build/scratch/gap3.sh`,
-           waiting for two cores). The red build has today's schedule, purge,
+           first run ended with nothing tested: one shadowed name in the root,
+           mended, everything else compiled with g++ and warnings as errors;
+           queued again, for two cores on any node). The red build has today's schedule, purge,
            `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
            filter names the schedule's, maintenance's, purge's, API's and
            CLI's tests.
@@ -56,8 +58,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            calls itself 0.2.0, a commit of its own.
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
-        pack bounds first (a push past 1,048,576 objects forced, and the
-        index check reached by one), the LFS record change and the 1 TiB pack
+        pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
+        fb3a947, no change made yet): `PackLimits::max_objects`
+        (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
+        1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
      3. SSH: develop merged into feature/ssh (373 commits behind), then the
         rest of `2026-12-07-ssh.md`.
