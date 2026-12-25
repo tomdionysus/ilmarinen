@@ -1,7 +1,7 @@
 # Directory reads that know whether they are current
 
-Draft 3, 2026-12-25 (Dagda's readings of drafts 1 and 2 taken in). For the coordinator, then Tom for the one question at the
-end. No code before it is agreed. Everything here is by reading: the fault has
+Draft 3, 2026-12-25 (Dagda's readings of drafts 1 and 2 taken in). Accepted by the coordinator, who puts the one question at
+the end to Tom. No code before the Dagda 0.9.0 repin. Everything here is by reading: the fault has
 not been reproduced.
 
 ## The fault

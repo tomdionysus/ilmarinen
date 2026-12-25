@@ -156,7 +156,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      that the node is cut off or behind. So a good new token can get 401, not
      503, and a token revoked elsewhere is taken until the newer head comes.
      Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
-     draft 3, no code: `2026-12-25-directory-reads.md`, sent to LDC. One fresh
+     draft 3, no code: `2026-12-25-directory-reads.md`, accepted by LDC. One fresh
      `caught_up` a request, 503 when the node cannot say, no majority commits
      (they would undo Tom's 2026-12-02 ruling). Open, for Tom through LDC:
      whether a cut-off node takes a token it holds (recommended: yes). At the
@@ -712,7 +712,9 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. The tag, the merge to main, the deploy and any
+Nothing for the job in hand. One question for the repin, put by LDC: whether a
+node cut off, or the last one left, takes a token it holds (recommended: yes).
+The tag, the merge to main, the deploy and any
 change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
@@ -735,9 +737,18 @@ AskUserQuestion.
   with LDC**: 2c and 3 on the plugin branch before the repin merges it; 1b with
   Dannan 0.16.0; 1a and 2b after 0.2.0. The standalone page calls the plugin's
   own `mount(root, host)`, and Tir Admin writes the one standalone host, its
-  sign-on included, in `tir-admin-ui`: we build none. **2a is held** until Tom
-  says whether a path prefix is wanted or host names only (LDC recommends the
-  second). `https.public_url` stays, for clone and LFS addresses.
+  sign-on included, in `tir-admin-ui`: we build none. **2a is
+  wanted** (Tom, 2026-12-25, through LDC: "run-time base path handling and that
+  should be in the common lib"): the admin works under any path prefix, its base
+  path found at run time by `tir-admin-ui`. Built here on the library's base
+  path once a tag has it, never one of our own. Dark and light themes come from
+  the library too. `https.public_url` stays, for clone and LFS addresses.
+- **Directory reads: draft 3 accepted by LDC** (2026-12-25;
+  `2026-12-25-directory-reads.md`): a fresh caught-up answer before the reads,
+  503 where the node cannot say, no majority commits (Tom's 2026-12-02 ruling
+  stands), no polling stopgap. In 0.2.0 at the Dagda 0.9.0 repin, tests red
+  first; the cost measured on a cluster with a distant node, and the numbers to
+  LDC before it is accepted. LDC puts the cut-off question to Tom.
 - **develop calls itself 0.2.0** (Tom, 2026-12-25, through LDC: "Keep 0.2.0
   on develop"). d5cc707 was pushed before he was asked; every version bump
   needs his fresh yes first. No tag or package until another, after the rest
