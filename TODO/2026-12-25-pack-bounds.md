@@ -149,9 +149,10 @@ The index move comes after step 3; steps 4 to 6 follow it, inside 0.2.0.
   There is one resolver, not two. Tests, fixtures and the fuzz targets call it
   through a test helper with today's signature, which fills tables over the fake
   spool, so the existing tests hold and both fuzz targets run over the tables.
-- **The scanner** keeps its check of an ofs-delta's base by default. An option
-  leaves that to the resolver, and then no offsets are kept; a base that is no
-  entry stays unresolved and is refused at the end.
+- **The scanner** keeps no offsets: only the received pack uses it, so an
+  option would have one setting for ever. It still refuses a base before the
+  pack's first entry. A base that is no entry stays unresolved and is refused
+  by the resolver at the end; the scanner's test of one moves there with it.
 - **Resolving** finds the children of a base in two sorted tables, by base
   offset and by base id. Resolved records go in one table, sorted by id; an id
   twice in it refuses the pack. `descend` stays recursive until step 4.

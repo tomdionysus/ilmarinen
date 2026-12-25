@@ -28,7 +28,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted, **nothing compiled yet**. Written:
+        build/wt-main, uncommitted; the red run has ended, the green one is on.
+        Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
         the schedule by `serve_repositories`; the root, which builds it, starts
@@ -40,11 +41,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. compile, and the red run then the green (`build/scratch/gap3.sh`,
-           first run ended with nothing tested: one shadowed name in the root,
-           mended, everything else compiled with g++ and warnings as errors;
-           running again since 2026-12-25 15:51Z on a build node; leave
-           `build/wt-main` alone until it ends). The red build has today's schedule, purge,
+        a. the red run (ended: 103 passed, 32 failed, every one a new or
+           extended test) then the green (`build/scratch/gap3.sh`, result
+           `gap3.log` beside it; leave `build/wt-main` alone until it ends). The red build has today's schedule, purge,
            `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
            filter names the schedule's, maintenance's, purge's, API's and
            CLI's tests.
@@ -93,9 +92,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `resolve_deltas` signature over them) and
         `test/repo_pack_resolver_test.cpp` (7 tests). Step 1 is committed
         first, by path, without these. Then, in order:
-        c. the scanner's option to keep no offsets; `git::resolve_deltas` and
-           its `Resolver` out of `git/pack.{h,cpp}`; its callers in tests,
-           fixtures and both fuzz targets onto `table_resolver.h`.
+        c. the scanner keeps no offsets at all (`ReceivedPack` is its only
+           user, and the resolver refuses a base that is no entry);
+           `git::resolve_deltas` and its `Resolver` out of `git/pack.{h,cpp}`;
+           its callers onto `table_resolver.h`: the three fixtures and seven
+           test files are moved, `git_pack_test.cpp`, both fuzz targets and
+           `git/pack.{h,cpp}` are left.
         d. `ReceivedPack` over the tables, given its `TableSpace`; links and
            .gitmodules names in tables, with the link filter; its `held()`;
            test 3 again through it.
