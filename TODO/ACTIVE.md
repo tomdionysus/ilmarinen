@@ -38,8 +38,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
         tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
      b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`, to be queued for the one node with the prefix once
-        gap3f has its cores (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
+        `trial-tree/`, queued for the one node with the prefix (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
         the suite with Lugh, the named tests without it. The
         prefix is `/root/louhi-work/stack-160/root/usr` (only the one it was built
         on when last looked; never rebuilt by us). Any new test that passes in
@@ -55,7 +54,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; its run is queued (a).
+        build/wt-main, uncommitted; its run has started (a).
         Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
@@ -76,11 +75,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            thread, mended in `test/fixtures/held.h`. The one failure was the
            new test of that seam, `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`,
            whose stand-in stop() waited for nothing, so its answer was a race;
-           it stops a real `StopBarrier` now, not run yet. Queued:
+           it stops a real `StopBarrier` now, not run yet. Started 18:58Z:
            `build/scratch/gap3f.sh`, from the frozen `gap3-tree/`, result
            `gap3f.log`: the seam's by-hand red, the named tests, `check`, the
            suite once. Green: commit in build/wt-main, then `version020.py` as
            its own commit, push, counts and the hang's cause to LDC.
+           Then, before the repin, its own commit: a test that sends a whole
+           HTTPS request through ilm's `HttpRequester` to a loopback server
+           with its own CA, and one refused under another CA. Dannan 0.15.0
+           refuses an outgoing connection with no `ClientTls::trust`; both our
+           clients (ilm, and Lugh's in the trial) set it, by reading, but no
+           test of ours makes the whole call.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
