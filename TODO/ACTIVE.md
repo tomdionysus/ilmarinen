@@ -105,7 +105,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         to ask until those calls expire; what its roster held was not printed.
         Not known: why develop passes on Dannan 0.14.2, and whether a real
         transport waits as long. Put to Dannan, Dagda and LDC;
-        Dannan checks it before 0.16.0 ships, with its own test first. The test now
+        Dannan checks it before 0.16.0 ships, with its own test first.
+        Dagda: a converged read stays finished by design; from 0.9.0
+        `view->unheard` names the members not heard, and a read is whole only
+        when `view->short_why` and `view->unheard` are both empty (at that
+        repin, check what of ours reads `why` alone). Its replicator offering a
+        new head only after every peer's claims is on its plan. The test now
         waits for the nodes to know one another before it reads
         (not yet run).
       Committed and develop merged in (e24a7b1, local, not pushed). Next: the
