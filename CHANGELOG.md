@@ -36,6 +36,11 @@ deletions; and a repack that every node takes part in.
 
 - Repositories are repacked as they grow, under a lease that one node holds,
   while pushes and clones go on.
+- A repack never makes a pack whose index is past the 128 MiB one node takes
+  from another (about 3.27 million objects, 2.53 million in a SHA-256
+  repository): it leaves the newest packs out. A push is held to the same, but
+  no push can meet it while one of more than 1,048,576 objects is refused, as
+  it still is.
 - A push's commands and its pack are named in one commit.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
