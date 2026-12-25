@@ -54,7 +54,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` (it
            walked a repository listed before its shard had any commit, which
            falls short and is tried again; it is now listed once it exists).
-           Then: any new test that passed in the red run is seen red by hand.
+           The run is `build/scratch/gap3b.sh` through `queued.sh`, result
+           `gap3b.log`: the three by name, `check`, the whole Release suite,
+           then a build that must fail one test, the only new one that passed
+           in the red run. build/wt-main is not edited until it ends.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
@@ -89,7 +92,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            today's `push.cpp` and `settings.cpp` and a table that neither
            sorts nor asks for room; a new test that passes red is seen red by
            hand. The million-object push is left out until step 2.
-        b. the commit on feature/pack-bounds, with a changelog line for the
+        b. the commit on feature/pack-bounds, those files alone, by path, and
+           `repo_push_test.cpp` without its million-object test, which is red
+           until step 3 and goes in with it; with a changelog line for the
            reserve.
         Then step 2: the scanner, the resolver and the received pack over
         tables, as the design's "Step 2, worked out" has it. **Written, new
@@ -110,15 +115,28 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            four to a set) and `PackIds`; `type_of` is gone (its tests read the
            index), `object_count` is 64 bits, `held()` is new; `TestTables` in
            `table_resolver.h`; its tests and `received_pack_fuzz.cpp` moved.
-           Left of it: tests of `PackLinks` and `PackIds`, and the memory test
-           (the design's test 3) through `ReceivedPack`.
-        e. `Push`: `State` makes the `TableSpace` (`push-<name>`), the tables
-           go in `end()` and `~State`, `present_after` stops asking
-           `received.type_of`, and `outside_candidates()`, which now reads the
-           disk, moves into an `off_thread` step, as does
-           `received.index(...)`; the tables also go when the pack is refused
-           and once the index is made; the start's sweep takes table files.
+           `repo_pack_tables_test.cpp` (6 tests), an id named as two types, and
+           the memory test (the design's test 3) are written too.
+        e. **written as an anchored patch, not applied**:
+           `build/scratch/bounds/step-e.py <tree>`, run after step 1's commit
+           with the million-object test back in place; its dry run applies and
+           is formatted. `Push` makes the tables (`push-<name>.<table>`,
+           `PushOptions::tables` their memory), drops them when the pack is
+           refused, when its index is made and at the end, reads the outside
+           candidates and makes the index off the io thread, and asks the
+           locator alone for a type; three push tests, the sweep's test
+           extended, and both CMakeLists. The start's sweep takes the tables
+           as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
+        Then step 3, the count: `PackLimits::max_objects` goes (no setting: the
+        header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
+        `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
+        of 2^32 - 1 objects is taken and refused only for ending early, in the
+        place of the old bound's; the million-object push, whose clone from
+        another node is still to be written (it only finds each object there);
+        a push of over 3.27 million objects refused by the index check, run
+        once at the real 128 MiB. `docs/install.md:216` and the changelog's
+        lines on 1,048,576 objects go with it.
         **Finding** (by reading, not yet run): a thin pack with Z a delta by id
         on Y, and Y one on X, when the repository holds Y already. Today's
         resolver may take Y as an outside base, and `write` then appends it to a
