@@ -28,7 +28,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; the red run has ended, the green one is on.
+        build/wt-main, uncommitted; red then green run, three tests still fail.
         Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
@@ -41,19 +41,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. the red run (ended: 103 passed, 32 failed, every one a new or
-           extended test) then the green (`build/scratch/gap3.sh`, result
-           `gap3.log` beside it; leave `build/wt-main` alone until it ends). The red build has today's schedule, purge,
-           `api/model.cpp` and `cli/node.cpp` in place of the new ones; the
-           filter names the schedule's, maintenance's, purge's, API's and
-           CLI's tests.
+        a. three tests that fail green (2026-12-25, `gap3.sh`, result
+           `build/scratch/gap3.log`: red 103 passed, 32 failed, every one a
+           new or extended test; green 132 passed, 3 failed), all in
+           `repo_maintenance_test.cpp`, cause not known yet:
+           `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` (:869, no run
+           ended), `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
+           (:901, the second run found the lease still held),
+           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` (:923,
+           two waits where one was expected). Find the cause, report it, mend
+           it, run those by name. Then: any new test that passed in the red
+           run is seen red by hand.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
         c. parked and retrying repositories in `GET /api/v1/node/peers`
            (`maintenance: {retrying, parked: [{repository, why}]}`), `ilm node
            peers`, `openapi.json` and `docs/api.md`: written with their tests,
-           not compiled; proved by the same run.
+           proved by the same run.
         d. straight after its commit, `build/scratch/version020.py`: develop
            calls itself 0.2.0, a commit of its own.
         e. `check` and `release`, the commit, the push, the counts to LDC.
@@ -92,19 +97,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `resolve_deltas` signature over them) and
         `test/repo_pack_resolver_test.cpp` (7 tests). Step 1 is committed
         first, by path, without these. Then, in order:
-        c. the scanner keeps no offsets at all (`ReceivedPack` is its only
-           user, and the resolver refuses a base that is no entry);
-           `git::resolve_deltas` and its `Resolver` out of `git/pack.{h,cpp}`;
-           its callers onto `table_resolver.h`: the three fixtures and seven
-           test files are moved, `git_pack_test.cpp`, both fuzz targets and
-           `git/pack.{h,cpp}` are left.
-        d. `ReceivedPack` over the tables, given its `TableSpace`; links and
-           .gitmodules names in tables, with the link filter; its `held()`;
-           test 3 again through it.
+        c. **written, not compiled**: the scanner keeps no offsets; the
+           resolver refuses a base that is no entry; `git::resolve_deltas` is
+           gone, and every caller, both fuzz targets included, is on
+           `table_resolver.h`.
+        d. **written, not compiled**: `ReceivedPack(format, TableSpace,
+           limits)` over `PackEntries`, `PackObjects`, and two new tables in
+           `repo/pack_tables`, `PackLinks` (with a filter of 65,536 places,
+           four to a set) and `PackIds`; `type_of` is gone (its tests read the
+           index), `object_count` is 64 bits, `held()` is new; `TestTables` in
+           `table_resolver.h`; its tests and `received_pack_fuzz.cpp` moved.
+           Left of it: tests of `PackLinks` and `PackIds`, and the memory test
+           (the design's test 3) through `ReceivedPack`.
         e. `Push`: `State` makes the `TableSpace` (`push-<name>`), the tables
            go in `end()` and `~State`, `present_after` stops asking
            `received.type_of`, and `outside_candidates()`, which now reads the
-           disk, moves into an `off_thread` step.
+           disk, moves into an `off_thread` step, as does
+           `received.index(...)`; the tables also go when the pack is refused
+           and once the index is made; the start's sweep takes table files.
         f. the finding below, red on today's code through `ReceivedPack`.
         **Finding** (by reading, not yet run): a thin pack with Z a delta by id
         on Y, and Y one on X, when the repository holds Y already. Today's
