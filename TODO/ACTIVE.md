@@ -121,7 +121,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            takes it (2.47.3 and 2.56.1); `index-pack --stdin --fix-thin`
            refuses it in 2.47.3 and takes it in 2.56.1, holding the object
            twice; with `--strict` both refuse. So parity says we take it.
-           No change to 0.1.x starts unless LDC says Tom wants it. Going since
+           Tom (2026-12-25, through LDC): it waits for
+           step 2, no 0.1.x change. Going since
            2026-12-25 20:53Z without the first part (`bounds2c.sh`, result
            `bounds2c.log`). Red has run: 21 tests failed; two new ones passed
            over the stand-ins (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
@@ -728,7 +729,7 @@ AskUserQuestion.
   listener; (2c) the older lists' `next` link is absolute when
   `https.public_url` is set; (3) one "Not here" page of our own. **Agreed
   with LDC**: 2c and 3 on the plugin branch before the repin merges it; 1b with
-  Dannan 0.16.0; 1a and 2b after 0.2.0. The standalone page calls the plugin's
+  Dannan 0.17.0; 2b in 0.2.0 (below); 1a after 0.2.0. The standalone page calls the plugin's
   own `mount(root, host)`, and Tir Admin writes the one standalone host, its
   sign-on included, in `tir-admin-ui`: we build none. **2a, as
   Tom has it now** (2026-12-25, through LDC, replacing both his earlier
@@ -752,14 +753,14 @@ AskUserQuestion.
   `entry` has no leading slash (the console refuses the old form from its
   0.2.0); the reserved names of its item 7, `signed-on` among them, are never
   screens; a screen's path is made by the library's helper; the tests run by
-  the library's `checkRouting` in Playwright Test 1.66.1. **Asked of Tir
-  Admin**: a standalone page under `/admin/` would call `/admin/api/v1/...` and
-  the manifest would be at `/admin/.well-known/tir-admin.json`, while ours are
-  at the listener's root, where programs use the API; either the admin has its
-  own listener with base `/` (2b), or the kit serves both under the base too.
+  the library's `checkRouting` in Playwright Test 1.66.1. **The admin gets its own
+  listener, base `/`** (LDC, 2026-12-25: "separate listeners stands"; the port
+  is allowed): under `/admin/` on git's listener its page would have looked for
+  the API and manifest where ours are not. So 2b comes before our next admin
+  release, which is 0.2.0 as it carries the plugin, not after it; the root's
+  API stays on git's listener for programs. To design before building.
   LDC accepted our plan (2026-12-25), red first, after the trial: the
-  tests; then the daemon's prefix and the manifest's entry, the page answering
-  only under its own base on the shared listener; then 2c with `Location`,
+  tests; then the daemon's prefix and the manifest's entry; then 2c with `Location`,
   before the repin merge; the standalone page with the shared host, at Dannan 0.17.0. **Ours against it** (read 2026-12-25, plugin branch):
   - R1: none; both roots use `createBrowserRouter`.
   - R2: the plugin itself is right (its router on `host.basePath`, its API on
