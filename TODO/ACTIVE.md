@@ -23,8 +23,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    0.14.2 and Dagda 0.8.6, where it stays until 0.9.0 is tagged. 7899381 was
    green in every step but tsan, which stops at Dagda's lock-order report,
    mended in 0.9.0 (COMPLETED, 2026-12-25); since then 386cde4 has had
-   `check` and the g++ Release suite, and hosted CI
-   (51836026486) and CodeQL (51836026388) are to be read once, for LDC.
+   `check` and the g++ Release suite, and d5cc707 passed hosted CI (clang
+   included) and CodeQL.
    Owed before 0.2.0, once each on the tip with the repin and SSH: clang, asan
    and tsan with the rest of the full matrix. 5a8b045's tsan step has had no
    complete run as committed.
@@ -33,21 +33,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
      Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
      Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
-     a. **All the code and tests are written in build/wt-api, uncommitted and
-        never compiled**: `admin/plugin_manifest.{h,cpp}`,
-        `admin/node_health.{h,cpp}` (/ready names the checks, never their
-        reasons), the settings (`admin.cors_origins`, `admin.plugin_path`,
-        `lugh.issuers`, `lugh.ca`, `tls.relaxations.lugh.*`), `client_tuning`,
-        the `ILMARINEN_LUGH` option (off by default, refused without system
-        dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
-        tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
-     b. **In hand:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`, started 19:23Z (result `trial1.log`): red (stubs in
-        `build/scratch/trial-b/red`), green, check, the suite with Lugh, the
-        named tests without it. The prefix is
-        `/root/louhi-work/stack-160/root/usr`, on three nodes, never rebuilt by
-        us. Any new test that passes in the red run (the ML-DSA-65 one may) is
-        then seen red by hand.
+     a. The code, tests and docs are written in build/wt-api, uncommitted.
+     b. **In hand: one failure.** `build/scratch/trial1.sh`, 2026-12-25, on the
+        trial set, g++ Release: 26 named tests failed in the red run, as they
+        must; green, 64 of 65 passed and `check` exit 0. The script stops
+        there, so the whole suite and the build without Lugh have not run.
+        Failed: `AdminTokenVerifierTest.ADirectoryThatCannotBeReadIsAFailure`.
+        It takes a space nobody has written as unreadable; on 017b76403 the
+        verdict is "unresolved" (no such token). **Asked of Dagda**: whether
+        that is meant, and whether a node cut off from its peers says so on
+        such a read (else a good token would get 401, not 503). If meant, the
+        test forces an unreadable record another way. Then the run again, from
+        a fresh `trial-tree/`.
+        To be seen red by hand, as it passed over the stubs:
+        `HttpTls.AnMlDsaCertificateIsServedAndTakenWithNothingClassicalAllowed`;
+        any other new test that did is looked for in `trial1.log`.
      c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
@@ -107,8 +107,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            extended, and both CMakeLists. The start's sweep takes the tables
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
-        g. the run, three builds in one job (`build/scratch/bounds2.sh`,
-           not run; its frozen `bounds-tree/` and `bounds-old/` are made, and it
+        g. the run, three builds in one job (`build/scratch/bounds2b.sh`,
+           queued 2026-12-25 for any node, result `bounds2b.log`, not run yet; its frozen `bounds-tree/` and `bounds-old/` are made, and it
            is queued, for any node): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
@@ -136,7 +136,6 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         new resolver leaves out a base the pack holds.
      3. SSH: develop merged into feature/ssh (373 commits behind), then the
         rest of `2026-12-07-ssh.md`.
-     4. the version and the changelogs on develop say 0.2.0, not 0.1.2.
    - **Waits on LDC's word** that Dagda 0.9.0 is tagged. Then: the pins to
      Dannan 0.16.0 and Dagda 0.9.0, with the port made on feature/plugin-api
      (item 2); the lone tsan case removed, since 0.9.0 has 32 stripes; what
@@ -704,6 +703,22 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The admin interface does not care what it is served under** (Tom,
+  2026-12-25, through LDC): "individual admin interfaces should really be just
+  containers for the admin plugin for that system", and all use the common
+  component library, with no jarring between systems. LDC's reading: one
+  plugin, and a standalone page that is a thin shell over the same route
+  table; no host name in settings, links relative, the app never picked by
+  Host, a separate listener for the admin; only `tir-admin-ui`'s look. Shipped
+  behaviour waits for LDC's word on our plan, sent that day. **Our gaps**: (1a)
+  no screens for users, repositories and tokens, whose routes take `ilm_`
+  tokens only; (1b) the standalone page is not served and has no sign-on;
+  (2a) the page and the manifest's entry are built for `/admin/` and the page
+  calls `/api/v1` from the root; (2b) git, the API and the admin share one
+  listener; (2c) the older lists' `next` link is absolute when
+  `https.public_url` is set; (3) one "Not here" page of our own. Proposed: 2a,
+  2c and 3 on the plugin branch before it merges, 1b with Dannan 0.16.0, 1a and
+  2b after 0.2.0.
 - **develop calls itself 0.2.0** (Tom, 2026-12-25, through LDC: "Keep 0.2.0
   on develop"). d5cc707 was pushed before he was asked; every version bump
   needs his fresh yes first. No tag or package until another, after the rest
