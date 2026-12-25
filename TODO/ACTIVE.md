@@ -15,9 +15,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 1. **0.1.2 moves to Dagda 0.8.7** (Decisions), and its whole gate runs once on
    that tip. develop is **7899381**, on both remotes, on Dannan 0.14.2 and Dagda
    0.8.6: green in every step but tsan, which stopped in Dagda (COMPLETED,
-   2026-12-25). Nothing more is pushed on develop until the pin. Two
-   commits wait there locally: **5a8b045** (the lone tsan test) and **3a18f8e**
-   (law 2's new text; LDC asked whether to hold it until after the tag).
+   2026-12-25). Nothing more is pushed on develop until the pin. Three
+   commits wait there locally, all in 0.1.2 (LDC): **5a8b045** (the lone tsan
+   test), **3a18f8e** (law 2's new text) and the changelog's known limits.
    - 0.8.7 is approved by Tom in Dagda's session and is branched (LDC,
      2026-12-25).
    - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
@@ -441,15 +441,21 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
-- **Law 2's new text is not yet met** (found 2026-12-25 by reading
-  `repo/maintenance.h` and `repo/purge.h`; nothing measured). Index building
-  with repack, and purge, each take one repository at a time on a node, idle
-  or far behind; neither has a share option; a repository past the 1024
-  waiting is dropped until a push or fetch asks again, and a failed build waits
-  for a push. No setting switches them off and no gate waits for a quiet node.
-  Recommended to LDC: 0.2.0, designed first, on Dannan's and Dagda's own share
-  mechanism. Waits on LDC and Tom for its place.
-
+- **Law 2's new text is not yet met: three gaps, all in 0.2.0, designed
+  first** (LDC, 2026-12-25; found by reading, nothing measured). In this order:
+  1. **Owed maintenance is lost** (law 4). A repository asked for while 1024
+     wait is dropped (`repo/maintenance.cpp:656`); the queue is in memory, so a
+     restart forgets it; after a failed build a fetch no longer asks, only a
+     push (`:641`). The queue must be durable or re-derivable from the
+     repositories, never dropped. It needs nothing of Dannan 0.16.0.
+  2. Index building with repack, and purge, each take one repository at a time
+     on a node, idle or far behind: no more on an idle node, no rise with the
+     backlog.
+  3. Neither has a share option with a documented default.
+  2 and 3 use Dannan 0.16.0's share mechanism, with no share code of our own.
+  0.2.0 is planned on Dannan 0.15.0 and 0.16.0 waits for Dannan's placement
+  design, so whether 0.2.0 waits for it, or 2 and 3 follow it, is asked of LDC.
+  All three are in 0.1.2's changelog as known.
 - **Third-party dependencies to their latest** (Tom, 2026-12-23, through
   LDC: "At a low priority, update common packages and dependencies to their
   latest versions. There are a lot of exploits in the wild right now"). Low
