@@ -42,7 +42,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         It takes a space nobody has written as unreadable; on 017b76403 the
         verdict is "unresolved" (no such token). **Asked of Dagda**: whether
         that is meant, and whether a node cut off from its peers says so on
-        such a read (else a good token would get 401, not 503). If meant, the
+        such a read (else a good token would get 401, not 503). LDC's lead,
+        given to Dagda: their fb3c4dea3. The test is not edited until they
+        answer (LDC). If meant, the
         test forces an unreadable record another way. Then the run again, from
         a fresh `trial-tree/`.
         To be seen red by hand, as it passed over the stubs:
@@ -710,15 +712,19 @@ AskUserQuestion.
   plugin, and a standalone page that is a thin shell over the same route
   table; no host name in settings, links relative, the app never picked by
   Host, a separate listener for the admin; only `tir-admin-ui`'s look. Shipped
-  behaviour waits for LDC's word on our plan, sent that day. **Our gaps**: (1a)
+  behaviour does not change before the first showing. **Our gaps**: (1a)
   no screens for users, repositories and tokens, whose routes take `ilm_`
   tokens only; (1b) the standalone page is not served and has no sign-on;
   (2a) the page and the manifest's entry are built for `/admin/` and the page
   calls `/api/v1` from the root; (2b) git, the API and the admin share one
   listener; (2c) the older lists' `next` link is absolute when
-  `https.public_url` is set; (3) one "Not here" page of our own. Proposed: 2a,
-  2c and 3 on the plugin branch before it merges, 1b with Dannan 0.16.0, 1a and
-  2b after 0.2.0.
+  `https.public_url` is set; (3) one "Not here" page of our own. **Agreed
+  with LDC**: 2c and 3 on the plugin branch before the repin merges it; 1b with
+  Dannan 0.16.0; 1a and 2b after 0.2.0. The standalone page calls the plugin's
+  own `mount(root, host)`, and Tir Admin writes the one standalone host, its
+  sign-on included, in `tir-admin-ui`: we build none. **2a is held** until Tom
+  says whether a path prefix is wanted or host names only (LDC recommends the
+  second). `https.public_url` stays, for clone and LFS addresses.
 - **develop calls itself 0.2.0** (Tom, 2026-12-25, through LDC: "Keep 0.2.0
   on develop"). d5cc707 was pushed before he was asked; every version bump
   needs his fresh yes first. No tag or package until another, after the rest

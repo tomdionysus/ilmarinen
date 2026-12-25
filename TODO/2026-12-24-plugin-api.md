@@ -96,6 +96,11 @@ manifest's 404 and HEAD change with it).
 
 ## Signing on to the standalone page
 
+**Changed (LDC, 2026-12-25, on Tom's ruling):** the page side of this, the
+sign-on form and the standalone host, is written once by Tir Admin in
+`tir-admin-ui`; Ilmarinen builds neither. The node still serves the kit's
+`PasswordSignOn`.
+
 Decided (Tom, 2026-12-24): the kit's `admin::PasswordSignOn`, as it is. Its
 users are in the node's own configuration (`admin.users`), its sessions in one
 node's memory, so a page that lands on another node signs on again. A token is
