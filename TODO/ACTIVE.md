@@ -19,8 +19,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
      and in the package repository: hosted CI installs them from there at the
      exact version. LDC has been told.
-   - **Then**: the pin (`CMakeLists.txt:76`, the packages in
-     `.github/workflows/ci.yml:52`, CHANGELOG's two mentions, LLMS.yaml read
+   - **Then**: commit the pin, made and **uncommitted in `build/wt-main`**
+     (`CMakeLists.txt`'s tag and exact version, `ci.yml`'s packages,
+     `debian/control` where it names a version, CHANGELOG; LLMS.yaml read
      again), 0.8.7 fetched into `build/scratch/san-deps/dagda.git`; push
      develop; check, release, asan and tsan on the nodes and clang, hosted CI
      and CodeQL, once each. Then the counts to LDC, which puts the tag to Tom.
