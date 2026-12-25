@@ -61,6 +61,14 @@ deletions; and a repack that every node takes part in.
   acknowledged on one node's disk risks.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
 
+### Tests
+
+- Under ThreadSanitizer one test, `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`,
+  runs in a process of its own with the lock-order detector off and race
+  detection on; every other test runs with both. Dagda holds more locks at once
+  there than the 64 the detector can track (`sanitizer_deadlock_detector.h:67`),
+  as two cases of its own have since its 0.1.3.
+
 ### Known
 
 - For a short time after a node first starts on 0.1.2, a user's token list
