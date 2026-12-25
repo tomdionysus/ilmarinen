@@ -39,28 +39,32 @@ constexpr const char* no_way_on = "a listing stopped with no way on";
 }  // namespace
 
 Purge::Purge(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<const Repositories> repositories, const dannan::contract::WallClock& wall,
-             boost::asio::any_io_executor executor, dannan::status::ScopedLogger log, PurgeOptions options)
+             boost::asio::any_io_executor executor, dannan::status::ScopedLogger log, After after, PurgeOptions options)
     : _directory(std::move(directory)),
       _repositories(std::move(repositories)),
       _wall(wall),
       _strand(std::move(executor)),
       _log(std::move(log)),
+      _later(std::move(after)),
       _options(options) {
   if (_options.step <= std::chrono::milliseconds::zero()) throw std::invalid_argument("purge: a step's deadline must be positive");
   if (_options.page == 0 || _options.page > operations_max) throw std::invalid_argument("purge: a page must be 1 to " + std::to_string(operations_max));
   if (_options.waiting == 0) throw std::invalid_argument("purge: at least one repository must be able to wait");
+  if (_options.tries == 0) throw std::invalid_argument("purge: no tries");
+  if (_options.first <= std::chrono::milliseconds::zero() || _options.daily <= std::chrono::milliseconds::zero())
+    throw std::invalid_argument("purge: a wait that is not positive");
 }
 
 void Purge::start() {
-  arrive([this] { _all = true; });
+  arrive([this] {
+    _started = true;
+    read_all();
+  });
 }
 
 void Purge::ask(const RepoId& repo) {
   arrive([this, repo] {
-    if (_short) {
-      _short = false;
-      _all = true;
-    }
+    if (_short) read_all();
     if (_queued.contains(repo)) return;
     if (_order.size() >= _options.waiting) {
       _log.info("more deleted repositories than may wait: every one marked is purged in its turn");
@@ -104,7 +108,48 @@ void Purge::next() {
     _after.reset();
   }
   if (_reading) return read_markers();
+  rest();
   _running = false;
+}
+
+void Purge::read_all() {
+  _short = false;
+  _all = true;
+}
+
+// Nothing is left to do now: what is looked at again later is settled here,
+// with one timer at most for each reason.
+void Purge::rest() {
+  if (_started && !_daily_armed) {
+    _daily_armed = true;
+    wait(_options.daily, [this] {
+      _daily_armed = false;
+      read_all();
+    });
+  }
+  if (!_short) {
+    _fell_short = 0;
+    return;
+  }
+  if (_retry_armed) return;
+  if (_fell_short < _options.tries) ++_fell_short;
+  if (_fell_short >= _options.tries)
+    return _log.warn("deleted repositories could not all be purged in " + std::to_string(_fell_short) +
+                     " readings: they are looked at again at the next deletion and once a day");
+  const auto delay = _options.first * (int64_t{1} << std::min<size_t>(_fell_short - 1, 20));
+  _log.info("looking at every deleted repository again in " + std::to_string(delay.count()) + " ms");
+  _retry_armed = true;
+  wait(delay, [this] {
+    _retry_armed = false;
+    // A deletion meanwhile had them all read, and none fell short.
+    if (_short) read_all();
+  });
+}
+
+void Purge::wait(std::chrono::milliseconds delay, std::function<void()> take) {
+  _later(delay, [weak = weak_from_this(), take = std::move(take)] {
+    if (const auto self = weak.lock()) self->arrive(take);
+  });
 }
 
 void Purge::read_markers() {
@@ -259,7 +304,7 @@ void Purge::forget(Work one) {
 
 void Purge::fell_short(const std::string& what, const std::string& why) {
   _short = true;
-  _log.warn(what + ": " + why + "; every deleted repository is looked at again at the next deletion or start");
+  _log.warn(what + ": " + why + "; every deleted repository is looked at again");
 }
 
 void Purge::give_up(const Work& one, const std::string& why) {

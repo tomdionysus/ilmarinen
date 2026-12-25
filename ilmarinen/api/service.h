@@ -80,6 +80,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/repo/repositories.h"
@@ -120,6 +121,7 @@ struct NodeChecks {
   // Reads this node's own state.
   std::function<OwedCopies()> owed;
   std::function<node::Figures()> figures;
+  std::function<repo::MaintenanceStanding()> maintenance;
   std::shared_ptr<const repo::ControlClaims> claims;
   std::shared_ptr<const repo::Refill> refill;
   const dannan::contract::TimeSource& time;

@@ -17,6 +17,8 @@
 // - a start reads every marker, and asks past the bound lose nothing;
 // - a marker that cannot be read ends the reading, said in the log, and the
 //   next ask reads them all again;
+// - with nobody asking, what fell short is read again after waits that double
+//   and then daily, and every marker is read daily in any case;
 // - once stopped, nothing more is touched, and the stop is a barrier: what
 //   the purge was given may be destroyed after it.
 
@@ -96,7 +98,7 @@ class PurgeTest : public testing::SimRepositories {
   std::shared_ptr<Purge> a_purge(PurgeOptions options = {}) {
     options.step = deadline;
     return purges.emplace_back(
-        std::make_shared<Purge>(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(sink, "purge"), options));
+        std::make_shared<Purge>(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(sink, "purge"), after(), options));
   }
   void settle(const Purge& purge) {
     ASSERT_TRUE(dagda::test::run_paced(world, [&] { return purge.idle(); })) << "the purge never came to rest";
@@ -197,10 +199,41 @@ class PurgeTest : public testing::SimRepositories {
     ASSERT_TRUE(written && written->mutation.finished) << (written ? written->mutation.why : "never answered");
   }
 
+  // A marker no reading can get past, before every other in order.
+  static RepoId damaged() {
+    RepoId out;
+    out.bytes.fill(0);
+    return out;
+  }
+  void damage() { put({dagda::heads::RegisterOp::put(directory::deleted_repo_key(damaged()), directory::Bytes{0xff})}); }
+  void mend() { put({dagda::heads::RegisterOp::remove(directory::deleted_repo_key(damaged()))}); }
+
+  using Waits = std::vector<std::chrono::milliseconds>;
+  Purge::After after() {
+    return [this](std::chrono::milliseconds delay, std::function<void()> fn) { timers.emplace_back(delay, std::move(fn)); };
+  }
+  // The timers set and not ended, the shortest first.
+  Waits waits() const {
+    Waits out;
+    for (const auto& [delay, fn] : timers) out.push_back(delay);
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  // The timer of `delay` ends, and what it starts comes to rest.
+  void due(const Purge& purge, std::chrono::milliseconds delay) {
+    const auto at = std::find_if(timers.begin(), timers.end(), [&](const auto& each) { return each.first == delay; });
+    ASSERT_NE(at, timers.end()) << "nothing waits " << delay.count() << " ms";
+    const auto fn = std::move(at->second);
+    timers.erase(at);
+    fn();
+    settle(purge);
+  }
+
   std::vector<std::shared_ptr<const Directory>> names;
   dannan::test::SteppedWall wall;
   const std::shared_ptr<dannan::test::RecordingSink> sink = std::make_shared<dannan::test::RecordingSink>();
   std::vector<std::shared_ptr<Purge>> purges;
+  std::vector<std::pair<std::chrono::milliseconds, std::function<void()>>> timers;
   directory::UserId ada;
   directory::UserId bob;
 };
@@ -360,6 +393,99 @@ TEST_F(PurgeTest, AMarkerThatCannotBeReadEndsTheReadingAndTheNextAskReadsThemAll
   EXPECT_EQ(sink->lines(LogLevel::warn).size(), 1u) << sink->text();
 }
 
+TEST_F(PurgeTest, AReadingThatFellShortIsMadeAgainWithNobodyAsking) {
+  const auto repo = make("a");
+  remove(repo);
+  damage();
+  const auto purge = a_purge();
+  purge->start();
+  settle(*purge);
+  EXPECT_EQ(keys(repo.id).size(), 5u);
+  EXPECT_EQ(waits(), (Waits{std::chrono::minutes(1), std::chrono::hours(24)}));
+
+  mend();
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::minutes(1)));
+  expect_gone(repo);
+  EXPECT_EQ(sink->lines(LogLevel::warn).size(), 1u) << sink->text();
+  EXPECT_EQ(waits(), (Waits{std::chrono::hours(24)}));
+}
+
+TEST_F(PurgeTest, TheWaitsDoubleAndThenTheDailyReadingIsTheNextTry) {
+  const auto repo = make("a");
+  remove(repo);
+  damage();
+  const auto purge = a_purge();
+  purge->start();
+  settle(*purge);
+  for (const auto minutes : {1, 2, 4, 8}) {
+    ASSERT_EQ(waits(), (Waits{std::chrono::minutes(minutes), std::chrono::hours(24)}));
+    ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::minutes(minutes)));
+  }
+  EXPECT_EQ(sink->count(LogLevel::warn, "could not all be purged in 5 readings"), 1u) << sink->text();
+  EXPECT_EQ(waits(), (Waits{std::chrono::hours(24)}));
+  // Still damaged a day later: one reading, and the day after is the next.
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::hours(24)));
+  EXPECT_EQ(waits(), (Waits{std::chrono::hours(24)}));
+  EXPECT_EQ(keys(repo.id).size(), 5u);
+
+  mend();
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::hours(24)));
+  expect_gone(repo);
+  // What fails next starts from the first wait.
+  damage();
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::hours(24)));
+  EXPECT_EQ(waits(), (Waits{std::chrono::minutes(1), std::chrono::hours(24)}));
+}
+
+TEST_F(PurgeTest, EachDayEveryMarkerIsReadAgainThoughNothingFailed) {
+  const auto repo = make("forge");
+  remove(repo);
+  const auto purge = a_purge();
+  purge->start();
+  settle(*purge);
+  expect_gone(repo);
+  ASSERT_EQ(waits(), (Waits{std::chrono::hours(24)}));
+  EXPECT_TRUE(marker(repo.id));
+
+  wall.advance(std::chrono::microseconds(deletion_window_ns / 1000) + std::chrono::milliseconds(1));
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::hours(24)));
+  EXPECT_FALSE(marker(repo.id));
+  EXPECT_EQ(waits(), (Waits{std::chrono::hours(24)}));
+}
+
+TEST_F(PurgeTest, DeletionsWhileItWaitsAddNoTimer) {
+  const auto first = make("a");
+  const auto second = make("b");
+  remove(first);
+  remove(second);
+  damage();
+  const auto purge = a_purge();
+  purge->start();
+  settle(*purge);
+  for (const auto& repo : {first, second}) {
+    purge->ask(repo.id);
+    settle(*purge);
+    // The deletion itself is purged, whatever another marker holds.
+    expect_gone(repo);
+    EXPECT_EQ(waits(), (Waits{std::chrono::minutes(1), std::chrono::hours(24)}));
+  }
+}
+
+TEST_F(PurgeTest, ATimerThatEndsAfterTheStopDoesNothing) {
+  const auto repo = make("a");
+  remove(repo);
+  damage();
+  const auto purge = a_purge();
+  purge->start();
+  settle(*purge);
+  mend();
+  purge->stop();
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::minutes(1)));
+  ASSERT_NO_FATAL_FAILURE(due(*purge, std::chrono::hours(24)));
+  EXPECT_EQ(keys(repo.id).size(), 5u);
+  EXPECT_TRUE(timers.empty());
+}
+
 TEST_F(PurgeTest, StoppedItTouchesNothingMore) {
   const auto repo = make("forge");
   remove(repo);
@@ -386,7 +512,7 @@ TEST_F(PurgeTest, StopWaitsForAStepInFlight) {
   PurgeOptions options;
   options.step = deadline;
   purge = purges.emplace_back(
-      std::make_shared<Purge>(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(log, "purge"), options));
+      std::make_shared<Purge>(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(log, "purge"), after(), options));
   purge->ask(repo.id);
   EXPECT_TRUE(seam.stop_is_a_barrier([&] { dagda::test::run_paced(world, [&] { return purge->idle(); }); }, [&] { purge->stop(); }));
   expect_gone(repo);
@@ -396,12 +522,15 @@ TEST_F(PurgeTest, SettingsItCannotRunWithAreRefused) {
   const auto with = [&](auto set) {
     PurgeOptions options;
     set(options);
-    Purge(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(sink, "purge"), options);
+    Purge(names.at(0), repositories.at(0), wall, world.io.get_executor(), dannan::status::ScopedLogger(sink, "purge"), after(), options);
   };
   EXPECT_THROW(with([](PurgeOptions& o) { o.step = std::chrono::milliseconds(0); }), std::invalid_argument);
   EXPECT_THROW(with([](PurgeOptions& o) { o.page = 0; }), std::invalid_argument);
   EXPECT_THROW(with([](PurgeOptions& o) { o.page = operations_max + 1; }), std::invalid_argument);
   EXPECT_THROW(with([](PurgeOptions& o) { o.waiting = 0; }), std::invalid_argument);
+  EXPECT_THROW(with([](PurgeOptions& o) { o.tries = 0; }), std::invalid_argument);
+  EXPECT_THROW(with([](PurgeOptions& o) { o.first = std::chrono::milliseconds(0); }), std::invalid_argument);
+  EXPECT_THROW(with([](PurgeOptions& o) { o.daily = std::chrono::milliseconds(0); }), std::invalid_argument);
 }
 
 }  // namespace

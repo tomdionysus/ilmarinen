@@ -22,8 +22,10 @@
 // on for https.drain_grace_ms while the load balancers mark the node down, then stops the server,
 // waiting for the exchanges in flight; a refill of the node's stores (repo/refill.h), which may run
 // for minutes, is ended first. Once the shard spaces are open, the purge (repo/purge.h) removes what
-// deleted repositories held: those marked before the start, and each one the API deletes. Once the
-// node is ready, the index walk (directory/index_walk.h) indexes the tokens and keys of older builds.
+// deleted repositories held: those marked before the start, each one the API deletes, and once a day
+// what is still marked. Once the
+// node is ready, the index walk (directory/index_walk.h) indexes the tokens and keys of older builds,
+// and the maintenance schedule (repo/maintenance_schedule.h) looks for the repositories owed any.
 //
 // `ilmarinend init` makes the cluster once (node/init.h): run on one node, with its own daemon
 // stopped (the store's lock is one process's), it joins as that node, writes the shard count
@@ -75,6 +77,8 @@
 #include "ilmarinen/node/shard_opening.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/maintenance.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/purge.h"
 #include "ilmarinen/repo/refill.h"
@@ -93,6 +97,8 @@ constexpr std::chrono::milliseconds open_deadline{60000};
 constexpr std::chrono::milliseconds init_deadline{120000};
 // The registers the index walk (directory/index_walk.h) reads at a time.
 constexpr size_t index_page = 256;
+// The repositories a maintenance walk (repo/maintenance_schedule.h) reads at a time.
+constexpr size_t maintenance_page = 256;
 constexpr const char* readiness_check = "ilmarinen.repos";
 // The node's counters line (node/counters.h), once a minute.
 constexpr std::chrono::milliseconds counters_period{60000};
@@ -112,6 +118,18 @@ struct Serving {
   std::shared_ptr<repo::Purge> purge DANNAN_GUARDED_BY(mutex);
   // Indexes the tokens and keys a build before 0.1.2 wrote.
   std::shared_ptr<ilmarinen::directory::IndexWalk> index_walk DANNAN_GUARDED_BY(mutex);
+  // When this node maintains which repository.
+  std::shared_ptr<repo::MaintenanceSchedule> maintenance DANNAN_GUARDED_BY(mutex);
+
+  // Nothing more is begun by it; called with no lock held, for it waits for what it has running.
+  void stop_maintenance() {
+    std::shared_ptr<repo::MaintenanceSchedule> stopping;
+    {
+      dannan::contract::Lock lock(mutex);
+      stopping = std::move(maintenance);
+    }
+    if (stopping) stopping->stop();
+  }
 
   // Ends a refill under way between two objects.
   void stop_refill() {
@@ -138,6 +156,33 @@ std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Con
   });
   if (!opened.first) throw std::runtime_error(opened.second);
   return std::move(opened.first);
+}
+
+// When this node maintains which repository, over every one the directory names.
+std::shared_ptr<repo::MaintenanceSchedule> make_schedule(std::shared_ptr<repo::Maintenance> maintenance,
+                                                         std::shared_ptr<const ilmarinen::directory::Directory> directory,
+                                                         std::shared_ptr<const repo::Repositories> repositories, repo::MaintenanceSchedule::After after,
+                                                         const dannan::identity::NodeId& self, boost::asio::any_io_executor executor,
+                                                         dannan::status::ScopedLogger log) {
+  // Its own place in the order of ids, as any random id has one.
+  repo::RepoId place;
+  std::copy_n(self.bytes.begin(), place.bytes.size(), place.bytes.begin());
+  return std::make_shared<repo::MaintenanceSchedule>(
+      [maintenance, repositories](const repo::RepoId& id, boost::asio::any_io_executor on, std::function<void(repo::Maintained)> done) {
+        maintenance->maintain(repositories, id, std::move(on), std::move(done));
+      },
+      [maintenance, repositories](const repo::RepoId& id, boost::asio::any_io_executor on, std::function<void(repo::MaintenanceOwed)> done) {
+        maintenance->owed(repositories, id, std::move(on), std::move(done));
+      },
+      [directory](std::optional<repo::RepoId> from, boost::asio::any_io_executor on, std::function<void(repo::RepoPage)> done) {
+        using Names = ilmarinen::directory::Listed<ilmarinen::directory::Entry<ilmarinen::directory::Repo>>;
+        directory->repos(from, maintenance_page, open_deadline, std::move(on), [done = std::move(done)](Names names) {
+          repo::RepoPage page{names.finished, {}, names.complete, names.next ? repo::RepoId::parse(*names.next) : std::nullopt, std::move(names.why)};
+          for (const auto& each : names.items) page.repos.push_back(each.record.id);
+          done(std::move(page));
+        });
+      },
+      std::move(after), place, std::move(executor), std::move(log));
 }
 
 // Every object the spaces name, fetched to this node's own stores when an operator asks.
@@ -173,6 +218,7 @@ std::function<node::Figures()> node_figures(dagda::Node& store, const dannan::st
 // What an operator asks of this node over the REST API, in every space it serves.
 std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, dannan::Context& host, const std::vector<dagda::heads::SpaceId>& shards,
                                                    const dagda::heads::SpaceId& directory, std::shared_ptr<const repo::Refill> refill,
+                                                   std::shared_ptr<const repo::MaintenanceSchedule> maintenance,
                                                    std::weak_ptr<const dannan::http::Server> server, size_t requests_limit,
                                                    const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking) {
   std::vector<node::NamedSpace> spaces{{"directory", directory}};
@@ -198,7 +244,7 @@ std::shared_ptr<const api::NodeChecks> node_checks(dagda::Node& store, dannan::C
   return std::make_shared<const api::NodeChecks>(
       api::NodeChecks{host.identity().id(), std::move(spaces), std::move(peers),
                       [&store] { return api::OwedCopies{store.store().owed_count(), store.store().control_owed_count()}; }, std::move(figures),
-                      std::move(claims), std::move(refill), time});
+                      [maintenance = std::move(maintenance)] { return maintenance->standing(); }, std::move(claims), std::move(refill), time});
 }
 
 }  // namespace
@@ -299,6 +345,7 @@ int main(int argc, char** argv) {
       purge.reset();
       if (walk) walk->stop();
       walk.reset();
+      serving.stop_maintenance();
       {
         dannan::contract::Lock lock(serving.mutex);
         serving.gate_heads.reset();
@@ -359,7 +406,7 @@ int main(int argc, char** argv) {
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
-                                 damage, spool, entropy, &dannan::contract::system_wall_clock(), maintenance);
+                                 damage, spool, entropy, &dannan::contract::system_wall_clock());
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage,
@@ -412,7 +459,9 @@ int main(int argc, char** argv) {
     });
     // Maintenance's runs call the store no more but to release the leases they hold, while the
     // store still runs, so that another node maintains those repositories at once.
-    program.on_drain([&maintenance](dannan::contract::Deadline within, std::function<void()> done) {
+    program.on_drain([&maintenance, &serving](dannan::contract::Deadline within, std::function<void()> done) {
+      // First, so that a run the drain ends is not taken for one that failed.
+      serving.stop_maintenance();
       if (!maintenance) return done();
       maintenance->drain(within, std::move(done));
     });
@@ -429,9 +478,12 @@ int main(int argc, char** argv) {
             program_ptr->stop();
             return;
           }
-          if (git) git->serve_repositories(repositories);
+          const auto one_shot = [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); };
+          auto schedule = make_schedule(maintenance, directory, repositories, one_shot, context.identity().id(), program_ptr->io().get_executor(),
+                                        program_ptr->logger("ilmarinen.maint"));
+          if (git) git->serve_repositories(repositories, schedule);
           auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
-                                                     program_ptr->logger("ilmarinen.purge"));
+                                                     program_ptr->logger("ilmarinen.purge"), one_shot);
           auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
               [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
                                   std::function<void(ilmarinen::directory::Indexed)> done) {
@@ -459,7 +511,7 @@ int main(int argc, char** argv) {
           names.push_back(ilmarinen::directory::space_name);
           auto refill = make_refill(*store, packs, repositories->spaces(), steady_time, blocking->get_executor());
           if (api_service)
-            api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, serving_server, requests_limit,
+            api_service->serve_node(node_checks(*store, context, repositories->spaces(), directory->space(), refill, schedule, serving_server, requests_limit,
                                                 steady_time, blocking->get_executor()));
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, "catching up with the peers");
           log.info(std::to_string(shards) + " shard spaces open; catching up with the peers");
@@ -468,6 +520,7 @@ int main(int argc, char** argv) {
           serving.refill = std::move(refill);
           serving.purge = std::move(purge);
           serving.index_walk = walk;
+          serving.maintenance = schedule;
           serving.gate_heads = std::make_unique<node::DagdaGateHeads>(store->context());
           try {
             serving.gate = node::CaughtUpGate::start(
@@ -481,10 +534,11 @@ int main(int argc, char** argv) {
                   else
                     log.info("gate: " + what);
                 },
-                [&context, log, walk] {
+                [&context, log, walk, schedule] {
                   context.readiness().set(readiness_check, dannan::status::Health::ready);
                   // Before this it could miss what the peers hold.
                   walk->start();
+                  schedule->start();
                   log.info("caught up with the peers in every space; ready");
                 });
           } catch (const std::exception& error) {

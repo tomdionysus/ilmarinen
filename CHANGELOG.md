@@ -53,6 +53,15 @@ deletions; and a repack that every node takes part in.
 ### For the operator
 
 - Leftover push and Git LFS spool files are removed at start.
+- Repacking and index building that a repository is owed are no longer lost. A
+  node looks at every repository when it starts, once a day, and when more ask
+  than may wait (1024). One that fails is tried again after 1, 2, 4 and 8
+  minutes, and then daily or at the next push. One that another node holds is
+  looked at again until it is done.
+- The removal of a deleted repository's records is tried again after the same
+  waits, and every deletion is looked at daily.
+- `GET /api/v1/node/peers` and `ilm node peers` show how many repositories wait
+  to be tried again, and those left for the day, with why (`maintenance`).
 - `gate.backoff_most_ms`: how long a starting node waits before it asks
   again, once reads of its peers' heads keep failing.
 - Damaged stored objects are answered `damaged` and counted apart from other
@@ -79,12 +88,8 @@ deletions; and a repack that every node takes part in.
   took it is lost for good soon afterwards, before it was copied; a node
   restored from an older copy of its disk may lose acknowledged writes; and a
   store under load may answer that it is busy after 120 seconds.
-- A repository's repack and the building of its indexes are asked for by a push
-  or a fetch, and wait in memory. One asked for while 1024 others wait on that
-  node is passed over with a log line, and a node that stops forgets those
-  waiting; the next push, or the next fetch that finds the indexes behind,
-  asks again. After a build that failed, that node waits for a push. Until the
-  indexes are built, clones and fetches are served without them, more slowly.
+- Until a repository's indexes are built, clones and fetches are served without
+  them, more slowly.
 - That work, and the removal of a deleted repository's records, is done one
   repository at a time on each node: no faster when the node is idle or many
   wait, and with no setting for its share of the node.

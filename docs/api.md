@@ -78,6 +78,10 @@ pass is still `200`, with `caught_up` or `complete` false and the evidence.
 when that many peers were compared, none was ahead and none was silent, so a
 node that is alone does not pass. `owed` counts the objects this node still
 owes copies of, pack pieces (`data`) and CONTROL objects (`control`).
+`maintenance` is what this node could not index or repack: how many
+repositories wait to be tried again (`retrying`), and those left until a push
+or its next daily look at every repository (`parked`), each with why; it does
+not decide whether the check passes.
 `figures` are the node's own: the requests in flight and the server's limit,
 how much history each space keeps and how many nodes hold its head, and the
 claims still owed. The store publishes its figures every 10 seconds, so they

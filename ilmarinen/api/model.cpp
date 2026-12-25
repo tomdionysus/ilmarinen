@@ -366,7 +366,8 @@ json::object figures_json(const node::Figures& figures) {
 
 }  // namespace
 
-json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures) {
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures,
+                       const repo::MaintenanceStanding& maintenance) {
   json::array spaces;
   for (const auto& space : report.spaces) {
     json::array behind;
@@ -385,12 +386,15 @@ json::value peers_json(const dannan::identity::NodeId& node, const node::PeerRep
                                      {"unheard", std::move(unheard)},
                                      {"why", space.answer.why}});
   }
+  json::array parked;
+  for (const auto& each : maintenance.parked) parked.emplace_back(json::object{{"repository", dannan::identity::to_string(each.repo)}, {"why", each.why}});
   return json::object{{"node", dannan::identity::to_string(node)},
                       {"caught_up", report.caught_up},
                       {"expected", static_cast<uint64_t>(report.peers)},
                       {"owed", json::object{{"data", static_cast<uint64_t>(owed.data)}, {"control", static_cast<uint64_t>(owed.control)}}},
                       {"spaces", std::move(spaces)},
-                      {"figures", figures_json(figures)}};
+                      {"figures", figures_json(figures)},
+                      {"maintenance", json::object{{"retrying", static_cast<uint64_t>(maintenance.retrying)}, {"parked", std::move(parked)}}}};
 }
 
 json::value claims_json(const dannan::identity::NodeId& node, const std::vector<SpaceClaims>& spaces) {

@@ -74,11 +74,12 @@ struct CliNode : ::testing::Test {
   }
 };
 
-std::string peers(bool caught_up, const std::string& behind, const std::string& unheard) {
+std::string peers(bool caught_up, const std::string& behind, const std::string& unheard, const std::string& parked = "") {
   const std::string passed = caught_up ? "true" : "false";
   return R"({"node":")" + node + R"(","caught_up":)" + passed + R"(,"expected":2,"owed":{"data":3,"control":1},"spaces":[{"name":"shard 4","caught_up":)" +
          passed + R"(,"compared":2,)" + head + R"(,"behind":[)" + behind + R"(],"unheard":[)" + unheard +
-         R"(],"why":""}],"figures":{"requests":{"in_flight":1,"limit":null},"history_truncations":null,"spaces":[]}})";
+         R"(],"why":""}],"figures":{"requests":{"in_flight":1,"limit":null},"history_truncations":null,"spaces":[]},"maintenance":{"retrying":1,"parked":[)" +
+         parked + "]}}";
 }
 
 TEST_F(CliNode, ANodeThatHoldsAllItsPeersHoldPasses) {
@@ -91,6 +92,22 @@ TEST_F(CliNode, ANodeThatHoldsAllItsPeersHoldPasses) {
   EXPECT_NE(terminal.printed.find("Node " + node + " holds all that its peers hold (2 expected); it owes copies of 3 data and 1 control objects\n"),
             std::string::npos)
       << terminal.printed;
+}
+
+// It holds what its peers hold, so the check passes and the parked are named beside it.
+TEST_F(CliNode, RepositoriesTheNodeCouldNotMaintainAreCountedAndListed) {
+  const std::string one = R"({"repository":")" + std::string(32, 'a') + R"(","why":"no room"})";
+  terminal.out_terminal = true;
+  pages["GET https://h/api/v1/node/peers?expect=2"] = peers(true, "", "", one);
+  EXPECT_EQ(run({"peers", "--expect", "2"}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find("1 control objects; it could not maintain 1 repository\n"), std::string::npos) << terminal.printed;
+  pages["GET https://h/api/v1/node/peers?expect=2"] = peers(true, "", "", one + "," + one);
+  EXPECT_EQ(run({"peers", "--expect", "2"}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find("1 control objects; it could not maintain 2 repositories\n"), std::string::npos) << terminal.printed;
+  terminal.out_terminal = false;
+  pages["GET https://h/api/v1/node/peers?expect=2"] = peers(true, "", "", one);
+  EXPECT_EQ(run({"peers", "--expect", "2", "--json", "maintenance"}), 0) << terminal.complained;
+  EXPECT_EQ(terminal.printed, R"({"maintenance":{"retrying":1,"parked":[)" + one + "]}}\n");
 }
 
 // The API answers 200 to a check that does not pass: the exit code must not.

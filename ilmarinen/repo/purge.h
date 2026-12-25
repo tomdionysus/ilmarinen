@@ -27,11 +27,16 @@
 // This is speculative work (docs/principles-and-laws.md, "The classes of
 // work"): nobody waits for it, and it runs one step at a time, one repository
 // at a time, so it never delays a client (law 2). It is asked for after a
-// deletion (ask) and when the node starts (start), never on a timer
-// (discipline 2). Repositories asked for meanwhile wait, each once, at most
-// `waiting`; past that, every marker is read instead, so none is lost and
-// nothing grows (discipline 5). A purge that fails is logged and passed over,
-// and the next ask reads every marker again.
+// deletion (ask) and when the node starts (start). Repositories asked for
+// meanwhile wait, each once, at most `waiting`; past that, every marker is
+// read instead, so none is lost and nothing grows (discipline 5).
+//
+// A purge that fails is logged and passed over, and every marker is read again
+// after `first`, doubling, `tries` readings in all, or at once by the next
+// ask. Started, it also reads them all within `daily` of coming to rest: that
+// is the next try of what failed them all, how what a split brings back later
+// is found, and how a marker past its window is forgotten, on a node where
+// nothing is deleted.
 //
 // Contract. start() and ask() return at once, and stop() is a barrier; each
 // step has the deadline `step`. Everything runs on one strand of the executor given, where
@@ -68,16 +73,27 @@ struct PurgeOptions {
   size_t page = 1000;
   // Repositories waiting on this node.
   size_t waiting = 1024;
+  // Readings that fall short, one after another, before the next is left to
+  // the daily one, and the wait after the first.
+  size_t tries = 5;
+  std::chrono::milliseconds first{std::chrono::minutes(1)};
+  // As the maintenance schedule's (repo/maintenance_schedule.h).
+  std::chrono::milliseconds daily{std::chrono::hours(24)};
 };
 
 class Purge : public std::enable_shared_from_this<Purge> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
-  // `wall` outlives its work. Throws std::invalid_argument for a step that is
-  // not positive, a page of none or past operations_max, or no room to wait.
+  // The time source's one-shot timer: runs `fn` once `delay` has passed.
+  // Called on the executor given; a timer keeps no purge alive.
+  using After = std::function<void(std::chrono::milliseconds delay, std::function<void()> fn)>;
+
+  // `wall` outlives its work. Throws std::invalid_argument for a step or a wait
+  // that is not positive, a page of none or past operations_max, no room to
+  // wait, or no tries.
   Purge(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<const Repositories> repositories, const dannan::contract::WallClock& wall,
-        boost::asio::any_io_executor executor, dannan::status::ScopedLogger log, PurgeOptions options = {});
+        boost::asio::any_io_executor executor, dannan::status::ScopedLogger log, After after, PurgeOptions options = {});
 
   // Purges every repository marked deleted.
   void start();
@@ -93,7 +109,7 @@ class Purge : public std::enable_shared_from_this<Purge> {
   }
   // Whether stop() is waiting for a body now: a test's seam.
   bool stop_waits() const { return _barrier.waiting(); }
-  // Whether nothing asked for is left to do.
+  // Whether nothing asked for is left to do; what waits on a timer is not.
   bool idle() const noexcept { return _arriving == 0 && !_running; }
 
  private:
@@ -116,6 +132,10 @@ class Purge : public std::enable_shared_from_this<Purge> {
   // Runs `take` on the strand, then goes on if at rest.
   void arrive(std::function<void()> take);
   void next();
+  // Every marker is read, from the first, once what is in hand is done.
+  void read_all();
+  void rest();
+  void wait(std::chrono::milliseconds delay, std::function<void()> take);
   void read_markers();
   void purge(const RepoId& repo);
   void converge(Work one);
@@ -124,7 +144,7 @@ class Purge : public std::enable_shared_from_this<Purge> {
   void entries(Work one, std::optional<std::string> from);
   void accesses(Work one, std::optional<std::string> from);
   void forget(Work one);
-  // Every marker is owed a reading at the next ask, and why is logged.
+  // Every marker is owed another reading, and why is logged.
   void fell_short(const std::string& what, const std::string& why);
   void give_up(const Work& one, const std::string& why);
 
@@ -133,6 +153,7 @@ class Purge : public std::enable_shared_from_this<Purge> {
   const dannan::contract::WallClock& _wall;
   const boost::asio::strand<boost::asio::any_io_executor> _strand;
   const dannan::status::ScopedLogger _log;
+  const After _later;
   const PurgeOptions _options;
 
   node::StopBarrier _barrier;
@@ -149,9 +170,14 @@ class Purge : public std::enable_shared_from_this<Purge> {
   bool _reading = false;
   std::deque<RepoId> _page;
   std::optional<std::string> _after;
-  // A reading owed, and one owed at the next ask.
+  // A reading owed now, and one owed at the next ask or timer.
   bool _all = false;
   bool _short = false;
+  // Readings that fell short since one that did not.
+  size_t _fell_short = 0;
+  bool _started = false;
+  bool _retry_armed = false;
+  bool _daily_armed = false;
 };
 
 }  // namespace ilmarinen::repo

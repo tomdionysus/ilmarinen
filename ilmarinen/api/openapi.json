@@ -595,7 +595,7 @@
       "Figure": {"type": ["integer", "null"], "minimum": 0, "description": "Null when it is not known, never zero."},
       "PeerCheck": {
         "type": "object",
-        "required": ["node", "caught_up", "expected", "owed", "spaces", "figures"],
+        "required": ["node", "caught_up", "expected", "owed", "spaces", "figures", "maintenance"],
         "properties": {
           "node": {"$ref": "#/components/schemas/NodeId", "description": "The node that answers."},
           "caught_up": {"type": "boolean", "description": "Every space is."},
@@ -607,6 +607,26 @@
             "properties": {
               "data": {"type": "integer", "minimum": 0},
               "control": {"type": "integer", "minimum": 0}
+            }
+          },
+          "maintenance": {
+            "type": "object",
+            "description": "Repositories this node could not maintain: indexed, rolled up or rid of what is no longer named.",
+            "required": ["retrying", "parked"],
+            "properties": {
+              "retrying": {"type": "integer", "minimum": 0, "description": "Waiting to be tried again."},
+              "parked": {
+                "type": "array",
+                "description": "Tried again only after a push to them and once a day. At most 1024 are listed.",
+                "items": {
+                  "type": "object",
+                  "required": ["repository", "why"],
+                  "properties": {
+                    "repository": {"$ref": "#/components/schemas/Id"},
+                    "why": {"type": "string", "description": "Why its last try ended short."}
+                  }
+                }
+              }
             }
           },
           "spaces": {
