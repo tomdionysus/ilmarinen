@@ -135,6 +135,11 @@ with a fake run and a stepped timer.
     has drained: a steady stream would never let it drain, and the turns
     already keep either from starving the other.
   - Failing ones past the bound are logged and left to the daily walk.
+  - A try again and a remainder join the queue even when it is full: they are
+    bounded by what may wait to be tried again, and an overflow made by failures
+    alone would walk without end.
+  - A repository asked for again while its run was failing counts no failure:
+    that ask is its next try.
   - One daily timer is ever armed, so many walks cannot pile timers up.
 - **The root** builds it where it builds the purge, once the shard spaces are
   open, starts it where the index walk starts, and stops it before
