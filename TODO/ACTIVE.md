@@ -28,7 +28,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; red then green run, three tests still fail.
+        build/wt-main, uncommitted; red then green run, not green yet (a).
         Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
@@ -41,23 +41,24 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. three tests that fail green (2026-12-25, `gap3.sh`, result
-           `build/scratch/gap3.log`: red 103 passed, 32 failed, every one a
-           new or extended test; green 132 passed, 3 failed), all in
-           `repo_maintenance_test.cpp`. Read as the tests' own set-up, each
-           mended in the test, to be proved by a run of those by name:
-           `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` (one object
-           beside many is in progression, so nothing was due; it now asks for
-           a larger factor), `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
-           (a release is a majority commit, and the lease is asked for on the
-           node's own copy; it now waits until that copy has the release),
-           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` (it
-           walked a repository listed before its shard had any commit, which
-           falls short and is tried again; it is now listed once it exists).
-           The run is `build/scratch/gap3b.sh` through `queued.sh`, result
-           `gap3b.log`: the three by name, `check`, the whole Release suite,
-           then a build that must fail one test, the only new one that passed
-           in the red run. build/wt-main is not edited until it ends.
+        a. the three tests of `repo_maintenance_test.cpp` that failed green
+           (red 103 passed, 32 failed; green 132 passed, 3 failed), run again
+           by name 2026-12-25 16:55Z (`build/scratch/gap3b.log`):
+           - `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` failed:
+             `repacked` was 1, the test expected 2. `Maintained::repacked` is
+             "Repacks committed" (`repo/maintenance.h:150`), so the test was
+             wrong; it now expects 1, not run since.
+           - `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
+             showed no failure.
+           - `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk`: the
+             process aborted in it or straight after it, "corrupted size vs.
+             prev_size in fastbins". **Cause not known**: the tests' set-up or
+             the new schedule. Next: one ASan build and one run of the three
+             by name (a script to write), the mend, then
+             `build/scratch/gap3b.sh` again (the three, `check`, the whole
+             Release suite, the by-hand red). `check` and the suite have not
+             run on this work.
+           The by-hand red of `APushDuringARunThatFailsIsItsNextTry` was seen.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
@@ -85,13 +86,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         spool refuses the pack, the rest of the body is read and dropped) and
         `docs/install.md`; three push tests and one settings test. Left:
         a. the red run, then the green: `build/scratch/bounds.sh <address>`
-           through `queued.sh`, result `build/scratch/bounds.log`; running
-           since 2026-12-25 16:24Z. It builds a frozen copy,
-           `build/scratch/bounds-tree`: a fix goes in `build/wt-bounds` and the
-           copy is synced again. Red has
-           today's `push.cpp` and `settings.cpp` and a table that neither
-           sorts nor asks for room; a new test that passes red is seen red by
-           hand. The million-object push is left out until step 2.
+           through `queued.sh`, result `build/scratch/bounds.log`. The first
+           run did not build in either stage (a shadowed name in
+           `repo_push_test.cpp`), so no test has run. Mended in
+           `build/wt-bounds` and in the frozen copy the script builds,
+           `build/scratch/bounds-tree`; to be queued again. A later fix goes
+           in both, step 1's files only. Red has today's `push.cpp` and
+           `settings.cpp` and a table that neither sorts nor asks for room; a
+           new test that passes red is seen red by hand. The million-object
+           push is left out until step 3.
         b. the commit on feature/pack-bounds, those files alone, by path, and
            `repo_push_test.cpp` without its million-object test, which is red
            until step 3 and goes in with it; with a changelog line for the
@@ -128,8 +131,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            extended, and both CMakeLists. The start's sweep takes the tables
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
-        g. the run, three builds in one job (`build/scratch/bounds2.sh`, not
-           written yet): today's code (step 1's commit) with
+        g. the run, three builds in one job (`build/scratch/bounds2.sh`,
+           written, not run; it needs `bounds-tree/` made again from step 2
+           with step e, and `bounds-old/` from step 1's commit): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
@@ -138,12 +142,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            targets need no build of their own: `FuzzSmoke` runs them in it.
            The resolver's test of a base the pack holds too was mended
            (2026-12-25): its ids fell so that it could not have failed.
-        Then step 3, the count: `PackLimits::max_objects` goes (no setting: the
+        Then step 3, **written as an anchored patch, not applied or compiled**
+        (`build/scratch/bounds/step-3.py <tree>`, after step 2's commit; its
+        run script, `bounds3.sh`, is not written), the count: `PackLimits::max_objects` goes (no setting: the
         header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
         `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
         of 2^32 - 1 objects is taken and refused only for ending early, in the
-        place of the old bound's; the million-object push, whose clone from
-        another node is still to be written (it only finds each object there);
+        place of the old bound's; the million-object push, cloned from another
+        node with every id compared;
         a push of over 3.27 million objects refused by the index check, run
         once at the real 128 MiB. `docs/install.md:216` and the changelog's
         lines on 1,048,576 objects go with it.
@@ -229,7 +235,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         new head only after every peer's claims is on its plan. The test now
         waits for the nodes to know one another before it reads
         (not yet run).
-      Committed and develop merged in (e24a7b1, local, not pushed). Next: the
+      Committed and develop merged in (e24a7b1, local, not pushed): its whole
+      suite, release with g++, warnings as errors, 1157 passed, 4 disabled,
+      against the private prefix (2026-12-25). Next: the
       whole suite once with warnings as errors, on the one node with its prefix only; not in
       the queue now (gap 3 took this session's one place), so it is queued
       again when gap 3's run has ended.
