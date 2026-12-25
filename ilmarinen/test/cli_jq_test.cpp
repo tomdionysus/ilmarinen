@@ -42,6 +42,25 @@ dannan::json::value json(const std::string& text) {
 // Room for every case but those of the limits themselves.
 constexpr JqLimits roomy{size_t{16} << 20, 10000, 10000, 100000};
 
+// ThreadSanitizer keeps the calls in progress in an array of 65,536 and writes
+// past its end unchecked (kShadowStackSize in its tsan_rtl), so a test that goes
+// deeper is not run under it; a smaller one beside it is.
+#ifdef __SANITIZE_THREAD__
+#define SKIP_PAST_TSAN_CALLS(depth) GTEST_SKIP() << "ThreadSanitizer follows no more than 65,536 calls at once; this test needs " depth
+#else
+#define SKIP_PAST_TSAN_CALLS(depth) static_cast<void>(0)
+#endif
+
+// AddressSanitizer clears its marks as an error unwinds, but not with over 64
+// MiB of stack in use, and then takes the unwinder's own writes for faults.
+#ifdef __SANITIZE_ADDRESS__
+#define SKIP_PAST_ASAN_STACK(used, smaller)                                                                    \
+  GTEST_SKIP() << "AddressSanitizer reports falsely once an error is thrown with over 64 MiB of stack in use " \
+                  "(github.com/google/sanitizers/issues/189); this test has " used " in use, and " smaller " stays under it"
+#else
+#define SKIP_PAST_ASAN_STACK(used, smaller) static_cast<void>(0)
+#endif
+
 // Every result on its line, then what went wrong, if anything did. Dates are
 // read at 2026-12-16T12:00:00Z, in the zone gojq's own tests run in unless
 // another is given.
@@ -904,11 +923,29 @@ TEST(CliJq, AFilterPastItsBoundsIsRefused) {
 // gojq has none of these limits; what a user may meet is only what they set.
 TEST(CliJq, NoFilterMeetsABoundOfOurOwn) {
   EXPECT_EQ(run(std::string(200000, ' ') + "1"), "1\n");
-  EXPECT_EQ(run(std::string(5000, '(') + "1" + std::string(5000, ')')), "1\n");
+  EXPECT_EQ(run(std::string(1000, '(') + "1" + std::string(1000, ')')), "1\n");
   std::string wide = "{";
   for (int i = 0; i < 1000; ++i) wide += (i ? ",k" : "k") + std::to_string(i) + ":" + std::to_string(i);
   EXPECT_EQ(run(wide + "} | length"), "1000\n");
+  EXPECT_EQ(run("def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; f(1000)"), "1000\n");
+}
+
+TEST(CliJq, AFilterFiveThousandDeepIsReadAndRun) {
+  SKIP_PAST_TSAN_CALLS("about 130,000 calls (worked out at 26 for each of its own)");
+  EXPECT_EQ(run(std::string(5000, '(') + "1" + std::string(5000, ')')), "1\n");
   EXPECT_EQ(run("def f($n): if $n == 0 then 0 else f($n - 1) + 1 end; f(5000)"), "5000\n");
+}
+
+// One that never ends is stopped by the count of its calls, not by the stack.
+TEST(CliJq, ADefinitionThatNeverEndsIsRefusedAtItsCalls) {
+  constexpr JqLimits thousand{size_t{16} << 20, 10000, 1000, 100000};
+  EXPECT_EQ(run("def f: 1 + f; f", "null", {}, thousand), "! a definition called past 1000 levels (see jq.max_calls in `ilm config`)");
+}
+
+// The same at the limit a user has who has set none.
+TEST(CliJq, ADefinitionThatNeverEndsIsRefusedAtTheDefaultCalls) {
+  SKIP_PAST_ASAN_STACK("96,845,648 bytes", "ADefinitionThatNeverEndsIsRefusedAtItsCalls");
+  EXPECT_EQ(run("def f: 1 + f; f", "null", {}, roomy), "! a definition called past 10000 levels (see jq.max_calls in `ilm config`)");
 }
 
 TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
@@ -922,14 +959,47 @@ TEST(CliJq, EachLimitIsRefusedByTheNameOfItsSetting) {
 
 // Each count within its limit and the stack still not enough for both at
 // once: refused as it runs, and never the process's end.
-TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
-  const std::string nested = std::string(4000, '[') + "f" + std::string(4000, ']');
-  const auto out = run("def f: " + nested + "; f");
+void refused_at_its_stack(int levels, const JqLimits& limits) {
+  const auto many = static_cast<size_t>(levels);
+  const std::string nested = std::string(many, '[') + "f" + std::string(many, ']');
+  const auto out = run("def f: " + nested + "; f", "null", {}, limits);
   EXPECT_NE(out.find("deeper than the stack"), std::string::npos) << out.substr(0, 200);
   // The same along a path, where each level is a pipe within the last.
   std::string piped = "f";
-  for (int i = 0; i < 4000; ++i) piped = "(.|" + piped + ")";
-  const auto paths = run("def f: " + piped + "; path(f)");
+  for (int i = 0; i < levels; ++i) piped = "(.|" + piped + ")";
+  const auto paths = run("def f: " + piped + "; path(f)", "null", {}, limits);
+  EXPECT_NE(paths.find("deeper than the stack"), std::string::npos) << paths.substr(0, 200);
+}
+
+TEST(CliJq, ARunThatWouldPassItsStackIsRefused) {
+  SKIP_PAST_ASAN_STACK("over 398 MiB", "ARunThatWouldPassASmallerStackIsRefused");
+  SKIP_PAST_TSAN_CALLS("over 307,000 calls");
+  refused_at_its_stack(4000, roomy);
+}
+
+// 48 MiB for the filter: what AddressSanitizer still follows an error through.
+TEST(CliJq, ARunThatWouldPassASmallerStackIsRefused) {
+  SKIP_PAST_TSAN_CALLS("about 215,000 calls");
+  refused_at_its_stack(900, {size_t{16} << 20, 2500, 640, 100});
+}
+
+// Units of nested labels, piped one into the next in a balanced tree: all are
+// on the stack at once, in a filter that is hardly nested itself.
+std::string piled(int units, int labels) {
+  if (units > 1) return "(" + piled(units / 2, labels) + "|" + piled(units - units / 2, labels) + ")";
+  std::string out = "(";
+  for (int i = 0; i < labels; ++i) out += "label $x | ";
+  return out + ".)";
+}
+
+// Under 9 MiB, near the least a filter is ever given, and spent in few calls:
+// within half of what ThreadSanitizer follows. Along the path the units are a
+// condition, which costs fewer calls than units that are places themselves.
+TEST(CliJq, ARunThatWouldPassTheSmallestStackIsRefused) {
+  constexpr JqLimits least{size_t{16} << 20, 64, 8, 100};
+  const auto out = run("def f: " + piled(256, 40) + " | f; f", "null", {}, least);
+  EXPECT_NE(out.find("deeper than the stack"), std::string::npos) << out.substr(0, 200);
+  const auto paths = run("def f: if " + piled(256, 40) + " == null then f else . end; path(f)", "null", {}, least);
   EXPECT_NE(paths.find("deeper than the stack"), std::string::npos) << paths.substr(0, 200);
 }
 
@@ -962,14 +1032,21 @@ TEST(CliJq, AValueWrappedDeeperThanTheStackIsRefused) {
 
 // As deep as its setting lets it be, a value is still worked on whole.
 TEST(CliJq, TheDeepestValueIsWorkedOn) {
+  SKIP_PAST_TSAN_CALLS("a value of 100,000 levels, a call or more for each");
   EXPECT_EQ(
       run("null | setpath([range(100000) | 0]; 1) | . as $v | [$v == $v, (tojson | length), reduce .. as $x (0; . + 1), (flatten | length), contains($v)]"),
       "[true,200001,100001,1,true]\n");
 }
 
+TEST(CliJq, ADeepValueIsWorkedOn) {
+  EXPECT_EQ(run("null | setpath([range(5000) | 0]; 1) | . as $v | [$v == $v, (tojson | length), reduce .. as $x (0; . + 1), (flatten | length), contains($v)]"),
+            "[true,10001,5001,1,true]\n");
+}
+
 // What an error carries is freed where it was made, not on the caller's stack,
 // which may be far smaller.
 TEST(CliJq, AnErrorsDeepValueStaysOnTheFiltersStack) {
+  SKIP_PAST_TSAN_CALLS("a value of 200,000 levels, a call or more for each");
   // More levels than are freed on a thread's usual 8 MiB.
   constexpr JqLimits deep{size_t{16} << 20, 10000, 10000, 200000};
   const auto out = run("null | setpath([range(200000) | 0]; 1) | error", "null", {}, deep);
@@ -1160,6 +1237,19 @@ TEST(CliJq, DatesOutOfRangeAreRefusedAsGojqRefusesThem) {
       {R"(try (1 | strftime(1)) catch ., try ({} | strftime("%Y")) catch ., try (1 | strptime("%Y")) catch ., try ("1" | strptime(1)) catch .)", "null",
        "strftime(1) cannot be applied to: number (1)\nstrftime(\"%Y\") cannot be applied to: object ({})\nstrptime(\"%Y\") cannot be applied to: number (1)\n"
        "strptime(1) cannot be applied to: string (\"1\")\n"},
+  });
+}
+
+TEST(CliJq, DatesAreExactToTheEdgesOfTheirRange) {
+  expect({
+      // Seconds past 64 bits in the hours alone, taken back by the days.
+      {"[1970,0,-10000000000000000,240000000000000000] | mktime", "null", "-86400\n"},
+      {"[1970,-12000000000,1,0,0,0], [1970,-1,1], [1970,12,1] | try mktime catch \"refused\"", "null", "-31556952000000000\n-2678400\n31536000\n"},
+      // The first second there is, and the one before it.
+      {"[1970,0,1,0,0,-9223372036854775808] | mktime == -9223372036854775808", "null", "true\n"},
+      {"[1970,0,1,0,-1,-9223372036854775808] | try mktime catch \"refused\"", "null", "refused\n"},
+      // 1024 seconds short of the end: 17 minutes more fit, 18 do not.
+      {"[1970,0,1,0,17,9223372036854774784], [1970,0,1,0,18,9223372036854774784] | try (mktime | type) catch \"refused\"", "null", "number\nrefused\n"},
   });
 }
 

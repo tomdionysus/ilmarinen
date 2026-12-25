@@ -118,6 +118,10 @@ std::vector<uint8_t> encode_pack_index(ObjectFormat format, const PackBytes& byt
   return encode(format, kind_pack, {}, 1, std::move(entries), &bytes);
 }
 
+uint64_t pack_index_size(ObjectFormat format, uint64_t objects, uint64_t length, uint64_t piece_bytes) {
+  return header + pack_section + pieces_for(length, piece_bytes) * name_size + fanout_size + objects * (raw_size(format) + entry_fields);
+}
+
 std::vector<uint8_t> encode_multi_pack_index(ObjectFormat format, std::span<const PackName> packs, std::vector<IndexEntry> entries) {
   if (packs.size() > UINT32_MAX) throw std::invalid_argument("pack index: more packs than version 1 counts");
   if (names_repeat({packs.begin(), packs.end()})) throw std::invalid_argument("pack index: the same pack named twice");

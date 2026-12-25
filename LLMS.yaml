@@ -26,7 +26,7 @@ project:
   kind: service
   status: beta
   license: GPL-3.0-only
-  checked_against: "0.1.1"
+  checked_against: "0.1.2"
   repository: https://github.com/tomdionysus/ilmarinen
   manifest: https://raw.githubusercontent.com/tomdionysus/ilmarinen/HEAD/LLMS.yaml
   intent:
@@ -78,10 +78,11 @@ project:
         A push, an object in it and a Git LFS object each have a largest size;
         docs/install.md lists the limits under "Limits".
       - The number of shards is fixed when the cluster is made.
-      - Nothing is garbage collected yet.
       - >-
-        The REST API cannot yet list, change or delete users or repositories,
-        or make an organisation.
+        Nothing is garbage collected yet. Deleting a repository removes it at
+        once, and gives none of its disk space back.
+      - The REST API cannot yet make an organisation or change its members.
+      - The administration interface is built, but no node serves it yet.
 
 stack:
   name: The Tir stack
@@ -115,7 +116,7 @@ integration:
       - A token with the repo:write scope, for a push.
   - kind: service
     name: REST API
-    description: Make and read users, tokens and repositories on a running cluster.
+    description: List, make, change and delete users and repositories, make and revoke tokens, and check a node, on a running cluster.
     use_when: You are automating the administration of a cluster, or building a tool over it.
     interfaces: [REST API]
     documentation: docs/api.md
@@ -172,7 +173,7 @@ interfaces:
     kind: api
     direction: provides
     role: server
-    description: Users, personal access tokens, repositories, the count of a repository's stored copies, a node's check against its peers and of its storage claims, and the refilling of its stores from them, under /api/v1.
+    description: Users, personal access tokens, repositories and their READMEs, with lists in pages; the count of a repository's stored copies, a node's check against its peers and of its storage claims, and the refilling of its stores from them, under /api/v1.
     versions: ["1"]
     transports: [https]
     specification:

@@ -23,16 +23,17 @@ It has three components:
 
 ## Status
 
-Version 0.1.0 serves git over smart HTTP (HTTPS) from every node of a
-cluster: clone, fetch and push with the standard git client, over protocol
-v2 and v0, with Git LFS. Users, personal access tokens and public and private
-repositories are made through the REST API (`docs/api.md`), and the cluster
-is installed from the Debian package behind HAProxy (`docs/install.md`). What
-each release brings is in [`CHANGELOG.md`](CHANGELOG.md).
+Ilmarinen serves git over smart HTTP (HTTPS) from every node of a cluster:
+clone, fetch and push with the standard git client, over protocol v2, v1 and
+v0, with Git LFS. Users, personal access tokens and public and private
+repositories are managed through the REST API (`docs/api.md`) or with `ilm`
+(`docs/ilm.md`), and the cluster is installed from the Debian package behind
+HAProxy (`docs/install.md`). What each release brings is in
+[`CHANGELOG.md`](CHANGELOG.md).
 
-Not yet: SSH (users identified by their SSH keys), which comes in 0.2.0, and
-the administration interface, which is a placeholder; then the forge's pull
-requests and issues. Progress is tracked in
+Not yet: SSH, with users identified by their SSH keys; the administration
+interface, whose first screens are built but which no node serves; releases,
+issues, pull requests and workflows. Progress is tracked in
 [`TODO/ACTIVE.md`](TODO/ACTIVE.md).
 
 ## Project map

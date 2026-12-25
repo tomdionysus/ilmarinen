@@ -13,7 +13,8 @@
 // second push whose pack names objects only the repository holds is taken;
 // a non-fast-forward is refused with nothing committed; a pack that is not
 // one is "unpacker error" for every command; a body the protocol refuses
-// fails its feed; the push says when its body is whole without its end,
+// fails its feed; a push whose index no other node could be sent is refused
+// with its reason before a piece of it is stored; the push says when its body is whole without its end,
 // as a stream transport needs (design 6.3); a push of a pack and as
 // many commands as receive-pack takes is committed whole; and a spool read
 // failing while the pieces are written ends the push with the spool's path,
@@ -129,6 +130,23 @@ class PushTest : public testing::SimRepositories {
     return nullptr;
   }
 
+  // Node 0's pack store with `most` bytes the largest index it puts.
+  void largest_index(uint64_t most) {
+    PackStoreOptions options;
+    options.piece_bytes = piece_bytes;
+    options.max_index_bytes = most;
+    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+  }
+
+  // The index of `r.pack` in bytes, by the format (git/pack_index.h): its
+  // header, the pack's length and piece size, the pieces' ids, the fan-out,
+  // then 41 bytes an object, whose count the pack's header gives.
+  uint64_t index_bytes() const {
+    const uint64_t objects = (uint64_t{r.pack[8]} << 24) | (uint64_t{r.pack[9]} << 16) | (uint64_t{r.pack[10]} << 8) | r.pack[11];
+    const uint64_t pieces = (r.pack.size() + piece_bytes - 1) / piece_bytes;
+    return 20 + 16 + pieces * 32 + 1024 + objects * 41;
+  }
+
   testing::StoredRepository r;
 };
 
@@ -238,6 +256,43 @@ TEST_F(PushTest, ASpoolReadFailingWhileThePiecesAreWrittenEndsThePushWithThePath
   ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");
   EXPECT_FALSE(seen->snapshot->resolve("refs/heads/main")) << "a half-written push was committed";
   EXPECT_TRUE(seen->snapshot->packs.empty());
+}
+
+// A pack's index is one object every node must hold to serve the repository
+// (design 4.1). One larger than a peer takes would never leave this node, so
+// its push is refused, told to the client as something it can mend.
+TEST_F(PushTest, APushWhoseIndexNoOtherNodeCouldBeSentIsRefusedWithItsReason) {
+  largest_index(index_bytes() - 1);
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_TRUE(lines[0].starts_with("unpack the pack holds ")) << lines[0];
+  EXPECT_NE(lines[0].find(std::to_string(index_bytes()) + " bytes"), std::string::npos) << lines[0];
+  EXPECT_NE(lines[0].find("push it in parts"), std::string::npos) << lines[0];
+  EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
+  EXPECT_FALSE(pushed->committed) << "a push only its own node could ever hold was acknowledged";
+  EXPECT_EQ("unpack " + pushed->pack_refused, lines[0]) << "the node's log says why";
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+}
+
+// Refused by its size alone, before the store is given a piece: every read of
+// the pack to be cut would fail here.
+TEST_F(PushTest, APushWhoseIndexIsTooLargeIsRefusedBeforeAPieceIsStored) {
+  largest_index(index_bytes() - 1);
+  files.fail_reads(".stored", 0);
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_FALSE(pushed->committed);
+  EXPECT_EQ(files.failed_reads(), 0u) << "a piece was read to be stored";
+}
+
+TEST_F(PushTest, APushWhoseIndexIsTheLargestAPeerTakesIsCommittedAndServedElsewhere) {
+  largest_index(index_bytes());
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  ASSERT_TRUE(served(2, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == r.c3; })) << "node 2 never served the push";
 }
 
 TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {

@@ -27,7 +27,8 @@ deletions; and a repack that every node takes part in.
 - Lists, in pages with a `Link` to the next, of users, repositories, an
   owner's repositories and a user's tokens.
 - Users changed and deleted. Repositories read by owner and name, changed,
-  renamed and deleted; what a deleted one held is removed afterwards.
+  renamed and deleted. A deleted one's records are removed afterwards; its
+  disk space is not given back yet.
 - `GET /api/v1/user`, the token's own user and scopes, and a repository's
   README.
 
@@ -35,6 +36,11 @@ deletions; and a repack that every node takes part in.
 
 - Repositories are repacked as they grow, under a lease that one node holds,
   while pushes and clones go on.
+- A repack never makes a pack whose index is past the 128 MiB one node takes
+  from another (about 3.27 million objects, 2.53 million in a SHA-256
+  repository): it leaves the newest packs out. A push is held to the same, but
+  no push can meet it while one of more than 1,048,576 objects is refused, as
+  it still is.
 - A push's commands and its pack are named in one commit.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
@@ -53,7 +59,35 @@ deletions; and a repack that every node takes part in.
   failures.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
   acknowledged on one node's disk risks.
-- Built on Dagda 0.8.6.
+- Built on Dagda 0.8.6 and Dannan 0.14.2.
+
+### Tests
+
+- Under ThreadSanitizer one test, `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned`,
+  runs in a process of its own with the lock-order detector off and race
+  detection on; every other test runs with both. Dagda holds more locks at once
+  there than the 64 the detector can track (`sanitizer_deadlock_detector.h:67`),
+  as two cases of its own have since its 0.1.3.
+
+### Known
+
+- For a short time after a node first starts on 0.1.2, a user's token list
+  and the deletion of a user answer 503, until the node has indexed what
+  0.1.1 stored. While nodes of both versions run, a list may leave out a token
+  made on 0.1.1, until the last node to come to 0.1.2 has done so.
+- In Dagda 0.8.6: a change to a ref or an account may be lost if the node that
+  took it is lost for good soon afterwards, before it was copied; a node
+  restored from an older copy of its disk may lose acknowledged writes; and a
+  store under load may answer that it is busy after 120 seconds.
+- A repository's repack and the building of its indexes are asked for by a push
+  or a fetch, and wait in memory. One asked for while 1024 others wait on that
+  node is passed over with a log line, and a node that stops forgets those
+  waiting; the next push, or the next fetch that finds the indexes behind,
+  asks again. After a build that failed, that node waits for a push. Until the
+  indexes are built, clones and fetches are served without them, more slowly.
+- That work, and the removal of a deleted repository's records, is done one
+  repository at a time on each node: no faster when the node is idle or many
+  wait, and with no setting for its share of the node.
 
 ## 0.1.1
 
