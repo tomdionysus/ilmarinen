@@ -86,35 +86,29 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. **Two purge tests** (whole suite, 2026-12-24, Release: 1141 passed, 3
-      failed, 4 disabled), then a commit. The third, `HttpTls.AClientWithout
-      TheHybridIsServedAndNamedInTheLog`, is fixed: all six HttpTls tests pass,
-      with no compiler warning in that build (2026-12-25, Release; not yet with
-      warnings as errors). Seen in a run that prints each stage
-      (`build/scratch/diag.sh`, `diag/`, `diag.log`):
-      - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`
-        passes when it may wait: the late push came back between 26 and 28 s
-        of the world's time after the heal. The test asks 200 times, about
-        20 s. All that time the converged read finished with no reason given,
-        members 3 of 3, while the nodes did not all know one another. Why it
-        takes so long, and how long on Dagda 0.8.6, is not known. By reading
-        only, Dagda has two waits near that long: a peer's head it could not
-        accept is left alone for 30 s (`dagda/heads/exchange.cpp:40`), and a
-        failed maintenance run waits 30 s (`exchange.h:101`). Next: one run
-        that prints the nodes' own log lines with the world's time, which
-        names every head refused and every survey that failed. The wait in the
-        test is not changed until the cause is known.
-      - `PurgeTest.StopWaitsForAStepInFlight`: **cause proved, ours**
-        (2026-12-25, stacks sampled in one run). `Held::stop_is_a_barrier`
-        stepped the world from a second thread; Dagda's fixture posts a call
-        made off the world's thread to itself, so it was posted for ever and
-        the world's time stood still. The helper (`test/fixtures/held.h`) now
-        runs the bodies on the test's thread and calls `stop()` on another.
-        Written, uncommitted, not yet run: a build with warnings as errors
-        stopped in `cli/timefmt.cpp`, which develop fixed in e2e4ee6 and this
-        branch lacks. One build with warnings allowed now runs it beside the
-        split test's log (`diag.sh`). Then develop is merged in, and the whole
-        suite runs once with warnings as errors. LDC told.
+   1. **Two purge tests**, then a commit. Last whole suite (2026-12-24,
+      Release): 1141 passed, 3 failed, 4 disabled. The three have since passed
+      when run by name (2026-12-25, Release, warnings allowed; the split test
+      in a copy that waits longer):
+      - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: fixed.
+      - `PurgeTest.StopWaitsForAStepInFlight`: ours, fixed.
+        `Held::stop_is_a_barrier` (`test/fixtures/held.h`) stepped the world
+        from a second thread, so its time stood still. The bodies now run on
+        the test's thread and `stop()` on another. Uncommitted.
+      - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`: the
+        late push comes back 27.6 s after the heal, and the test waits about
+        20 s. In the log (`build/scratch/diag-world.log`), Dannan's calls to
+        peers, sent just as the split began, expire at their 30 s
+        (`exchange_budget`), and the head arrives 0.3 s later. Until then the
+        nodes do not all know one another, and node 0's converged reads finish
+        with no reason given. So the likely cause is that node 0 has no peers
+        to ask until those calls expire; what its roster held was not printed.
+        Not known: why develop passes on Dannan 0.14.2, and whether a real
+        transport waits as long. Put to Dannan, Dagda and LDC. The test now
+        waits for the nodes to know one another before it reads
+        (uncommitted, not yet run).
+      Next: merge develop in, then the whole suite once with warnings as
+      errors.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
