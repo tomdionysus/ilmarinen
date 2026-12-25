@@ -80,12 +80,14 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `gap3f.log`: the seam's by-hand red, the named tests, `check`, the
            suite once. Green: commit in build/wt-main, then `version020.py` as
            its own commit, push, counts and the hang's cause to LDC.
-           Then, before the repin, its own commit: a test that sends a whole
-           HTTPS request through ilm's `HttpRequester` to a loopback server
-           with its own CA, and one refused under another CA. Dannan 0.15.0
-           refuses an outgoing connection with no `ClientTls::trust`; both our
-           clients (ilm, and Lugh's in the trial) set it, by reading, but no
-           test of ours makes the whole call.
+           Owed on feature/plugin-api, after the trial's commit: a test that
+           sends a whole HTTPS request through ilm's `HttpRequester` to a
+           loopback server with its own CA, and one refused under another CA.
+           Dannan 0.15.0 refuses an outgoing connection with no
+           `ClientTls::trust`. develop's ilm names none and leans on 0.14.2's
+           fallback to the system's; feature/plugin-api's names it, as does
+           Lugh's client there (by reading), so that branch must merge with
+           the repin, never after it. Draft: `build/scratch/https-call.py`.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
