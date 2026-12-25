@@ -28,6 +28,7 @@
 #include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::git {
 namespace {
@@ -123,7 +124,7 @@ void expect_resolved(const ResolvedPack& resolved, const std::vector<Expected>& 
 TEST(GitPack, ResolvesOfsDeltasAsGitDoes) {
   const auto pack = fixture("ofs.pack");
   const auto entries = scan(pack, pack.size());
-  expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, true);
+  expect_resolved(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, true);
 }
 
 TEST(GitPack, ResolvesRefDeltasAsGitDoes) {
@@ -134,7 +135,7 @@ TEST(GitPack, ResolvesRefDeltasAsGitDoes) {
   EXPECT_EQ(entries[8].base_id, id("e695afa1839ab771546774b9728ec1baebce4bab"));
   EXPECT_EQ(entries[8].length, 36u);
   EXPECT_EQ(entries[9].offset, 936u);
-  expect_resolved(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, false);
+  expect_resolved(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), ofs_pack, false);
 }
 
 // A push's checks see each object they want once, with the content its id
@@ -151,7 +152,7 @@ TEST(GitPack, ShowsTheVisitorEachObjectItWantsOnce) {
                           EXPECT_EQ(content.size(), object.size);
                           ++seen[object.id];
                         }};
-  resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}, visitor);
+  repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}, visitor);
   std::map<ObjectId, int> expected;
   for (const auto& row : ofs_pack) {
     if (row.type != ObjectType::blob) expected[id(row.id)] = 1;
@@ -166,7 +167,7 @@ TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
   ASSERT_EQ(entries.size(), 3u);
   const auto reader = memory_reader(pack, ObjectFormat::sha1, 1 << 20);
   // The base is not in the pack: without the repository, it cannot resolve.
-  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, reader, {}, {}), MalformedPack);
+  EXPECT_THROW(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, reader, {}, {}), MalformedPack);
   const auto base = id("1a97f5ed1f4c7ddb3d59bd461e8ead75c28332ef");
   std::vector<ObjectId> asked;
   const BaseLookup lookup = [&](const ObjectId& wanted) -> std::optional<OutsideObject> {
@@ -174,7 +175,7 @@ TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
     if (wanted != base) return std::nullopt;
     return OutsideObject{ObjectType::blob, fixture("thin-base.blob")};
   };
-  const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, reader, lookup, {});
+  const auto resolved = repo::testing::resolve_deltas(ObjectFormat::sha1, entries, reader, lookup, {});
   EXPECT_EQ(asked, std::vector<ObjectId>{base});
   EXPECT_EQ(resolved.outside_bases, std::vector<ObjectId>{base});
   std::vector<ObjectId> ids;
@@ -184,7 +185,7 @@ TEST(GitPack, ResolvesAThinPackWithTheRepositorysBase) {
   EXPECT_NE(std::find(ids.begin(), ids.end(), id("1921f804f191996082d7ef40e72ee79499f63cdb")), ids.end());
   // A lookup that does not hold it is refused, not guessed.
   const BaseLookup nothing = [](const ObjectId&) -> std::optional<OutsideObject> { return std::nullopt; };
-  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, reader, nothing, {}), MalformedPack);
+  EXPECT_THROW(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, reader, nothing, {}), MalformedPack);
 }
 
 TEST(GitPack, ADeltaChainPastTheDepthLimitIsRefused) {
@@ -192,7 +193,7 @@ TEST(GitPack, ADeltaChainPastTheDepthLimitIsRefused) {
   const auto entries = scan(pack, pack.size());
   PackLimits limits;
   limits.max_delta_depth = 0;
-  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, limits), MalformedPack);
+  EXPECT_THROW(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, limits), MalformedPack);
 }
 
 void expect_refused(std::span<const uint8_t> pack, PackLimits limits = {}) {
@@ -229,9 +230,37 @@ TEST(GitPack, RefusesWhatGitformatPackDoesNotAllow) {
   auto kind = pack;
   kind[12] = static_cast<uint8_t>((kind[12] & 0x8f) | (5 << 4));  // type 5 is reserved
   expect_refused(kind);
-  auto base = pack;
-  base[901] = 0x10;  // the first delta's offset back no longer reaches an entry
-  expect_refused(base);
+}
+
+// ofs.pack with the first delta's offset back, 253 in two bytes at 901,
+// spelled as another, and the pack's checksum made right again: what refuses
+// it is its base.
+std::vector<uint8_t> with_offset_back(uint8_t first, uint8_t second) {
+  auto pack = fixture("ofs.pack");
+  EXPECT_EQ(pack[901], 0x80);
+  EXPECT_EQ(pack[902], 0x7d);
+  pack[901] = first;
+  pack[902] = second;
+  Hasher hasher(ObjectFormat::sha1);
+  hasher.update(std::span<const uint8_t>(pack).first(pack.size() - 20));
+  const auto checksum = hasher.finish();
+  std::copy(checksum.raw().begin(), checksum.raw().end(), pack.end() - 20);
+  return pack;
+}
+
+TEST(GitPack, AnOfsDeltaOnWhatIsNoEntryIsRefused) {
+  // As git wrote it, 253 back is the blob at 647.
+  EXPECT_EQ(with_offset_back(0x80, 0x7d), fixture("ofs.pack"));
+  // 252 back is inside that blob: the scanner passes it, the resolver does not.
+  const auto pack = with_offset_back(0x80, 0x7c);
+  const auto entries = scan(pack, pack.size());
+  ASSERT_EQ(entries.size(), 10u);
+  EXPECT_EQ(entries[8].base_offset, 648u);
+  EXPECT_THROW(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), MalformedPack);
+  // 890 back is the pack's own header, and 1023 before the pack: the scanner
+  // refuses both.
+  expect_refused(with_offset_back(0x85, 0x7a));
+  expect_refused(with_offset_back(0x86, 0x7f));
 }
 
 TEST(GitPack, RefusesAPackPastItsBounds) {
@@ -280,7 +309,7 @@ TEST(GitPack, AnObjectTwiceIsRefused) {
   const auto entries = scan(pack, pack.size());
   ASSERT_EQ(entries.size(), 2u);
   EXPECT_EQ(entries[0].id, id("ce013625030ba8dba906f756967f9e9ca394464a"));
-  EXPECT_THROW(resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), MalformedPack);
+  EXPECT_THROW(repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 20), {}, {}), MalformedPack);
 }
 
 TEST(GitPack, AnEmptyObjectAndALargeOneScan) {
@@ -433,7 +462,7 @@ TEST(GitPackWriter, WritesWholeObjectsAndBothDeltasThatReadBack) {
     scanner.feed(pack, entries);
     ASSERT_TRUE(scanner.finished());
     EXPECT_EQ(scanner.checksum(), checksum);
-    const auto resolved = resolve_deltas(format, entries, memory_reader(pack, format, 1 << 20), {}, {});
+    const auto resolved = repo::testing::resolve_deltas(format, entries, memory_reader(pack, format, 1 << 20), {}, {});
     ASSERT_EQ(resolved.objects.size(), 4u);
     EXPECT_EQ(resolved.objects[0].id, object_id(format, ObjectType::blob, as_bytes(base)));
     EXPECT_EQ(resolved.objects[1].id, second_id);
@@ -478,7 +507,7 @@ TEST(GitPackWriter, AnOfsDeltaFarBackSpellsItsOffsetAsGitDoes) {
   ASSERT_EQ(entries.size(), 8u);
   EXPECT_EQ(entries[5].base_offset, first);
   EXPECT_EQ(entries[6].base_offset, first);
-  const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 22), {}, limits);
+  const auto resolved = repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, 1 << 22), {}, limits);
   EXPECT_EQ(resolved.objects[5].id, object_id(ObjectFormat::sha1, ObjectType::blob, as_bytes(target)));
 }
 

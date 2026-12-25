@@ -18,7 +18,9 @@
 // arrives: its commands as pkt-lines (protocol/receive_pack.h), read a
 // packet at a time; then the pack, scanned as it comes (repo/received_pack.h)
 // and spooled to a file in the node's spool directory, never held whole
-// (discipline 5).
+// (discipline 5). What the scan and the checks keep for each object is in
+// tables beside that file (repo/pack_tables.h), named as it is, gone as soon as
+// the pack is refused or its index is made.
 //
 // At the end of the body: the pack's outside bases and outside .gitmodules
 // blobs read from the repository's packs, the pack checked, written again
@@ -79,6 +81,8 @@ struct PushOptions {
   // The bytes a push leaves free on the spool's filesystem
   // (spool.reserve_bytes).
   uint64_t spool_reserve = uint64_t{1} << 30;
+  // The memory each table of the pack's records takes.
+  SpoolTableOptions tables;
 };
 
 struct Pushed {

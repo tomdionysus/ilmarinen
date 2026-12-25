@@ -37,6 +37,7 @@
 #include "ilmarinen/repo/spool.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo::testing {
 
@@ -199,7 +200,7 @@ class SimRepositories : public ::testing::Test {
     std::vector<git::PackEntry> entries;
     scanner.feed(bytes, entries);
     scanner.finish();
-    const auto resolved = git::resolve_deltas(format, entries, git::memory_reader(bytes, format, 1 << 20), {}, {});
+    const auto resolved = repo::testing::resolve_deltas(format, entries, git::memory_reader(bytes, format, 1 << 20), {}, {});
     const auto index_bytes = git::index_of(format, resolved, pieces->bytes);
     const auto index = call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_index(index_bytes, deadline, executor, done); });
     if (!index || !index->finished) {

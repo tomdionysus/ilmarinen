@@ -15,6 +15,7 @@
 #include "ilmarinen/git/commit.h"
 #include "ilmarinen/git/gitmodules.h"
 #include "ilmarinen/git/tree.h"
+#include "ilmarinen/repo/pack_resolver.h"
 
 namespace ilmarinen::repo {
 
@@ -31,25 +32,27 @@ void refuse_errors(const git::ObjectId& id, const std::vector<git::Finding>& fin
   }
 }
 
-// The links of one object: each id it names, with the type it says it is.
-class Links {
- public:
-  void add(const git::ObjectId& id, git::ObjectType type, const git::ObjectId& referrer) {
-    const auto [at, inserted] = _links.emplace(id, type);
-    if (!inserted && at->second != type) {
-      throw UnpackError(object_name(referrer) + ": names " + id.hex() + " as a " + std::string(git::type_name(type)) + ", which another names as a " +
-                        std::string(git::type_name(at->second)));
-    }
+// What reads or resolves the pack, its refusals told as the push's.
+template <typename Step>
+auto as_unpack_error(Step&& step) {
+  try {
+    return step();
+  } catch (const git::MalformedPack& error) {
+    throw UnpackError(error.what());
+  } catch (const git::MalformedObject& error) {
+    throw UnpackError(error.what());
   }
-  const std::map<git::ObjectId, git::ObjectType>& all() const noexcept { return _links; }
-
- private:
-  std::map<git::ObjectId, git::ObjectType> _links;
-};
+}
 
 }  // namespace
 
-ReceivedPack::ReceivedPack(git::ObjectFormat format, ReceiveLimits limits) : _format(format), _limits(limits), _scanner(format, limits.pack) {}
+ReceivedPack::ReceivedPack(git::ObjectFormat format, const TableSpace& space, ReceiveLimits limits)
+    : _format(format),
+      _space(space),
+      _limits(limits),
+      _scanner(format, limits.pack),
+      _entries(std::make_unique<PackEntries>(format, space)),
+      _objects(format, space) {}
 
 void ReceivedPack::expect(Stage stage, const char* what) const {
   if (_stage != stage) throw std::logic_error(std::string("received pack: ") + what + " out of order");
@@ -57,37 +60,28 @@ void ReceivedPack::expect(Stage stage, const char* what) const {
 
 void ReceivedPack::feed(std::span<const uint8_t> bytes) {
   expect(Stage::scanning, "feed");
-  try {
-    _scanner.feed(bytes, _entries);
-  } catch (const git::MalformedPack& error) {
-    throw UnpackError(error.what());
-  } catch (const git::MalformedObject& error) {
-    throw UnpackError(error.what());
-  }
+  as_unpack_error([&] {
+    std::vector<git::PackEntry> entries;
+    _scanner.feed(bytes, entries);
+    for (const auto& entry : entries) _entries->append(entry);
+  });
   _length += bytes.size();
 }
 
 void ReceivedPack::finish() {
   expect(Stage::scanning, "finish");
-  try {
-    _scanner.finish();
-  } catch (const git::MalformedPack& error) {
-    throw UnpackError(error.what());
-  }
+  as_unpack_error([&] { _scanner.finish(); });
+  _entries->seal();
   _stage = Stage::scanned;
 }
 
 std::vector<git::ObjectId> ReceivedPack::outside_candidates() const {
   expect(Stage::scanned, "outside_candidates");
-  std::set<git::ObjectId> whole;
-  for (const auto& entry : _entries) {
-    if (entry.id) whole.insert(*entry.id);
-  }
-  std::set<git::ObjectId> out;
-  for (const auto& entry : _entries) {
-    if (entry.kind == git::PackEntryKind::ref_delta && !whole.contains(*entry.base_id)) out.insert(*entry.base_id);
-  }
-  return {out.begin(), out.end()};
+  return _entries->outside_candidates();
+}
+
+size_t ReceivedPack::held() const {
+  return (_entries ? _entries->held() : 0) + _objects.held() + (_links ? _links->held() : 0) + (_names ? _names->held() : 0);
 }
 
 void ReceivedPack::base(const git::ObjectId& id, git::OutsideObject object) {
@@ -109,8 +103,9 @@ void ReceivedPack::check(const SpoolReader& spool, const Presence& present) {
     return found->second;
   };
 
-  Links links;
-  std::set<git::ObjectId> gitmodules;
+  _links = std::make_unique<PackLinks>(_format, _space);
+  _names = std::make_unique<PackIds>(_format, _space, "gitmodules");
+  auto& links = *_links;
   const git::ObjectVisitor fsck{[](git::ObjectType type, const git::ObjectId&) { return type != git::ObjectType::blob; },
                                 [&](const git::ResolvedObject& object, std::span<const uint8_t> content) {
                                   switch (object.type) {
@@ -128,7 +123,7 @@ void ReceivedPack::check(const SpoolReader& spool, const Presence& present) {
                                         if (entry.mode == git::mode_gitlink) continue;
                                         links.add(entry.id, entry.is_tree() ? git::ObjectType::tree : git::ObjectType::blob, object.id);
                                       }
-                                      for (const auto& blob : git::gitmodules_blobs(entries)) gitmodules.insert(blob);
+                                      for (const auto& blob : git::gitmodules_blobs(entries)) _names->add(blob);
                                       break;
                                     }
                                     case git::ObjectType::tag: {
@@ -142,45 +137,71 @@ void ReceivedPack::check(const SpoolReader& spool, const Presence& present) {
                                   }
                                 }};
 
-  try {
-    _resolved = git::resolve_deltas(_format, _entries, reader, lookup, _limits.pack, fsck);
-  } catch (const git::MalformedPack& error) {
-    throw UnpackError(error.what());
-  } catch (const git::MalformedObject& error) {
-    throw UnpackError(error.what());
-  }
-  for (const auto& object : _resolved.objects) _types.emplace(object.id, object.type);
-
-  for (const auto& [id, type] : links.all()) {
-    auto held = type_of_pack(id);
-    if (!held) held = present(id);
-    if (!held) throw UnpackError("missing necessary objects: " + id.hex());
-    if (*held != type) throw UnpackError(object_name(id) + " is a " + std::string(git::type_name(*held)) + ", named as a " + std::string(git::type_name(type)));
-  }
-
-  std::set<git::ObjectId> inside;
-  for (const auto& blob : gitmodules) {
-    if (_types.contains(blob)) {
-      inside.insert(blob);
-    } else {
-      _outside_gitmodules.push_back(blob);
-    }
-  }
-  if (!inside.empty()) {
+  as_unpack_error([&] { _outside_bases = resolve_pack(*_entries, _objects, reader, lookup, _limits.pack, fsck); });
+  links.seal();
+  check_links(present);
+  _links.reset();
+  _names->seal();
+  _names = names_inside();
+  if (_names->size() > 0) {
+    PackIds::Reader names(*_names);
     const git::ObjectVisitor check_gitmodules{
-        [&](git::ObjectType type, const git::ObjectId& id) { return type == git::ObjectType::blob && inside.contains(id); },
+        [&](git::ObjectType type, const git::ObjectId& id) { return type == git::ObjectType::blob && names.contains(id); },
         [&](const git::ResolvedObject& object, std::span<const uint8_t> content) {
           refuse_errors(object.id, git::check_gitmodules(content, _limits.max_gitmodules_size));
         }};
-    try {
-      git::resolve_deltas(_format, _entries, reader, lookup, _limits.pack, check_gitmodules);
-    } catch (const git::MalformedPack& error) {
-      throw UnpackError(error.what());
-    } catch (const git::MalformedObject& error) {
-      throw UnpackError(error.what());
+    as_unpack_error([&] { visit_pack(*_entries, reader, lookup, _limits.pack, check_gitmodules); });
+  }
+  _names.reset();
+  _entries.reset();
+  _stage = Stage::checked;
+}
+
+// Both tables are in order of id, so the pack is gone through once; the
+// repository is asked once for each id the pack does not hold.
+void ReceivedPack::check_links(const Presence& present) const {
+  PackLinks::Reader links(*_links);
+  PackObjects::Reader objects(_objects);
+  std::optional<git::ResolvedObject> object;
+  uint64_t next = 0;
+  std::optional<PackLinks::Link> before;
+  for (uint64_t index = 0; index < _links->size(); ++index) {
+    const auto link = links.at(index);
+    if (before && before->id == link.id) {
+      if (before->type != link.type) {
+        throw UnpackError(object_name(link.referrer) + ": names " + link.id.hex() + " as a " + std::string(git::type_name(link.type)) +
+                          ", which another names as a " + std::string(git::type_name(before->type)));
+      }
+      continue;
+    }
+    before = link;
+    while (next < _objects.size() && (!object || object->id < link.id)) object = objects.at(next++);
+    const auto held = object && object->id == link.id ? std::optional(object->type) : present(link.id);
+    if (!held) throw UnpackError("missing necessary objects: " + link.id.hex());
+    if (*held != link.type) {
+      throw UnpackError(object_name(link.id) + " is a " + std::string(git::type_name(*held)) + ", named as a " + std::string(git::type_name(link.type)));
     }
   }
-  _stage = Stage::checked;
+}
+
+// The blobs a tree names .gitmodules: those of the pack are returned, and the
+// others are the caller's to read.
+std::unique_ptr<PackIds> ReceivedPack::names_inside() {
+  auto inside = std::make_unique<PackIds>(_format, _space, "gitmodules-inside");
+  PackIds::Reader names(*_names);
+  PackObjects::Reader objects(_objects);
+  std::optional<git::ObjectId> before;
+  for (uint64_t index = 0; index < _names->size(); ++index) {
+    const auto id = names.at(index);
+    if (before == id) continue;
+    before = id;
+    if (objects.find(id))
+      inside->add(id);
+    else
+      _outside_gitmodules.push_back(id);
+  }
+  inside->seal();
+  return inside;
 }
 
 void ReceivedPack::gitmodules(const git::ObjectId& id, std::span<const uint8_t> content) {
@@ -193,19 +214,6 @@ void ReceivedPack::gitmodules(const git::ObjectId& id, std::span<const uint8_t> 
   refuse_errors(id, git::check_gitmodules(content, _limits.max_gitmodules_size));
   _gitmodules_checked.insert(id);
 }
-
-std::optional<git::ObjectType> ReceivedPack::type_of_pack(const git::ObjectId& id) const {
-  const auto found = _types.find(id);
-  if (found == _types.end()) return std::nullopt;
-  return found->second;
-}
-
-std::optional<git::ObjectType> ReceivedPack::type_of(const git::ObjectId& id) const {
-  if (_stage != Stage::checked && _stage != Stage::written) throw std::logic_error("received pack: type_of before check");
-  return type_of_pack(id);
-}
-
-size_t ReceivedPack::object_count() const noexcept { return _resolved.objects.size() + _resolved.outside_bases.size(); }
 
 uint64_t ReceivedPack::write(const SpoolReader& spool, const git::PackSink& sink) {
   expect(Stage::checked, "write");
@@ -221,17 +229,17 @@ uint64_t ReceivedPack::write(const SpoolReader& spool, const git::PackSink& sink
     }
   };
 
-  if (_resolved.outside_bases.empty()) {
+  if (_outside_bases.empty()) {
     copy(0, _length, nullptr);
     _stored_length = _length;
   } else {
     // git's --fix-thin: the bases after the entries, as whole objects.
-    const auto count = _resolved.objects.size() + _resolved.outside_bases.size();
+    const auto count = object_count();
     if (count > std::numeric_limits<uint32_t>::max()) throw UnpackError("a thin pack completed past 2^32 objects");
     std::vector<uint8_t> tail;
-    git::PackWriter appended(_format, static_cast<uint32_t>(_resolved.outside_bases.size()),
+    git::PackWriter appended(_format, static_cast<uint32_t>(_outside_bases.size()),
                              [&](std::span<const uint8_t> bytes) { tail.insert(tail.end(), bytes.begin(), bytes.end()); });
-    for (const auto& id : _resolved.outside_bases) {
+    for (const auto& id : _outside_bases) {
       const auto& base = _bases.at(id);
       const uint64_t at = appended.add_object(base.type, base.content);
       _appended.push_back({body_end + at - pack_header_size, base.type, base.content.size(), id, 0});
@@ -259,10 +267,13 @@ uint64_t ReceivedPack::write(const SpoolReader& spool, const git::PackSink& sink
 std::vector<uint8_t> ReceivedPack::index(const git::PackBytes& bytes) const {
   expect(Stage::written, "index");
   if (bytes.length != _stored_length) throw std::invalid_argument("received pack: an index for another length than the pack written");
-  git::ResolvedPack stored;
-  stored.objects = _resolved.objects;
-  stored.objects.insert(stored.objects.end(), _appended.begin(), _appended.end());
-  return git::index_of(_format, stored, bytes);
+  std::vector<git::IndexEntry> entries;
+  entries.reserve(object_count());
+  const auto add = [&entries](const git::ResolvedObject& object) { entries.push_back({object.id, object.type, object.size, 0, object.offset}); };
+  PackObjects::Reader objects(_objects);
+  for (uint64_t index = 0; index < _objects.size(); ++index) add(objects.at(index));
+  for (const auto& base : _appended) add(base);
+  return git::encode_pack_index(_format, bytes, std::move(entries));
 }
 
 git::EntryReader spool_reader(git::ObjectFormat format, SpoolReader spool, uint64_t max_object_size) {

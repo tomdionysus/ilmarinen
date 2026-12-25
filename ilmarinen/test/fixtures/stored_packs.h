@@ -27,6 +27,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/locator.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo::testing {
 
@@ -86,7 +87,7 @@ struct StoredPacks {
     git::PackScanner scanner(sha1, {});
     std::vector<git::PackEntry> entries;
     scanner.feed(pack, entries);
-    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), lookup, {});
+    const auto resolved = repo::testing::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), lookup, {});
     return git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{pack.size(), 1 << 24, {piece}}));
   }
 
@@ -125,7 +126,7 @@ struct OnePack {
     git::PackScanner scanner(sha1, {});
     std::vector<git::PackEntry> scanned;
     scanner.feed(bytes, scanned);
-    const auto resolved = git::resolve_deltas(sha1, scanned, git::memory_reader(bytes, sha1, 1 << 20), {}, {});
+    const auto resolved = repo::testing::resolve_deltas(sha1, scanned, git::memory_reader(bytes, sha1, 1 << 20), {}, {});
     std::vector<git::PackName> pieces((bytes.size() + piece_bytes - 1) / piece_bytes);
     for (size_t i = 0; i < pieces.size(); ++i) pieces[i] = pack_name(static_cast<uint8_t>(100 + i));
     index = git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{bytes.size(), piece_bytes, pieces}));

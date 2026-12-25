@@ -22,10 +22,13 @@
 // failing while the pieces are written ends the push with the spool's path,
 // nothing committed; and a push that would leave the spool's filesystem less
 // than its reserve is refused by name, one that leaves exactly it taken, no
-// spool file left however a push ends.
+// spool file left however a push ends, the tables of its pack's records, which
+// take from the same room, included.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <filesystem>
 #include <future>
 #include <random>
 #include <string>
@@ -172,6 +175,16 @@ class PushTest : public testing::SimRepositories {
     EXPECT_TRUE(files.files().empty()) << "a spool file was left";
   }
 
+  // Tables so small that every one of them is written to the spool.
+  void small_tables() { options.tables = {.buffer_bytes = 64, .window_bytes = 64, .fence_records = 4}; }
+
+  // Whether `path` is a table's file, by a name the sweep at start takes
+  // (repo/spool.h): neither the pack as it came nor as it is stored.
+  static bool a_table(const std::filesystem::path& path) {
+    const auto name = path.filename().string();
+    return name.starts_with("push-") && !name.ends_with(".pack") && !name.ends_with(".stored");
+  }
+
   testing::StoredRepository r;
   PushOptions options;
 };
@@ -261,6 +274,7 @@ TEST_F(PushTest, APushOfMoreThanAMillionObjectsIsCommittedAndServedElsewhere) {
   size_t missing = 0;
   for (const auto& id : ids) missing += locator.find(id) ? 0 : 1;
   EXPECT_EQ(missing, 0u) << "of " << ids.size() << " objects";
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
 }
 
 TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
@@ -387,6 +401,61 @@ TEST_F(PushTest, NoSpoolIsLeftByAPushDroppedInItsBodyOrFailedByTheDisk) {
   }
   EXPECT_EQ(failed.wait_for(deadline), std::future_status::ready) << "a push the disk failed left its spool";
   EXPECT_TRUE(files.files().empty());
+}
+
+TEST_F(PushTest, ThePacksTablesGoToTheSpoolAndAreGoneWhenItIsCommitted) {
+  small_tables();
+  size_t tables = 0;
+  files.on_remove([&](const std::filesystem::path& path) { tables += a_table(path) ? 1 : 0; });
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  EXPECT_GT(tables, 0u) << "no table was on the spool";
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+}
+
+// Room for the pack twice is enough for a push whose tables fit in memory
+// (above); one whose tables are on the spool needs theirs as well.
+TEST_F(PushTest, ThePacksTablesTakeFromTheSameRoom) {
+  small_tables();
+  options.spool_reserve = 100'000;
+  files.set_capacity(options.spool_reserve + 2 * r.pack.size());
+  expect_no_room(push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack)));
+}
+
+TEST_F(PushTest, NoTableIsLeftByAPushRefusedOrDroppedInItsBody) {
+  small_tables();
+  // The pack's last byte is its checksum's: every entry is scanned before the
+  // pack is refused.
+  auto broken = r.pack;
+  broken.back() ^= 1;
+  size_t tables = 0;
+  files.on_remove([&](const std::filesystem::path& path) { tables += a_table(path) ? 1 : 0; });
+  const auto refused = push(0, body({{null, r.c3, "refs/heads/main"}}, broken));
+  ASSERT_TRUE(refused && refused->finished) << (refused ? refused->why : "never answered");
+  EXPECT_FALSE(refused->pack_refused.empty());
+  EXPECT_FALSE(refused->committed);
+  EXPECT_GT(tables, 0u) << "no table was on the spool";
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+
+  // The last hold on a push may be the blocking executor's, so the last
+  // file's going is waited for.
+  auto gone = std::make_shared<std::promise<void>>();
+  auto dropped = gone->get_future();
+  files.on_remove([this, gone](const std::filesystem::path&) {
+    if (files.files().empty()) gone->set_value();
+  });
+  {
+    auto pushing = started(0);
+    ASSERT_TRUE(pushing);
+    auto most = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+    most.resize(most.size() - 30);
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(most), executor, done); });
+    ASSERT_TRUE(fed && !*fed);
+    const auto held = files.files();
+    EXPECT_TRUE(std::any_of(held.begin(), held.end(), a_table)) << "no table was on the spool";
+  }
+  EXPECT_EQ(dropped.wait_for(deadline), std::future_status::ready) << "a push dropped in its body left a spool file";
 }
 
 // A pack's index is one object every node must hold to serve the repository

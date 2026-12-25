@@ -39,6 +39,7 @@ TEST(SpoolSweepTest, LeftoverPushAndLfsSpoolsGoAndEverythingElseStays) {
   const std::vector<uint8_t> bytes{1, 2, 3};
   files.put(spool_dir / "push-00112233445566ff.pack", bytes);
   files.put(spool_dir / "push-00112233445566ff.stored", bytes);
+  files.put(spool_dir / "push-00112233445566ff.entries.0", bytes);
   files.put(spool_dir / "lfs-a1b2c3d4e5f60718", bytes);
   files.put(spool_dir / "repack-0102030405060708.pack", bytes);
   files.put(spool_dir / "notes", bytes);
@@ -47,10 +48,11 @@ TEST(SpoolSweepTest, LeftoverPushAndLfsSpoolsGoAndEverythingElseStays) {
   const auto swept = sweep_request_spools(files, spool_dir);
 
   ASSERT_TRUE(swept.finished) << swept.why;
-  EXPECT_EQ(swept.removed, 3u);
+  EXPECT_EQ(swept.removed, 4u);
   EXPECT_EQ(swept.left, 0u);
   EXPECT_FALSE(holds(files, spool_dir / "push-00112233445566ff.pack"));
   EXPECT_FALSE(holds(files, spool_dir / "push-00112233445566ff.stored"));
+  EXPECT_FALSE(holds(files, spool_dir / "push-00112233445566ff.entries.0"));
   EXPECT_FALSE(holds(files, spool_dir / "lfs-a1b2c3d4e5f60718"));
   EXPECT_TRUE(holds(files, spool_dir / "repack-0102030405060708.pack"));
   EXPECT_TRUE(holds(files, spool_dir / "notes"));

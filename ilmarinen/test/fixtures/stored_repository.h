@@ -33,6 +33,7 @@
 #include "ilmarinen/repo/reach_builder.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/walk.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo::testing {
 
@@ -85,7 +86,7 @@ struct StoredRepository {
     git::PackScanner scanner(sha1, {});
     std::vector<git::PackEntry> entries;
     scanner.feed(pack, entries);
-    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
+    const auto resolved = repo::testing::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
     index = git::PackIndex::parse(git::index_of(sha1, resolved, git::PackBytes{pack.size(), 1 << 24, {name}}));
   }
 

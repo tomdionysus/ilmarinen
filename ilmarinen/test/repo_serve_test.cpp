@@ -37,6 +37,7 @@
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -78,7 +79,7 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
   scanner.feed(pack, entries);
   scanner.finish();
   std::set<git::ObjectId> out;
-  for (const auto& object : git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
+  for (const auto& object : repo::testing::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
   return out;
 }
 

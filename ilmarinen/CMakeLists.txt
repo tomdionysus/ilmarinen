@@ -88,8 +88,10 @@ add_library(ilmarinen STATIC
   repo/ls_refs.cpp
   repo/maintenance.cpp
   repo/object_reader.cpp
+  repo/pack_resolver.cpp
   repo/pack_sender.cpp
   repo/pack_store.cpp
+  repo/pack_tables.cpp
   repo/progress.cpp
   repo/purge.cpp
   repo/push.cpp

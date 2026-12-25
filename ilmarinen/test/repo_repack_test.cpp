@@ -39,6 +39,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/repack.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -145,7 +146,8 @@ Built indexed(std::vector<uint8_t> bytes) {
   std::vector<git::PackEntry> entries;
   scanner.feed(bytes, entries);
   scanner.finish();
-  const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(bytes, sha1, 1 << 20), [](const git::ObjectId&) { return std::nullopt; }, {});
+  const auto resolved =
+      repo::testing::resolve_deltas(sha1, entries, git::memory_reader(bytes, sha1, 1 << 20), [](const git::ObjectId&) { return std::nullopt; }, {});
   const git::PackBytes where{bytes.size(), bytes.size(), {git::PackName{}}};
   auto index = git::PackIndex::parse(git::index_of(sha1, resolved, where));
   return {std::move(bytes), std::move(index)};

@@ -14,13 +14,17 @@
 // - the outside bases are bounded;
 // - a finding of error severity refuses the pack, a warning does not;
 // - every object a commit, tree or tag names is in the pack or the
-//   repository, of the type named; a gitlink is not followed;
+//   repository, of the type named, the same wherever it is named; a gitlink
+//   is not followed;
 // - a .gitmodules blob is checked, in the pack or once read from the
 //   repository;
-// - a malformed pack is refused as an unpack error.
+// - a malformed pack is refused as an unpack error;
+// - the memory kept for its objects is the same however many it has, but for
+//   the index, which is encoded in memory (2026-12-25-pack-bounds.md, test 3).
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <span>
@@ -33,6 +37,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/received_pack.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -144,13 +149,11 @@ TEST(ReceivedPack, StoresAWholePackAsItCameAndIndexesWhereItWent) {
   builder.add(ObjectType::blob, v0);
   const auto pack = builder.done();
 
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   EXPECT_TRUE(received.outside_candidates().empty());
   received.check(spool_of(pack.bytes), holding({}));
-  EXPECT_EQ(received.type_of(id_of(ObjectType::commit, commit)), ObjectType::commit);
-  EXPECT_EQ(received.type_of(id_of(ObjectType::blob, v0)), ObjectType::blob);
-  EXPECT_EQ(received.type_of(id_of(ObjectType::blob, v1)), std::nullopt);
   EXPECT_EQ(received.object_count(), 3u);
 
   uint64_t length = 0;
@@ -161,6 +164,9 @@ TEST(ReceivedPack, StoresAWholePackAsItCameAndIndexesWhereItWent) {
   const auto index = git::PackIndex::parse(received.index({length, 1 << 20, {piece}}));
   ASSERT_EQ(index.size(), 3u);
   EXPECT_EQ(index.pack_bytes().length, length);
+  EXPECT_EQ(index.find(id_of(ObjectType::commit, commit))->type, ObjectType::commit);
+  EXPECT_EQ(index.find(id_of(ObjectType::blob, v0))->type, ObjectType::blob);
+  EXPECT_FALSE(index.find(id_of(ObjectType::blob, v1)));
   EXPECT_EQ(index.find(id_of(ObjectType::commit, commit))->offset, pack.offsets[0]);
   EXPECT_EQ(index.find(id_of(ObjectType::tree, tree))->offset, pack.offsets[1]);
   EXPECT_EQ(index.find(id_of(ObjectType::blob, v0))->offset, pack.offsets[2]);
@@ -177,13 +183,12 @@ TEST(ReceivedPack, CompletesAThinPackWithTheBaseItUsed) {
   builder.add_ref(b0, v0, v1);
   const auto pack = builder.done();
 
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   EXPECT_EQ(received.outside_candidates(), std::vector<ObjectId>{b0});
   received.base(b0, {ObjectType::blob, std::vector<uint8_t>(v0.begin(), v0.end())});
   received.check(spool_of(pack.bytes), holding({{b0, ObjectType::blob}}));
-  EXPECT_EQ(received.type_of(d1), ObjectType::blob);
-  EXPECT_EQ(received.type_of(b0), std::nullopt);
   EXPECT_EQ(received.object_count(), 4u);
 
   uint64_t length = 0;
@@ -198,7 +203,7 @@ TEST(ReceivedPack, CompletesAThinPackWithTheBaseItUsed) {
   ASSERT_EQ(entries.size(), 4u);
   EXPECT_EQ(entries[3].id, b0);
   EXPECT_EQ(entries[3].offset, pack.bytes.size() - 20);
-  const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(completed, sha1, 1 << 20), {}, {});
+  const auto resolved = repo::testing::resolve_deltas(sha1, entries, git::memory_reader(completed, sha1, 1 << 20), {}, {});
   EXPECT_TRUE(resolved.outside_bases.empty());
   // The received entries are where they were.
   EXPECT_TRUE(std::equal(pack.bytes.begin() + 12, pack.bytes.end() - 20, completed.begin() + 12));
@@ -208,6 +213,7 @@ TEST(ReceivedPack, CompletesAThinPackWithTheBaseItUsed) {
   ASSERT_EQ(index.size(), 4u);
   EXPECT_EQ(index.find(b0)->offset, pack.bytes.size() - 20);
   EXPECT_EQ(index.find(d1)->offset, pack.offsets[2]);
+  EXPECT_EQ(index.find(d1)->type, ObjectType::blob);
 }
 
 TEST(ReceivedPack, RefusesAThinPackWhoseBaseTheRepositoryLacks) {
@@ -215,10 +221,36 @@ TEST(ReceivedPack, RefusesAThinPackWhoseBaseTheRepositoryLacks) {
   Builder builder(1);
   builder.add_ref(b0, v0, v1);
   const auto pack = builder.done();
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   EXPECT_EQ(received.outside_candidates(), std::vector<ObjectId>{b0});
   EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
+}
+
+// The client sends version 1 as a delta on version 0, and before it version 2
+// as one on version 1, not knowing the repository holds version 1 already.
+// Completed with version 1, the pack would hold it twice.
+TEST(ReceivedPack, CompletesAThinPackWithNoBaseItHoldsItself) {
+  const auto b0 = id_of(ObjectType::blob, v0);
+  const auto b1 = id_of(ObjectType::blob, v1);
+  Builder builder(2);
+  builder.add_ref(b1, v1, v2);
+  builder.add_ref(b0, v0, v1);
+  const auto pack = builder.done();
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
+  feed(received, pack.bytes);
+  received.base(b0, {ObjectType::blob, std::vector<uint8_t>(v0.begin(), v0.end())});
+  received.base(b1, {ObjectType::blob, std::vector<uint8_t>(v1.begin(), v1.end())});
+  received.check(spool_of(pack.bytes), holding({{b0, ObjectType::blob}, {b1, ObjectType::blob}}));
+  EXPECT_EQ(received.object_count(), 3u);
+  uint64_t length = 0;
+  written(received, pack.bytes, &length);
+  git::PackName piece{};
+  const auto index = git::PackIndex::parse(received.index({length, 1 << 20, {piece}}));
+  EXPECT_EQ(index.size(), 3u);
+  EXPECT_EQ(index.find(b1)->offset, pack.offsets[1]);
 }
 
 TEST(ReceivedPack, NeedsNothingForABaseThatIsADeltaInThePack) {
@@ -228,7 +260,8 @@ TEST(ReceivedPack, NeedsNothingForABaseThatIsADeltaInThePack) {
   builder.add_ofs(at, v0, v1);
   builder.add_ref(d1, v1, v2);
   const auto pack = builder.done();
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   EXPECT_EQ(received.outside_candidates(), std::vector<ObjectId>{d1});
   received.check(spool_of(pack.bytes), holding({}));
@@ -243,7 +276,8 @@ TEST(ReceivedPack, BoundsTheOutsideBases) {
   const auto pack = builder.done();
   ReceiveLimits limits;
   limits.max_outside_bytes = 2999;
-  ReceivedPack received(sha1, limits);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space, limits);
   feed(received, pack.bytes);
   EXPECT_THROW(received.base(b0, {ObjectType::blob, std::vector<uint8_t>(v0.begin(), v0.end())}), UnpackError);
 }
@@ -257,7 +291,8 @@ TEST(ReceivedPack, RefusesAFindingOfErrorSeverityButNotAWarning) {
     builder.add(ObjectType::tree, tree);
     builder.add(ObjectType::blob, v0);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
   }
@@ -269,7 +304,8 @@ TEST(ReceivedPack, RefusesAFindingOfErrorSeverityButNotAWarning) {
     builder.add(ObjectType::tree, tree);
     builder.add(ObjectType::blob, v0);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
   }
@@ -282,7 +318,8 @@ TEST(ReceivedPack, RefusesAFindingOfErrorSeverityButNotAWarning) {
     builder.add(ObjectType::tree, inner);
     builder.add(ObjectType::blob, v0);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_NO_THROW(received.check(spool_of(pack.bytes), holding({})));
   }
@@ -298,17 +335,20 @@ TEST(ReceivedPack, NeedsEveryObjectItNamesInThePackOrTheRepository) {
   builder.add(ObjectType::tree, tree);
   const auto pack = builder.done();
   {
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})), UnpackError);
   }
   {
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{parent, ObjectType::commit}})), UnpackError);
   }
   {
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_NO_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}, {parent, ObjectType::commit}})));
   }
@@ -322,7 +362,8 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     builder.add(ObjectType::commit, commit_text(blob));
     builder.add(ObjectType::blob, v0);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
   }
@@ -331,7 +372,8 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     Builder builder(1);
     builder.add(ObjectType::tree, tree_text({{"100644", "f", blob}}));
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::tree}})), UnpackError);
   }
@@ -341,18 +383,83 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     Builder builder(1);
     builder.add(ObjectType::tag, tag);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})), UnpackError);
   }
 }
+
+// No object is of two types, so one of the two names is false whichever the
+// repository holds.
+TEST(ReceivedPack, RefusesAnIdNamedAsTwoTypes) {
+  const auto blob = id_of(ObjectType::blob, v0);
+  for (const auto held : {ObjectType::blob, ObjectType::tree}) {
+    Builder builder(2);
+    builder.add(ObjectType::tree, tree_text({{"100644", "f", blob}}));
+    builder.add(ObjectType::tree, tree_text({{"40000", "d", blob}}));
+    const auto pack = builder.done();
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
+    feed(received, pack.bytes);
+    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, held}})), UnpackError);
+  }
+}
+
+// The most its tables hold at any time for a pack of `groups` times eight
+// objects: four .gitmodules blobs, one of them a delta by offset and one by id,
+// and the four trees that name them.
+size_t most_held(uint32_t groups) {
+  const auto gitmodules = [](uint32_t number) {
+    const auto name = std::to_string(1'000'000 + number);
+    return "[submodule \"" + name + "\"]\n\tpath = " + name + "\n\turl = https://example.com/" + name + ".git\n";
+  };
+  Builder builder(groups * 8);
+  for (uint32_t group = 0; group < groups; ++group) {
+    std::vector<std::string> blobs;
+    for (uint32_t i = 0; i < 4; ++i) blobs.push_back(gitmodules(group * 4 + i));
+    for (const auto& blob : blobs) builder.add(ObjectType::tree, tree_text({{"100644", ".gitmodules", id_of(ObjectType::blob, blob)}}));
+    const auto first = builder.add(ObjectType::blob, blobs[0]);
+    builder.add_ofs(first, blobs[0], blobs[1]);
+    builder.add_ref(id_of(ObjectType::blob, blobs[1]), blobs[1], blobs[2]);
+    builder.add(ObjectType::blob, blobs[3]);
+  }
+  const auto pack = builder.done();
+
+  repo::testing::TestTables tables;
+  tables.space.options = {.buffer_bytes = size_t{32} << 10, .window_bytes = size_t{4} << 10, .fence_records = 256};
+  ReceivedPack received(sha1, tables.space);
+  size_t most = 0;
+  const auto look = [&] { most = std::max(most, received.held()); };
+  for (auto rest = std::span<const uint8_t>(pack.bytes); !rest.empty();) {
+    const auto piece = rest.first(std::min<size_t>(rest.size(), 4096));
+    received.feed(piece);
+    look();
+    rest = rest.subspan(piece.size());
+  }
+  received.finish();
+  look();
+  const auto spool = spool_of(pack.bytes);
+  received.check(
+      [&](uint64_t offset, size_t length) {
+        look();
+        return spool(offset, length);
+      },
+      holding({}));
+  look();
+  EXPECT_EQ(received.object_count(), uint64_t{groups} * 8);
+  return most;
+}
+
+TEST(ReceivedPack, KeepsTheSameMemoryForTenTimesTheObjects) { EXPECT_EQ(most_held(2'500), most_held(25'000)); }
 
 TEST(ReceivedPack, FollowsNoGitlink) {
   const auto submodule = id_of(ObjectType::commit, "elsewhere");
   Builder builder(1);
   builder.add(ObjectType::tree, tree_text({{"160000", "sub", submodule}}));
   const auto pack = builder.done();
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   EXPECT_NO_THROW(received.check(spool_of(pack.bytes), holding({})));
 }
@@ -366,7 +473,8 @@ TEST(ReceivedPack, ChecksAGitmodulesBlobInThePack) {
     builder.add(ObjectType::tree, tree_text({{"100644", ".gitmodules", id_of(ObjectType::blob, text)}}));
     builder.add(ObjectType::blob, text);
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     if (refused) {
       EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
@@ -385,7 +493,8 @@ TEST(ReceivedPack, ChecksAGitmodulesBlobTheRepositoryHoldsOnceRead) {
     Builder builder(1);
     builder.add(ObjectType::tree, tree_text({{"100644", ".gitmodules", blob}}));
     const auto pack = builder.done();
-    ReceivedPack received(sha1);
+    repo::testing::TestTables tables;
+    ReceivedPack received(sha1, tables.space);
     feed(received, pack.bytes);
     received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}}));
     EXPECT_EQ(received.outside_gitmodules(), std::vector<ObjectId>{blob});
@@ -402,9 +511,11 @@ TEST(ReceivedPack, RefusesAMalformedPackAsAnUnpackError) {
   builder.add(ObjectType::blob, v0);
   auto pack = builder.done();
   pack.bytes.back() ^= 1;
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   EXPECT_THROW(feed(received, pack.bytes), UnpackError);
-  ReceivedPack short_one(sha1);
+  repo::testing::TestTables short_tables;
+  ReceivedPack short_one(sha1, short_tables.space);
   short_one.feed(std::span(pack.bytes).first(30));
   EXPECT_THROW(short_one.finish(), UnpackError);
 }
@@ -414,7 +525,8 @@ TEST(ReceivedPack, RefusesAMalformedPackAsAnUnpackError) {
 TEST(ReceivedPack, TakesAnEmptyPack) {
   Builder builder(0);
   const auto pack = builder.done();
-  ReceivedPack received(sha1);
+  repo::testing::TestTables tables;
+  ReceivedPack received(sha1, tables.space);
   feed(received, pack.bytes);
   received.check(spool_of(pack.bytes), holding({}));
   EXPECT_EQ(received.object_count(), 0u);

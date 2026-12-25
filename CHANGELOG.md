@@ -41,6 +41,9 @@ deletions; and a repack that every node takes part in.
   repository): it leaves the newest packs out. A push is held to the same, but
   no push can meet it while one of more than 1,048,576 objects is refused, as
   it still is.
+- A push whose deltas are based on an object that the repository holds and the
+  pack brings too is taken; it was refused, as naming an object twice.
+- A push's list of its objects is kept on the spool, not in memory.
 - A push's commands and its pack are named in one commit.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.

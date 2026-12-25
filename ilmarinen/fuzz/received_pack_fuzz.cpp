@@ -23,6 +23,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/received_pack.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace {
 
@@ -57,7 +58,8 @@ void check(std::span<const uint8_t> data) {
     return std::vector<uint8_t>(pack.begin() + static_cast<ptrdiff_t>(offset), pack.begin() + static_cast<ptrdiff_t>(offset + length));
   };
   try {
-    repo::ReceivedPack received(ObjectFormat::sha1, limits);
+    repo::testing::TestTables tables;
+    repo::ReceivedPack received(ObjectFormat::sha1, tables.space, limits);
     received.feed(std::span(pack).first(split));
     received.feed(std::span(pack).subspan(split));
     received.finish();
@@ -81,7 +83,7 @@ void check(std::span<const uint8_t> data) {
     scanner.feed(stored, entries);
     scanner.finish();
     if (entries.size() != received.object_count()) fail("a stored pack with another count than it says");
-    const auto resolved = git::resolve_deltas(ObjectFormat::sha1, entries, git::memory_reader(stored, ObjectFormat::sha1, 1 << 20), {}, limits.pack);
+    const auto resolved = repo::testing::resolve_deltas(ObjectFormat::sha1, entries, git::memory_reader(stored, ObjectFormat::sha1, 1 << 20), {}, limits.pack);
     if (!resolved.outside_bases.empty()) fail("a stored pack that is still thin");
     // Completing a thin pack only ever adds to it.
     if (stored.size() == pack.size() && stored != pack) fail("a pack not thin, stored otherwise than it came");
@@ -91,8 +93,6 @@ void check(std::span<const uint8_t> data) {
     for (const auto& object : resolved.objects) {
       const auto entry = index.find(object.id);
       if (!entry || entry->offset != object.offset || entry->type != object.type) fail("an index entry not where the stored pack has it");
-      const auto type = received.type_of(object.id);
-      if (object.id != held() && type != object.type) fail("a stored object of another type than the check found");
     }
   } catch (const repo::UnpackError&) {
   } catch (const git::MalformedPack&) {

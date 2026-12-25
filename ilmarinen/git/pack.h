@@ -17,16 +17,17 @@
 // A pack comes from a client or another node, so it is untrusted input: the
 // object count, the pack's bytes and each object's inflated size are bounded
 // by the caller's settings (TODO/2026-11-29-design.md, section 6.2), and so
-// is the depth of a delta chain when deltas are resolved.
+// is the depth of a delta chain when deltas are resolved. Nothing here grows
+// with the number of objects a pack read holds.
 //
 // Reading is in two passes, as git's is. PackScanner takes the bytes as they
 // arrive, in any pieces, and never holds a whole object: it finds each
 // entry, checks its stream inflates to exactly its declared size, hashes the
 // whole objects as they inflate, and checks the trailing checksum
-// (discipline 5). resolve_deltas() then gives every delta its id and type,
-// reading entries again through the caller's reader (from memory here, from
-// Dagda in the store), a thin pack's outside bases through the caller's
-// lookup, and holding at most one chain of contents at a time.
+// (discipline 5). It keeps no entry it has given, so whether an ofs-delta's
+// base is one is the second pass's to refuse. That pass, which gives every
+// delta its id and type, is repo/pack_resolver.h, over tables on disk; what it
+// is given and what it gives are described here.
 //
 // Everything is pure and waits on nothing. Malformed input throws
 // MalformedPack, or CollisionAttack (a MalformedObject) for a SHA-1 input
@@ -64,11 +65,11 @@ struct PackEntry {
   uint64_t size = 0;
   // Header, base and compressed stream: the entry's bytes in the pack.
   uint64_t length = 0;
-  // An ofs-delta's base: the offset of an earlier entry.
+  // An ofs-delta's base: an offset before its own, an entry's or not.
   std::optional<uint64_t> base_offset;
   // A ref-delta's base.
   std::optional<ObjectId> base_id;
-  // A whole object's id; a delta's is resolve_deltas()'s.
+  // A whole object's id; a delta's is the resolver's.
   std::optional<ObjectId> id;
 
   bool is_delta() const noexcept { return kind == PackEntryKind::ofs_delta || kind == PackEntryKind::ref_delta; }
@@ -114,8 +115,9 @@ class PackScanner {
 
   // Takes the pack's next bytes, appending each entry it completes in them
   // to `entries`. Throws MalformedPack for anything gitformat-pack does not
-  // allow, a pack past its limits, a checksum that is not the pack's, and
-  // bytes after the checksum.
+  // allow, but for an ofs-delta base among the entries that is not one; a pack
+  // past its limits, a checksum that is not the pack's, and bytes after the
+  // checksum.
   void feed(std::span<const uint8_t> bytes, std::vector<PackEntry>& entries);
   // Whether the checksum has been read and matched.
   bool finished() const noexcept { return _state == State::done; }
@@ -143,7 +145,6 @@ class PackScanner {
   std::vector<uint8_t> _held;
   PackEntry _entry;
   int _shift = 0;
-  std::vector<uint64_t> _offsets;
   dannan::encoding::Inflater _inflater;
   std::optional<ObjectHasher> _object;
   Hasher _pack;
@@ -181,7 +182,7 @@ struct ResolvedPack {
   std::vector<ObjectId> outside_bases;
 };
 
-// The contents resolve_deltas shows its caller as it resolves, so that a
+// The contents the resolver shows its caller as it resolves, so that a
 // push's checks read the pack once: each object of the pack that `wants`
 // asks for, by type and id, is given to `visit` once, in no set order. A
 // delta's content is in hand as its chain resolves; a whole object's is read
@@ -190,14 +191,6 @@ struct ObjectVisitor {
   std::function<bool(ObjectType type, const ObjectId& id)> wants;
   std::function<void(const ResolvedObject& object, std::span<const uint8_t> content)> visit;
 };
-
-// Every object of a scanned pack with its id and type. Throws MalformedPack
-// for an ofs-delta base that is not an entry, a base the pack does not hold
-// and `lookup` does not give, a chain past the depth limit, a delta that
-// does not apply, and an id twice in the pack. What `visitor.visit` throws
-// passes through.
-ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits, const ObjectVisitor& visitor = {});
 
 // The reader over a whole pack in memory, as a test or a small pack holds it.
 EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, uint64_t max_object_size);

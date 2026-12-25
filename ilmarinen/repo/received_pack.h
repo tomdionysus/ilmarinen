@@ -13,7 +13,13 @@
 //
 // The bytes are scanned as they arrive (git/pack.h), bounded by the push's
 // limits, while the caller spools them where it can read them again: the
-// pack is never held whole (discipline 5). A thin pack's outside bases are
+// pack is never held whole (discipline 5). Nor is what it keeps for each
+// object: the entries, the objects they resolve to and what those name are
+// tables on the spool (repo/pack_tables.h), so its memory does not grow with
+// the pack's count of objects, but for one bit for each delta that names its
+// base by id. What is held besides is the outside bases, bounded, the ids of
+// the .gitmodules blobs the repository is asked for, and in index() the index
+// itself, which is made in memory. A thin pack's outside bases are
 // the ref-delta bases no whole object of the pack is: the caller reads those
 // the repository holds through its object reader and gives them, bounded
 // in total. Then every delta is resolved and every commit, tree and tag is
@@ -35,13 +41,16 @@
 // the caller says where the bytes went.
 //
 // Anything refused throws UnpackError, whose message is the "unpack" line's
-// reason: it names ids, never content. One thread at a time; waits on
-// nothing but the caller's spool reader.
+// reason: it names ids, never content. A spool with no room left throws
+// SpoolFull, and one that fails throws what failed. One thread at a time; all
+// but checksummed(), outside_gitmodules() and object_count() may wait on the
+// disk and run on the blocking executor.
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -52,6 +61,7 @@
 #include "ilmarinen/git/object_id.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
+#include "ilmarinen/repo/pack_tables.h"
 
 namespace ilmarinen::repo {
 
@@ -87,7 +97,9 @@ using Presence = std::function<std::optional<git::ObjectType>(const git::ObjectI
 
 class ReceivedPack {
  public:
-  explicit ReceivedPack(git::ObjectFormat format, ReceiveLimits limits = {});
+  // Its tables go in `space`, whose spool and room outlive it, and are gone
+  // when it is.
+  ReceivedPack(git::ObjectFormat format, const TableSpace& space, ReceiveLimits limits = {});
 
   // 1. The pack's next bytes, then its end.
   void feed(std::span<const uint8_t> bytes);
@@ -110,11 +122,11 @@ class ReceivedPack {
   const std::vector<git::ObjectId>& outside_gitmodules() const noexcept { return _outside_gitmodules; }
   void gitmodules(const git::ObjectId& id, std::span<const uint8_t> content);
 
-  // The objects of the pack, once checked: whether it holds `id`, and as
-  // what. Bases a thin pack used are not among them.
-  std::optional<git::ObjectType> type_of(const git::ObjectId& id) const;
-  // How many objects the stored pack holds, the bases it used included.
-  size_t object_count() const noexcept;
+  // How many objects the stored pack holds, once checked, the bases it used
+  // included.
+  uint64_t object_count() const { return _objects.size() + _outside_bases.size(); }
+  // The bytes of memory its tables hold.
+  size_t held() const;
 
   // 5. The pack to store, to `sink` in order; its length.
   uint64_t write(const SpoolReader& spool, const git::PackSink& sink);
@@ -125,18 +137,25 @@ class ReceivedPack {
   enum class Stage : uint8_t { scanning, scanned, checked, written };
 
   void expect(Stage stage, const char* what) const;
-  std::optional<git::ObjectType> type_of_pack(const git::ObjectId& id) const;
+  void check_links(const Presence& present) const;
+  std::unique_ptr<PackIds> names_inside();
 
   git::ObjectFormat _format;
+  TableSpace _space;
   ReceiveLimits _limits;
   Stage _stage = Stage::scanning;
   git::PackScanner _scanner;
-  std::vector<git::PackEntry> _entries;
   uint64_t _length = 0;
   std::map<git::ObjectId, git::OutsideObject> _bases;
   uint64_t _base_bytes = 0;
-  git::ResolvedPack _resolved;
-  std::map<git::ObjectId, git::ObjectType> _types;
+  // The entries go once they are checked; the links and the names of
+  // .gitmodules blobs are there only while they are.
+  std::unique_ptr<PackEntries> _entries;
+  PackObjects _objects;
+  std::unique_ptr<PackLinks> _links;
+  std::unique_ptr<PackIds> _names;
+  // The outside bases a thin pack used, sorted.
+  std::vector<git::ObjectId> _outside_bases;
   std::vector<git::ObjectId> _outside_gitmodules;
   std::set<git::ObjectId> _gitmodules_checked;
   // The bases a thin pack used, as written after its entries.

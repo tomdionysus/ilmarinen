@@ -28,6 +28,7 @@
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/fetch_pack.h"
 #include "ilmarinen/test/fixtures/stored_packs.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -56,7 +57,7 @@ Read read_back(const std::vector<uint8_t>& pack) {
   scanner.feed(pack, out.entries);
   scanner.finish();
   out.checksum = scanner.checksum();
-  out.resolved = git::resolve_deltas(sha1, out.entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
+  out.resolved = repo::testing::resolve_deltas(sha1, out.entries, git::memory_reader(pack, sha1, 1 << 20), {}, {});
   for (const auto& object : out.resolved.objects) out.ids.insert(object.id);
   return out;
 }
@@ -135,12 +136,13 @@ TEST(FetchPackTest, AThinPackSendsADeltaOnABaseTheClientHolds) {
   ASSERT_EQ(entries.size(), 1u);
   EXPECT_EQ(entries[0].kind, git::PackEntryKind::ref_delta);
   EXPECT_EQ(entries[0].base_id, s.d1);
-  const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(out, sha1, 1 << 20),
-                                            [&s](const ObjectId& id) -> std::optional<git::OutsideObject> {
-                                              if (id == s.d1) return git::OutsideObject{ObjectType::blob, std::vector<uint8_t>(s.v1.begin(), s.v1.end())};
-                                              return std::nullopt;
-                                            },
-                                            {});
+  const auto resolved = repo::testing::resolve_deltas(sha1, entries, git::memory_reader(out, sha1, 1 << 20),
+                                                      [&s](const ObjectId& id) -> std::optional<git::OutsideObject> {
+                                                        if (id == s.d1)
+                                                          return git::OutsideObject{ObjectType::blob, std::vector<uint8_t>(s.v1.begin(), s.v1.end())};
+                                                        return std::nullopt;
+                                                      },
+                                                      {});
   EXPECT_EQ(resolved.objects[0].id, s.d2);
   // A base the client does not hold is still rebuilt.
   std::vector<uint8_t> other;

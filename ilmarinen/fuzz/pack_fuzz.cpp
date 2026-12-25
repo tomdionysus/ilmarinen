@@ -24,6 +24,7 @@
 #include "dannan/fuzz/fuzz.h"
 #include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace {
 
@@ -96,7 +97,8 @@ void check(std::span<const uint8_t> data) {
       if (entry.is_delta() == entry.id.has_value()) fail("an id on a delta, or none on a whole object");
     }
     if (at + 20 != pack.size()) fail("entries that do not end at the checksum");
-    const auto resolved = resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, limits.max_object_size), {}, limits);
+    const auto resolved =
+        ilmarinen::repo::testing::resolve_deltas(ObjectFormat::sha1, entries, memory_reader(pack, ObjectFormat::sha1, limits.max_object_size), {}, limits);
     if (resolved.objects.size() != entries.size()) fail("a resolved pack short of its entries");
     rewrite(pack, entries, limits);
   } catch (const MalformedPack&) {

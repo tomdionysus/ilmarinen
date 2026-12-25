@@ -9,10 +9,7 @@
 
 #include <algorithm>
 #include <array>
-#include <map>
 #include <string>
-
-#include "ilmarinen/git/delta.h"
 
 namespace ilmarinen::git {
 
@@ -114,7 +111,6 @@ size_t PackScanner::inflate(std::span<const uint8_t> bytes, std::vector<PackEntr
       if (_inflater.total_out() != _entry.size) throw MalformedPack("pack entry: it inflates short of its size");
       _entry.length = _offset + used - _entry.offset;
       if (_object) _entry.id = _object->finish();
-      _offsets.push_back(_entry.offset);
       entries.push_back(_entry);
       ++_seen;
       _state = _seen == _count ? State::trailer : State::entry_header;
@@ -192,10 +188,10 @@ void PackScanner::feed(std::span<const uint8_t> bytes, std::vector<PackEntry>& e
         _held.push_back(byte);
         if ((byte & 0x80) == 0) {
           _held.clear();
-          if (back == 0 || back > _entry.offset) throw MalformedPack("pack entry: an ofs-delta base before the pack");
-          const uint64_t base = _entry.offset - back;
-          if (!std::binary_search(_offsets.begin(), _offsets.end(), base)) throw MalformedPack("pack entry: an ofs-delta base that is not an entry");
-          _entry.base_offset = base;
+          if (back == 0 || back > _entry.offset || _entry.offset - back < pack_header_size) {
+            throw MalformedPack("pack entry: an ofs-delta base outside the pack before it");
+          }
+          _entry.base_offset = _entry.offset - back;
           start_stream();
         }
         break;
@@ -255,101 +251,6 @@ EntryReader memory_reader(std::span<const uint8_t> pack, ObjectFormat format, ui
     }
   };
 }
-
-namespace {
-
-class Resolver {
- public:
-  Resolver(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const PackLimits& limits, const ObjectVisitor& visitor)
-      : _format(format), _entries(entries), _reader(reader), _limits(limits), _visitor(visitor), _resolved(entries.size()) {
-    for (size_t i = 0; i < entries.size(); ++i) {
-      const auto& entry = entries[i];
-      if (entry.kind == PackEntryKind::ofs_delta) {
-        if (!entry.base_offset) throw MalformedPack("pack entry: an ofs-delta without its base");
-        _by_offset[*entry.base_offset].push_back(i);
-      } else if (entry.kind == PackEntryKind::ref_delta) {
-        if (!entry.base_id) throw MalformedPack("pack entry: a ref-delta without its base");
-        _by_id[*entry.base_id].push_back(i);
-      } else {
-        if (!entry.id) throw MalformedPack("pack entry: a whole object without its id");
-        _resolved[i] = ResolvedObject{entry.offset, object_type(entry.kind), entry.size, *entry.id, 0};
-      }
-    }
-  }
-
-  ResolvedPack run(const BaseLookup& lookup) {
-    ResolvedPack out;
-    for (size_t i = 0; i < _entries.size(); ++i) {
-      if (_entries[i].is_delta()) continue;
-      const auto& whole = *_resolved[i];
-      const bool wanted = wants(whole.type, whole.id);
-      if (!wanted && !has_children(&_entries[i].offset, whole.id)) continue;
-      const auto content = _reader(_entries[i]);
-      if (wanted) _visitor.visit(whole, content);
-      descend(content, whole.type, &_entries[i].offset, whole.id, 0);
-    }
-    for (size_t i = 0; i < _entries.size(); ++i) {
-      if (_resolved[i] || _entries[i].kind != PackEntryKind::ref_delta) continue;
-      const auto& base = *_entries[i].base_id;
-      auto outside = lookup ? lookup(base) : std::nullopt;
-      if (!outside) throw MalformedPack("pack entry: a delta whose base neither the pack nor the repository holds");
-      if (outside->content.size() > _limits.max_object_size) throw MalformedPack("pack entry: an outside base past max_object_size");
-      out.outside_bases.push_back(base);
-      descend(outside->content, outside->type, nullptr, base, 0);
-    }
-    for (auto& object : _resolved) {
-      if (!object) throw MalformedPack("pack entry: a delta that cannot be resolved");
-      out.objects.push_back(*object);
-    }
-    std::vector<ObjectId> ids;
-    ids.reserve(out.objects.size());
-    for (const auto& object : out.objects) ids.push_back(object.id);
-    std::sort(ids.begin(), ids.end());
-    if (std::adjacent_find(ids.begin(), ids.end()) != ids.end()) throw MalformedPack("pack: an object twice");
-    std::sort(out.outside_bases.begin(), out.outside_bases.end());
-    out.outside_bases.erase(std::unique(out.outside_bases.begin(), out.outside_bases.end()), out.outside_bases.end());
-    return out;
-  }
-
- private:
-  bool wants(ObjectType type, const ObjectId& id) const { return _visitor.visit && (!_visitor.wants || _visitor.wants(type, id)); }
-  bool has_children(const uint64_t* offset, const ObjectId& id) const { return (offset && _by_offset.contains(*offset)) || _by_id.contains(id); }
-
-  // Every delta on `base`, then theirs: one chain of contents held at a time.
-  void descend(const std::vector<uint8_t>& base, ObjectType type, const uint64_t* offset, const ObjectId& id, uint32_t depth) {
-    std::vector<size_t> children;
-    if (offset) {
-      if (const auto found = _by_offset.find(*offset); found != _by_offset.end()) children = found->second;
-    }
-    if (const auto found = _by_id.find(id); found != _by_id.end()) children.insert(children.end(), found->second.begin(), found->second.end());
-    for (const size_t child : children) {
-      if (_resolved[child]) continue;
-      if (depth + 1 > _limits.max_delta_depth) throw MalformedPack("pack entry: a delta chain past max_delta_depth");
-      const auto& entry = _entries[child];
-      std::vector<uint8_t> content;
-      try {
-        content = apply_delta(base, _reader(entry), _limits.max_object_size);
-      } catch (const MalformedDelta& error) {
-        throw MalformedPack(std::string("pack entry: ") + error.what());
-      }
-      const auto child_id = object_id(_format, type, content);
-      _resolved[child] = ResolvedObject{entry.offset, type, content.size(), child_id, depth + 1};
-      if (wants(type, child_id)) _visitor.visit(*_resolved[child], content);
-      descend(content, type, &entry.offset, child_id, depth + 1);
-    }
-  }
-
-  ObjectFormat _format;
-  std::span<const PackEntry> _entries;
-  const EntryReader& _reader;
-  const PackLimits& _limits;
-  const ObjectVisitor& _visitor;
-  std::vector<std::optional<ResolvedObject>> _resolved;
-  std::map<uint64_t, std::vector<size_t>> _by_offset;
-  std::map<ObjectId, std::vector<size_t>> _by_id;
-};
-
-}  // namespace
 
 std::vector<uint8_t> index_of(ObjectFormat format, const ResolvedPack& pack, const PackBytes& bytes) {
   std::vector<IndexEntry> entries;
@@ -473,11 +374,6 @@ ObjectId PackWriter::finish() {
   const auto checksum = _hasher.finish();
   _sink(checksum.raw());
   return checksum;
-}
-
-ResolvedPack resolve_deltas(ObjectFormat format, std::span<const PackEntry> entries, const EntryReader& reader, const BaseLookup& lookup,
-                            const PackLimits& limits, const ObjectVisitor& visitor) {
-  return Resolver(format, entries, reader, limits, visitor).run(lookup);
 }
 
 }  // namespace ilmarinen::git

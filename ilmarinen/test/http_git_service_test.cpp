@@ -75,6 +75,7 @@
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
+#include "ilmarinen/test/fixtures/table_resolver.h"
 
 namespace ilmarinen::http {
 namespace {
@@ -131,7 +132,7 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
   scanner.feed(pack, entries);
   scanner.finish();
   std::set<git::ObjectId> out;
-  for (const auto& object : git::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
+  for (const auto& object : repo::testing::resolve_deltas(sha1, entries, git::memory_reader(pack, sha1, 1 << 20), {}, {}).objects) out.insert(object.id);
   return out;
 }
 
@@ -225,7 +226,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
       scanner.feed(r.pack, scanned);
       scanner.finish();
       std::vector<git::IndexEntry> entries;
-      for (const auto& object : git::resolve_deltas(sha1, scanned, git::memory_reader(r.pack, sha1, 1 << 20), {}, {}).objects)
+      for (const auto& object : repo::testing::resolve_deltas(sha1, scanned, git::memory_reader(r.pack, sha1, 1 << 20), {}, {}).objects)
         entries.push_back({object.id, object.type, object.size, 0, object.offset});
       damage(entries);
       const std::vector<git::PackName> named{repo::name_of(pack->pack)};
