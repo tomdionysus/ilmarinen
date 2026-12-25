@@ -758,7 +758,14 @@ AskUserQuestion.
   is allowed): under `/admin/` on git's listener its page would have looked for
   the API and manifest where ours are not. So 2b comes before our next admin
   release, which is 0.2.0 as it carries the plugin, not after it; the root's
-  API stays on git's listener for programs. To design before building.
+  API stays on git's listener for programs, and nothing is served at two
+  places (LDC). To design before building, and it must say which listener has
+  each route: the kit's go with the admin; the screens of 1a need the users,
+  repositories and tokens routes that programs use at the root. A new port on
+  the live nodes goes to LDC first, with its number. An admin API with no
+  page, module or manifest entry may merge on Dannan 0.16.0; the page waits
+  for 0.17.0. Tom: user apps follow the same routing rule, so any public page
+  of ours comes under items 1 to 3, 7, 8, 10 and 11 of that design.
   LDC accepted our plan (2026-12-25), red first, after the trial: the
   tests; then the daemon's prefix and the manifest's entry; then 2c with `Location`,
   before the repin merge; the standalone page with the shared host, at Dannan 0.17.0. **Ours against it** (read 2026-12-25, plugin branch):
