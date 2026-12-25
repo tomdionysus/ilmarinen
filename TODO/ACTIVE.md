@@ -42,25 +42,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
         a. the three tests of `repo_maintenance_test.cpp` that failed green
-           (red 103 passed, 32 failed; green 132 passed, 3 failed), run again
-           by name 2026-12-25 16:55Z (`build/scratch/gap3b.log`):
-           - `AWalkRollsUpACoveredRepositoryWhoseRepackIsDue` failed:
-             `repacked` was 1, the test expected 2. `Maintained::repacked` is
-             "Repacks committed" (`repo/maintenance.h:150`), so the test was
-             wrong; it now expects 1, not run since.
-           - `WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld`
-             showed no failure.
-           - `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk`: the
-             process aborted in it or straight after it, "corrupted size vs.
-             prev_size in fastbins". Read as the
-             fixture's fault, not yet proved: the stores' destructor drains
-             the world after the fixture's `waits` and the test's `ended` are
-             gone, and a schedule nobody stopped writes to them. The fixture
-             now stops each schedule as its test ends.
-           Queued: `build/scratch/gap3c.sh`, result `gap3c.log`: a probe that
-           stops nothing and names each such late write, then `gap3b.sh`
-           again (the three, `check`, the whole Release suite, the by-hand
-           red). `check` and the suite have not run on this work.
+           (red 103 passed, 32 failed; green 132 passed, 3 failed) pass by
+           name (2026-12-25 17:06Z). One expected 2 where
+           `Maintained::repacked` is "Repacks committed"
+           (`repo/maintenance.h:150`): the test was wrong. The abort in
+           `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk` was the
+           fixture's fault, **proved** by a probe that stopped nothing and
+           named a wait written after that test had ended; the fixture now
+           stops each schedule as its test ends. Running: the whole Release
+           suite and the by-hand red (`build/scratch/gap3c.sh`, results
+           `gap3b.log` and `gap3c.log`). `check` exited 128 there, the synced
+           copy having no `.git`: it runs from a clone of the commit
+           (`check.sh`), before the push.
            The by-hand red of `APushDuringARunThatFailsIsItsNextTry` was seen.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
@@ -82,22 +75,21 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
         **In hand: pack bounds' step 1**, all written in `build/wt-bounds`,
-        uncommitted, not compiled: `ilmarinen/repo/spool_table.{h,cpp}` with
+        uncommitted: `ilmarinen/repo/spool_table.{h,cpp}` with
         `repo_spool_table_test.cpp`; the spool's reader by `pread`; the fake
         spool's `set_capacity`; the reserve (`spool.reserve_bytes`, 1 GiB) in
         `node/settings`, the root, `PushOptions::spool_reserve`, `Push` (a full
         spool refuses the pack, the rest of the body is read and dropped) and
         `docs/install.md`; three push tests and one settings test. Left:
-        a. the red run, then the green: `build/scratch/bounds.sh <address>`
-           through `queued.sh`, result `build/scratch/bounds.log`. The first
-           run did not build in either stage (a shadowed name in
-           `repo_push_test.cpp`), so no test has run. Mended in
-           `build/wt-bounds` and in the frozen copy the script builds,
-           `build/scratch/bounds-tree`; to be queued again. A later fix goes
-           in both, step 1's files only. Red has today's `push.cpp` and
-           `settings.cpp` and a table that neither sorts nor asks for room; a
-           new test that passes red is seen red by hand. The million-object
-           push is left out until step 3.
+        a. red 33 passed, 12 failed; green 45 passed of 45 (2026-12-25,
+           Release, g++ -Werror; `build/scratch/bounds.log`). Three new tests
+           passed red too: `RecordsComeBackInTheOrderAppended`,
+           `WhatFitsTheBufferMakesNoFile` and `NoSpoolIsLeftByAPush...`.
+           Queued: `bounds1b.sh`, result `bounds1b.log`: those three red by
+           hand, then `check` and the whole suite once, without the
+           million-object push, which is left out until step 3. A later fix
+           goes in `build/wt-bounds` and in the frozen copy the script builds,
+           `build/scratch/bounds-tree`, step 1's files only.
         b. the commit on feature/pack-bounds, those files alone, by path, and
            `repo_push_test.cpp` without its million-object test, which is red
            until step 3 and goes in with it; with a changelog line for the
