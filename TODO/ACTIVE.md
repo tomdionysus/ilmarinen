@@ -27,9 +27,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
-     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Step c is being
-     written; its run waits for gap 3's to end, a claim, and a node with the
-     prefix. In order:
+     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Step c is
+     next to be written; its run needs a claim on a node with the prefix. In
+     order:
      a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
         Lugh optional at build and at run, who a bearer is, the plugin's
         files, the order in the root, eight groups of tests).
@@ -38,9 +38,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `admin.cors_origins`, `admin.plugin_path`, `lugh.issuers`, `lugh.ca`
         with three tests in `node_settings_test.cpp`. The red run takes the
         stubs in `build/scratch/trial-b/red`, the green one `green`;
-     c. (the root's own wiring is provable too, by the real daemon, in
-        `test/tools_ilmarinend_test.cpp`) the kit's routes over a real router with both verifiers, red, in
-        `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root;
+     c. the kit's routes over a real router with both verifiers, red, in
+        `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root, whose
+        own wiring the real daemon proves in `test/tools_ilmarinend_test.cpp`.
+        Told Tir Admin (2026-12-25), by reading: Lugh's client is to have the
+        lists `ilm` uses (X25519MLKEM768 first, mldsa65 first), classical taken
+        with a WARN unless a setting refuses it: two relaxations for that
+        connection, still to be written, and a test against an ML-DSA-65
+        certificate from an ML-DSA-65 CA, which nothing of ours has run.
+        **Open, Tir Admin's to answer:** our listener always does TLS, and its
+        plan has plain HTTP on 127.0.0.1:18478, so its proxy must speak HTTPS
+        to us; a plain listener is not added without LDC. Our older routes take
+        `ilm_` tokens alone, so a Lugh sign-on gets 401 there.
         Read (2026-12-25): the router takes the first route added that
         matches, and never throws for a second of one pattern. So our open
         `/api/v1/openapi.json`, added first, hides the kit's; and git's
@@ -59,7 +68,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
         `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; red then green run, not green yet (a).
+        build/wt-main, uncommitted; the suite has one failure (a).
         Written:
         `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
         without its queue, with `owed()` and `RepackLeft`; `GitService`, given
@@ -72,11 +81,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
         and one daily reading of every marker in any case; five new tests, the
         settings test extended). Left, in order:
-        a. named tests pass (75 of 75, 2026-12-25); the whole Release suite and
-           the by-hand red run now: `build/scratch/gap3d.sh`, result
-           `gap3d.log`. wt-main is not edited until it ends. `check` needs a
-           `.git`, so it runs from a clone of the commit (`check.sh`), before
-           the push.
+        a. gap3d (g++ Release, -Werror, 2026-12-25): named tests 75 passed; the
+           whole suite 1165 passed, 1 failed, 4 disabled. The by-hand red and
+           `check` have not run: the script stops at a failure.
+           `PurgeTest.StopWaitsForAStepInFlight` hung for `run_paced`'s 60 s.
+           **Cause found, in the test, not in gap 3's code**: it steps the
+           simulated world on a second thread (`test/fixtures/held.h:44`),
+           while Dagda 0.8.6's `WorldBoundTransport` takes the thread that made
+           the fixture for the world's. A call made on the stepping thread is
+           posted and, run there, posts itself again for ever, so the world's
+           time stops. Seen in the stacks sampled from the same hang on the
+           plugin branch, and in 0.8.6's `sim_nodes.h:109-116`.
+           Mend, not written yet: the world stepped on the test's own thread
+           and `stop()` called on the other. Then the named tests, the by-hand
+           red, the suite once and `check` from a clone (`check.sh`).
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
            `docs/api.md` say what the code does.
