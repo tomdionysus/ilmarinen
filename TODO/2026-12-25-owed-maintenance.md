@@ -175,6 +175,12 @@ or start (`_short`), so on a quiet forge that never restarts it waits for ever.
 It gets the same waits and the same daily run, in the same step (LDC,
 2026-12-25).
 
+As written: a failure is a reading's, not a repository's, since any marker may
+be what stops it, so nothing is parked by name: after five readings that fell
+short the log says so, and the daily reading is the next try. The daily one is
+made though nothing failed, which also forgets a marker past its window and
+finds what a split brought back late. One timer at most for each.
+
 ## To settle
 
 - Dannan: whether there is, or will be, an event for a member that left.

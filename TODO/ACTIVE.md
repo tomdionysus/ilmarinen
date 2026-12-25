@@ -36,14 +36,25 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         queue tests of `repo_maintenance_test.cpp` moved onto the schedule,
         none deleted, and four new ones there over the simulated store (a
         start's walk, a covered repository's repack, the lease's holder gone, a
-        deleted repository). Left, in order: compile; the red run with
-        `build/scratch/gap3/today.cpp` in place of the schedule, in the node's
-        copy only, then the green; whichever of the design's tests 2, 5, 6, 7
-        and 9 those four do not cover; the purge's waits (`fell_short()`,
-        `purge.cpp:260`: doubling, then daily, by an `After` port) with its own
-        red tests; parked and retrying repositories in the node status and
-        openapi; `purge.h`'s prose; the changelog's known limits; then `check`
-        and `release`, the commit and the push.
+        deleted repository). The purge's waits are written too
+        (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
+        and one daily reading of every marker in any case; five new tests, the
+        settings test extended). Left, in order:
+        a. compile, and the red run then the green (`build/scratch/gap3.sh`,
+           waiting for two cores). It swaps in only `gap3/today.cpp` for the
+           schedule so far: `purge/today.cpp` for `repo/purge.cpp`, and
+           `PurgeTest.*`, are to be added, by moving a new file into place,
+           never by editing it.
+        b. whichever of the design's tests 2, 5, 6, 7 and 9 the four over the
+           store do not cover, and `Maintenance::owed` by itself.
+        c. parked and retrying repositories in `GET /api/v1/node/peers`, as
+           `maintenance: {retrying, parked: [{repository, why}]}` from
+           `MaintenanceSchedule::standing()`: `api::NodeChecks`
+           (`api/service.h:116`), `peers_json` (`api/model.cpp:369`), the root's
+           `node_checks`, `openapi.json:598`, `docs/api.md:79`, and `ilm`'s
+           fields and summary (`cli/node.cpp:164`, `:191`), tests first.
+        d. the changelog's known limits (fb3a947).
+        e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first (a push past 1,048,576 objects forced, and the
         index check reached by one), the LFS record change and the 1 TiB pack
@@ -126,7 +137,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         waits for the nodes to know one another before it reads
         (not yet run).
       Committed and develop merged in (e24a7b1, local, not pushed). Next: the
-      whole suite once with warnings as errors, waiting for cores.
+      whole suite once with warnings as errors, on the one node with its prefix only; not in
+      the queue now (gap 3 took this session's one place), so it is queued
+      again when gap 3's run has ended.
       A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
