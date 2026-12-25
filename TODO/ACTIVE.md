@@ -29,16 +29,20 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
      Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Starts when
      the two runs below end. In order:
-     a. an addition to `2026-12-24-plugin-api.md`: Lugh's issuers and
-        `admin.cors_origins` as settings, Lugh optional at build and at run,
-        `admin::FirstOf`'s order (`ilm_` tokens ours alone), where the built
-        module is read from, and `/api/v1/openapi.json`, which the kit and we
-        both serve;
-     b. the tests, red; then the kit's `Api`, `Common` and `DannanRoutes` in
-        the root, the manifest, the module and CORS; no Lugh is needed by the
-        tests (`lugh/client/testing.h`);
-     c. a private prefix of the trial set on a build node (the one there is
-        older), the suite, then the report to Tir Admin to be mounted.
+     a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
+        Lugh optional at build and at run, who a bearer is, the plugin's
+        files, the order in the root, eight groups of tests). No code or test
+        of it is written yet.
+     b. the tests that need no Lugh, red first: `admin/plugin_manifest.{h,cpp}`
+        with `test/admin_plugin_manifest_test.cpp`, and the settings
+        `admin.cors_origins`, `admin.plugin_path`, `lugh.issuers`, `lugh.ca`
+        in `node/settings.{h,cpp}` and `node_settings_test.cpp`;
+     c. the kit's routes over a real router with both verifiers, red, in
+        `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root;
+     d. a private prefix of the trial set on a build node (the one there is
+        older), the suite with Lugh and without it, `install.md`, the
+        changelog, then the report to Tir Admin to be mounted, naming the
+        OpenAPI gap.
      **Waits on LDC** for which commit "trial-160" is: Dagda has no such ref.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
