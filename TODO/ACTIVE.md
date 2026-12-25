@@ -317,6 +317,16 @@ of Dannan's `Nodes::members()`, departed and stood-down members included
 Checked that day: no test here assumes the old count (every split is three
 nodes, {0} against {1,2}); the full suite at the repin shows it.
 
+**The owed-copies fault in 0.8.6, as Dagda now has it** (2026-12-25; it
+withdraws the cause it gave before): shown on 0.8.7's source by a forced case,
+`SimStore.ARestartedWriterPaysAPeerLastHeardOfBeforeItsStoreOpened`: a
+restarted writer forgets the debt once it hears the returning peer with its
+store open, though that peer lacks the object, and the copies never reach it.
+It passes on Dagda's develop from 795c25dda. Whether that is the whole cause
+waits on a second forced case, not yet run. 0.8.7 was dropped (no tag, no
+package) and is never pinned; 0.8.6 carries this and the lock order until
+0.9.0. Dagda sends the pin when 0.9.0's version is final.
+
 **The HTTPS listener's groups at that repin** (LDC, 2026-12-24, Louhi's
 finding): Dannan 0.15.0 on requires a group list from the root. Write
 `X25519MLKEM768/X25519:P-256:P-384`, never `:` after the hybrid: `:` puts it
