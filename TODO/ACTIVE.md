@@ -11,51 +11,36 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2 moves to Dagda 0.8.7** (Decisions), and its whole gate runs once on
-   that tip. develop is **7899381**, on both remotes, on Dannan 0.14.2 and Dagda
-   0.8.6: green in every step but tsan, which stopped in Dagda (COMPLETED,
-   2026-12-25). Nothing more is pushed on develop until the pin. Three
-   commits wait there locally, all in 0.1.2 (LDC): **5a8b045** (the lone tsan
-   test), **3a18f8e** (law 2's new text) and the changelog's known limits.
-   - **On hold, 2026-12-25**: Dagda says there will be no 0.8.7, by Tom's
-     decision that day, and that the lock-order mend goes in 0.9.0. It goes
-     against the decision below and LDC's last word, so LDC is asked to confirm
-     it, and to rule: 0.1.2 on 0.8.6, with one tsan suppression for that
-     single inversion until the 0.9.0 repin (recommended). Nothing is
-     changed or pushed until it answers; what follows holds only if 0.8.7 does.
-   - 0.8.7 is approved by Tom in Dagda's session and is branched (LDC,
-     2026-12-25).
-   - **Waits on LDC's word** that 0.8.7 is tagged and its packages are signed
-     and in the package repository: hosted CI installs them from there at the
-     exact version. LDC has been told.
-   - **Then**: commit the pin, made and **uncommitted in `build/wt-main`**
-     (`CMakeLists.txt`'s tag and exact version, `ci.yml`'s packages,
-     `debian/control` where it names a version, CHANGELOG; LLMS.yaml read
-     again), 0.8.7 fetched into `build/scratch/san-deps/dagda.git`; push
-     develop; check, release, asan and tsan on the nodes and clang, hosted CI
-     and CodeQL, once each. Then the counts to LDC, which puts the tag to Tom.
-   - **A second tsan stop, also in Dagda** (2026-12-25): of the 142 tests tsan
-     never finished, 43 passed with no report, then
-     `ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned` hung on the
-     detector's own limit of 64 locks held by one thread: Dagda's
-     `retain_data_here` holds the claim stripes and takes one more
-     (`object_lock.h:109`). **Ruled** (Decisions): it runs alone with the
-     lock-order detector off (5a8b045). Tried once so on the tsan binary
-     of 8f68847: passed in 463 s with no report (2026-12-25, `alone.log`);
-     the step itself first runs in the gate. The other 98 passed in
-     one run with no report; evidence over three processes, not a gate pass.
+**The order now** (Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0"):
+1. **0.1.2 ships on Dagda 0.9.0**, which follows Dannan 0.16.0; there is no
+   Dagda 0.8.7, no release on 0.8.6 and no tsan suppression (Decisions).
+   develop is **7899381** on both remotes, on Dannan 0.14.2 and Dagda 0.8.6,
+   where it stays until 0.9.0 is tagged: green in every step but tsan, which
+   stops at Dagda's lock-order report, mended in 0.9.0 (COMPLETED,
+   2026-12-25). Local, not pushed: 5a8b045 (the lone tsan test), 3a18f8e
+   (law 2's new text), fb3a947 (the changelog's known limits).
+   - **Meanwhile on develop** (LDC), in this order, each test red first:
+     1. gap 3, owed maintenance never lost, with the purge's retries:
+        `2026-12-25-owed-maintenance.md`, accepted. **Next to build.**
+     2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
+        pack bounds first (a push past 1,048,576 objects forced, and the
+        index check reached by one), the LFS record change and the 1 TiB pack
+        limit. Its record change is one way, made at the same stop as Dagda's.
+   - **Waits on LDC's word** that Dagda 0.9.0 is tagged. Then: the pins to
+     Dannan 0.16.0 and Dagda 0.9.0, with the port made on feature/plugin-api
+     (item 2); the lone tsan case removed, since 0.9.0 has 32 stripes; what
+     decides on a lease's `why`, or a read's, moved to `settled` and
+     `view->unheard`; LLMS.yaml read; the whole gate once, tsan with the
+     detector on for every test; counts to LDC.
+   - The tag, the merge to main and the deploy each wait for Tom's fresh yes.
+     The deploy now carries a one-way move: a whole-cluster stop, planned,
+     announced and backed up, with his yes.
+   - Asked of LDC: whether a release holding all this is still 0.1.2 or is
+     0.2.0, whether law 2's gaps 1 and 2 (Dannan 0.16.0's shares) go in it,
+     and whether develop may be pushed again meanwhile.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
-     message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
-     check on a push stays, out of reach until that bound goes (LDC).
-   - Live sizes, read only, 2026-12-24, on three of the four nodes (forge4 not
-     read): the largest loose metadata object is 6.7 MB, so no index there
-     covers more than about 163,000 objects, a twentieth of the bound. Sent
-     to LDC.
-   - LDC puts the tag to Tom when the whole set is green on the new tip. The
-     tag, the merge to main and the deploy each wait for his fresh yes. A fix
-     goes on develop as the next commit, never by force.
+     message says otherwise.
    Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
    of nodes, coming and going, each adding redundancy and capacity, none
    special, no permanent role; a whole copy on every node is right for small
@@ -65,9 +50,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
-   Pack indexes as DATA go in 0.2.0 (Decisions): the design is
-   `2026-12-24-pack-indexes.md`, draft 2, accepted by LDC, built after the
-   tag. Reading for it found two more caps, neither run nor near anything live: an LFS object over 128 GiB is refused, and one
+   Reading for the pack indexes' design found two more caps, neither run nor near anything live: an LFS object over 128 GiB is refused, and one
    near that size stored on both sides of a split may stop its shard
    reconciling; a pack over 1 TiB is refused. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
@@ -81,7 +64,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    stops the whole cluster, and that stop is planned and backed up). It may be
    built on feature/plugin-api (`build/wt-api`), behind 0.1.2, and merges only
    after both tags. Design: `2026-12-24-plugin-api.md`. **In hand there**,
-   uncommitted: the port to Dannan 0.16.0 and Dagda's develop, with the
+   committed, local: the port to Dannan 0.16.0 and Dagda's develop, with the
    verifier and the cluster list (`ilmarinen/admin/`), the store's key as
    **version 1** of the cluster key file (version 2's cannot open the data),
    the roots `ilm` asks for over TLS alone, the piece cache's memory owner by
@@ -125,7 +108,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
       under g++ with warnings as errors: `http_tls_test.cpp` had two warnings;
-      both causes are removed (uncommitted). Never edit a queued script
+      both causes are removed. Never edit a queued script
       while a run of it is waiting: the shell reads it as it goes.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
@@ -629,12 +612,12 @@ AskUserQuestion.
   suite keeps the detector. Dagda cuts its claim stripes from 64 to 32 in
   0.9.0, so the special case goes at that repin.
 
-- **0.1.2 pins Dagda 0.8.7** (Tom, 2026-12-25, through LDC: "Yes, 0.8.7"),
-  cut from 0.8.6 with the lock-order fix alone. ThreadSanitizer reports that
-  `CaughtUpTracker` takes a watch's gate and its own hold in both orders. Both
-  run on one strand, so by Dagda's reading and ours it cannot deadlock; but
-  turning the detector off would accept a report on a reading, and what the
-  strand guarantees may change later unseen (LDC). Nothing is suppressed.
+- **0.1.2 waits for Dagda 0.9.0** (Tom, 2026-12-25, through LDC: "Wait for
+  Dagda 0.9.0"; his "Yes, 0.8.7" of that day is superseded, there being no
+  0.8.7). ThreadSanitizer reports on 0.8.6 that `CaughtUpTracker` takes a
+  watch's gate and its own hold in both orders. By Dagda's reading it cannot
+  deadlock, but the release takes the real fix, with the one for owed copies:
+  nothing is suppressed, and nothing ships on 0.8.6.
 - **An index too large to leave its node** (LDC, 2026-12-24, on my report that
   such a push was acknowledged, which was wrong: "Resume here"): 0.1.2 refuses
   the push, since an acknowledged push that can never leave its node is a
