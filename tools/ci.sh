@@ -158,7 +158,19 @@ case "$step" in
     configure tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DILMARINEN_WARNINGS_AS_ERRORS=OFF -DDANNAN_SANITIZE=thread
     instrumented tsan __tsan_
     suppressions=$(cat "$out/tsan/tsan-suppressions.path")
-    TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 suppressions=$suppressions" "$out/tsan/ilmarinen_tests"
+    options="halt_on_error=1 second_deadlock_stack=1 suppressions=$suppressions"
+    # One test runs in a process of its own with the lock-order detector off and
+    # race detection on. Its repository of more than 4096 packs has Dagda hold
+    # every one of an object lock's 64 stripes and one lock more, and the
+    # detector tracks at most 64 locks held by a thread
+    # (sanitizer_deadlock_detector.h:67): past that it hangs in its own check.
+    # Dagda's own gate has run two of its cases so since its 0.1.3. Every other
+    # test runs with the detector on.
+    alone=ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned
+    # A filter that names no test passes, so the name is looked up first.
+    counted "tests run with the lock-order detector off" "$("$out/tsan/ilmarinen_tests" --gtest_filter="$alone" --gtest_list_tests | grep '^  ')"
+    TSAN_OPTIONS="$options detect_deadlocks=0" "$out/tsan/ilmarinen_tests" --gtest_filter="$alone"
+    TSAN_OPTIONS="$options" "$out/tsan/ilmarinen_tests" --gtest_filter="-$alone"
     ;;
   coverage)
     configure coverage -DCMAKE_BUILD_TYPE=Debug -DILMARINEN_SYSTEM_DEPENDENCIES=ON -DCMAKE_CXX_FLAGS=--coverage -DCMAKE_EXE_LINKER_FLAGS=--coverage -DCMAKE_SHARED_LINKER_FLAGS=--coverage
