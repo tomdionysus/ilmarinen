@@ -27,8 +27,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
-     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Starts when
-     the two runs below end. In order:
+     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Step c is being
+     written; its run waits for gap 3's to end, a claim, and a node with the
+     prefix. In order:
      a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
         Lugh optional at build and at run, who a bearer is, the plugin's
         files, the order in the root, eight groups of tests).
@@ -40,6 +41,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      c. (the root's own wiring is provable too, by the real daemon, in
         `test/tools_ilmarinend_test.cpp`) the kit's routes over a real router with both verifiers, red, in
         `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root;
+        Read (2026-12-25): the router takes the first route added that
+        matches, and never throws for a second of one pattern. So our open
+        `/api/v1/openapi.json`, added first, hides the kit's; and git's
+        `/{owner}/{repo}/...`, added before the kit's `/admin/{path...}`,
+        still serves an owner named `admin`. The order in the root is what
+        both rest on, and groups 6 and the OpenAPI case prove it.
      d. red, green and the whole suite with Lugh and without it, against the
         trial set's prefix as LDC gave it, never rebuilt by us:
         `/root/louhi-work/stack-160/root/usr` on the build nodes, still on only
@@ -82,29 +89,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         e. `check` and `release`, the commit, the push, the counts to LDC.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
-        fb3a947; its first test committed, not built, red until the count
+        fb3a947; at ebd8bb7; its million-object test red until the count
         goes), designed in `2026-12-25-pack-bounds.md` (draft 2, accepted by LDC 2026-12-25: tables read and written by
         call, a reserve on the spool; tables and count now, its steps 4 to 6
         after the index move): `PackLimits::max_objects`
         (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
-        **In hand: pack bounds' step 1**, all written in `build/wt-bounds`,
-        uncommitted: `ilmarinen/repo/spool_table.{h,cpp}` with
-        `repo_spool_table_test.cpp`; the spool's reader by `pread`; the fake
-        spool's `set_capacity`; the reserve (`spool.reserve_bytes`, 1 GiB) in
-        `node/settings`, the root, `PushOptions::spool_reserve`, `Push` (a full
-        spool refuses the pack, the rest of the body is read and dropped) and
-        `docs/install.md`; three push tests and one settings test. Left:
-        a. named tests: red 33 passed, 12 failed; green 45 of 45. The three
-           that had passed red were seen red by hand, and `check` passes
-           (2026-12-25). The whole Release suite runs now: `bounds1b.sh`,
-           result `bounds1b.log`, without the million-object push, which is
-           left out until step 3.
-        b. the commit on feature/pack-bounds, those files alone, by path, and
-           `repo_push_test.cpp` without its million-object test, which is red
-           until step 3 and goes in with it; with a changelog line for the
-           reserve.
+        **Pack bounds' step 1 is committed** (ebd8bb7, local; COMPLETED,
+        2026-12-25). The million-object push stays in the tree, red until
+        step 3 and left out of the runs until then. Not looked at: whether the
+        reserve should cover an LFS upload too (`http/git_service.cpp:606`).
         Then step 2: the scanner, the resolver and the received pack over
         tables, as the design's "Step 2, worked out" has it. **Written, new
         files only, not compiled, in neither CMakeLists yet**:
@@ -112,8 +107,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         `PackObjects`), `repo/pack_resolver.{h,cpp}` (`resolve_pack`,
         `visit_pack`), `test/fixtures/table_resolver.h` (today's
         `resolve_deltas` signature over them) and
-        `test/repo_pack_resolver_test.cpp` (7 tests). Step 1 is committed
-        first, by path, without these. Then, in order:
+        `test/repo_pack_resolver_test.cpp` (7 tests). In order:
         c. **written, not compiled**: the scanner keeps no offsets; the
            resolver refuses a base that is no entry; `git::resolve_deltas` is
            gone, and every caller, both fuzz targets included, is on
@@ -127,8 +121,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            `repo_pack_tables_test.cpp` (6 tests), an id named as two types, and
            the memory test (the design's test 3) are written too.
         e. **written as an anchored patch, not applied**:
-           `build/scratch/bounds/step-e.py <tree>`, run after step 1's commit
-           with the million-object test back in place; its dry run applies and
+           `build/scratch/bounds/step-e.py <tree>`, next to be applied;
+           its dry run applies and
            is formatted. `Push` makes the tables (`push-<name>.<table>`,
            `PushOptions::tables` their memory), drops them when the pack is
            refused, when its index is made and at the end, reads the outside

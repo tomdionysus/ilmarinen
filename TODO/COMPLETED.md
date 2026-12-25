@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-25: pack bounds, step 1 (ebd8bb7, feature/pack-bounds)
+
+`2026-12-25-pack-bounds.md`, step 1: `repo/spool_table` (fixed-width records
+read and written by call), and `spool.reserve_bytes`, 1 GiB unless set.
+
+- Named tests, Release, g++ with warnings as errors: red 33 passed, 12 failed;
+  green 45 of 45. The three that had passed red were seen red by hand.
+- The whole Release suite, once: 1150 passed, 4 disabled; `check` passed. Left
+  out: `PushTest.APushOfMoreThanAMillionObjectsIsCommittedAndServedElsewhere`,
+  red until step 3.
+- No clang or sanitizer run on it.
+
 ## 2026-12-25: 0.1.2's gate, from 34ff020 to 8f68847
 
 - **34ff020**: check; release (g++, warnings as errors) 1124 passed, 0 failed,
