@@ -67,6 +67,10 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
    - `ls_refs.max_prefixes`: how many ref prefixes a client may name in one
      listing before it is sent every ref, as git does; git's 65536 unless
      set.
+   - `spool.reserve_bytes`: the free space a push leaves on the filesystem of
+     its spool (`storage.spool.path`), 1 GiB unless set. A push that would
+     leave less is refused, saying so, and its spool is removed. The bound is
+     Ilmarinen's own: git has none, and fails when its disk is full.
    - `gate.backoff_most_ms`: the longest a starting node waits before it
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read

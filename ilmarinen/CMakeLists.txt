@@ -111,6 +111,7 @@ add_library(ilmarinen STATIC
   repo/snapshot.cpp
   repo/spool.cpp
   repo/spool_files.cpp
+  repo/spool_table.cpp
   repo/v0_fetch_command.cpp
   repo/walk.cpp
   version.cpp

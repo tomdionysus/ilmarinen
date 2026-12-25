@@ -53,6 +53,9 @@ deletions; and a repack that every node takes part in.
 ### For the operator
 
 - Leftover push and Git LFS spool files are removed at start.
+- `spool.reserve_bytes`: the free space a push leaves on its spool's
+  filesystem, 1 GiB unless set. A push that would leave less is refused,
+  saying so.
 - `gate.backoff_most_ms`: how long a starting node waits before it asks
   again, once reads of its peers' heads keep failing.
 - Damaged stored objects are answered `damaged` and counted apart from other

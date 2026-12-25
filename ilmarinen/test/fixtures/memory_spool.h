@@ -9,7 +9,7 @@
 
 // The spool's fake (repo/spool.h): files kept in memory, so a test touches no
 // disk, sees what a component left behind, and makes the disk run short or
-// fail where it chooses: the free bytes are set, and a make, a write or a
+// fail where it chooses: the free bytes or the whole capacity are set, and a make, a write or a
 // read of a chosen file from a chosen offset can be made to throw, naming the
 // path as the real adapter does; and a test is told when a file is closed or
 // removed, to act at that step of the component that holds it.
@@ -67,7 +67,10 @@ class MemorySpool final : public Spool {
 
   uint64_t space(const std::filesystem::path&) override {
     dannan::contract::Lock lock(_mutex);
-    return _free;
+    if (!_capacity) return _free;
+    uint64_t held = 0;
+    for (const auto& [path, bytes] : _files) held += bytes.size();
+    return held < *_capacity ? *_capacity - held : 0;
   }
 
   // ---- The test's side -------------------------------------------------------
@@ -87,6 +90,12 @@ class MemorySpool final : public Spool {
   void set_free(uint64_t bytes) {
     dannan::contract::Lock lock(_mutex);
     _free = bytes;
+  }
+  // The disk holds `bytes` in all: what is free is what its files leave,
+  // whatever set_free said.
+  void set_capacity(uint64_t bytes) {
+    dannan::contract::Lock lock(_mutex);
+    _capacity = bytes;
   }
   void fail_create() {
     dannan::contract::Lock lock(_mutex);
@@ -184,6 +193,7 @@ class MemorySpool final : public Spool {
   mutable dannan::contract::Mutex _mutex;
   std::map<std::filesystem::path, std::vector<uint8_t>> _files DANNAN_GUARDED_BY(_mutex);
   uint64_t _free DANNAN_GUARDED_BY(_mutex) = uint64_t{1} << 40;
+  std::optional<uint64_t> _capacity DANNAN_GUARDED_BY(_mutex);
   bool _fail_create DANNAN_GUARDED_BY(_mutex) = false;
   bool _fail_names DANNAN_GUARDED_BY(_mutex) = false;
   bool _refuse_removes DANNAN_GUARDED_BY(_mutex) = false;

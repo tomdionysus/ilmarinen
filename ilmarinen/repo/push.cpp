@@ -15,6 +15,7 @@
 
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/serve.h"
+#include "ilmarinen/repo/spool_table.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -70,6 +71,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   std::vector<uint8_t> head;  // bytes towards the next packet of the commands
   std::optional<protocol::PushRequest> request;
   std::optional<std::string> refused;
+  // Taken from on the blocking executor alone, one step at a time.
+  SpoolRoom room;
   ReceivedPack received;
   std::optional<std::string> unpack_error;
   std::string unstored_why;  // what the store said, when it refused the pack
@@ -105,6 +108,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
         options(std::move(options_)),
         format(snapshot->meta.format),
         reader(advertised(options, format), options.request),
+        room(files, spool, options.spool_reserve),
         received(format, options.receive) {
     const auto name = spool_name(entropy);
     spool_path = spool / (name + ".pack");
@@ -183,7 +187,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   // Runs `work` on the blocking executor, then `next` on the caller's; what
-  // `work` throws fails the push, an UnpackError the pack alone.
+  // `work` throws fails the push, an UnpackError or a full spool the pack
+  // alone.
   template <class Work, class Next>
   void off_thread(Work work, Next next) {
     boost::asio::post(blocking, [self = shared_from_this(), work = std::move(work), next = std::move(next)]() mutable {
@@ -191,6 +196,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       try {
         work();
       } catch (const UnpackError& error) {
+        if (!self->unpack_error) self->unpack_error = error.what();
+      } catch (const SpoolFull& error) {
         if (!self->unpack_error) self->unpack_error = error.what();
       } catch (const std::exception& error) {
         failed = error.what();
@@ -268,14 +275,23 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     boost::asio::post(blocking, [self = shared_from_this(), rest = std::move(rest), taken = std::move(taken)]() mutable {
       std::optional<std::string> failed;
       try {
-        if (!self->spool_out) self->spool_out = self->files.create(self->spool_path);
-        self->spool_out->write(rest);
-        self->spooled += rest.size();
+        // A pack refused is read to its end, for the client to read why, and
+        // kept no longer.
         if (!self->unpack_error) {
           try {
+            if (!self->spool_out) self->spool_out = self->files.create(self->spool_path);
+            self->room.take(rest.size());
+            self->spool_out->write(rest);
+            self->spooled += rest.size();
             self->received.feed(rest);
           } catch (const UnpackError& error) {
             self->unpack_error = error.what();
+          } catch (const SpoolFull& error) {
+            self->unpack_error = error.what();
+          }
+          if (self->unpack_error) {
+            self->spool_out.reset();
+            self->files.remove(self->spool_path);
           }
         }
       } catch (const std::exception& error) {
@@ -299,6 +315,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (!request->expects_pack()) return run_command();
     off_thread(
         [this] {
+          if (unpack_error) return;
           if (spool_out) spool_out->close();
           spool_out.reset();
           if (spooled == 0) throw UnpackError("no pack was sent");
@@ -365,7 +382,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     off_thread(
         [this, length] {
           const auto out = files.create(stored_path);
-          *length = received.write(spool_reader(), [&out](std::span<const uint8_t> bytes) { out->write(bytes); });
+          *length = received.write(spool_reader(), [&](std::span<const uint8_t> bytes) {
+            room.take(bytes.size());
+            out->write(bytes);
+          });
           out->close();
           spool_in.reset();
           stored_in = files.open(stored_path);

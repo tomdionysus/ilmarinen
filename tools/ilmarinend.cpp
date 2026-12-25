@@ -351,6 +351,7 @@ int main(int argc, char** argv) {
     http::GitServiceOptions git_options;
     git_options.agent = std::string("ilmarinen/") + kVersion;
     git_options.spool = settings.spool;
+    git_options.push_options.spool_reserve = settings.spool_reserve_bytes;
     git_options.idle = settings.https.idle;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;

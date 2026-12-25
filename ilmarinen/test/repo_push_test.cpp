@@ -18,12 +18,15 @@
 // as a stream transport needs (design 6.3); a push of a pack and as
 // many commands as receive-pack takes is committed whole; a push of more
 // than 2^20 objects, which git has no bound on, is committed and served from
-// another node (TODO/2026-12-25-pack-bounds.md, test 1); and a spool read
+// another node (TODO/2026-12-25-pack-bounds.md, test 1); a spool read
 // failing while the pieces are written ends the push with the spool's path,
-// nothing committed.
+// nothing committed; and a push that would leave the spool's filesystem less
+// than its reserve is refused by name, one that leaves exactly it taken, no
+// spool file left however a push ends.
 
 #include <gtest/gtest.h>
 
+#include <future>
 #include <random>
 #include <string>
 #include <vector>
@@ -92,7 +95,7 @@ class PushTest : public testing::SimRepositories {
   std::shared_ptr<Push> started(size_t i, bool may_force = false) {
     for (int attempt = 0; attempt < 50; ++attempt) {
       const auto got = call<PushStarted>(world, [&](auto executor, auto done) {
-        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, files, entropy, may_force, {}, deadline, executor, done);
+        Push::start(repositories.at(i), packs.at(i), blocking.get_executor(), a_repo(), spool, files, entropy, may_force, options, deadline, executor, done);
       });
       if (got && got->push) return got->push;
       converge(i, a_repo());
@@ -134,17 +137,17 @@ class PushTest : public testing::SimRepositories {
 
   // Node 0's pack store cutting packs into pieces of `bytes`.
   void pieces_of(uint64_t bytes) {
-    PackStoreOptions options;
-    options.piece_bytes = bytes;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+    PackStoreOptions cut;
+    cut.piece_bytes = bytes;
+    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), cut);
   }
 
   // Node 0's pack store with `most` bytes the largest index it puts.
   void largest_index(uint64_t most) {
-    PackStoreOptions options;
-    options.piece_bytes = piece_bytes;
-    options.max_index_bytes = most;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+    PackStoreOptions limited;
+    limited.piece_bytes = piece_bytes;
+    limited.max_index_bytes = most;
+    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), limited);
   }
 
   // The index of `r.pack` in bytes, by the format (git/pack_index.h): its
@@ -156,7 +159,21 @@ class PushTest : public testing::SimRepositories {
     return 20 + 16 + pieces * 32 + 1024 + objects * 41;
   }
 
+  // What refused `pushed` for want of room said, with nothing committed and
+  // nothing left on the spool.
+  void expect_no_room(const std::optional<Pushed>& pushed) {
+    ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+    const auto lines = lines_of(pushed->report);
+    ASSERT_EQ(lines.size(), 3u);
+    EXPECT_NE(lines[0].find("no room"), std::string::npos) << lines[0];
+    EXPECT_NE(lines[0].find(std::to_string(options.spool_reserve) + " bytes free"), std::string::npos) << lines[0];
+    EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
+    EXPECT_FALSE(pushed->committed);
+    EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+  }
+
   testing::StoredRepository r;
+  PushOptions options;
 };
 
 TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
@@ -302,6 +319,74 @@ TEST_F(PushTest, ASpoolReadFailingWhileThePiecesAreWrittenEndsThePushWithThePath
   ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");
   EXPECT_FALSE(seen->snapshot->resolve("refs/heads/main")) << "a half-written push was committed";
   EXPECT_TRUE(seen->snapshot->packs.empty());
+}
+
+// The pack is spooled as it comes and again as it is stored: with room above
+// the reserve for both it is taken, with a byte less it is refused.
+TEST_F(PushTest, APushThatLeavesTheReserveIsTakenAndOneByteMoreIsRefused) {
+  options.spool_reserve = 100'000;
+  files.set_capacity(options.spool_reserve + 2 * r.pack.size() - 1);
+  expect_no_room(push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack)));
+  files.set_capacity(options.spool_reserve + 2 * r.pack.size());
+  const auto pushed = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+}
+
+// Out of room part-way through the body: the rest is read and dropped, the
+// client is told why, and what was spooled is gone before the body ends.
+TEST_F(PushTest, APushOutOfRoomInItsBodyIsRefusedByNameAndItsSpoolGivenBack) {
+  options.spool_reserve = 100'000;
+  files.set_capacity(options.spool_reserve + r.pack.size() / 2);
+  size_t removed_while_fed = 0;
+  bool finishing = false;
+  files.on_remove([&](const std::filesystem::path&) { removed_while_fed += finishing ? 0 : 1; });
+  auto pushing = started(0);
+  ASSERT_TRUE(pushing);
+  const auto all = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  for (size_t at = 0; at < all.size(); at += 97) {
+    std::vector<uint8_t> part(all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), at + 97)));
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(part), executor, done); });
+    ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
+  }
+  EXPECT_EQ(removed_while_fed, 1u);
+  finishing = true;
+  expect_no_room(call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); }));
+}
+
+TEST_F(PushTest, NoSpoolIsLeftByAPushDroppedInItsBodyOrFailedByTheDisk) {
+  const auto all = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  // The last hold on a push may be the blocking executor's, so its going is
+  // waited for by the file's.
+  const auto removed = [&] {
+    auto gone = std::make_shared<std::promise<void>>();
+    files.on_remove([gone](const std::filesystem::path&) { gone->set_value(); });
+    return gone->get_future();
+  };
+  auto dropped = removed();
+  {
+    auto pushing = started(0);
+    ASSERT_TRUE(pushing);
+    std::vector<uint8_t> most(all.begin(), all.end() - 30);
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(std::move(most), executor, done); });
+    ASSERT_TRUE(fed && !*fed);
+    EXPECT_EQ(files.files().size(), 1u);
+  }
+  EXPECT_EQ(dropped.wait_for(deadline), std::future_status::ready) << "a push dropped in its body left its spool";
+  EXPECT_TRUE(files.files().empty());
+
+  auto failed = removed();
+  files.fail_writes_past(r.pack.size() / 2);
+  {
+    auto pushing = started(0);
+    ASSERT_TRUE(pushing);
+    const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(all, executor, done); });
+    ASSERT_TRUE(fed && *fed);
+    EXPECT_NE((*fed)->find("could not be written"), std::string::npos) << **fed;
+  }
+  EXPECT_EQ(failed.wait_for(deadline), std::future_status::ready) << "a push the disk failed left its spool";
+  EXPECT_TRUE(files.files().empty());
 }
 
 // A pack's index is one object every node must hold to serve the repository

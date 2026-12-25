@@ -33,6 +33,11 @@
 // cluster could not store, is "unpacker error" for every command, and
 // nothing is committed. The spool files go when the push ends, either way.
 //
+// Everything a push writes on the spool is taken from one room
+// (repo/spool_table.h) that keeps a reserve of the spool's filesystem free: a
+// push that would pass it is refused as a pack is, by name, and the rest of
+// its body is read and dropped, so the client reads why.
+//
 // The spool file's reads and writes, the scan and the checks run on the
 // pack store's blocking executor, never the caller's.
 //
@@ -71,6 +76,9 @@ struct PushOptions {
   PushCommandLimits command;
   ReaderLimits reader;
   SnapshotLimits snapshot;
+  // The bytes a push leaves free on the spool's filesystem
+  // (spool.reserve_bytes).
+  uint64_t spool_reserve = uint64_t{1} << 30;
 };
 
 struct Pushed {

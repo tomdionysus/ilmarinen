@@ -7,8 +7,9 @@
 
 #pragma once
 
-// The spool's real adapter: files on the node's disk, through the standard
-// streams and std::filesystem. Only the composition root names it; it holds
+// The spool's real adapter: files on the node's disk, written
+// through the standard streams, read by offset, and listed and removed through
+// std::filesystem. Only the composition root names it; it holds
 // no state, so it is thread-safe.
 
 #include "ilmarinen/repo/spool.h"

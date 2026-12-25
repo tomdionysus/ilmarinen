@@ -82,6 +82,13 @@ TEST(NodeSettings, TheSpoolDefaultsUnderTheNodesState) {
   EXPECT_EQ(node_settings(read({"--storage-spool-path", "/srv/spool"}), a_node()).spool, std::filesystem::path("/srv/spool"));
 }
 
+TEST(NodeSettings, TheSpoolsReserveIsAGibibyteUnlessSet) {
+  EXPECT_EQ(node_settings(read({}), a_node()).spool_reserve_bytes, uint64_t{1} << 30);
+  EXPECT_EQ(node_settings(read({"--spool-reserve-bytes", "0"}), a_node()).spool_reserve_bytes, 0u);
+  EXPECT_EQ(node_settings(read({"--spool-reserve-bytes", "1099511627776"}), a_node()).spool_reserve_bytes, uint64_t{1} << 40);
+  for (const char* bad : {"-1", "some"}) EXPECT_THROW((void)node_settings(read({"--spool-reserve-bytes", bad}), a_node()), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, TheBlockingThreadsAndInitsShardCountAreBounded) {
   const auto defaults = node_settings(read({}), a_node());
   EXPECT_EQ(defaults.blocking_threads, 4u);

@@ -84,6 +84,7 @@ void add_settings(config::Reader& reader) {
            setting("storage.data.limit", Kind::value, "the most bytes the DATA directory holds"),
            setting("storage.data.reserve_free", Kind::value, "free bytes the DATA directory's filesystem keeps"),
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
+           setting("spool.reserve_bytes", Kind::value, "bytes a push leaves free on the spool's filesystem, or is refused; default 1 GiB"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
            setting("init.admin", Kind::value, "the name of the administrator `ilmarinend init` makes; default admin"),
@@ -113,6 +114,7 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.spool = *spool;
   else
     out.spool = node.state_path / "ilmarinen" / "spool";
+  if (const auto reserve = settings.number("spool.reserve_bytes", 0, INT64_MAX)) out.spool_reserve_bytes = static_cast<uint64_t>(*reserve);
   if (const auto threads = settings.number("storage.blocking_threads", 1, blocking_threads_max)) out.blocking_threads = static_cast<size_t>(*threads);
   out.init_shards = static_cast<uint32_t>(settings.number("init.shards", 1, directory::shards_max).value_or(repo::default_shards));
   if (const auto admin = settings.text("init.admin")) {

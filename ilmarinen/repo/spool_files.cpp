@@ -7,11 +7,13 @@
 
 #include "ilmarinen/repo/spool_files.h"
 
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <fstream>
 #include <stdexcept>
 #include <system_error>
-
-#include "dannan/contract/thread_safety.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -35,30 +37,37 @@ class StreamFile final : public SpoolFile {
   std::ofstream _out;
 };
 
-class StreamReader final : public SpoolInput {
+// Reads by offset on one descriptor, which has no position to share, so any
+// number of threads read at once.
+class FileReader final : public SpoolInput {
  public:
-  explicit StreamReader(std::filesystem::path path) : _path(std::move(path)), _in(_path, std::ios::binary) {
-    if (!_in) throw std::runtime_error("the spool " + _path.string() + " could not be opened");
+  explicit FileReader(std::filesystem::path path) : _path(std::move(path)), _file(::open(_path.c_str(), O_RDONLY | O_CLOEXEC)) {
+    if (_file < 0) throw std::runtime_error("the spool " + _path.string() + " could not be opened: " + std::generic_category().message(errno));
   }
+  ~FileReader() override { ::close(_file); }
+  FileReader(const FileReader&) = delete;
+  FileReader& operator=(const FileReader&) = delete;
+
   std::vector<uint8_t> read(uint64_t offset, size_t length) override {
-    dannan::contract::Lock lock(_mutex);
-    _in.clear();
-    _in.seekg(static_cast<std::streamoff>(offset));
     std::vector<uint8_t> out(length);
-    _in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(length));
-    if (static_cast<size_t>(_in.gcount()) != length) throw std::runtime_error("the spool " + _path.string() + " is shorter than asked");
+    for (size_t got = 0; got < length;) {
+      const auto count = ::pread(_file, out.data() + got, length - got, static_cast<off_t>(offset + got));
+      if (count < 0 && errno == EINTR) continue;
+      if (count < 0) throw std::runtime_error("the spool " + _path.string() + " could not be read: " + std::generic_category().message(errno));
+      if (count == 0) throw std::runtime_error("the spool " + _path.string() + " is shorter than asked");
+      got += static_cast<size_t>(count);
+    }
     return out;
   }
 
  private:
   const std::filesystem::path _path;
-  dannan::contract::Mutex _mutex;
-  std::ifstream _in DANNAN_GUARDED_BY(_mutex);
+  const int _file;
 };
 
 }  // namespace
 
-std::unique_ptr<SpoolInput> FileSpool::open(const std::filesystem::path& path) { return std::make_unique<StreamReader>(path); }
+std::unique_ptr<SpoolInput> FileSpool::open(const std::filesystem::path& path) { return std::make_unique<FileReader>(path); }
 
 std::unique_ptr<SpoolFile> FileSpool::create(const std::filesystem::path& path) { return std::make_unique<StreamFile>(path); }
 

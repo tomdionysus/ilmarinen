@@ -19,6 +19,9 @@
 //     4.1). Required: a node without one could hold no pack.
 //   storage.spool.path: where a push's pack is spooled before its pieces are
 //     written; default `<cluster.state>/ilmarinen/spool`.
+//   spool.reserve_bytes: the bytes a push leaves free on the spool's
+//     filesystem; one that would leave less is refused, saying so. Default
+//     1 GiB. Ours, not git's: 0 leaves none.
 //   storage.blocking_threads: the threads Dagda's blocking CONTROL calls and
 //     the spool's reads run on (repo/pack_store.h), 1 to 64, default 4.
 //   init.shards: the shard count `ilmarinend init` makes the cluster with
@@ -96,6 +99,7 @@ inline constexpr uint16_t https_default_port = 443;
 
 struct NodeSettings {
   std::filesystem::path spool;
+  uint64_t spool_reserve_bytes = uint64_t{1} << 30;
   size_t blocking_threads = 4;
   uint32_t init_shards = repo::default_shards;
   std::string init_admin = "admin";
