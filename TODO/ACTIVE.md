@@ -27,7 +27,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
-        `2026-12-25-owed-maintenance.md`, accepted. **Next to build.**
+        `2026-12-25-owed-maintenance.md`, accepted. **In hand**: its
+        "Structure" is settled, no code is written yet.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first (a push past 1,048,576 objects forced, and the
         index check reached by one), the LFS record change and the 1 TiB pack

@@ -108,9 +108,42 @@ need be read.
 
 ## Structure
 
-The walk's listing, the timer and the roster are given to `Maintenance` as
-functions by the composition root. `drain` and `stop` end the walk and its
-waits too. The status count is read by the API's node checks.
+Settled 2026-12-25 from reading develop at fb3a947; not built. It replaces "all
+of it inside `Maintenance`": when to maintain needs no store, so it is tested
+with a fake run and a stepped timer.
+
+- **`Maintenance` keeps the runs**: `maintain`, `drain`, `stop`. It loses
+  `after_push`, `after_fetch`, `ask`, `next`, the queue and `_short`, and gains
+  `owed(repositories, repo, executor, done)`: no lease, `load_snapshot` with
+  `fresh` false, then `covered()` or a roll-up of two packs or more. The choice
+  of packs in `MaintenanceRun::repack` becomes one function both call.
+- `Maintained` says what a repack left: nothing, a remainder (`max_bytes`, or
+  `trim_count`), or all of it for want of spool space.
+- **`repo/maintenance_schedule.{h,cpp}`, new, holds when**: the queue, the walk
+  and the tries, all on one strand behind a `StopBarrier`, as `Purge` is. Its
+  constructor takes: the run and the owed test (`Maintenance` bound to the
+  repositories), a page of repository ids (`Directory::repos`), the one-shot
+  timer, its place in the id order (the node id's first 16 bytes), executor,
+  log, options.
+  - `start()`, `after_push(repo)`, `after_fetch(repo)`, `stop()`, and what is
+    parked with its reason. The asks return nothing: none is dropped now.
+  - A push clears the repository's tries and asks at once; a fetch does nothing
+    for one waiting or parked. Only an ask runs with no owed test first.
+  - The walk skips what is queued or waiting, not what is parked. Its second
+    half, from the start of the order, ends at its own place.
+  - An overflow begins a walk as soon as none is under way, not once the queue
+    has drained: a steady stream would never let it drain, and the turns
+    already keep either from starving the other.
+  - Failing ones past the bound are logged and left to the daily walk.
+  - One daily timer is ever armed, so many walks cannot pile timers up.
+- **The root** builds it where it builds the purge, once the shard spaces are
+  open, starts it where the index walk starts, and stops it before
+  `maintenance->drain` and before `maintenance->stop`: a run ended by a drain
+  must not be counted as a failure and tried again. `GitService` is given it
+  by `serve_repositories`, no longer at `make`.
+- **The purge** keeps `_short`: a reading that fell short is made again whole
+  after the same waits, then daily.
+- The API's node checks show the parked repositories and their reasons.
 
 ## Tests, each seen red first
 
