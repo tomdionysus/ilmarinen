@@ -27,55 +27,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
-     Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Step c is
-     being written; its run needs a claim on a node with the prefix. In order:
-     a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
-        Lugh optional at build and at run, who a bearer is, the plugin's
-        files, the order in the root, eight groups of tests).
-     b. written in build/wt-api, uncommitted and not compiled:
-        `admin/plugin_manifest.{h,cpp}` with its test, and the settings
-        `admin.cors_origins`, `admin.plugin_path`, `lugh.issuers`, `lugh.ca`
-        with three tests in `node_settings_test.cpp`. The red run takes the
-        stubs in `build/scratch/trial-b/red`, the green one `green`;
-     c. the kit's routes over a real router with both verifiers, red, in
-        `test/admin_routes_test.cpp`; then `ILMARINEN_LUGH` and the root, whose
-        own wiring the real daemon proves in `test/tools_ilmarinend_test.cpp`.
-        **Settled 2026-12-25:** Tir Admin's proxy speaks TLS 1.3 to our
-        listener, whose ML-DSA-65 certificate from the trial's CA is on the
-        node; no plain listener. LDC ruled that our older routes (users,
-        repositories, tokens) stay `ilm_` only, no quick widening: with the
-        build, Tir Admin gets the list of pages that work under a Lugh sign-on
-        and those that do not, and the latter should say why, not a bare 401.
-        Written, not compiled: `client_tuning` with its two relaxations (`ilm`
-        keeps `forge.*`), `tls.relaxations.lugh.{key_exchange,certificate}.refuse`
-        (both refused in the trial), and three tests in `http_tls_test.cpp`,
-        the ML-DSA-65 one among them, which may pass in the red run and is then
-        to be seen red by hand.
-        Also written, not compiled: `admin_routes_test.cpp` (groups 3 to 8);
+     Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
+     Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
+     a. **All the code and tests are written in build/wt-api, uncommitted and
+        never compiled**: `admin/plugin_manifest.{h,cpp}`,
+        `admin/node_health.{h,cpp}` (/ready names the checks, never their
+        reasons), the settings (`admin.cors_origins`, `admin.plugin_path`,
+        `lugh.issuers`, `lugh.ca`, `tls.relaxations.lugh.*`), `client_tuning`,
         the `ILMARINEN_LUGH` option (off by default, refused without system
-        dependencies; only `ilmarinend` and two test files see it); the root's
-        wiring in `tools/ilmarinend.cpp`; `admin/node_health.{h,cpp}` (/ready
-        names the checks, never their reasons); two cases of the daemon's test.
-        **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`: red, green, check, the suite with Lugh, the named tests
-        without it. It waits for gap 3's run, as the queue holds one place a
-        session, and for a node with the prefix.
-        `FirstOf({{ours, "ilm_"}, {lugh, {}}})` holds references: the verifiers
-        outlive it.
-        Read (2026-12-25): the router takes the first route added that
-        matches, and never throws for a second of one pattern. So our open
-        `/api/v1/openapi.json`, added first, hides the kit's; and git's
-        `/{owner}/{repo}/...`, added before the kit's `/admin/{path...}`,
-        still serves an owner named `admin`. The order in the root is what
-        both rest on, and groups 6 and the OpenAPI case prove it.
-     d. red, green and the whole suite with Lugh and without it, against the
-        trial set's prefix as LDC gave it, never rebuilt by us:
-        `/root/louhi-work/stack-160/root/usr` on the build nodes, still on only
-        the one it was built on at 18:13Z (packages dannan 0.16.0, dagda 0.8.6,
-        lugh 0.8.1, so `ILMARINEN_SYSTEM_DEPENDENCIES=ON` and
-        `CMAKE_PREFIX_PATH` find them with our pins as they are) (Dannan c5f15a453, Dagda 017b76403, which is
-        Louhi's local "trial-160", Lugh d71d9ad); `install.md`, the changelog;
-        then the report to Tir Admin to be mounted, naming the OpenAPI gap.
+        dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
+        tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
+     b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
+        `trial-tree/`: red (stubs in `build/scratch/trial-b/red`), green, check,
+        the suite with Lugh, the named tests without it. It waits for gap 3's
+        run, as the queue holds one place a session, and for a node with the
+        prefix `/root/louhi-work/stack-160/root/usr` (only the one it was built
+        on when last looked; never rebuilt by us). Any new test that passes in
+        the red run (the ML-DSA-65 one may) is then seen red by hand.
+     c. `install.md` and the changelog; the commit; the report to Tir Admin to be
+        mounted, with the OpenAPI gap and the pages that work under a Lugh
+        sign-on and those that do not (users, repositories and tokens stay
+        `ilm_` only, by LDC's ruling; those pages should say why, not a bare
+        401); and to LDC. Tir Admin's proxy speaks TLS 1.3 to our listener,
+        whose ML-DSA-65 certificate is on the node; both `lugh` relaxations are
+        refused in the trial.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
      1. gap 3, owed maintenance never lost, with the purge's retries:
