@@ -121,10 +121,10 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            takes it (2.47.3 and 2.56.1); `index-pack --stdin --fix-thin`
            refuses it in 2.47.3 and takes it in 2.56.1, holding the object
            twice; with `--strict` both refuse. So parity says we take it.
-           Whether 0.1.1 is mended before 0.2.0 is Tom's (LDC has it).
-          The other
-           two builds did not compile (a missing brace in our own test,
-           mended). Queued again without the first part
+           No change
+           to 0.1.x starts unless LDC says Tom wants it. The other two builds
+           did not compile (a missing brace in our own test, mended). Queued
+           again without the first part
            (`bounds2c.sh`, result `bounds2c.log`):
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
@@ -723,30 +723,47 @@ AskUserQuestion.
   behaviour does not change before the first showing. **Our gaps**: (1a)
   no screens for users, repositories and tokens, whose routes take `ilm_`
   tokens only; (1b) the standalone page is not served and has no sign-on;
-  (2a) the page and the manifest's entry are built for `/admin/` and the page
-  calls `/api/v1` from the root; (2b) git, the API and the admin share one
+  (2a) the page and the manifest's entry are built for `/admin/`, below; (2b) git, the API and the admin share one
   listener; (2c) the older lists' `next` link is absolute when
   `https.public_url` is set; (3) one "Not here" page of our own. **Agreed
   with LDC**: 2c and 3 on the plugin branch before the repin merges it; 1b with
   Dannan 0.16.0; 1a and 2b after 0.2.0. The standalone page calls the plugin's
   own `mount(root, host)`, and Tir Admin writes the one standalone host, its
   sign-on included, in `tir-admin-ui`: we build none. **2a, as
-  Tom has it now** (2026-12-25, through LDC, replacing his answer for path
-  prefixes that day): "No, drop path. Just domain. But - write in such a way as
-  the resulting SPA does not assume it's under the root (relative links etc)".
-  So an admin is served at the root of its own host name, and no code assumes
-  the root: assets resolve against the script's own address, API calls are built
-  from `host.apiBase`, the manifest's `entry` and `password` have no leading
-  slash, in-app links go through the router's base; a plain "/x" is a fault.
-  To change on the plugin branch, with 2c and 3, after the first showing and
-  before the repin merge: `base: "/admin/"` (`admin/vite.config.ts`),
-  `/api/v1` from the root (`admin/app/api.ts:16`), and the daemon's refusal of
-  an entry outside `/admin/` (`ilmarinen/admin/plugin_manifest.cpp:60`). The
-  rule (Tir Admin, 2026-12-25; its `docs/plugins.md`): the base is the
-  manifest's URL less `/.well-known/tir-admin.json`, so the entry is
-  `admin/plugin-<hash>.js`; our check at the start refuses a leading slash, a
-  scheme or host, and a `.` or `..` segment. The trial's console takes today's
-  form too (by its code), so the trial's build stays as it is.
+  Tom has it now** (2026-12-25, through LDC, replacing both his earlier
+  answers that day): "Routing for admin interfaces: Proper grown up RESTful
+  paths, no amateur-hour hash or query routing, real paths, path base injection
+  (that's what the admin shell is for), refreshes work properly, hard linking
+  works properly. No exceptions." LDC's rule: (R1) real paths only; (R2) the
+  shell is given its base and hands it on (`host.basePath`), and every link,
+  asset and API address is built on what is handed, nothing naming "/" or a
+  fixed path; (R3) any path under the base answers the shell page (assets and
+  API excepted), so a refresh and a hard link open their screen, an unknown one
+  the not-found screen. The gate gains three browser tests of the built admin
+  under a base that is not "/": a hard link, a refresh, a link that keeps the
+  base; no admin work merges without them and `tir-admin-ui`'s source check.
+  Tir Admin and the library design how the base is given and the manifest's
+  entry; **nothing is built before LDC accepts that and our plan, and the trial
+  stays as it is**. **Ours against it** (read 2026-12-25, plugin branch):
+  - R1: none; both roots use `createBrowserRouter`.
+  - R2: the plugin itself is right (its router on `host.basePath`, its API on
+    `host.apiBase`, `admin/app/plugin.tsx:28,32`). Wrong: `BASE = "/admin/"` in
+    `admin/vite.config.ts:16`, in the page, its assets and the manifest's
+    entry; the standalone root, whose router takes the build's base and whose
+    API has none (`admin/app/main.tsx:20,23`); the daemon's `plugin_prefix`
+    and its refusal of another entry (`ilmarinen/admin/plugin_manifest.h:27`,
+    `.cpp:60`); the older lists' `next` and the `Location` of what is made
+    (2c, `ilmarinen/api/service.cpp`). In-app links written "/x" resolve under
+    the router's base (`admin/app/screens.tsx:19,20,43`); whether the check
+    allows that form is asked.
+  - R3: the daemon serves no page at all (1b). Dannan's `StaticSite` with
+    `spa_fallback` answers 404 for a path whose last part has a dot, so a
+    screen for a repository named `node.js` would not survive a refresh; our
+    test stand does the same (`admin/test/stand.ts:96`). One listener holds
+    git, the API and the admin, so the shell answers only under its own base.
+  - Tests: a hard link and a link that keeps the base pass today for the plugin
+    under `/c/local/ilmarinen`; no refresh test; none for the standalone page
+    under another base than the one it was built for.
   Dark and light themes come from the library too. `https.public_url` stays,
   for clone and LFS addresses.
 - **Directory reads: draft 3 accepted by LDC** (2026-12-25;
