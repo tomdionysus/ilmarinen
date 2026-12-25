@@ -61,9 +61,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
         fb3a947; its first test committed, not built, red until the count
-        goes), designed in `2026-12-25-pack-bounds.md` (draft 1, with LDC,
-        who is asked: spool tables mapped or read by call; and whether bytes,
-        object size, chain and outside bases may follow the index move): `PackLimits::max_objects`
+        goes), designed in `2026-12-25-pack-bounds.md` (draft 2, accepted by LDC 2026-12-25: tables read and written by
+        call, a reserve on the spool; tables and count now, its steps 4 to 6
+        after the index move): `PackLimits::max_objects`
         (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
         1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
         limit. Its record change is one way, made at the same stop as Dagda's.
