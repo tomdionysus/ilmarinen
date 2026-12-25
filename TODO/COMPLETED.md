@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-25: 0.1.2's gate, from 34ff020 to 8f68847
+
+- **34ff020**: check; release (g++, warnings as errors) 1124 passed, 0 failed,
+  4 disabled; asan 1123 passed, 1 skipped; hosted CI (51628248861) and CodeQL
+  (51628248491) passed. **tsan did not finish, so no pass**: 200 tests passed,
+  then it crashed in `CliJq.ARunThatWouldPassItsStackIsRefused`, 307,772 calls
+  deep. ThreadSanitizer keeps 65,536 and does not check the end.
+- **f4889a7**: a pack whose index would pass the 128 MiB a node takes from
+  another is refused at a push, and a roll-up leaves out the packs that would
+  take it there. Seven named tests, red then green. Its message overstates the
+  fault: ACTIVE.md, "Resume here".
+- **8f68847**: five deep `CliJq` tests skipped under tsan and two under asan,
+  with smaller ones beside them (Decisions). Every `CliJq` test, once each:
+  tsan 41 passed and 5 skipped, asan 44 passed and 2 skipped, of 46. Seen red
+  in a release build with the checks broken by hand: both endless definitions
+  by the wrong message, the smallest stack's by SIGSEGV (status 139).
+
 ## 2026-12-24: 0.1.2's gate, what it found before 34ff020
 
 - **b89277b**, hosted CI red under g++ with warnings as errors, which the

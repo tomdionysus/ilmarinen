@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-24. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-25. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -12,33 +12,28 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **The order now** (Tom, 2026-12-24, "Tag what is done now"; Decisions):
-1. **0.1.2's gate.** The candidate is **34ff020**, on both remotes, on
-   Dannan 0.14.2 and Dagda 0.8.6. The changelog, LLMS.yaml and README are gone
-   over for it. How the gate got here is in COMPLETED (2026-12-24).
-   - **Green on 34ff020**: check; release (g++, warnings as errors), 1124
-     passed, 0 failed, 4 disabled; both red runs; hosted CI (run 51628248861:
-     check, admin, and release, clang and coverage at 1124 passed, 0 failed, 4
-     disabled each, `ARunThatWouldPassASmallerStackIsRefused` OK by name in all
-     three); CodeQL (51628248491).
-   - **asan on 34ff020** (corvus-jupiter): 1123 passed, 0 failed, 1 skipped, 4
-     disabled. The skip is `ARunThatWouldPassItsStackIsRefused`, as LDC
-     accepted; the 48 MiB one passes, so the report on 2b83391 was false.
-   - **Still running**: tsan (corvus-neptune, claim `tsan`, to 20:48Z; log
-     `tsan.log` in `build/scratch` when it ends).
-   - **In hand, before the tag** (LDC, 2026-12-24; Decisions): a push whose
-     index would pass Dagda's `max_object_bytes` (128 MiB) is refused with its
-     reason. Uncommitted in `build/wt-main`: seven tests, the refusal in
-     `write_index` and in the push before a piece is stored, `trim_count()`
-     leaving out the newest packs past the bound, and the changelog's line. The
-     red run (the tests alone, `build/scratch/idx-red`) and the green one are
-     queued as one job (`idx.sh`, claim `idx`, log `idx.log` in
-     `build/scratch`). Then: one commit, push, and the whole gate once on the
-     new tip. The purge diagnostic of item 2 (`diag.sh`) gave up its place to
-     it and is queued again after.
+1. **0.1.2's gate.** The candidate is **8f68847**, on both remotes, on
+   Dannan 0.14.2 and Dagda 0.8.6. How it got here, with the counts on 34ff020,
+   is in COMPLETED (2026-12-24, 2026-12-25).
+   - **Running**, each once: `build/scratch/all.sh` queues check with release,
+     then tsan, then asan, one after another (`rel.log`, `tsan.log`,
+     `asan.log`); hosted CI is run 51709397934, CodeQL 51709398020. Expected of
+     1135: release and clang all; tsan 1130 passed and 5 skipped; asan 1133
+     passed and 2 skipped. In hosted CI's clang and release logs, read
+     `ADefinitionThatNeverEndsIsRefusedAtTheDefaultCalls` and the skipped tests
+     by name (LDC's condition). Counts to LDC.
+   - **A correction, committed on local develop, not pushed**: the changelog
+     said a push of over 3.27 million objects had been acknowledged with an
+     index no other node could take. It could not be: a pack over 1,048,576
+     objects is refused as it is read, in 0.1.1 too. f4889a7's message says the
+     same wrong thing. Its check on a push is unreachable until that bound goes
+     (D, 0.2.0) and is right then; its trim of a roll-up is needed now. Asked of
+     LDC: whether the counts on 8f68847 stand for a tip that differs only in
+     CHANGELOG.md.
    - Live sizes, read only, 2026-12-24, on three of the four nodes (ramaroja not
      read): the largest loose metadata object is 6.7 MB, so no index there
      covers more than about 163,000 objects, a twentieth of the bound. Sent
-     to LDC; tsan's counts follow when it ends.
+     to LDC.
    - LDC puts the tag to Tom when the whole set is green on the new tip. The
      tag, the merge to main and the deploy each wait for his fresh yes. A fix
      goes on develop as the next commit, never by force.
@@ -52,9 +47,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
    the line it draws (accounts and the repository list are a valid whole copy).
    Pack indexes as DATA go in 0.2.0 (Decisions): the design is
-   `2026-12-24-pack-indexes.md`, draft 2, accepted by LDC, built after the tag. The branch is pushed with the refusal's commit, as LDC
-   asked. Reading for it found two more caps, neither
-   run nor near anything live: an LFS object over 128 GiB is refused, and one
+   `2026-12-24-pack-indexes.md`, draft 2, accepted by LDC, built after the
+   tag. Reading for it found two more caps, neither run nor near anything live: an LFS object over 128 GiB is refused, and one
    near that size stored on both sides of a split may stop its shard
    reconciling; a pack over 1 TiB is refused. Issue numbers are given under a
    lease any node can take; where issues, pull requests and workflow logs live
@@ -79,8 +73,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. **Three failures** of the whole suite there (2026-12-24, Release,
-      corvus-neptune: 1141 passed, 3 failed, 4 disabled), then a commit:
+   1. **Three failures** of the whole suite there (2026-12-24, Release:
+      1141 passed, 3 failed, 4 disabled), then a commit:
       - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: the test
         reads the server's log when the client's handshake ends, which in TLS
         1.3 is before the server's (seen: the log is one group behind). It
@@ -91,7 +85,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
         fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        to be queued again once the index refusal's run is done (`build/scratch/diag.sh`,
+        to be queued after the gate (`build/scratch/diag.sh`,
         `diag/`, laid over the tree on the node only; result `diag.log`).
       Log on the node: `/home/tom/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
@@ -205,6 +199,15 @@ four means "when it lands".
 `OwedCopiesTest.DISABLED_ArePaidThoughOneCheckIsNeverAnswered`: it must pass
 (the owed pass and repair's claim walk ask all peers at once, each call with
 its own deadline).
+
+**At the repin to Dagda 0.9.0, leases** (Dagda, 2026-12-24; on its develop at
+73c2c9e16, contract version 9): `lease::Acquisition` and `lease::Release` carry
+`settled` (`finished`, `may_land`, `short_of_majority`, `refused`, `invalid`) and
+`proposed`, the lease the call asked to write. After `may_land` or
+`short_of_majority`, ask `standing()` with `proposed`; anything here that reads
+`why` to decide moves to `settled`. A bad name is `invalid` at once, no node
+asked. For the maintenance lease, and for the issue-number lease when it is
+built. Dagda's `docs/guide/leases.md`, "How an answer settled".
 
 **At the repin to Dagda 0.10.0** (layout v20, one-way; Tom, 2026-12-21, through Lir; renumbered from 0.9.0 on 2026-12-22):
 holders keep the references, a space says when it ends, and a claim names
@@ -564,7 +567,8 @@ AskUserQuestion.
 
 ## Decisions
 
-- **An index too large to leave its node** (LDC, 2026-12-24): 0.1.2 refuses
+- **An index too large to leave its node** (LDC, 2026-12-24, on my report that
+  such a push was acknowledged, which was wrong: "Resume here"): 0.1.2 refuses
   the push, since an acknowledged push that can never leave its node is a
   durability lie, and Tom's rule is one batched patch, not 0.1.2 and then
   0.1.3. Red test first, the release notes in the same commit, the gate once
@@ -572,6 +576,21 @@ AskUserQuestion.
   indexes to DATA pieces, which removes the cap, is planned work in 0.2.0, its
   one-way record change made at the same announced whole-cluster stop as Dagda
   0.9.0 and 0.10.0.
+- **Tests past ThreadSanitizer's 65,536 calls** (LDC, 2026-12-24): five are
+  skipped under it, decided at compile time by `__SANITIZE_THREAD__`, never by
+  name or environment, the reason giving the limit and the depth; they test
+  depth, not races. A smaller test beside them goes at most half the limit, its
+  measured depth in the commit message; the endless definition at the default
+  10,000 calls may go to 45,000 (it is 40,013), as its limit is a count of
+  calls. A tsan run that does not finish is no pass, and any other test that
+  meets a sanitizer's limit goes to LDC before it is skipped. A red that ends
+  the process is recorded by its status or signal, never read from silence.
+- **Tests past AddressSanitizer's 64 MiB at a throw** (its issue 189; LDC,
+  2026-12-24): two are skipped under it, each on a measured or computed figure:
+  `ARunThatWouldPassItsStackIsRefused`, and the endless definition at the
+  default (96,845,648 bytes). Decided by `__SANITIZE_ADDRESS__` alone. The same
+  definition at 1,000 calls stays running there, and the default must pass in
+  release, tsan and clang before the tag.
 - **Pack indexes, the shape** (LDC, 2026-12-24): draft 2 accepted, all in
   0.2.0. LFS objects take the same record change in the same move, so there is
   one stop; an on-disk block cache setting, off by default; the 1 TiB pack
