@@ -26,7 +26,7 @@ namespace ilmarinen::cli {
 // network. Not thread-safe.
 class Forge {
  public:
-  // Both must outlive it. `agent` names the program: "ilm/0.1.2".
+  // Both must outlive it. `agent` names the program: "ilm/0.2.0".
   Forge(Requester& requester, Configuration& configuration, std::string agent);
 
   struct Ask {

@@ -248,7 +248,7 @@ class Directory {
                  Page<Entry<Token>> done) const;
 
   // The index keys_of and tokens_of read is written with each key and token,
-  // but not by a build before 0.1.2. This reads a page of every user's and
+  // but not by a build before 0.2.0. This reads a page of every user's and
   // writes each entry that is missing; what is there is not written again.
   // Until a walk of every page, those lists may leave out what such a build
   // wrote. An entry whose key or token is gone stands for nothing.

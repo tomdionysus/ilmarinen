@@ -26,7 +26,7 @@ project:
   kind: service
   status: beta
   license: GPL-3.0-only
-  checked_against: "0.1.2"
+  checked_against: "0.2.0"
   repository: https://github.com/tomdionysus/ilmarinen
   manifest: https://raw.githubusercontent.com/tomdionysus/ilmarinen/HEAD/LLMS.yaml
   intent:

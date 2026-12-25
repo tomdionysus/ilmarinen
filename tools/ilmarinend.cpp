@@ -116,7 +116,7 @@ struct Serving {
   std::shared_ptr<repo::Refill> refill DANNAN_GUARDED_BY(mutex);
   // Removes what deleted repositories held.
   std::shared_ptr<repo::Purge> purge DANNAN_GUARDED_BY(mutex);
-  // Indexes the tokens and keys a build before 0.1.2 wrote.
+  // Indexes the tokens and keys a build before 0.2.0 wrote.
   std::shared_ptr<ilmarinen::directory::IndexWalk> index_walk DANNAN_GUARDED_BY(mutex);
   // When this node maintains which repository.
   std::shared_ptr<repo::MaintenanceSchedule> maintenance DANNAN_GUARDED_BY(mutex);

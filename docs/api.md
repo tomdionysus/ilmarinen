@@ -52,7 +52,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 An administrator cannot demote, suspend or delete themselves: another
 administrator does. A suspended user's tokens are refused until it is active
 again. A user's id is never given to another, and a deleted user's name is
-free at once. For a short time after a node first starts on 0.1.2, the list
+free at once. For a short time after a node first starts on 0.2.0, the list
 of a user's tokens and the deletion of a user answer `503`, until the node
 has indexed the tokens and keys that older versions stored.
 

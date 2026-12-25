@@ -3,7 +3,7 @@
 Every release of Ilmarinen, newest first. Versions are semver; the tag, the
 CMake project version, the package and `ilmarinend --version` are one number.
 
-## 0.1.2
+## 0.2.0
 
 `ilm`, a command line for the forge; the REST API's lists, changes and
 deletions; and a repack that every node takes part in.
@@ -80,10 +80,10 @@ deletions; and a repack that every node takes part in.
 
 ### Known
 
-- For a short time after a node first starts on 0.1.2, a user's token list
+- For a short time after a node first starts on 0.2.0, a user's token list
   and the deletion of a user answer 503, until the node has indexed what
   0.1.1 stored. While nodes of both versions run, a list may leave out a token
-  made on 0.1.1, until the last node to come to 0.1.2 has done so.
+  made on 0.1.1, until the last node to come to 0.2.0 has done so.
 - In Dagda 0.8.6: a change to a ref or an account may be lost if the node that
   took it is lost for good soon afterwards, before it was copied; a node
   restored from an older copy of its disk may lose acknowledged writes; and a
