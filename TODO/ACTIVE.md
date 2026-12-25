@@ -28,8 +28,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
      Dagda "trial-160", Lugh's client d71d9ad (verifier 2c3dfcc). Step c is
-     next to be written; its run needs a claim on a node with the prefix. In
-     order:
+     being written; its run needs a claim on a node with the prefix. In order:
      a. designed: `2026-12-24-plugin-api.md`, "The trial's wiring" (settings,
         Lugh optional at build and at run, who a bearer is, the plugin's
         files, the order in the root, eight groups of tests).
@@ -52,8 +51,12 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         (both refused in the trial), and three tests in `http_tls_test.cpp`,
         the ML-DSA-65 one among them, which may pass in the red run and is then
         to be seen red by hand.
-        **To write, in order:** `admin_routes_test.cpp`; `ILMARINEN_LUGH`; the
-        root; the daemon test's cases.
+        Also written, not compiled: `admin_routes_test.cpp` (groups 3 to 8; the
+        parts put together as the root will put them) and the `ILMARINEN_LUGH`
+        option (off by default, refused without system dependencies; only
+        `ilmarinend` and the tests link `lugh::client`).
+        **To write, in order:** the root's wiring in `tools/ilmarinend.cpp`;
+        the daemon test's cases.
         `FirstOf({{ours, "ilm_"}, {lugh, {}}})` holds references: the verifiers
         outlive it.
         Read (2026-12-25): the router takes the first route added that
