@@ -37,6 +37,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/readme.h"
 #include "ilmarinen/repo/refill.h"
 
@@ -166,10 +167,12 @@ struct OwedCopies {
 // "spaces": [{"name", "history_records", "history_file_bytes",
 // "history_resident_payload_bytes", "head_holders", "head_holders_present",
 // "heads_set_aside", "claims_owed_commits", "claims_owed_bytes",
-// "claims_owed_dropped"}]}}. A space's `caught_up` is the check's own answer
+// "claims_owed_dropped"}]}, "maintenance": {"retrying", "parked":
+// [{"repository", "why"}]}}. A space's `caught_up` is the check's own answer
 // (node/peer_check.h), stricter than the store's. A figure that is absent
 // (node/figures.h) is null.
-json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures);
+json::value peers_json(const dannan::identity::NodeId& node, const node::PeerReport& report, const OwedCopies& owed, const node::Figures& figures,
+                       const repo::MaintenanceStanding& maintenance);
 
 struct SpaceClaims {
   std::string name;

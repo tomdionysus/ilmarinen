@@ -244,7 +244,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // A fetch that finds the indexes behind the packs asks for their build:
   // speculative work, never waited for (law 2).
   void index_if_behind(const repo::Snapshot& held) {
-    if (held.indexes_behind() && service->_maintenance) service->_maintenance->after_fetch(repositories, target.id);
+    if (!held.indexes_behind()) return;
+    if (const auto maintenance = service->maintenance()) maintenance->after_fetch(target.id);
   }
 
   // The repository's snapshot, loaded once this node is caught up.
@@ -503,8 +504,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                      self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
                    // Speculative work, never waited for (law 2): the indexes catch up
                    // after the client has its answer.
-                   if (pushed.committed && pushed.committed->done() && self->service->_maintenance)
-                     self->service->_maintenance->after_push(self->repositories, self->target.id);
+                   if (const auto maintenance = self->service->maintenance(); maintenance && pushed.committed && pushed.committed->done())
+                     maintenance->after_push(self->target.id);
                    respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
                  }));
   }
@@ -694,16 +695,14 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                              boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
                                              dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, repo::Spool& spool,
-                                             const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
-                                             std::shared_ptr<repo::Maintenance> maintenance) {
+                                             const repo::Entropy& entropy, const dannan::contract::WallClock* wall) {
   return std::make_shared<GitService>(std::move(directory), std::move(packs), std::move(executor), std::move(blocking), std::move(options), std::move(log),
-                                      faults, damage, spool, entropy, wall, std::move(maintenance));
+                                      faults, damage, spool, entropy, wall);
 }
 
 GitService::GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
                        boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-                       std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
-                       std::shared_ptr<repo::Maintenance> maintenance)
+                       std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall)
     : _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
@@ -714,12 +713,17 @@ GitService::GitService(std::shared_ptr<const directory::Directory> directory, st
       _damage(damage),
       _spool(spool),
       _entropy(entropy),
-      _wall(wall),
-      _maintenance(std::move(maintenance)) {}
+      _wall(wall) {}
 
-void GitService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories) {
+void GitService::serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::MaintenanceSchedule> maintenance) {
   dannan::contract::Lock lock(_mutex);
   _repositories = std::move(repositories);
+  _maintenance = std::move(maintenance);
+}
+
+std::shared_ptr<repo::MaintenanceSchedule> GitService::maintenance() const {
+  dannan::contract::Lock lock(_mutex);
+  return _maintenance;
 }
 
 std::shared_ptr<const repo::Repositories> GitService::repositories() const {

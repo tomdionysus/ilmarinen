@@ -999,7 +999,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     size_t expected = 0;
     if (!take(read, expected)) return;
     given->peers->check(expected, options().peers, strand, guard([self = shared_from_this(), given](node::PeerReport report) {
-                          self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures()));
+                          self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures(), given->maintenance()));
                         }));
   }
 

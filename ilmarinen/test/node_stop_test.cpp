@@ -17,6 +17,7 @@
 //   nothing.
 // - A wait that ends while start() is still placing its watches leaves none
 //   placed.
+// - The seam itself steps what it runs on the test's own thread.
 // - The shard spaces' opening (node/shard_opening.h) gives its answer to
 //   nothing the stop has reset or is resetting.
 
@@ -153,6 +154,24 @@ class StopTest : public ::testing::Test {
     };
   }
 };
+
+TEST_F(StopTest, TheSeamRunsTheBodiesOnTheTestsOwnThread) {
+  StopBarrier barrier;
+  Held held([&] { return barrier.waiting(); });
+  std::thread::id ran;
+  EXPECT_TRUE(held.stop_is_a_barrier(
+      [&] {
+        barrier.run([&] {
+          ran = std::this_thread::get_id();
+          held.hold();
+        });
+      },
+      [&] {
+        barrier.close();
+        barrier.wait();
+      }));
+  EXPECT_EQ(ran, std::this_thread::get_id()) << "a simulated world would be stepped by a thread it does not know";
+}
 
 class GateStopTest : public StopTest {
  protected:

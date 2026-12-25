@@ -225,8 +225,9 @@ class ApiServiceTest : public repo::testing::SimRepositories {
                                              repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
                                                               [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }},
                                              time, blocking.get_executor());
-    api->serve_node(std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; },
-                                                                  [this] { return figures; }, std::move(claims), std::move(refill), time}));
+    api->serve_node(
+        std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, [this] { return figures; },
+                                                      [this] { return maintenance; }, std::move(claims), std::move(refill), time}));
   }
 
   // One exchange over a connection of its own.
@@ -370,7 +371,8 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   std::vector<directory::RepoId> purges_asked;
   // Whether every token made before this version is in its user's index.
   bool indexed = true;
-  // What node 0 is told it owes.
+  // What node 0 is told it could not maintain, and what it owes.
+  repo::MaintenanceStanding maintenance;
   OwedCopies owed;
   node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
@@ -1174,6 +1176,9 @@ TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
 TEST_F(ApiServiceTest, ThisNodesPeersAreCheckedForAnAdministratorOnly) {
   serve();
   owed = {3, 5};
+  repo::RepoId parked;
+  parked.bytes.fill(0x77);
+  maintenance = {2, {{parked, "no room"}}};
   figures.requests_in_flight = 1;
   figures.requests_limit = 256;
   figures.history_truncations = 0;
@@ -1194,6 +1199,7 @@ TEST_F(ApiServiceTest, ThisNodesPeersAreCheckedForAnAdministratorOnly) {
     EXPECT_TRUE(space.at("unheard").as_array().empty());
     EXPECT_EQ(space.at("head").at("hash").as_string().size(), 64u);
   }
+  EXPECT_EQ(passed.at("maintenance"), json::parse(R"({"retrying":2,"parked":[{"repository":")" + std::string(32, '7') + R"(","why":"no room"}]})").value());
   const auto shown = passed.at("figures");
   EXPECT_EQ(shown.at("requests"), json::parse(R"({"in_flight":1,"limit":256})").value());
   EXPECT_EQ(shown.at("history_truncations").to_number<uint64_t>(), 0u);

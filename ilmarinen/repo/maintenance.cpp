@@ -11,6 +11,8 @@
 #include <boost/asio/post.hpp>
 #include <cstdint>
 #include <exception>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -51,6 +53,49 @@ bool covered(const Snapshot& snapshot, bool has_reach) {
     if (std::all_of(snapshot.packs.begin(), snapshot.packs.end(), [&](const git::IndexedPack& pack) { return named.count(pack.name) > 0; })) return true;
   }
   return false;
+}
+
+// The packs a repack of the snapshot rolls up now, as places in its `packs`,
+// smallest first: none when none is due.
+struct RollChoice {
+  std::vector<size_t> packs;
+  // `max_bytes` left some that are out of progression.
+  bool remainder = false;
+  // Why none could be chosen, when that is a fault.
+  std::string why;
+};
+
+RollChoice due_repack(const Snapshot& snapshot, const RepackOptions& options) {
+  RollChoice out;
+  if (snapshot.packs.size() <= options.auto_packs) return out;
+  std::vector<PackWeight> weights;
+  std::map<PackId, size_t> at;
+  for (size_t i = 0; i < snapshot.packs.size(); ++i) {
+    const auto& pack = snapshot.packs[i];
+    if (!pack.index) return out;
+    weights.push_back({object_of(pack.name), pack.index->size()});
+    at[weights.back().pack] = i;
+  }
+  std::vector<PackId> chosen;
+  try {
+    chosen = geometric_roll_up(std::move(weights), options.geometric_factor);
+  } catch (const std::exception& error) {
+    out.why = error.what();
+    return out;
+  }
+  // To the bytes one run may roll: the rest is rolled by the next run.
+  uint64_t bytes = 0;
+  for (const auto& id : chosen) {
+    const auto i = at.at(id);
+    const auto length = snapshot.packs[i].index->pack_bytes().length;
+    if (options.max_bytes && (length > *options.max_bytes || bytes > *options.max_bytes - length)) break;
+    bytes += length;
+    out.packs.push_back(i);
+  }
+  out.remainder = out.packs.size() < chosen.size();
+  // One pack rolls into nothing smaller.
+  if (out.packs.size() < 2) out.packs.clear();
+  return out;
 }
 
 }  // namespace
@@ -250,35 +295,11 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   // and out of progression; false when there is none to do, the build going
   // on as before.
   bool repack(std::shared_ptr<const Snapshot> snapshot) {
-    const auto& options = _options.repack;
-    if (snapshot->packs.size() <= options.auto_packs) return false;
-    std::vector<PackWeight> weights;
-    std::map<PackId, size_t> at;
-    for (size_t i = 0; i < snapshot->packs.size(); ++i) {
-      const auto& pack = snapshot->packs[i];
-      if (!pack.index) return false;
-      weights.push_back({object_of(pack.name), pack.index->size()});
-      at[weights.back().pack] = i;
-    }
-    std::vector<PackId> chosen;
-    try {
-      chosen = geometric_roll_up(std::move(weights), options.geometric_factor);
-    } catch (const std::exception& error) {
-      _log.warn("repack of " + repo_hex(_repo) + " not chosen: " + error.what());
-      return false;
-    }
-    // Smallest first, as chosen, to the bytes one run may roll: the rest is
-    // rolled by the next run.
-    std::vector<size_t> taken;
-    uint64_t bytes = 0;
-    for (const auto& id : chosen) {
-      const auto i = at.at(id);
-      const auto length = snapshot->packs[i].index->pack_bytes().length;
-      if (options.max_bytes && (length > *options.max_bytes || bytes > *options.max_bytes - length)) break;
-      bytes += length;
-      taken.push_back(i);
-    }
-    if (taken.size() < 2) return false;
+    auto choice = due_repack(*snapshot, _options.repack);
+    if (!choice.why.empty()) _log.warn("repack of " + repo_hex(_repo) + " not chosen: " + choice.why);
+    if (choice.packs.empty()) return false;
+    if (choice.remainder) _out.left = RepackLeft::remainder;
+    auto& taken = choice.packs;
     // Oldest first: `packs` is newest first.
     std::sort(taken.begin(), taken.end(), std::greater<>());
     _sources.clear();
@@ -324,6 +345,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
       length += _sources[keep].length;
       if (count > UINT32_MAX || git::pack_index_size(_roll_snapshot->meta.format, count, length, store.piece_bytes) > store.max_index_bytes) break;
     }
+    if (keep < _sources.size()) _out.left = RepackLeft::remainder;
     _sources.resize(keep);
     if (_sources.size() < 2) return skip_repack();
     check_space();
@@ -337,15 +359,21 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     try {
       free = _spool.space(options.spool);
     } catch (const std::exception& error) {
-      _log.warn("repack of " + repo_hex(_repo) + " not run: the spool " + options.spool.string() + "'s free space could not be read: " + error.what());
-      return skip_repack();
+      const auto why = "the spool " + options.spool.string() + "'s free space could not be read: " + error.what();
+      return no_space(why, "not run: " + why);
     }
     if (free < needed) {
-      _log.warn("repack of " + repo_hex(_repo) + " needs " + std::to_string(needed) + " spool bytes, " + std::to_string(free) + " free in " +
-                options.spool.string() + "; not repacked");
-      return skip_repack();
+      const auto short_of = "needs " + std::to_string(needed) + " spool bytes, " + std::to_string(free) + " free in " + options.spool.string();
+      return no_space("it " + short_of, short_of);
     }
     start_copy();
+  }
+
+  void no_space(const std::string& why, const std::string& logged) {
+    _out.left = RepackLeft::no_space;
+    _out.why = "not repacked: " + why;
+    _log.warn("repack of " + repo_hex(_repo) + " " + logged);
+    skip_repack();
   }
 
   // No repack this run: the build goes on over the packs as they are.
@@ -584,7 +612,6 @@ Maintenance::Maintenance(dagda::Context& context, Roster roster, std::shared_ptr
       _options(std::move(options)) {
   if (!_roster) throw std::invalid_argument("maintenance: no roster");
   if (_options.rounds == 0) throw std::invalid_argument("maintenance: no rounds");
-  if (_options.waiting == 0) throw std::invalid_argument("maintenance: no room to wait");
   if (_options.lease.count() <= 0 || _options.load.count() <= 0 || _options.build.count() <= 0)
     throw std::invalid_argument("maintenance: a deadline that is not positive");
   if (_options.repack.geometric_factor < 2) throw std::invalid_argument("maintenance: a geometric factor below two");
@@ -630,41 +657,27 @@ void Maintenance::sweep() {
   }
 }
 
-bool Maintenance::after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
-  {
-    dannan::contract::Lock lock(_mutex);
-    if (_short.erase(repo)) std::erase(_short_order, repo);
-  }
-  return ask(std::move(repositories), repo, std::move(done));
-}
-
-bool Maintenance::after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
-  {
-    dannan::contract::Lock lock(_mutex);
-    if (_short.contains(repo)) return false;
-  }
-  return ask(std::move(repositories), repo, std::move(done));
-}
-
-bool Maintenance::ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
-  {
-    dannan::contract::Lock lock(_mutex);
-    if (_stopped->load(std::memory_order_acquire)) return false;
-    auto queued = _queued.find(repo);
-    if (queued == _queued.end()) {
-      if (_queued.size() >= _options.waiting) {
-        _log.warn("maintenance of " + repo_prefix(repo) + " dropped: " + std::to_string(_options.waiting) + " repositories already wait");
-        return false;
-      }
-      queued = _queued.emplace(repo, Queued{std::move(repositories), {}}).first;
-      _order.push_back(repo);
-    } else {
-      queued->second.repositories = std::move(repositories);
-    }
-    if (done) queued->second.done.push_back(std::move(done));
-  }
-  next();
-  return true;
+void Maintenance::owed(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor,
+                       std::function<void(MaintenanceOwed)> done) {
+  const auto answer = [executor, done = std::move(done)](MaintenanceOwed out) {
+    boost::asio::post(executor, [done, out = std::move(out)]() mutable { done(std::move(out)); });
+  };
+  if (_stopped->load(std::memory_order_acquire)) return answer({false, false, "maintenance stopped"});
+  const auto strand = boost::asio::make_strand(_blocking);
+  load_snapshot(
+      repositories, _packs, repo, false, _options.load, strand,
+      [self = shared_from_this(), repositories, repo, strand, answer](SnapshotLoaded loaded) {
+        if (!loaded.finished) return answer({false, false, "the repository could not be loaded: " + loaded.why});
+        const auto snapshot = loaded.snapshot;
+        if (!snapshot) return answer({true, false, {}});
+        if (!due_repack(*snapshot, self->_options.repack).packs.empty()) return answer({true, true, {}});
+        if (self->_stopped->load(std::memory_order_acquire)) return answer({false, false, "maintenance stopped"});
+        repositories->reach_index(repo, snapshot->at, self->_options.load, strand, [snapshot, answer](Found<ReachSlot> found) {
+          if (!found.finished) return answer({false, false, "the reachability index's record could not be read: " + found.why});
+          answer({true, !covered(*snapshot, found.value.has_value()), {}});
+        });
+      },
+      _options.snapshot);
 }
 
 void Maintenance::stop() { _stopped->store(true, std::memory_order_release); }
@@ -687,40 +700,6 @@ void Maintenance::drain(std::chrono::milliseconds within, std::function<void()> 
         if (left->fetch_sub(1) == 1) boost::asio::post(blocking, std::move(*once));
       });
     });
-}
-
-void Maintenance::next() {
-  RepoId repo;
-  Queued queued;
-  {
-    dannan::contract::Lock lock(_mutex);
-    if (_running || _order.empty() || _stopped->load(std::memory_order_acquire)) return;
-    repo = _order.front();
-    _order.pop_front();
-    auto at = _queued.find(repo);
-    queued = std::move(at->second);
-    _queued.erase(at);
-    _running = true;
-  }
-  maintain(queued.repositories, repo, _blocking, [self = shared_from_this(), repo, waiting = std::move(queued.done)](Maintained maintained) {
-    if (!maintained.finished)
-      self->_log.warn("maintenance of " + repo_prefix(repo) + " ended short: " + maintained.why);
-    else if (maintained.built > 0)
-      self->_log.info("maintenance of " + repo_prefix(repo) + ": " + std::to_string(maintained.built) + " builds of its indexes");
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      self->_running = false;
-      if (!maintained.finished && self->_short.insert(repo).second) {
-        self->_short_order.push_back(repo);
-        if (self->_short_order.size() > self->_options.waiting) {
-          self->_short.erase(self->_short_order.front());
-          self->_short_order.pop_front();
-        }
-      }
-    }
-    for (const auto& done : waiting) done(maintained);
-    self->next();
-  });
 }
 
 }  // namespace ilmarinen::repo

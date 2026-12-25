@@ -91,7 +91,7 @@
 #include "ilmarinen/protocol/upload_pack.h"
 #include "ilmarinen/protocol/v2.h"
 #include "ilmarinen/repo/fetch_command.h"
-#include "ilmarinen/repo/maintenance.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/repositories.h"
@@ -155,8 +155,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
  public:
   // `wall` stamps the time a token's expiry is compared with; `executor`
   // runs the handlers' continuations; `blocking`, the pack store's and the
-  // push's blocking work. `maintenance`, when given, is told of every push
-  // committed, to bring the repository's indexes up to its packs. `faults`
+  // push's blocking work. `faults`
   // counts the requests whose work threw (a defect), `damage` those that
   // found the repository's stored objects damaged (an object its packs
   // cannot give, or one not hashing to its id), each also logged as an
@@ -166,11 +165,12 @@ class GitService : public std::enable_shared_from_this<GitService> {
   static std::shared_ptr<GitService> make(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs,
                                           boost::asio::any_io_executor executor, boost::asio::any_io_executor blocking, GitServiceOptions options,
                                           dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, repo::Spool& spool,
-                                          const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
-                                          std::shared_ptr<repo::Maintenance> maintenance = nullptr);
+                                          const repo::Entropy& entropy, const dannan::contract::WallClock* wall);
 
   // The shard spaces, once open: until then every git route answers 503.
-  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories);
+  // `maintenance`, when given, is told of every push committed and of every
+  // fetch that finds the repository's indexes behind its packs.
+  void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::MaintenanceSchedule> maintenance = nullptr);
   // Adds the git routes to `router`, each through guard().
   void route(dannan::http::Router& router);
   // `handler`, what it throws as it starts ending that request on a fault
@@ -181,12 +181,12 @@ class GitService : public std::enable_shared_from_this<GitService> {
 
   GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
              boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
-             std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
-             std::shared_ptr<repo::Maintenance> maintenance);
+             std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall);
 
  private:
   friend struct Call;
   std::shared_ptr<const repo::Repositories> repositories() const;
+  std::shared_ptr<repo::MaintenanceSchedule> maintenance() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
   const std::shared_ptr<const directory::Directory> _directory;
@@ -200,9 +200,9 @@ class GitService : public std::enable_shared_from_this<GitService> {
   repo::Spool& _spool;
   const repo::Entropy& _entropy;
   const dannan::contract::WallClock* const _wall;
-  const std::shared_ptr<repo::Maintenance> _maintenance;
   mutable dannan::contract::Mutex _mutex;
   std::shared_ptr<const repo::Repositories> _repositories DANNAN_GUARDED_BY(_mutex);
+  std::shared_ptr<repo::MaintenanceSchedule> _maintenance DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::http

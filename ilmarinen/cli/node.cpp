@@ -161,7 +161,7 @@ json::value answer_to(const Session& session, const Forge::Ask& ask) {
   return *read;
 }
 
-std::vector<std::string> peers_fields() { return {"caughtUp", "expected", "figures", "node", "owed", "spaces"}; }
+std::vector<std::string> peers_fields() { return {"caughtUp", "expected", "figures", "maintenance", "node", "owed", "spaces"}; }
 std::vector<std::string> claims_fields() { return {"complete", "named", "node", "spaces", "unclaimed"}; }
 std::vector<std::string> refill_fields() { return {"complete", "fetched", "held", "missing", "named", "node", "spaces", "unlisted", "unvisited"}; }
 std::vector<std::string> copies_fields() { return {"complete", "objects", "repository", "short", "uncounted"}; }
@@ -190,6 +190,8 @@ int peers(const Session& session, const Arguments& arguments) {
   const auto owed = check.in("owed");
   out.summary = "Node " + check.text("node") + (out.passed ? " holds all that its peers hold" : " is NOT shown to hold all that its peers hold") + " (" +
                 check.number("expected") + " expected); it owes copies of " + owed.number("data") + " data and " + owed.number("control") + " control objects";
+  if (const auto parked = check.in("maintenance").each("parked").size(); parked > 0)
+    out.summary += "; it could not maintain " + std::to_string(parked) + (parked == 1 ? " repository" : " repositories");
   return report(session, output, answer, out);
 }
 

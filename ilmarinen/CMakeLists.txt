@@ -87,6 +87,7 @@ add_library(ilmarinen STATIC
   repo/lfs_store.cpp
   repo/ls_refs.cpp
   repo/maintenance.cpp
+  repo/maintenance_schedule.cpp
   repo/object_reader.cpp
   repo/pack_sender.cpp
   repo/pack_store.cpp

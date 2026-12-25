@@ -49,41 +49,26 @@
 // This is speculative work (docs/principles-and-laws.md, "The classes of
 // work"): nobody waits for it, and law 2 says it may not delay a client. It
 // runs on a strand of `blocking`, never the io threads the clients are
-// served on, one repository at a time on each node; repositories asked for
-// meanwhile wait in a set of at most `waiting`, one entry each however often
-// they are asked for, and one past it is dropped with a log line, to be
-// indexed when next asked for (discipline 5).
+// served on. When a repository is maintained, and again after a run that
+// ended short, is repo/maintenance_schedule.h's: owed() says from the
+// repository's own records whether anything is. Until the index is built a
+// fetch walks without it; the index only speeds the walk.
 //
-// A fetch that finds a repository's indexes behind its packs
-// (`Snapshot::indexes_behind`) asks too: so a repository stored before its
-// first build, or one whose build a lost node never finished, is indexed by
-// its next fetch, not left to walk until its next push. A build that fails
-// is not retried here: it logs, and the repository is not built again for a
-// fetch until a push asks for it (discipline 2: a push or a fetch is the
-// trigger, so nothing loops on a timer, and a build that cannot succeed is
-// not repeated for every fetch; the repositories so set aside are at most
-// `waiting`, the oldest forgotten first). Until the index is built a fetch
-// walks without it; the index only speeds the walk.
-//
-// Contract. maintain() completes on the caller's executor exactly once,
-// never inline; each step it takes has its deadline (`lease`, `load`,
-// `build`). after_push() returns at once. Thread-safe; kept alive by the
-// work it starts.
+// Contract. maintain() and owed() complete on the caller's executor exactly
+// once, never inline; each step they take has its deadline (`lease`, `load`,
+// `build`). Thread-safe; kept alive by the work it starts.
 
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
 #include <cstddef>
-#include <deque>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "dagda/context.h"
@@ -141,11 +126,18 @@ struct MaintenanceOptions {
   std::chrono::milliseconds build{std::chrono::hours(1)};
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
-  // Repositories waiting on this node.
-  size_t waiting = 1024;
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
   RepackOptions repack;
+};
+
+// What a run's repack left undone.
+enum class RepackLeft : uint8_t {
+  nothing,
+  // Packs past `max_bytes`, or past what one pack may hold.
+  remainder,
+  // All of it: the spool was short of the copy.
+  no_space,
 };
 
 // What one call came to.
@@ -158,7 +150,16 @@ struct Maintained {
   size_t repacked = 0;
   // The lease was held by another node when last asked for.
   bool held_elsewhere = false;
-  // Why it ended short, or what it left to another node.
+  RepackLeft left = RepackLeft::nothing;
+  // Why it ended short, or what it left to another node or undone.
+  std::string why;
+};
+
+// Whether a repository's records say that maintenance is owed: its indexes are
+// behind its packs, or a repack is due.
+struct MaintenanceOwed {
+  bool finished = false;
+  bool owed = false;
   std::string why;
 };
 
@@ -174,8 +175,8 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   using Roster = std::function<size_t()>;
 
   // `context`, `packs`' store and `spool` outlive this; `blocking`'s threads
-  // may block. Throws std::invalid_argument for no roster, no rounds, no room
-  // to wait, a deadline that is not positive, a geometric factor below 2, or
+  // may block. Throws std::invalid_argument for no roster, no rounds,
+  // a deadline that is not positive, a geometric factor below 2, or
   // an index no node need hold.
   static std::shared_ptr<Maintenance> make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
                                            boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options = {});
@@ -183,23 +184,18 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // Brings `repo`'s indexes up to its packs, as the header says.
   void maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done);
 
-  // A push to `repo` was committed: its maintenance is run when this node's
-  // turn comes, its outcome logged. False when it was dropped, the wait
-  // full. `done`, when given, is told the outcome on `blocking`.
-  bool after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
-
-  // A fetch found `repo`'s indexes behind its packs: as after_push, but
-  // false, and nothing asked, when a build for a fetch ended short on this
-  // node and no push has asked since.
-  bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
+  // Whether `repo` is owed maintenance, read as this node holds it and with no
+  // lease: the tests a run makes. One that is not there is owed nothing.
+  void owed(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor,
+            std::function<void(MaintenanceOwed)> done);
 
   // The node is draining, its store still running: no run makes another
   // call to the store but one, each run holding its lease releases it, within
   // `within`, so that another node may take it at once; then `done`, on
   // `blocking`. A release that fails or times out is logged, and the lease
   // lapses by the absence window. A run in flight ends at its next step,
-  // short, "maintenance stopped", its spool removed; none waiting starts, and
-  // a later ask is refused. Waits on the releases, bounded by `within`.
+  // short, "maintenance stopped", its spool removed; a
+  // later call ends the same way. Waits on the releases, bounded by `within`.
   void drain(std::chrono::milliseconds within, std::function<void()> done);
 
   // Before the store under it stops, drained or not (the composition root's
@@ -211,13 +207,6 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
               dannan::status::ScopedLogger log, MaintenanceOptions options);
 
  private:
-  struct Queued {
-    std::shared_ptr<const Repositories> repositories;
-    std::vector<Done> done;
-  };
-  bool ask(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done);
-  // Starts the next repository waiting, if none is running.
-  void next();
   // Removes leftover repack spools, once, before the first run.
   void sweep();
 
@@ -234,15 +223,7 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   std::vector<std::weak_ptr<MaintenanceRun>> _runs DANNAN_GUARDED_BY(_mutex);
 
   mutable dannan::contract::Mutex _mutex;
-  // In the order asked for; `_queued` holds each once.
-  std::deque<RepoId> _order DANNAN_GUARDED_BY(_mutex);
-  std::map<RepoId, Queued> _queued DANNAN_GUARDED_BY(_mutex);
-  bool _running DANNAN_GUARDED_BY(_mutex) = false;
   bool _swept DANNAN_GUARDED_BY(_mutex) = false;
-  // Repositories whose last build ended short, not built again for a fetch
-  // until a push asks; the oldest first, at most `waiting`.
-  std::deque<RepoId> _short_order DANNAN_GUARDED_BY(_mutex);
-  std::set<RepoId> _short DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::repo

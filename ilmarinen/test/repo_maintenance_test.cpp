@@ -14,10 +14,15 @@
 // build. While another node holds the repository's lease, the work is left
 // to it. A repository with no packs, or none at all, needs nothing. After a
 // push, repositories are maintained one at a time on a node, each waiting
-// once, and one past the bound on waiting is dropped (discipline 5). A fetch
-// that finds the indexes behind the packs asks for the build the same way;
-// one whose build ended short is not built again for a fetch until a push
-// asks (discipline 2).
+// once, and one past the bound on waiting is left to a walk (discipline 5). A
+// fetch that finds the indexes behind the packs asks for the build the same
+// way; one whose build ended short is not built again for a fetch until a push
+// asks, or its wait is over (discipline 2).
+//
+// When a node maintains which is repo_maintenance_schedule_test.cpp's; here,
+// with the store beneath it: a node's start indexes what is behind and rolls
+// up what is due though nobody asks, another node takes over what the lease's
+// holder left when it stopped, and a deleted repository is left alone.
 //
 // A snapshot holds the index the build named, bound to its multi-pack index,
 // on every node, one view shared between loads; none before a build. The
@@ -54,6 +59,7 @@
 
 #include "dagda/store/messages.h"
 #include "ilmarinen/repo/maintenance.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/reach_index.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/snapshot.h"
@@ -112,6 +118,52 @@ class MaintenanceTest : public testing::SimRepositories {
 
   std::optional<Maintained> maintain(size_t i, const RepoId& repo = a_repo()) {
     return call<Maintained>(world, [&](auto executor, auto done) { maintenance.at(i)->maintain(repositories.at(i), repo, executor, done); });
+  }
+
+  // A schedule its test holds, stopped as the test ends: the stores' destructor
+  // still runs what is posted, when this fixture's members and the test's own
+  // are gone. A run in flight then is told to nobody.
+  class Scheduled {
+   public:
+    Scheduled(std::shared_ptr<MaintenanceSchedule> made, std::shared_ptr<bool> live) : _made(std::move(made)), _live(std::move(live)) {}
+    Scheduled(const Scheduled&) = delete;
+    Scheduled& operator=(const Scheduled&) = delete;
+    ~Scheduled() {
+      _made->stop();
+      *_live = false;
+    }
+    MaintenanceSchedule* operator->() const { return _made.get(); }
+
+   private:
+    const std::shared_ptr<MaintenanceSchedule> _made;
+    const std::shared_ptr<bool> _live;
+  };
+
+  // Node `i`'s schedule over `runs`, walking `known`; each run that ended is
+  // added to `ended`, which outlives it, each wait begun to `waits`.
+  Scheduled schedule(size_t i, std::shared_ptr<Maintenance> runs, std::vector<std::pair<RepoId, Maintained>>& ended, MaintenanceScheduleOptions options = {}) {
+    const auto live = std::make_shared<bool>(true);
+    auto made = std::make_shared<MaintenanceSchedule>(
+        [this, i, runs, live, &ended](const RepoId& repo, boost::asio::any_io_executor executor, std::function<void(Maintained)> done) {
+          runs->maintain(repositories.at(i), repo, std::move(executor), [&ended, repo, live, done = std::move(done)](Maintained got) {
+            if (!*live) return;
+            ended.emplace_back(repo, got);
+            done(std::move(got));
+          });
+        },
+        [this, i, runs, live](const RepoId& repo, boost::asio::any_io_executor executor, std::function<void(MaintenanceOwed)> done) {
+          runs->owed(repositories.at(i), repo, std::move(executor), [this, live, done = std::move(done)](MaintenanceOwed got) {
+            if (!*live) return;
+            tests.push_back(got);
+            done(std::move(got));
+          });
+        },
+        [this](std::optional<RepoId>, boost::asio::any_io_executor executor, std::function<void(RepoPage)> done) {
+          boost::asio::post(executor, [done = std::move(done), page = RepoPage{true, known, true, std::nullopt, {}}] { done(page); });
+        },
+        [this](std::chrono::milliseconds, std::function<void()> fn) { waits.push_back(std::move(fn)); }, RepoId{}, world.io.get_executor(),
+        dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+    return {std::move(made), live};
   }
 
   // The repository as node `i` holds it once it has its peers' heads.
@@ -246,6 +298,11 @@ class MaintenanceTest : public testing::SimRepositories {
 
   testing::StoredRepository r;
   std::vector<std::shared_ptr<Maintenance>> maintenance;
+  // What a schedule here walks, what its tests of a repository said and what
+  // it waits to do.
+  std::vector<RepoId> known;
+  std::vector<MaintenanceOwed> tests;
+  std::vector<std::function<void()>> waits;
 };
 
 TEST_F(MaintenanceTest, AMultiPackIndexOneNodeHoldsIsNotNamed) {
@@ -710,23 +767,21 @@ TEST_F(MaintenanceTest, ARepositoryWithNoPacksOrNoneAtAllNeedsNothing) {
 TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) {
   make(a_repo(1));
   make(a_repo(2));
-  MaintenanceOptions options;
-  options.waiting = 1;
-  auto bounded = Maintenance::make(
-      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
-      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
   std::vector<std::pair<RepoId, Maintained>> ended;
-  const auto told = [&](const RepoId& repo) { return [&ended, repo](Maintained got) { ended.emplace_back(repo, std::move(got)); }; };
+  MaintenanceScheduleOptions options;
+  options.waiting = 1;
+  const auto bounded = schedule(0, maintenance.at(0), ended, options);
   // The first starts at once, the second waits, a third is past the bound;
-  // the second asked twice waits once and tells both.
-  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(1), told(a_repo(1))));
-  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(2), told(a_repo(2))));
-  EXPECT_TRUE(bounded->after_push(repositories.at(0), a_repo(2), told(a_repo(2))));
-  EXPECT_FALSE(bounded->after_push(repositories.at(0), a_repo(3)));
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 3; }));
+  // the second asked twice waits once.
+  bounded->after_push(a_repo(1));
+  bounded->after_push(a_repo(2));
+  bounded->after_push(a_repo(2));
+  bounded->after_push(a_repo(3));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+  ASSERT_EQ(ended.size(), 2u);
   EXPECT_EQ(ended[0].first, a_repo(1));
   EXPECT_EQ(ended[1].first, a_repo(2));
-  EXPECT_EQ(ended[2].first, a_repo(2));
   for (const auto& [repo, got] : ended) {
     EXPECT_TRUE(got.finished) << got.why;
     EXPECT_EQ(got.built, 1u);
@@ -762,11 +817,12 @@ TEST_F(MaintenanceTest, ASnapshotSaysWhenItsIndexesAreBehindItsPacks) {
 
 TEST_F(MaintenanceTest, AFetchFindingTheIndexesBehindHasThemBuilt) {
   make();
-  std::optional<Maintained> got;
-  EXPECT_TRUE(maintenance.at(1)->after_fetch(repositories.at(1), a_repo(), [&](Maintained m) { got = std::move(m); }));
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got.has_value(); }));
-  EXPECT_TRUE(got->finished) << got->why;
-  EXPECT_EQ(got->built, 1u);
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto asked = schedule(1, maintenance.at(1), ended);
+  asked->after_fetch(a_repo());
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; }));
+  EXPECT_TRUE(ended[0].second.finished) << ended[0].second.why;
+  EXPECT_EQ(ended[0].second.built, 1u);
   const auto snapshot = loaded(2);
   ASSERT_TRUE(snapshot);
   EXPECT_FALSE(snapshot->indexes_behind());
@@ -779,18 +835,138 @@ TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks
   auto failing = Maintenance::make(
       stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
       dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
-  std::vector<Maintained> ended;
-  const auto told = [&ended](Maintained got) { ended.push_back(std::move(got)); };
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto asked = schedule(0, failing, ended);
 
-  EXPECT_TRUE(failing->after_fetch(repositories.at(0), a_repo(), told));
+  asked->after_fetch(a_repo());
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; }));
-  EXPECT_FALSE(ended[0].finished);
+  EXPECT_FALSE(ended[0].second.finished);
 
-  EXPECT_FALSE(failing->after_fetch(repositories.at(0), a_repo(), told));
-  EXPECT_TRUE(failing->after_push(repositories.at(0), a_repo(), told));
+  asked->after_fetch(a_repo());
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+  EXPECT_EQ(ended.size(), 1u);
+  asked->after_push(a_repo());
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
-  EXPECT_FALSE(ended[1].finished);
-  EXPECT_FALSE(failing->after_fetch(repositories.at(0), a_repo(), told));
+  EXPECT_FALSE(ended[1].second.finished);
+  asked->after_fetch(a_repo());
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+  EXPECT_EQ(ended.size(), 2u);
+}
+
+TEST_F(MaintenanceTest, ANodesStartIndexesWhatIsBehindThoughNobodyAsks) {
+  make(a_repo(1));
+  make(a_repo(2));
+  ASSERT_EQ(maintain(0, a_repo(2))->built, 1u);
+  converge(1, a_repo(1));
+  converge(1, a_repo(2));
+  known = {a_repo(1), a_repo(2)};
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto walking = schedule(1, maintenance.at(1), ended);
+  walking->start();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits.empty(); })) << "the walk never ended";
+  ASSERT_EQ(ended.size(), 1u) << "only the first is behind";
+  EXPECT_EQ(ended[0].first, a_repo(1));
+  EXPECT_EQ(ended[0].second.built, 1u) << ended[0].second.why;
+}
+
+TEST_F(MaintenanceTest, AWalkRollsUpACoveredRepositoryWhoseRepackIsDue) {
+  make();
+  push_c4(0);
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto covered = loaded(0);
+  ASSERT_TRUE(covered);
+  ASSERT_EQ(covered->packs.size(), 2u);
+  ASSERT_FALSE(covered->indexes_behind()) << "a fetch would ask";
+  MaintenanceOptions options;
+  options.repack.auto_packs = 1;
+  options.repack.geometric_factor = 1000;  // the pack of one commit is out of progression beside the first
+  options.repack.spool = spool;
+  auto rolling = Maintenance::make(
+      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  known = {a_repo()};
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto walking = schedule(0, rolling, ended);
+  walking->start();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits.empty(); })) << "the walk never ended";
+  ASSERT_EQ(ended.size(), 1u);
+  EXPECT_TRUE(ended[0].second.finished) << ended[0].second.why;
+  EXPECT_EQ(ended[0].second.repacked, 1u) << ended[0].second.why;
+  EXPECT_EQ(ended[0].second.left, RepackLeft::nothing);
+  const auto after = loaded(1);
+  ASSERT_TRUE(after);
+  EXPECT_EQ(after->packs.size(), 1u);
+}
+
+TEST_F(MaintenanceTest, WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatFoundItHeld) {
+  make();
+  const auto held = call<dagda::lease::Acquisition>(
+      world, [&](auto executor, auto done) { stores.api(1).leases().acquire(maintenance_scope, maintenance_lease(a_repo()), deadline, executor, done); });
+  ASSERT_TRUE(held && held->outcome == dagda::lease::Acquisition::Outcome::taken) << (held ? held->why : "never answered");
+  dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto asked = schedule(0, maintenance.at(0), ended);
+  asked->after_push(a_repo());
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; }));
+  ASSERT_TRUE(ended[0].second.held_elsewhere);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits.empty(); })) << "left to the holder for ever";
+  ASSERT_EQ(waits.size(), 1u);
+
+  // Its holder is gone with nothing built, and its lease with it.
+  ASSERT_TRUE(held->lease);
+  const auto released = call<dagda::lease::Release>(world, [&](auto executor, auto done) {
+    stores.api(1).leases().release(maintenance_scope, maintenance_lease(a_repo()), *held->lease, deadline, executor, done);
+  });
+  ASSERT_TRUE(released && released->released) << (released ? released->why : "never answered");
+  // A majority holds the release; the lease is asked for on node 0's own copy.
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    const auto copy = stores.api(0).leases().read(maintenance_scope, maintenance_lease(a_repo()));
+    return copy && copy->epoch > held->lease->epoch;
+  })) << "node 0 never heard of the release";
+  waits.front()();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
+  EXPECT_EQ(ended[1].second.built, 1u) << ended[1].second.why;
+}
+
+TEST_F(MaintenanceTest, WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk) {
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto walking = schedule(1, maintenance.at(1), ended);
+  walking->start();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return waits.size() == 1; })) << "the walk never ended";
+  ASSERT_TRUE(tests.empty()) << "there is no repository yet";
+
+  // Made and pushed after that walk, to a node that stops before it has run
+  // anything.
+  make();
+  known = {a_repo()};
+  converge(1, a_repo());
+  {
+    std::vector<std::pair<RepoId, Maintained>> never;
+    const auto stopping = schedule(0, maintenance.at(0), never);
+    stopping->after_push(a_repo());
+    stopping->stop();
+    dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
+    ASSERT_TRUE(never.empty());
+  }
+  ASSERT_EQ(waits.size(), 1u);
+  const auto daily = waits.front();
+  daily();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; })) << "forgotten with the node that stopped";
+  EXPECT_EQ(ended[0].second.built, 1u) << ended[0].second.why;
+}
+
+TEST_F(MaintenanceTest, ADeletedRepositoryIsOwedNothing) {
+  make();
+  ASSERT_TRUE(commit(0, {DeleteRepo{a_repo()}}).done());
+  known = {a_repo()};
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto walking = schedule(0, maintenance.at(0), ended);
+  walking->start();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits.empty(); })) << "the walk never ended";
+  ASSERT_EQ(tests.size(), 1u);
+  EXPECT_TRUE(tests[0].finished) << tests[0].why;
+  EXPECT_FALSE(tests[0].owed);
+  EXPECT_TRUE(ended.empty());
 }
 
 }  // namespace
