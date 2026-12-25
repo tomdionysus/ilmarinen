@@ -52,12 +52,15 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
              showed no failure.
            - `WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk`: the
              process aborted in it or straight after it, "corrupted size vs.
-             prev_size in fastbins". **Cause not known**: the tests' set-up or
-             the new schedule. Next: one ASan build and one run of the three
-             by name (a script to write), the mend, then
-             `build/scratch/gap3b.sh` again (the three, `check`, the whole
-             Release suite, the by-hand red). `check` and the suite have not
-             run on this work.
+             prev_size in fastbins". Read as the
+             fixture's fault, not yet proved: the stores' destructor drains
+             the world after the fixture's `waits` and the test's `ended` are
+             gone, and a schedule nobody stopped writes to them. The fixture
+             now stops each schedule as its test ends.
+           Queued: `build/scratch/gap3c.sh`, result `gap3c.log`: a probe that
+           stops nothing and names each such late write, then `gap3b.sh`
+           again (the three, `check`, the whole Release suite, the by-hand
+           red). `check` and the suite have not run on this work.
            The by-hand red of `APushDuringARunThatFailsIsItsNextTry` was seen.
         b. the design's tests over the store are all written now (test 6, work
            queued on a node that stopped, was the last); the changelog and
