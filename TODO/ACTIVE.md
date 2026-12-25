@@ -73,7 +73,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      1. gap 3, owed maintenance never lost: done, 386cde4 (COMPLETED).
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
-        fb3a947; at ebd8bb7; its million-object test red until the count
+        fb3a947; at d23cc2a; its million-object test red until the count
         goes), designed in `2026-12-25-pack-bounds.md` (draft 2, accepted by LDC 2026-12-25: tables read and written by
         call, a reserve on the spool; tables and count now, its steps 4 to 6
         after the index move): `PackLimits::max_objects`
@@ -84,60 +84,16 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         2026-12-25). The million-object push stays in the tree, red until
         step 3 and left out of the runs until then. Not looked at: whether the
         reserve should cover an LFS upload too (`http/git_service.cpp:606`).
-        Then step 2: the scanner, the resolver and the received pack over
-        tables, as the design's "Step 2, worked out" has it. **Written, new
-        files only, not compiled, in neither CMakeLists yet**:
-        `repo/pack_tables.{h,cpp}` (`TableSpace`, `PackEntries`,
-        `PackObjects`), `repo/pack_resolver.{h,cpp}` (`resolve_pack`,
-        `visit_pack`), `test/fixtures/table_resolver.h` (today's
-        `resolve_deltas` signature over them) and
-        `test/repo_pack_resolver_test.cpp` (7 tests). In order:
-        c. **written, not compiled**: the scanner keeps no offsets; the
-           resolver refuses a base that is no entry; `git::resolve_deltas` is
-           gone, and every caller, both fuzz targets included, is on
-           `table_resolver.h`.
-        d. **written, not compiled**: `ReceivedPack(format, TableSpace,
-           limits)` over `PackEntries`, `PackObjects`, and two new tables in
-           `repo/pack_tables`, `PackLinks` (with a filter of 65,536 places,
-           four to a set) and `PackIds`; `type_of` is gone (its tests read the
-           index), `object_count` is 64 bits, `held()` is new; `TestTables` in
-           `table_resolver.h`; its tests and `received_pack_fuzz.cpp` moved.
-           `repo_pack_tables_test.cpp` (6 tests), an id named as two types, and
-           the memory test (the design's test 3) are written too.
-        e. **written and applied, not compiled**: `Push` makes the tables (`push-<name>.<table>`,
-           `PushOptions::tables` their memory), drops them when the pack is
-           refused, when its index is made and at the end, reads the outside
-           candidates and makes the index off the io thread, and asks the
-           locator alone for a type; three push tests, the sweep's test
-           extended, and both CMakeLists. The start's sweep takes the tables
-           as it is: it goes by `push-`.
-        f. the finding below, red on today's code through `ReceivedPack`.
-        g. the run. Its first part has its answer (2026-12-25,
-           `build/scratch/bounds2b.log`): on step 1's commit, 13 of 14
-           `ReceivedPack` tests pass and the finding's fails with "pack index:
-           the same id twice", so the fault is real in today's code. By
-           reading, 0.1.1 and the live build have it too: the same resolver
-           and `received_pack.cpp`. Git, given the same pack: `unpack-objects`
-           takes it (2.47.3 and 2.56.1); `index-pack --stdin --fix-thin`
-           refuses it in 2.47.3 and takes it in 2.56.1, holding the object
-           twice; with `--strict` both refuse. So parity says we take it.
-           Tom (2026-12-25, through LDC): it waits for
-           step 2, no 0.1.x change. Going since
-           2026-12-25 20:53Z without the first part (`bounds2c.sh`, result
-           `bounds2c.log`). Red has run: 21 tests failed; two new ones passed
-           over the stand-ins (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
-           `AnOfsDeltaOnWhatIsNoEntryIsRefused`) and get their own break first
-           in `bounds3.sh`. The green suite is going. The run is:
-           step 2 with stand-ins that break one thing each in the resolver, the
-           tables, the push's table options and the sweep, where each new test
-           fails; then step 2 as it is, the whole Release suite once, g++ with
-           warnings as errors, without the million-object push. The fuzz
-           targets need no build of their own: `FuzzSmoke` runs them in it.
-           The resolver's test of a base the pack holds too was mended
-           (2026-12-25): its ids fell so that it could not have failed.
-        Then step 3, **written as an anchored patch, not applied or compiled**
-        (`build/scratch/bounds/step-3.py <tree>`, after step 2's commit; its
-        run script is `bounds3.sh`, not run), the count: `PackLimits::max_objects` goes (no setting: the
+        **Step 2 is committed** (d23cc2a, local; COMPLETED, 2026-12-25), the
+        push fault's fix with it. Two of its new tests passed over the
+        stand-ins and are seen red first in step 3's run
+        (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
+        `AnOfsDeltaOnWhatIsNoEntryIsRefused`). `check` owed for steps 2 and 3.
+        **In hand: step 3**, applied in `build/wt-bounds`, uncommitted, queued
+        2026-12-25 (`build/scratch/bounds3.sh`, result `bounds3.log`): those two
+        tests red, its own three red on step 2's code, then the whole suite,
+        the million-object push included. It is
+the count: `PackLimits::max_objects` goes (no setting: the
         header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
         `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
         of 2^32 - 1 objects is taken and refused only for ending early, in the
@@ -146,11 +102,6 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         a push of over 3.27 million objects refused by the index check, run
         once at the real 128 MiB. `docs/install.md:216` and the changelog's
         lines on 1,048,576 objects go with it.
-        **Finding** (by reading, not yet run): a thin pack with Z a delta by id
-        on Y, and Y one on X, when the repository holds Y already. Today's
-        resolver may take Y as an outside base, and `write` then appends it to a
-        pack that has it; the index refuses an id twice, so the push fails. The
-        new resolver leaves out a base the pack holds.
      3. SSH: develop merged into feature/ssh (373 commits behind), then the
         rest of `2026-12-07-ssh.md`.
    - **Waits on LDC's word** that Dagda 0.9.0 is tagged. Then: the pins to

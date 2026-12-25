@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-25: pack bounds step 2, a pack resolved over tables
+
+feature/pack-bounds d23cc2a, local. The scanner, the resolver and the received
+pack go through the spool's tables, so a push's memory no longer grows with its
+objects; the tables are removed on every way out.
+
+- **The push fault, mended here.** A thin pack with Z a delta by id on Y, and Y
+  one on X, when the repository holds Y: the old resolver could take Y as an
+  outside base and append it to a pack that has it, and the push was refused
+  ("pack index: the same id twice"). Shown on ebd8bb7 through `ReceivedPack`
+  (13 of 14 passed, that one failed); by reading, in 0.1.1 and the live build
+  too. Git's `unpack-objects` takes such a pack (2.47.3 and 2.56.1);
+  `index-pack --stdin --fix-thin` refuses it in 2.47.3 and takes it in 2.56.1;
+  with `--strict` both refuse. Tom, through LDC: no change to 0.1.x.
+- g++ Release, warnings as errors: over stand-ins 21 tests failed as they
+  should, 2 new ones passed (seen red in step 3's run); then the whole suite,
+  1170 passed, 4 disabled, the million-object push left out. `check`, fuzzing
+  of its own and the sanitizers not run.
+
 ## 2026-12-25: owed maintenance is never lost (386cde4), develop is 0.2.0 (d5cc707)
 
 Law 2's gap 3, `2026-12-25-owed-maintenance.md`: `repo/maintenance_schedule`
