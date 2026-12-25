@@ -85,25 +85,30 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
    the changelog and what README says of traffic between nodes are not.
    **Next**:
-   1. **Three failures** of the whole suite there (2026-12-24, Release:
-      1141 passed, 3 failed, 4 disabled), then a commit:
-      - `HttpTls.AClientWithoutTheHybridIsServedAndNamedInTheLog`: the test
-        reads the server's log when the client's handshake ends, which in TLS
-        1.3 is before the server's (seen: the log is one group behind). It
-        now waits for the stream to be served; not run yet.
+   1. **Two purge tests** (whole suite, 2026-12-24, Release: 1141 passed, 3
+      failed, 4 disabled), then a commit. The third, `HttpTls.AClientWithout
+      TheHybridIsServedAndNamedInTheLog`, is fixed: all six HttpTls tests pass,
+      with no compiler warning in that build (2026-12-25, Release; not yet with
+      warnings as errors). Seen in a run that prints each stage
+      (`build/scratch/diag.sh`, `diag/`, `diag.log`):
       - `PurgeTest.ABranchPushedOnTheOtherSideOfASplitGoesAtTheNextStart`
-        (`repo_purge_test.cpp:283`: the late push does not come back when the
-        sides meet) and `PurgeTest.StopWaitsForAStepInFlight` (`:391`: no body
-        reached the seam in 60 s, and the repository was not purged). Both
-        pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
-        fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        queued (`build/scratch/diag.sh`,
-        `diag/`, laid over the tree on the node only; result `diag.log`).
-      Log on the node: `/home/me/ilmarinen-cold/api/build/admin-tests.log`.
+        passes when it may wait: the late push came back between 26 and 28 s
+        of the world's time after the heal. The test asks 200 times, about
+        20 s. All that time the converged read finished with no reason given,
+        members 3 of 3, while the nodes did not all know one another. Why it
+        takes so long, and how long on Dagda 0.8.6, is not known. To settle
+        before the wait is changed: ours, Dagda's or Dannan's.
+      - `PurgeTest.StopWaitsForAStepInFlight` spins: after the step `converge`
+        the world's time stands still until the 60 s bound. It alone steps the
+        world from a second thread, and Dagda's fixture binds the world to the
+        thread that made it (`dagda/test/fixtures/sim_nodes.h:399`): the
+        suspect, not proved. One run with its stacks sampled is queued
+        (`spin.sh`; `spin.log`, `spin-gdb.log`).
+      A fault of Dagda's or Dannan's goes to it and LDC at once.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
       `build/scratch`, tests by `admin.filter`. The branch must also build
       under g++ with warnings as errors: `http_tls_test.cpp` had two warnings;
-      both causes are removed (uncommitted, not built yet). Never edit a queued script
+      both causes are removed (uncommitted). Never edit a queued script
       while a run of it is waiting: the shell reads it as it goes.
    2. The wiring in the root: Api, Common, DannanRoutes, the version advert,
       the page and module under `/admin/` (no clash with the git routes, which
