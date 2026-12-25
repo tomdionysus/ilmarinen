@@ -34,7 +34,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
      Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
      a. The code, tests and docs are written in build/wt-api, uncommitted.
-     b. **In hand: the run again**, queued 2026-12-25 for three nodes
+     b. **In hand: the run again**, going since 2026-12-25 20:41Z
         (`build/scratch/trial1.sh`, result `trial1.log`). The first, on the
         trial set, g++ Release: 26 named tests red over the stubs, then 64 of
         65 green and `check` exit 0; the whole suite and the build without
@@ -112,9 +112,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
            extended, and both CMakeLists. The start's sweep takes the tables
            as it is: it goes by `push-`.
         f. the finding below, red on today's code through `ReceivedPack`.
-        g. the run, three builds in one job (`build/scratch/bounds2b.sh`,
-           running since 2026-12-25 20:11Z, result `bounds2b.log`): today's code (step 1's commit) with
-           `bounds/received-red-test.cpp`, where only the finding's test fails;
+        g. the run. Its first part has its answer (2026-12-25,
+           `build/scratch/bounds2b.log`): on step 1's commit, 13 of 14
+           `ReceivedPack` tests pass and the finding's fails with "pack index:
+           the same id twice", so the fault is real in today's code. The other
+           two builds did not compile (a missing brace in our own test,
+           mended). Queued again without the first part
+           (`bounds2c.sh`, result `bounds2c.log`):
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
            fails; then step 2 as it is, the whole Release suite once, g++ with
