@@ -35,8 +35,9 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
      `retain_data_here` holds the claim stripes and takes one more
      (`object_lock.h:109`). 0.8.7 with the lock-order fix alone is expected to
      hang there too. LDC is asked: fewer locks in Dagda (recommended), or that
-     test skipped under tsan. The other 98 are queued once
-     (`build/scratch/rest2.sh`, `rest2.log`): evidence, not a gate pass.
+     test skipped under tsan. The other 98 then passed in one run with no
+     report, so that test alone has no tsan result; evidence over three
+     processes, not a gate pass.
    - A push of over 3.27 million objects was never acknowledged, since a pack
      over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
      message says otherwise. Its trim of a roll-up is the fix 0.1.2 needs; its
@@ -96,7 +97,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         reached the seam in 60 s, and the repository was not purged). Both
         pass on Dagda 0.8.6. Cause not known: ours or Dagda's develop's; a
         fault of Dagda's goes to Dagda and LDC at once. A diagnostic run is
-        to be queued after the gate (`build/scratch/diag.sh`,
+        queued (`build/scratch/diag.sh`,
         `diag/`, laid over the tree on the node only; result `diag.log`).
       Log on the node: `/home/me/ilmarinen-cold/api/build/admin-tests.log`.
       To run again: `sh ./queued.sh admin 2 "<job>" --any` in
