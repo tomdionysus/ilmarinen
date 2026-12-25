@@ -142,6 +142,32 @@ push's, from one definition.
 
 The index move comes after step 3; steps 4 to 6 follow it, inside 0.2.0.
 
+## Step 2, worked out
+
+- **The resolver moves to `repo/`**, over `SpoolTable`: its only caller in the
+  product is `repo/received_pack.cpp`, and `git/` must not depend on `repo/`.
+  There is one resolver, not two. Tests, fixtures and the fuzz targets call it
+  through a test helper with today's signature, which fills tables over the fake
+  spool, so the existing tests hold and both fuzz targets run over the tables.
+- **The scanner** keeps its check of an ofs-delta's base by default. An option
+  leaves that to the resolver, and then no offsets are kept; a base that is no
+  entry stays unresolved and is refused at the end.
+- **Resolving** finds the children of a base in two sorted tables, by base
+  offset and by base id. Resolved records are appended, then sorted by offset
+  and by id. More objects resolved than entries is refused at once: an object is
+  there twice. `descend` stays recursive until step 4.
+- **Outside bases**: after the whole objects, the base ids not among the
+  resolved ones are asked for, once each. One not held is skipped, and any entry
+  still unresolved at the end refuses the pack.
+- **Links and .gitmodules names** go in tables, sorted and merged against the
+  pack's ids. `Push` stops asking the received pack for a type once the index
+  is there: the locator answers, and a table is never read on an io thread.
+- **Tables** are named `push-<name>.<table>`, so the start's sweep takes them,
+  and are dropped wherever the push's pack is.
+- **Still in memory after step 2**: the encoded index, until the index move
+  writes it as DATA, and the outside bases, until step 6. Test 3 leaves the
+  encoded index out of its count and says so.
+
 ## Decided (LDC, 2026-12-25)
 
 1. Tables are read and written by call, not mapped: one failing read of a mapped

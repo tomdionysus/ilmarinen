@@ -75,15 +75,18 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         spool refuses the pack, the rest of the body is read and dropped) and
         `docs/install.md`; three push tests and one settings test. Left:
         a. the red run, then the green: `build/scratch/bounds.sh <address>`
-           through `queued.sh`, result `build/scratch/bounds.log`. Red has
+           through `queued.sh`, result `build/scratch/bounds.log`; waiting for
+           two cores since 2026-12-25 16:15Z. It builds a frozen copy,
+           `build/scratch/bounds-tree`: a fix goes in `build/wt-bounds` and the
+           copy is synced again. Red has
            today's `push.cpp` and `settings.cpp` and a table that neither
            sorts nor asks for room; a new test that passes red is seen red by
            hand. The million-object push is left out until step 2.
         b. the commit on feature/pack-bounds, with a changelog line for the
            reserve.
         Then step 2: the scanner, the resolver and the received pack over
-        tables. `PackScanner` and `resolve_deltas` keep their signatures: fuzz
-        targets and about ten tests call them.
+        tables, as the design's "Step 2, worked out" has it. No code yet. Step
+        1 is committed before step 2 touches the same files.
      3. SSH: develop merged into feature/ssh (373 commits behind), then the
         rest of `2026-12-07-ssh.md`.
      4. the version and the changelogs on develop say 0.2.0, not 0.1.2.
