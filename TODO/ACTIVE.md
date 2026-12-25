@@ -327,6 +327,13 @@ waits on a second forced case, not yet run. 0.8.7 was dropped (no tag, no
 package) and is never pinned; 0.8.6 carries this and the lock order until
 0.9.0. Dagda sends the pin when 0.9.0's version is final.
 
+**One silent peer held the head back from the others** (our finding): mended
+by Dagda for 0.9.0 (2026-12-25, f3ffd8834 on its feature/head-first, local;
+merged into its feature/stack-090 at fef75e777, that tip not yet built). The
+head is offered to every peer at once, apart from the claims; both forced
+cases red, then green. Left: a peer silent on an offer can hold the next head
+back by at most one `survey_call`, once in each `dead_after`.
+
 **The HTTPS listener's groups at that repin** (LDC, 2026-12-24, Louhi's
 finding): Dannan 0.15.0 on requires a group list from the root. Write
 `X25519MLKEM768/X25519:P-256:P-384`, never `:` after the hybrid: `:` puts it
