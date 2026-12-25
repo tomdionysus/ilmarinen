@@ -33,14 +33,16 @@ index is one object with no check of its own, and the local put has none.
 **An index of more than about 3.27 million git objects (2.53 million with
 SHA-256) therefore cannot leave the node that made it.** By the code:
 
-- A push of one such pack is acknowledged, since one holder is enough. No other
-  node can then read the repository's index, so none can serve the repository,
-  and the offer stays owed. If that node is lost, so is the push.
+- One push cannot make such a pack today: a pack of more than 1,048,576 objects
+  is refused as it is read (`git/pack.h:103`), in 0.1.1 as now. That bound is
+  ours, git has none, and it goes in 0.2.0 ("D" in ACTIVE.md); from then on a
+  push could, and would be acknowledged with one holder and no other possible.
 - A repository that large in many packs cannot be given a multi-pack index: the
   majority is never reached, and maintenance fails each time.
 
-git has no such limit, and large public repositories pass it. 0.1.1 has the
-defect; 0.1.2 refuses such a push with its reason and leaves the cap. Cutting
+git has no such limit, and large public repositories pass it. 0.1.2 has a
+refusal ready behind the bound on a push, keeps a roll-up's index under the
+cap, and leaves the cap. Cutting
 the index into pieces removes it, in this layer; raising Dagda's bound would
 only move it.
 
