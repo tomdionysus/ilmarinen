@@ -1,4 +1,4 @@
-# Owed maintenance is never lost: design for 0.2.0, accepted, not built
+# Owed maintenance is never lost: design for 0.2.0, built (386cde4)
 
 2026-12-25. LDC placed it in 0.2.0 that day (law 2's gap 3): "the queue
 re-derived from the repositories at start, or made durable; never only

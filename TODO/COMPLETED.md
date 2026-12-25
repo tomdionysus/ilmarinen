@@ -2,6 +2,22 @@
 
 The record, newest first.
 
+## 2026-12-25: owed maintenance is never lost (386cde4), develop is 0.2.0 (d5cc707)
+
+Law 2's gap 3, `2026-12-25-owed-maintenance.md`: `repo/maintenance_schedule`
+reads what each repository is owed at a node's start, after its queue overflowed
+and daily; a failure is tried again after 1, 2, 4 and 8 minutes, then parked and
+shown by the peers check. The purge has the same retries. Pushed to both
+remotes, with 5a8b045, 3a18f8e and fb3a947.
+
+- g++ Release, warnings as errors: named tests 102 passed; `check` passed; the
+  whole suite, once, 1167 passed, 0 failed, 4 disabled. No clang or sanitizer
+  run on it. d5cc707 changes version text alone and had no run of its own.
+- `PurgeTest.StopWaitsForAStepInFlight` hung in an earlier run: the fixture
+  stepped the simulated world on a second thread while a stop waited. The bodies
+  now run on the test's own thread (`test/fixtures/held.h`), and
+  `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`, seen red by hand, pins it.
+
 ## 2026-12-25: pack bounds, step 1 (ebd8bb7, feature/pack-bounds)
 
 `2026-12-25-pack-bounds.md`, step 1: `repo/spool_table` (fixed-width records

@@ -19,11 +19,11 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
    is tagged and SSH is done. No Dagda 0.8.7, no release on 0.8.6 and no tsan
    suppression (Decisions). Where a line below or in Decisions says 0.1.2 for
    work not yet released, read 0.2.0.
-   develop is **7899381** on both remotes, on Dannan 0.14.2 and Dagda 0.8.6,
-   where it stays until 0.9.0 is tagged: green in every step but tsan, which
-   stops at Dagda's lock-order report, mended in 0.9.0 (COMPLETED,
-   2026-12-25). Local, not pushed: 5a8b045 (the lone tsan test), 3a18f8e
-   (law 2's new text), fb3a947 (the changelog's known limits).
+   develop is **d5cc707** on both remotes and calls itself 0.2.0, on Dannan
+   0.14.2 and Dagda 0.8.6, where it stays until 0.9.0 is tagged. 7899381 was
+   green in every step but tsan, which stops at Dagda's lock-order report,
+   mended in 0.9.0 (COMPLETED, 2026-12-25); since then 386cde4 has had
+   `check` and the g++ Release suite, and hosted CI is to be read once.
    - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
      choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
      (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
@@ -37,12 +37,13 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         the `ILMARINEN_LUGH` option (off by default, refused without system
         dependencies), the root's wiring in `tools/ilmarinend.cpp`, and their
         tests, `test/admin_routes_test.cpp` (groups 3 to 8) among them.
-     b. **Next:** `build/scratch/trial1.sh <address>`, from the frozen
-        `trial-tree/`, queued for any of the three nodes with the prefix (result `trial1.log`): red (stubs in `build/scratch/trial-b/red`), green, check,
-        the suite with Lugh, the named tests without it. The
-        prefix is `/root/louhi-work/stack-160/root/usr` (only the one it was built
-        on when last looked; never rebuilt by us). Any new test that passes in
-        the red run (the ML-DSA-65 one may) is then seen red by hand.
+     b. **In hand:** `build/scratch/trial1.sh <address>`, from the frozen
+        `trial-tree/`, started 19:23Z (result `trial1.log`): red (stubs in
+        `build/scratch/trial-b/red`), green, check, the suite with Lugh, the
+        named tests without it. The prefix is
+        `/root/louhi-work/stack-160/root/usr`, on three nodes, never rebuilt by
+        us. Any new test that passes in the red run (the ML-DSA-65 one may) is
+        then seen red by hand.
      c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
@@ -50,54 +51,17 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         401); and to LDC. Tir Admin's proxy speaks TLS 1.3 to our listener,
         whose ML-DSA-65 certificate is on the node; both `lugh` relaxations are
         refused in the trial.
+     d. **Then, its own commit there:** a whole HTTPS request through ilm's
+        `HttpRequester` to a loopback server with its own CA, and one refused
+        under another CA; red first with the trust line removed (LDC). Draft,
+        not compiled: `build/scratch/https-call.py`. Dannan 0.15.0 refuses an
+        outgoing connection with no `ClientTls::trust`. develop's ilm names
+        none and leans on 0.14.2's fallback to the system's; this branch names
+        it, as does Lugh's client (by reading), so the branch merges with the
+        repin, never after it.
    - **Meanwhile on develop** (LDC), in this order, each test red first; each
      step is pushed to both remotes once green (LDC, 2026-12-25):
-     1. gap 3, owed maintenance never lost, with the purge's retries:
-        `2026-12-25-owed-maintenance.md`, accepted. **In hand**, in
-        build/wt-main, uncommitted; its run has started (a).
-        Written:
-        `repo/maintenance_schedule.{h,cpp}` and its test file; `Maintenance`
-        without its queue, with `owed()` and `RepackLeft`; `GitService`, given
-        the schedule by `serve_repositories`; the root, which builds it, starts
-        it at the gate and stops it before the drain and the stop; the three
-        queue tests of `repo_maintenance_test.cpp` moved onto the schedule,
-        none deleted, and four new ones there over the simulated store (a
-        start's walk, a covered repository's repack, the lease's holder gone, a
-        deleted repository). The purge's waits are written too
-        (`repo/purge.{h,cpp}`: one retry timer, 1 minute doubling, 5 readings,
-        and one daily reading of every marker in any case; five new tests, the
-        settings test extended). Left, in order:
-        a. gap3e (g++ Release, -Werror, 2026-12-25): both by-hand reds failed
-           as they must; named tests 101 passed, 1 failed; `check` and the
-           suite did not run, as the script stops at a failure.
-           `PurgeTest.StopWaitsForAStepInFlight`, which hung in gap3d, passes:
-           the cause was the test stepping the simulated world on a second
-           thread, mended in `test/fixtures/held.h`. The one failure was the
-           new test of that seam, `StopTest.TheSeamRunsTheBodiesOnTheTestsOwnThread`,
-           whose stand-in stop() waited for nothing, so its answer was a race;
-           it stops a real `StopBarrier` now, not run yet. Started 18:58Z:
-           `build/scratch/gap3f.sh`, from the frozen `gap3-tree/`, result
-           `gap3f.log`: the seam's by-hand red, the named tests, `check`, the
-           suite once. Green: commit in build/wt-main, then `version020.py` as
-           its own commit, push, counts and the hang's cause to LDC.
-           Owed on feature/plugin-api, after the trial's commit: a test that
-           sends a whole HTTPS request through ilm's `HttpRequester` to a
-           loopback server with its own CA, and one refused under another CA.
-           Dannan 0.15.0 refuses an outgoing connection with no
-           `ClientTls::trust`. develop's ilm names none and leans on 0.14.2's
-           fallback to the system's; feature/plugin-api's names it, as does
-           Lugh's client there (by reading), so that branch must merge with
-           the repin, never after it. Draft: `build/scratch/https-call.py`.
-        b. the design's tests over the store are all written now (test 6, work
-           queued on a node that stopped, was the last); the changelog and
-           `docs/api.md` say what the code does.
-        c. parked and retrying repositories in `GET /api/v1/node/peers`
-           (`maintenance: {retrying, parked: [{repository, why}]}`), `ilm node
-           peers`, `openapi.json` and `docs/api.md`: written with their tests,
-           proved by the same run.
-        d. straight after its commit, `build/scratch/version020.py`: develop
-           calls itself 0.2.0, a commit of its own.
-        e. `check` and `release`, the commit, the push, the counts to LDC.
+     1. gap 3, owed maintenance never lost: done, 386cde4 (COMPLETED).
      2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
         pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
         fb3a947; at ebd8bb7; its million-object test red until the count
@@ -141,7 +105,7 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
         f. the finding below, red on today's code through `ReceivedPack`.
         g. the run, three builds in one job (`build/scratch/bounds2.sh`,
            not run; its frozen `bounds-tree/` and `bounds-old/` are made, and it
-           is queued after the trial's run): today's code (step 1's commit) with
+           is queued, for any node): today's code (step 1's commit) with
            `bounds/received-red-test.cpp`, where only the finding's test fails;
            step 2 with stand-ins that break one thing each in the resolver, the
            tables, the push's table options and the sweep, where each new test
