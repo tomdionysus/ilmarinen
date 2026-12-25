@@ -730,10 +730,14 @@ AskUserQuestion.
   To change on the plugin branch, with 2c and 3, after the first showing and
   before the repin merge: `base: "/admin/"` (`admin/vite.config.ts`),
   `/api/v1` from the root (`admin/app/api.ts:16`), and the daemon's refusal of
-  an entry outside `/admin/` (`ilmarinen/admin/plugin_manifest.cpp:60`). Asked
-  of Tir Admin: what a relative `entry` resolves against, as the manifest is at
-  `/.well-known/`, and whether the trial's console takes one. Dark and light themes come from
-  the library too. `https.public_url` stays, for clone and LFS addresses.
+  an entry outside `/admin/` (`ilmarinen/admin/plugin_manifest.cpp:60`). The
+  rule (Tir Admin, 2026-12-25; its `docs/plugins.md`): the base is the
+  manifest's URL less `/.well-known/tir-admin.json`, so the entry is
+  `admin/plugin-<hash>.js`; our check at the start refuses a leading slash, a
+  scheme or host, and a `.` or `..` segment. The trial's console takes today's
+  form too (by its code), so the trial's build stays as it is.
+  Dark and light themes come from the library too. `https.public_url` stays,
+  for clone and LFS addresses.
 - **Directory reads: draft 3 accepted by LDC** (2026-12-25;
   `2026-12-25-directory-reads.md`): a fresh caught-up answer before the reads,
   503 where the node cannot say, no majority commits (Tom's 2026-12-02 ruling
