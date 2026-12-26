@@ -79,11 +79,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   code: directory, sign-in, access, init and await_shards (de9739d), then the git service
   with the push keepalive and the LFS upload limits (7baa166), the REST API with its sum in
   the comment and docs, 160 s at worst (95f5cb2), and the pin to Dannan 0.14.2 (7ca8ecf).
+  Then the answer for a repository made, with no null field (65f1f48), its clone URL
+  fetched from in the test (555998c), and the last private copies of the limit replaced,
+  so a push's finish and an LFS object's storing run on the injected time (46e7976).
   None is compiled, none pushed. Its run, `deadline1` (the new tests over the old code,
-  then over the new, then every test of the files touched), is in the queue for cores. Next
-  there, in order: that run read; the private copies of the limit (four on the live line)
-  replaced; one run, the tests red on the old code,
-  then green. `stop2` so far: C red on
+  then over the new, then every test of the files touched), is in the queue for cores, from
+  frozen copies at 46e7976. Next there, in order: that run read, its findings mended, the
+  branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
+  its push by a 1 ms limit, now measured by the simulated time. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
@@ -1069,7 +1072,11 @@ AskUserQuestion.
   written as one sum in the code's comment and in the docs, so a reader sees that it is
   bounded; and the answer for a founded repository says that it was made and that the
   owner's name is not known, never a success that claims more than is known. So: 201
-  with its Location, the owner's name and the clone URL null.
+  with its Location. No field is null for it (LDC's condition, met further than asked, and
+  accepted): the request named the owner and the directory had just found that name, so
+  `owner.name`, `full_name` and `clone_url` are made of the name as the request gave it,
+  whatever its letters' case. Names are looked up folded, so the URL reaches the repository;
+  LDC's check, a fetch on it, is in the test.
   Added after reading Dannan's server (to go to LDC): the REST body gets a limit of its
   own, 30 s for all of it, answered 408, as `idle` bounds only a silent client; the route's
   `idle` is longer than the longest silent work (one `lookup` and one `write` or `census`)
