@@ -145,6 +145,14 @@ set states wait for the answer under "Founding and joining". The adapters are wr
   never taken for the one that was read. The entry is read before the record:
   a change made after the record was read has written the entry anew, and the
   removal then fails and the name is settled again.
+- The order of a rename is kept by the settling itself, not by its caller: an
+  old name whose claimant's present name is still owed settles that one first,
+  and stays while it is unconfirmed. `settle_all` goes in key order, so a rule
+  kept only by the rename's own call would be broken by it. The one exception
+  is a name another thing now wants: its holder's record has another name, so it
+  is let go at once. Without it two things that swapped names while no majority
+  was in reach would wait on each other for ever.
+- A change that touches no name asks nothing of the decided keys.
 - At the move of a cluster that has names already, an entry is written for each
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.

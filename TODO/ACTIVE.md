@@ -74,14 +74,15 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
    port, with 11 tests on a stepped clock (design, "The maintenance lease").
    And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
-   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 8 tests
-   (`NameKeepingTest`): every create, rename and delete in `Directory` leaves a
+   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 14
+   tests (`NameKeepingTest`): every create, rename and delete in `Directory` leaves a
    `name-owed` entry (`OwedName` in `records.h`), and `NameKeeping::settle` and
-   `settle_all` settle them. Neither is called by the daemon.
-   **Next, in order:** the breaks for `NameKeepingTest` in `model-break.py` and
-   its name in model1.sh's `$BROKEN`, then `model-send.sh`; the wrappers of the
-   create, rename and delete calls, with `name_unconfirmed` and the taking back
-   of a change whose name is `taken`; `holds_name` and paths following the
+   `settle_all` settle them. `create_user`, `change_user` and
+   `delete_user` there write, settle, and take back a write whose name is
+   another's (`NamedWrite`). Nothing calls them yet.
+   **Next, in order:** the same three calls for
+   repositories, and `create_org`; the callers moved to them (`api/service.cpp`,
+   `node/init.cpp`, `repo/purge.cpp`) with `name_unconfirmed` in the API; `holds_name` and paths following the
    decided value; marked names; then the ports for opening by kind and rule
    and for the hand-over. **With LDC, unanswered:**
    no `ensure_local` in v10; how `Found` says the node became a member;
