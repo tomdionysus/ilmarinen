@@ -221,11 +221,11 @@ constexpr size_t through_page = 256;
 
 }  // namespace
 
-void Directory::open(dagda::Context& context, Deadline deadline, Executor executor, Opened done) {
+void Directory::open(dagda::Context& context, const dannan::contract::TimeSource& time, Deadline deadline, Executor executor, Opened done) {
   context.registers().open(space_name, dagda::Context::Registers::defaults(), deadline, executor,
-                           [&context, done = std::move(done)](dagda::SpaceOpened opened) {
+                           [&context, &time, done = std::move(done)](dagda::SpaceOpened opened) {
                              if (!opened.opened) return done(nullptr, "the directory's space " + std::string(space_name) + " did not open: " + opened.why);
-                             done(std::make_shared<const Directory>(context, opened.space), {});
+                             done(std::make_shared<const Directory>(context, time, opened.space), {});
                            });
 }
 
