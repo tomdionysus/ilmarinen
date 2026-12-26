@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-26: 0.1.2, the control store's cap, live on all four nodes
+
+The forge had refused pushes since 18:56Z: one node's control store was full at
+4 GiB, two others within 4 MB of it. The cap was Dagda's default, which
+`store_options` never set. It filled because nothing in it is ever removed and
+the maintenance after each push writes the whole repository's two indexes again
+(1760 builds on the full node in under three days).
+
+- `storage.control.limit`, default `storage.data.limit`: cb05800, version 83f5ad2,
+  on 22644a2, the commit that ran live (Dagda 0.7.0). g++ Release, warnings as
+  errors: the test red (1 failed, 9 passed), then the whole suite, **543 passed**.
+- Installed 20:21Z to 20:26Z, one node at a time, the binary only, each with an
+  armed revert disarmed after a push and a fetch were proven through it.
+- Tag 0.1.2 (object efea137a on 83f5ad26) is local until pushes are released. It
+  is no successor to 0.1.1, which stands on Dagda 0.8.5; no package is made of it.
+- It frees no bytes: the shrink is in ACTIVE.
+
 ## 2026-12-26: the plugin's API side, built and green
 
 feature/plugin-api b3cc1f5, local: the manifest, health and allowed origins,

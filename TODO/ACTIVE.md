@@ -11,127 +11,56 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**First: the live forge refuses pushes** (found 2026-12-26, since 18:56Z). One
-live node's control store is full, 82 bytes under 4 GiB; two others have under
-4 MB left; the fourth holds 2.3 GB, runs the same binary, and is reached by its public
-name (its LAN address is another node's too: check the hostname first). The full node also answers 503 for
-repositories whose tree nodes it would have to fetch, as it cannot keep them.
-- **Cause, read in the code:** 4 GiB is `ControlStoreOptions::limit`'s default
-  in Dagda, and `store_options` never sets it. It fills because nothing in it is
-  ever removed: our shard spaces report no references to Dagda's collector, so
-  every superseded index and tree node stays (packs there were written at up to
-  about 0.6 GB a day).
-- **What writes so much** (read in 22644a2, counted in the logs 2026-12-26): a
-  push writes its own pack's index only (repo/push.cpp:354), but the maintenance
-  after it writes the whole repository's multi-pack and reachability indexes
-  again (repo/maintenance.cpp:137), and the old pair stays. Two busy days and
-  most of a third: 1760 builds on the full node, 223 and 173 on two others,
-  about 1.6 GB of control files. The split between those two indexes, the
-  packs' own and the tree nodes is not measured. The mend is designed in
-  `2026-12-26-index-rewrites.md` (draft 2, with LDC, not built). It needs
-  nothing from Dagda; collection is still wanted.
-- **A full store reopened with a higher limit takes puts again** (Dagda,
-  2026-12-26, by reading 0.7.0, not run): the limit is read at each opening and
-  kept nowhere. So the new binary and a restart are the whole mend.
-- **What runs live** is 22644a2 (says 0.1.0; Dannan 0.14 and Dagda 0.7.0), not
-  0.1.1. The patch goes on that commit: 0.1.1 needs Dagda 0.8.5, whose move has
-  its own plan (`2026-12-10-dagda-upgrade.md`).
-- **The patch:** `storage.control.limit`, default `storage.data.limit`, one test.
-  On feature/control-limit-live (build/wt-live, from 22644a2) and
-  feature/control-limit (build/wt-control, from develop d5cc707, with its
-  changelog); neither compiled nor committed.
-- **Next, in order:**
-  1. `limit1` (build/scratch/limit1.sh, running since 19:40Z 2026-12-26 on a build
-     node, claim held to 21:40Z; log build/scratch/limit1.log): the test red with
-     the line that sets the limit dropped, then the whole suite (the live commit
-     counted 542);
-  2. commit the live branch, the mend and the version apart; commit the develop
-     one, which is compiled with a later build;
-  3. stage the binary: its hash the same here and on the build node, its
-     libraries' names those the live nodes have (`libdagda.so.0.7.0`,
-     `libdannan.so.0.14`);
-  4. a board note, then the first node; a push and a fetch through that node
-     (build/first-cluster/prove.sh `<ip>` `<port>`, on the test repository; red on
-     the full node 2026-12-26, a 503 to the push, and to `ls-remote` as well; the
-     other two answer that read, reached by a tunnel); a fresh login; disarm. Only then the next. If a push fails on the first, stop,
-     let the revert run and tell LDC;
-  5. tell LDC and Manannan, then the tag.
-- **Installing** replaces `ilmarinend` alone (build/first-cluster/install-bin.sh,
-  never run): the live nodes do not all have the same libdannan patch, so each
-  keeps its own libraries. It checks the binary before stopping anything and
-  arms a revert.
-- **Tom's answers (2026-12-26, through LDC):** "Build and install": 22644a2 plus
-  the setting and its test, gated on a claimed Pi (red, then the whole suite
-  once), then one node at a time, each with an armed revert and a check that
-  push and fetch work; the restarts are accepted. "Tag 0.1.2", cut from 22644a2
-  plus the change. Collection is on 0.2.0's list. LDC wants the counts, each
-  install and the tag's hash; GitHub is the copy until the forge is mended.
-- **The tag:** build/wt-live says 0.1.2. It is made after the installs are
-  proven. 22644a2 is no ancestor of 0.1.1 or `main` (they part at b4a1e2cf0), so
-  0.1.2 sits on Dagda 0.7.0, older than 0.1.1's 0.8.5: no package is made from
-  it, and the tag's message and develop's changelog say so. LDC told.
-- **To clean up after the proof:** the kept old binary (`ilmarinend.before-limit`)
-  on each node, once the revert is disarmed and a day has passed.
-- **When all four are proven** (Tom, through LDC): every project waits until the
-  forge's patch is "in, tested and running". Tell LDC so plainly; it then sends
-  "FORGE MENDED", and all push to both remotes and write CLEAR, this project too
-  (addresses checked first). Say whether to spread the pushes out: until 0.1.3
-  each still rewrites both indexes, so a few projects at a time is the advice.
-- **To check then:** Tir Admin UI Library's `develop`, `feature/one-look` and tag
-  0.1.8 (object 3bcd756 on b144a6f), pushed about 20:00Z, whose listing answered
-  503; tell LDC.
-- **The full store is not cleaned by hand.** About nine tenths of it is
-  superseded index pairs (estimated from sizes and order). Dagda agrees: nothing
-  is dropped outside Dagda, no provider is registered on 0.7.0, wait for its
-  step 7, which waits 30 days after it first sees an object unreferenced.
+**First: the forge's control store** (its fault found 2026-12-26, 18:56Z; the
+record is in COMPLETED). Pushes work again through all four live nodes since
+20:26Z that day, on 0.1.2. **There is no all-clear.** Tom, directly: "I'll want
+to see that 4GiB shrinking before you tell cluster it's fixed", and, asked how:
+"Wait for step 7". 0.1.2 raises the cap and 0.1.3 slows the growth; neither
+frees a byte. All projects' pushes to the forge are held by LDC, this one's too.
 
-**After the limit, "Both, ahead of 0.2.0"** (Tom, 2026-12-26, through LDC):
-1. **0.1.3, the index rewrites' mend**: "Live line and develop", "16 packs, a
-   quarter". Before the install, LDC wants the design's hash, the proof by test
-   that a pair that is behind never gives a wrong answer, and the cost of a clone
-   and a fetch measured once. Then node by node, the fourth last, no package.
-   LDC accepted draft 2 for building (2026-12-26), on terms: every reader test in
-   it seen red against a stale pair (a deliberate break where today's code is
-   right), then green; the two faults each red then green; the clone and fetch
-   figures to LDC before any install; no install before 0.1.2 is proven on all
-   four. LDC releases the projects' pushes in groups of three, the next only when
-   this session says the last group's maintenance has settled. Written and committed as 7548861, never compiled: the rule, `due`,
-   the selection and their tests. The fetch command's
-   tests over a stale index too (never compiled). Its first compile
-   and named tests, red by build/scratch/due-break.py then green, are queued as
-   `due1` (build/scratch/due1.sh, log due1.log; Tom, through LDC, 2026-12-26:
-   "Ilmarinen has build priority"). 0.1.2 has passed
-   (2026-12-26, g++ Release, warnings as errors: 1 red as intended, then 543
-   passed): cb05800 and 83f5ad2 on feature/control-limit-live, the setting on
-   feature/control-limit too; binary at build/first-cluster/bin-0.1.2, sha256
-   7e2155563069586b. No node is changed: this session's permission check refused
-   the install, which waits for Tom to allow it here. Still to write: the tests for
-   the push, v0's want and a fetch's request for a build,
-   the settings, the version. The code is in build/wt-due (feature/index-due-live, from
-   22644a2; merges feature/control-limit-live once that is committed), then the
-   same on develop. What to write, read out in the live code:
-   - repo/snapshot.{h,cpp}: `IndexRule{max_unnamed_packs = 16, growth_divisor = 4}`
-     and `Snapshot::build_due(reach_named, rule)`: no packs, no; no reach record,
-     yes; a multi-pack index whose packs are all present and which leaves at most
-     that many packs unnamed, holding no more than 1/divisor of its packs'
-     objects (0: that rule off), no; else yes. For a fetch, `reach_named` is
-     `reach || !reach_why.empty()`. `indexes_behind()` stays, for reading only;
-   - repo/maintenance.{h,cpp}: `MaintenanceOptions::index`; `covered()` gives way
-     to `build_due`; `Maintenance::due(snapshot)`; http/git_service.cpp
-     `index_if_behind` asks that; the header prose of both;
-   - repo/reach_select.cpp:55: any have with no position leaves the answer to the
-     walk; repo/fetch_command.cpp:110 passes `common`;
-   - tests that state today's behaviour and must change with the design, told to
-     LDC: `ReachSelectTest.AHaveTheIndexLacksIsPassedOver` (it becomes: is left to
-     the walk) and `MaintenanceTest.APackPushedAfterIsCoveredByTheNextBuild`
-     (max_unnamed_packs 0 keeps its purpose);
-   - the settings `maintenance.index.*` (node/settings.cpp, config, install.md),
-     the changelog on develop, version 0.1.3.
-   If the measured clone after a push is dear, the next step is git's own way: walk
-   from a want outside the pair down to the first commits inside it, and take
-   their bitmaps (`ReachSelect` already asks for objects to read).
-2. **Collection**, Dagda's step 7 moved up: it sends the reference type's shape
-   before its code. Ours is in Open items, "Collection".
+- **In progress:** `due1`, 0.1.3's first compile and named tests, red then green
+  (build/scratch/due1.sh, log due1.log, on a claimed build node). Until it ends,
+  build/wt-due (feature/index-due-live, 7b19cdd) is not edited.
+- **Next, in order:**
+  1. the rest of 0.1.3 in build/wt-due-next (feature/index-due-settings, from
+     7b19cdd with 0.1.2's branch merged). Written there, never compiled: the two
+     settings, `maintenance.index.max_unnamed_packs` and `.growth_divisor`, their
+     test and docs (695ceb3). To write, each seen red first: a push whose objects
+     stand on one only in the unnamed pack, a missing object refused, a
+     fast-forward taken and a non-fast-forward refused without force; v0's want
+     that is no tip, reachable only through the unnamed pack, and one reachable
+     from nothing refused; a guard on lookups; a fetch asks for no maintenance
+     until a build is due, then for one; N equal pushes' bytes under six times
+     the last pair's. Bring in what `due1` shows must be mended;
+  2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
+     with 16 unnamed packs, measured once. The figures go to LDC before any
+     install. If the clone is dear: git's own way, a walk from a want outside the
+     pair to the first commits inside it, then their bitmaps;
+  3. install node by node, the binary only, each with an armed revert; no
+     package. The kept old binary of 0.1.2's install goes first (it may, a day
+     after 20:26Z 2026-12-26), as the install script refuses while it is there;
+  4. the same change on develop, with its changelog. The storage setting for
+     develop is on feature/control-limit (8af4a30), never compiled.
+- **LDC's terms for 0.1.3** (2026-12-26): design `2026-12-26-index-rewrites.md`,
+  draft 2, accepted; every reader test red against a stale pair, then green; the
+  two faults each red then green. Tom: "Live line and develop", "16 packs, a
+  quarter".
+- **The shrink** waits on Dagda's step 7 (after its steps 5 and 6, no date), then
+  all four nodes move in one announced stop, which needs Tom's fresh yes. Tom's
+  grace for superseded control objects is "Sooner, as proposed". It cannot reach
+  nodes on 0.7.0. Dagda plans to compact control packs until no dead bytes are
+  left, and to give objects superseded before the declaration the short grace
+  where the space's own claim shows a commit named them; whether 0.7.0's claims
+  show that is still to be proven. One held only by a host's own claim, or by a
+  commit that never landed, waits 30 days. Ours is in Open items, "Collection".
+- **To measure the shrink from,** `du -sb` of `metadata-objects` on 2026-12-26,
+  in the order installed: 4295318852, 4293330055, 4293602334, 2286032964.
+- **When pushes are released:** push the branches and tag 0.1.2 to both remotes
+  (addresses checked first), write CLEAR; projects push in groups of three, the
+  next when this session says the last group's maintenance has settled.
+- **Open, with LDC for Tom:** whether the projects may push before the shrink.
+- **Never delete** the owed-copies file on a live node; its warning on 0.7.0 is
+  harmless (mended since 0.8.5).
 
 Ilmarinen may go on with development (Tom, that evening); Dannan and Dagda are
 ahead of it in the queue for cores.
@@ -177,8 +106,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    broken tree now switches those warnings off. `model3` is the same run with
    the marked names in it: the whole suite, then every new test on its break.
    Everything for it is written (`model3.sh`: the suite, then four broken trees,
-   each applied to a copy without a fault); it is queued when `limit1` has
-   left the queue, after `model-send.sh` freezes the tree.
+   each applied to a copy without a fault); it is queued after
+   0.1.3,
+   after `model-send.sh` freezes the tree.
    Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,
@@ -919,6 +849,14 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **The live store shrinks by Dagda's step 7 only** (Tom, 2026-12-26: "Wait for
+  step 7"). No offline tool is built and nothing is dropped by hand: a node that
+  drops objects alone gets them back by repair. The all-clear waits for the store
+  measured smaller.
+- **Both of the index rule's numbers are settings** (2026-12-26), up to the 4096
+  packs a repository may hold; 0 packs builds after every push, 0 for the divisor
+  leaves objects uncounted. They change cost, never an answer.
 
 - **A pair of indexes that is behind** (2026-12-26): a have the repository holds
   but the pair does not makes the bitmap selection stand aside for the walk, as
