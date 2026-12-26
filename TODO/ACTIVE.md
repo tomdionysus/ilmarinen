@@ -27,9 +27,12 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
      decided keys (`directory/decided_keys.h`), the wait for a space to open
      (`node/await_opening`, 6 tests), and the directory's hand-over
-     (`directory/late_records`, 8 tests). `directory/administrators` (7 tests)
-     keeps the role as decided keys, which the rulings of 2026-12-26 overtook:
-     it is replaced, before `model3`, by grants on `Directory` (Decisions);
+     (`directory/late_records`, 8 tests);
+   - administrators as grants (Decisions): the record (kind 14), and on
+     `Directory` `give_administrator`, `end_administrator`, `is_administrator`
+     and `grants_of`, with 5 tests in `directory_test.cpp`. Still to write: the
+     record's own test and the breaks, in place of those of
+     `directory/administrators`, which is taken out;
    - the store's answer in `serve` and `read_objects` (2 tests): a range whose
      every copy is lost is damage naming its pack, one out of reach is not;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
@@ -78,8 +81,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    with Dannan (LDC). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users; Dagda
    builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
-   marked names and the owner index, the administrators' grants, and
-   entry 115's change in `name_claims`, `name_keeping` and `present_name`. Our gap, the hand-over of
+   marked names and the owner index, the grants' record test and breaks, and
+   entry 115's change in `name_claims`, `name_keeping` and `present_name`, not
+   begun. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
