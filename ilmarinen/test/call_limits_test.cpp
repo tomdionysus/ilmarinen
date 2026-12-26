@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -168,18 +169,26 @@ TEST_F(CallLimitsTest, InitIsDoneInOneLimit) {
   EXPECT_TRUE(fits->finished) << fits->why;
 }
 
+// The count is never set, so the wait goes on: its first read is of the count
+// alone. Another node's write then moves the head, and the read that follows
+// takes the peers' heads first and the count after, in one limit.
 TEST_F(CallLimitsTest, AWaitForTheShardCountReadsItInOneLimit) {
-  write([&](auto executor, auto done) { names->set_shards(shards, deadline, executor, done); });
   auto found = std::make_shared<std::optional<uint32_t>>();
   auto waits = std::make_shared<std::vector<std::string>>();
+  const auto said_past = [waits] {
+    return std::any_of(waits->begin(), waits->end(), [](const std::string& why) { return why.find(past) != std::string::npos; });
+  };
   const auto awaiting = node::AwaitShards::start(
       stores.api(0), passing(seconds(6)), limit, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
       [found](uint32_t count) { *found = count; });
-  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return !waits->empty() || found->has_value(); }));
+  const auto other = std::make_shared<const directory::Directory>(stores.api(1), time, names->space());
+  directory::User eve;
+  eve.id = directory::UserId::random();
+  eve.name = "eve";
+  write([&](auto executor, auto done) { other->create_user(eve, deadline, executor, done); });
+  EXPECT_TRUE(dagda::test::run_paced(world, said_past)) << (waits->empty() ? "it said nothing" : waits->back());
   awaiting->stop();
   EXPECT_FALSE(found->has_value());
-  ASSERT_FALSE(waits->empty());
-  EXPECT_NE(waits->front().find(past), std::string::npos) << waits->front();
 }
 
 }  // namespace
