@@ -48,6 +48,14 @@
 //   lfs.max_object_bytes: the longest Git LFS object taken (design 6.5), 1
 //     to 64 GiB, default 2 GiB; never past what lfs_pieces_max pieces of
 //     this node's extent size hold.
+//   maintenance.index.max_unnamed_packs: the packs a repository's multi-pack
+//     index may leave unnamed before both its indexes are built again, 0 to
+//     4096 (the most packs a repository holds), default 16; 0 builds them after
+//     every push. A larger number writes less and lets a clone or fetch walk
+//     more; it changes no answer (repo/snapshot.h, IndexRule).
+//   maintenance.index.growth_divisor: they are also built again once the
+//     unnamed packs hold more than one part in this many of the objects the
+//     named ones hold, 0 to 1048576, default 4; 0 leaves the objects uncounted.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -70,6 +78,7 @@
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/shard.h"
+#include "ilmarinen/repo/snapshot.h"
 
 namespace ilmarinen::node {
 
@@ -95,6 +104,7 @@ struct NodeSettings {
   std::string init_admin = "admin";
   HttpsSettings https;
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  repo::IndexRule index;
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.

@@ -64,6 +64,16 @@ storage:
   #   limit: 107374182400
   blocking_threads: 4
 
+# When a repository's indexes are built again after pushes. Building them less
+# often writes less; a clone or fetch meanwhile walks more, its answer the same.
+# maintenance:
+#   index:
+#     # Packs the indexes may leave out; 0 builds them after every push.
+#     max_unnamed_packs: 16
+#     # Also once those packs hold more than one part in this many of the
+#     # objects the indexes name; 0 leaves the objects uncounted.
+#     growth_divisor: 4
+
 # Read only by `ilmarinend init`.
 init:
   shards: 16

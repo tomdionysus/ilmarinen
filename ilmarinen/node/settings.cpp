@@ -42,6 +42,7 @@ constexpr int64_t drain_grace_most = 600000;
 // Dannan's node.drain_ms default (supervise/node_program.cpp).
 constexpr int64_t drain_default_ms = 30000;
 constexpr int64_t lfs_object_most = int64_t{1} << 36;
+constexpr int64_t growth_divisor_most = int64_t{1} << 20;
 
 }  // namespace
 
@@ -92,6 +93,11 @@ void add_settings(config::Reader& reader) {
            setting("https.drain_grace_ms", Kind::value,
                    "how long a stopping node serves on after it says it is not ready, 0 to 600000, under node.drain_ms; default 15000"),
            setting("lfs.max_object_bytes", Kind::value, "the longest Git LFS object taken, 1 to 64 GiB; default 2 GiB"),
+           setting("maintenance.index.max_unnamed_packs", Kind::value,
+                   "packs a repository's indexes may leave out before they are built again, 0 to 4096; default 16"),
+           setting(
+               "maintenance.index.growth_divisor", Kind::value,
+               "they are also built again once the packs left out hold more than one part in this many of the objects, 0 (uncounted) to 1048576; default 4"),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
@@ -132,6 +138,9 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (out.https.drain_grace.count() >= static_cast<int64_t>(drain))
     throw settings.refuse("https.drain_grace_ms", "shorter than node.drain_ms (" + std::to_string(drain) + "), or the drain ends before the listener closes");
   if (const auto most = settings.number("lfs.max_object_bytes", 1, lfs_object_most)) out.lfs_max_object_bytes = static_cast<uint64_t>(*most);
+  if (const auto packs = settings.number("maintenance.index.max_unnamed_packs", 0, static_cast<int64_t>(repo::SnapshotLimits{}.max_packs)))
+    out.index.max_unnamed_packs = static_cast<size_t>(*packs);
+  if (const auto part = settings.number("maintenance.index.growth_divisor", 0, growth_divisor_most)) out.index.growth_divisor = static_cast<uint32_t>(*part);
   return out;
 }
 

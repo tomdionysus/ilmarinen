@@ -49,6 +49,10 @@ The package is written to `build-deb/`. The tests run inside the build;
      API's clone URLs and Git LFS's action URLs begin with it.
    - `lfs.max_object_bytes`: the longest Git LFS object taken, 2 GiB unless
      set.
+   - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
+     repository's indexes are built again once they leave out more than 16
+     packs, or packs holding more than a quarter (one part in 4) of the
+     objects they name. The defaults suit most clusters.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):
