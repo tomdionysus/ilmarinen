@@ -45,12 +45,18 @@
 //   here after it; what no node holds is named and the answer is 200, not complete;
 // - law 1: a request whose handler throws ends alone, answered 500, logged as an error with its
 //   method and path and counted; the next request is served.
+// - every wait of a request has its limit (Tom, 2026-12-26: "All calls are bounded as per the
+//   laws"): the reads up to the body share one, a handler's writes and the read after them another,
+//   and the body, however it is sent, has 30 s (408). A repository named when the limit is met was
+//   made, and is answered so, its owner's name and clone URL null as they are not known.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <map>
@@ -73,6 +79,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
+#include "ilmarinen/test/fixtures/passing_time.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -164,15 +171,28 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return "Bearer " + std::string(reinterpret_cast<const char*>(text.data()), text.size());
   }
 
-  // The service on node 0, its shard spaces open unless told, beside any
-  // routes `more` adds.
-  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
+  ApiOptions limits(std::chrono::milliseconds lookup, std::chrono::milliseconds write) const {
     ApiOptions options;
-    options.lookup = deadline;
-    options.write = deadline;
+    options.lookup = lookup;
+    options.write = write;
     options.public_url = "https://git.example.org";
     options.readme_content = readme_content;
-    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
+    return options;
+  }
+
+  // The same directory, by a time that moves on by `each` at every look.
+  std::shared_ptr<const directory::Directory> passing(std::chrono::milliseconds each) {
+    times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(each));
+    return std::make_shared<const directory::Directory>(stores.api(0), *times.back(), names->space());
+  }
+
+  // The service on node 0, its shard spaces open unless told, beside any
+  // routes `more` adds.
+  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) { serve_with(names, limits(deadline, deadline), open, std::move(more)); }
+
+  void serve_with(std::shared_ptr<const directory::Directory> directory, ApiOptions options, bool open = true,
+                  std::function<void(dannan::http::Router&)> more = {}) {
+    api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
       api->serve_repositories(repositories.at(0), packs.at(0),
@@ -361,6 +381,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   }
 
   FixedWall wall;
+  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
@@ -1510,6 +1531,67 @@ TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {
       EXPECT_EQ(refused.code(), "invalid") << target << query;
     }
   }
+}
+
+// Sign-in and the user's own read: each well inside 10 s, together past it.
+TEST_F(ApiServiceTest, TheReadsOfARequestHaveOneLimitTogether) {
+  serve_with(passing(std::chrono::milliseconds(1100)), limits(std::chrono::seconds(10), deadline));
+  const auto answer = get("/api/v1/users/" + dannan::identity::to_string(root.id), root_admin);
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+}
+
+TEST_F(ApiServiceTest, TheReadsOfARequestInsideTheirLimitAreAnswered) {
+  serve_with(passing(std::chrono::milliseconds(500)), limits(std::chrono::seconds(10), deadline));
+  EXPECT_EQ(get("/api/v1/users/" + dannan::identity::to_string(root.id), root_admin).status, 200u);
+}
+
+// 20 s a step: the shard's commit has 10 s left of 30, the directory's none.
+TEST_F(ApiServiceTest, TheWritesOfARequestHaveOneLimitTogether) {
+  serve_with(passing(std::chrono::seconds(20)), limits(std::chrono::hours(1), std::chrono::seconds(30)));
+  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+}
+
+// 20 s a step: both writes are made inside 50 s, and nothing is left to read the owner's name.
+TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRead) {
+  serve_with(passing(std::chrono::seconds(20)), limits(std::chrono::hours(1), std::chrono::seconds(50)));
+  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
+  ASSERT_EQ(answer.status, 201u) << answer.body;
+  const auto made = answer.value();
+  EXPECT_EQ(answer.header("Location"), "/api/v1/repos/" + std::string(made.at("id").as_string()));
+  EXPECT_EQ(made.at("name").as_string(), "engine");
+  EXPECT_TRUE(made.at("full_name").is_null()) << answer.body;
+  EXPECT_TRUE(made.at("clone_url").is_null()) << answer.body;
+  const auto held = call<directory::Found<directory::Entry<directory::Repo>>>(
+      world, [&](auto executor, auto done) { names->repo_at_path("root", "engine", deadline, executor, done); });
+  ASSERT_TRUE(held && held->value);
+  EXPECT_EQ(dannan::identity::to_string(held->value->record.id), std::string(made.at("id").as_string()));
+}
+
+// A byte every 8 s is progress to the server's idle limit, and would hold its place for ever.
+TEST_F(ApiServiceTest, ABodySentAByteAtATimeIsRefusedAfterItsLimit) {
+  serve();
+  auto client = std::shared_ptr<dannan::listen::Carrier>(listener->inject(world.io.get_executor()).client);
+  const auto send = [&](std::string bytes) {
+    auto held = std::make_shared<std::string>(std::move(bytes));
+    boost::asio::async_write(*client, boost::asio::buffer(*held), [client, held](boost::system::error_code, size_t) {});
+  };
+  auto buffer = std::make_shared<boost::beast::flat_buffer>();
+  auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
+  auto ended = std::make_shared<std::optional<std::string>>();
+  send("POST /api/v1/users HTTP/1.1\r\nHost: git.example.org\r\nAuthorization: " + root_admin +
+       "\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{");
+  bhttp::async_read(*client, *buffer, *parser,
+                    [client, buffer, parser, ended](boost::system::error_code error, size_t) { *ended = error ? error.message() : std::string(); });
+  for (int sent = 0; sent < 6 && !ended->has_value(); ++sent) {
+    const auto next = time.now() + std::chrono::seconds(8);
+    dagda::test::run_paced(world, [&] { return ended->has_value() || time.now() >= next; });
+    if (!ended->has_value()) send(" ");
+  }
+  ASSERT_TRUE(ended->has_value()) << "still waiting for the body after 48 s";
+  EXPECT_EQ(**ended, "");
+  EXPECT_EQ(parser->get().result_int(), 408u);
 }
 
 }  // namespace
