@@ -57,8 +57,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
    tries parked repositories again, with 4 tests. The daemon does not call it
    until Dannan serves D4. `build/scratch/heard1.sh` runs it, after model1.
-   Next while the runs wait: the maintenance lease as a port, in hand in
-   build/wt-model: `repo/work_leases.{h,cpp}` (`WorkLeases::take` answers
+   Next while the runs wait: the maintenance lease as a port, written in
+   build/wt-model with 7 tests, not compiled, in the model1 run: `repo/work_leases.{h,cpp}` (`WorkLeases::take` answers
    `held`, `held_elsewhere`, `ask_again` or `unavailable`, with a `HeldLease`
    that says `standing()` and is given up by `give_up()`), an adapter over
    Dagda 0.8.6's leases, and `test/fixtures/scripted_work_leases.h`. It takes

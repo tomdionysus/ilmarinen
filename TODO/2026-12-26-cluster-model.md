@@ -105,6 +105,27 @@ and read by class; node and set states; the hand-over; a lease with a term; a
 decided change on one key. The adapters are written when Dannan's and Dagda's
 calls exist.
 
+### The maintenance lease (`repo/work_leases.h`; written, not yet compiled)
+
+`WorkLeases::take(name, within)` answers `held` with a `HeldLease`,
+`held_elsewhere`, `ask_again` or `unavailable`; `HeldLease` says `standing()`
+and is let go by `give_up()`. The adapter over Dagda 0.8.6 keeps today's
+behaviour; tests script the port (`test/fixtures/scripted_work_leases.h`).
+
+The adapter over Dannan's register leases, to be written when G6 is served:
+
+- `applied` is `held`; `declined` naming a holder is `held_elsewhere`; every
+  refusal, `lease_wait` with its time left included, and `not_known` are
+  `unavailable`. A lease that may or may not be held is never acted on.
+- The term is counted from when the request was sent, on this node's elapsed
+  clock. It renews at half the term, since a run may outlast any term.
+- `standing()` holds only inside the term, with no loss told and no renewal
+  declined.
+- After `lease_wait` the work is asked for again on the event that ends the
+  wait, never on a timer.
+- The lease guards nothing: what is committed under it is safe done twice.
+- Still to choose: the term, and the space the leases live on.
+
 ## Needed from below (sent to LDC, 2026-12-26)
 
 Dannan: D1 found act as a call; D2 found-over naming kinds, rules and classes;
