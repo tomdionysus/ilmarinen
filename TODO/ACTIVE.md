@@ -75,10 +75,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   injected time source, in place of the five private copies; its shape and each site's
   limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
   the directory's calls on an injected time, and six tests, never compiled and not
-  pushed. Next there, in order: the await_shards test corrected (the count never set;
-  another write on node 1 moves the head, so the caught-up notice runs the converge and
-  then the count, 6 s a look against 10 s: some wait must say "past its deadline"); the
-  git service's and the REST API's tests; the code at each site. `stop2` so far: C red on
+  pushed; the await_shards test is corrected there, not yet committed. Next there, in
+  order: the git service's and the REST API's tests; the code at each site; the push's
+  keepalive (below), red first; the pin to Dannan 0.14.2. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
@@ -92,12 +91,23 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     deadlines (Decisions), each red first.
   - git (`http/git_service.h:103`): `idle` is 120 s; a push's `finish` may take an hour and
     an LFS store 30 min with nothing sent, so a push that takes longer than 120 s after its
-    last byte loses its answer though it may commit. Whether it goes in 0.1.3 is LDC's
-    question. Dannan 0.17's `handler_idle` splits the two bounds.
-- **The live line runs Dannan 0.14.1** (read on one node: the daemon loads its own library
-  under `/opt/ilmarinen/lib`, not the 0.14.2 package). Its HTTP server keeps the place of an
-  exchange that ended badly (256 of them, then 503 to all but `/health`, until a restart);
-  mended in 0.14.2, same ABI. Not seen on the forge. Asked of LDC: 0.1.3 pins 0.14.2.
+    last byte loses its answer though it may commit. **Both are mended in 0.1.3** (LDC,
+    2026-12-26: "Not a known gap"). A push: keepalives, as git's receive-pack sends them
+    (Decisions), test red first: a finish slower than `idle` still gets its answer. An LFS
+    upload: LDC wants the options with a recommendation; ours is under Decisions.
+    Dannan 0.17's `handler_idle` splits the two bounds.
+- **Deploy fault: the live nodes do not load the same Dannan** (read on all four,
+  2026-12-26): two daemons load 0.14.1 and two 0.14.2, though the package on every node
+  is 0.14.2. Why: Ilmarinen is not installed there as a package. Its files were put under
+  `/opt/ilmarinen` by hand, with their own `libdannan.so.0.14`, and the unit sets
+  `LD_LIBRARY_PATH` to that directory, so an upgrade of the `libdannan0.14` package (there
+  for other programs) never reaches the daemon; the soname is the same, so nothing said so.
+  0.14.1's HTTP server keeps the place of an exchange that ended badly (256 of them, then
+  503 to all but `/health`, until a restart); mended in 0.14.2, same ABI. Not seen on the
+  forge. **0.1.3 pins 0.14.2** (LDC, 2026-12-26: yes, "installed with 0.1.3, not
+  before"): the install replaces that library too, with its way back, and reads the loaded
+  library's version on each node after. Ends for good when Ilmarinen is installed from its
+  package.
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
@@ -1005,6 +1015,19 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (LDC): a push whose finish outlasts the server's idle limit still gets its
+  answer, by git's own means: receive-pack's keepalive, an empty sideband-1 packet every
+  few seconds while it finishes, once the client asked for a side band (git's
+  `receive.keepAlive`, default 5 s). Bytes move, so `idle` never ends it, and a client
+  that has gone silent before that still loses its place at 120 s. What follows, decided
+  here: the first keepalive goes after one whole interval, so a quick push is answered as
+  today; once one is sent the status is 200, so a push that then fails says so in the
+  side band, never by an HTTP status. An LFS upload has no side band. To go to LDC as the
+  recommendation: the route's `idle` longer than the store's limit, and the service's own
+  limit of 120 s on each read of the body, answered 408, so a client that has stopped
+  sending cannot use the longer one. Refused: an early 200 with padding (it claims a store
+  not made), and waiting for Dannan 0.17.
 
 - 2026-12-26 (Tom, through LDC: "No need for CLEAR. Dannan, Dagda and Ilmarinen
   are to continue until there is no work to do."): the list a to g is worked
