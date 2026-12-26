@@ -73,6 +73,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **In progress:** `next2` (feature/index-due-tests 9b9cb73; the four tests below) and
   `census1`, side by side on one build node, 2 cores each. `next2`'s claim is
   released by hand.
+- `next2` so far: tree A, all four red, but EqualPushes... only because the planted
+  lookup fault stops the builds themselves. Tree B, AFetchAsks... red, then a crash
+  at that test's end hid the other three: its own flaw (a build still running on an
+  io context local to the test), not the product's; mended, the builds drained
+  first, in feature/index-due-tests' last commit. Owed: `next3` (next3.sh): tree B
+  again, each test in its own process, then the four green. Until it has run,
+  EqualPushes... has not been seen red on its own fault.
 - `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
@@ -92,10 +99,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue. Each is to be
      seen red in two broken trees, as one break would hide another:
      - A: `Locator::find` skips the packs no multi-pack index names; v0's reach walk
-       is given only the advertised ids the index holds; a build for every push; a
-       fetch asks whenever `indexes_behind()`;
+       is given only the advertised ids the index holds; a fetch never asks;
      - B: v0 serves any want the index holds; a push's missing object counts as
-       held; a non-fast-forward passes; a fetch never asks.
+       held; a non-fast-forward passes; a build for every push; a fetch asks
+       whenever `indexes_behind()`.
      `next2.sh` runs A, B and green, once next1 has ended (the same node directory).
      Then that branch and feature/census-late-answer merged into
      feature/index-due-settings;
