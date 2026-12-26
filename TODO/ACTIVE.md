@@ -26,8 +26,8 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   again (repo/maintenance.cpp:137), and the old pair stays. Two busy days and
   most of a third: 1760 builds on the full node, 223 and 173 on two others,
   about 1.6 GB of control files. The split between those two indexes, the
-  packs' own and the tree nodes is not measured. To design after the live
-  patch, for LDC's review: not rewriting the pair after every push. It needs
+  packs' own and the tree nodes is not measured. The mend is designed in
+  `2026-12-26-index-rewrites.md` (draft 1, not reviewed, not built). It needs
   nothing from Dagda; collection is still wanted.
 - **A full store reopened with a higher limit takes puts again** (Dagda,
   2026-12-26, by reading 0.7.0, not run): the limit is read at each opening and
