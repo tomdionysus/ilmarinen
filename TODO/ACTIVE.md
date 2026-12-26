@@ -912,6 +912,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-26 (Tom, directly): a repo:write token for macha-client-rn's session,
+  made with a 30-day expiry (to 2027-01-25). Tom's order was one repository only;
+  the forge has no such scope, so it reaches all of tomdionysus, and Tom chose
+  that over waiting. Per-repository scopes stay on the list after 0.2.0.
+
 - 2026-12-26 (Tom, through LDC): the copy census's crash is mended in 0.1.3,
   "Add it to 0.1.3", its test red first: an ordinary administrator's request
   could end a node.
