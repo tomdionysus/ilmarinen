@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-26: the plugin's API side, built and green
+
+feature/plugin-api b3cc1f5, local: the manifest, health and allowed origins,
+Lugh's sign-on for the plugin's routes, the changelog under 0.2.0.
+
+- Against the trial set of Dannan, Dagda and Lugh, g++ Release: red first, 27 of
+  66 failed as intended (2026-12-25); then the named tests with Lugh, 65 of 65;
+  `check` 0; the whole suite with Lugh, **1183 passed, 4 disabled**. Without
+  Lugh it builds and its 63 named tests pass; its whole suite was not run, nor
+  clang or a sanitizer.
+- A space that has only been founded reads finished, with no value, at
+  generation 1: its genesis record's (Dagda's answer). Generation 1 with no
+  value means empty and never written, not a write seen.
+- The trial itself was stopped by Tom that day; nothing was mounted.
+
 ## 2026-12-25: pack bounds step 2, a pack resolved over tables
 
 feature/pack-bounds d23cc2a, local. The scanner, the resolver and the received

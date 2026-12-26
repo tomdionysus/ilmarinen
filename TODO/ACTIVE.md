@@ -34,13 +34,17 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Fault 4 is on feature/heard-maintenance (build/wt-heard, from develop
    d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
    and 4 tests.
-   **Next, in order:** (a) when item 2's run ends, `model1` by `queued.sh`
-   (`model-send.sh` first after any change; whole suite, then the deliberate
-   breaks of `model-break.py`), each piece committed by itself; then `heard1`;
-   (b) meanwhile the ports for opening by kind and rule and for the hand-over,
-   a lost pack (**in hand**, the code written, uncompiled; its tests next: "A lost pack,
-   as it is built" in the design; first the load, red tests before it), the
-   four answers used by push and serve, and marked names.
+   **In hand: a lost pack** ("A lost pack, as it is built" in the design). The
+   code is written, and the two `PushCommand` tests; next the tests of the
+   load, maintenance, the push, the git service and the README, and a deliberate
+   break for each, since the code came before its tests. In `model-break.py`
+   the snapshot break is to be adapted to the new text.
+   **Next, in order:** (a) `model1` by `queued.sh` (`model-send.sh` first after
+   any change; whole suite, then the deliberate breaks of `model-break.py`),
+   each piece committed by itself; (b) `heard1` the same way; (c) the ports read
+   against draft 4g and Dagda's revised header; (d) the ports for opening by
+   kind and rule and for the hand-over, the four answers used by push and serve,
+   and marked names.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -60,13 +64,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    ports written from the first headers are to be read against the revised ones.
    Unanswered: whether a miss under `handover` is final (Dagda; taken as not
    final until then).
-2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
-   `trial2.log`), running since 16:11Z on 2026-12-26: the whole suite with Lugh,
-   then the build without it. The red
-   and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
-   green; `check` 0). Then the commit in build/wt-api (changelog to 0.2.0, the
-   PROBE test left out), the report to Tir Admin, and the PROBE's result to
-   Dagda: a never-written space answered finished=1, value=0, generation=1.
+2. **feature/plugin-api is committed**, b3cc1f5 (build/wt-api), green
+   (COMPLETED, 2026-12-26), not pushed. Next there: develop merged in (three
+   conflicts, below), the two HTTPS call tests, red first, in their own commit,
+   and Lugh's 902ce5f with its logger before it merges to develop.
 3. Behind those: pack bounds step 3, the index move (likely replaced by an
    object class), pack bounds steps 4 to 6, SSH, the admin's own listener.
 - **0.2.0 is built on the new structure** (Tom, 2026-12-26, Decisions). Below,
@@ -77,13 +78,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
   `build/scratch/node-copies/`. Not compared: the sibling clones, the
   rehearsals, the logs, files over 2 MB: those stay. The
   compared trees were removed that day by LDC's leave, 9 on one node and 6 on
-  the other, each looked at first; `bounds`, `model` and `dagda-0.8.6` stay,
-  and `trial` and `trial-check` go once trial2 has ended.
-- The admin trial is stopped (Tom, 2026-12-26). Our owed run still ends, for
-  the commit.
+  the other, each looked at first, and `trial` and `trial-check` with them;
+  `bounds`, `model` and `dagda-0.8.6` stay.
+- The admin trial is stopped (Tom, 2026-12-26).
 - Feature branches commit and push freely (Tom, 2026-12-26); a merge to
   develop, a tag or a release needs a fresh yes.
-- Develop merges into feature/cluster-model after the trial's commit; it
+- Develop merges into feature/plugin-api, and that into feature/cluster-model
+  once its own work is committed; it
   conflicts in `test/fixtures/held.h`, `test/repo_maintenance_test.cpp` and
   `tools/ilmarinend.cpp`.
 - Questions go to LDC, who puts them to Tom. Nothing of 4.7's several-keys rule
@@ -108,28 +109,14 @@ too"):
    Owed before 0.2.0, once each on the tip with the repin and SSH: clang, asan
    and tsan with the rest of the full matrix. 5a8b045's tsan step has had no
    complete run as committed.
-   - **Next, ahead of pack bounds' step 2: the Tir Admin trial** (Tom's
-     choice, through LDC, 2026-12-25; Decisions). On feature/plugin-api
-     (`build/wt-api`, e24a7b1), against the trial set: Dannan c5f15a453,
-     Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
-     Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
-     a. The code, tests and docs are written in build/wt-api, uncommitted.
-     b. The run: "In hand", above. The trial set's Dagda lacks 88cefefc3, the
-        likely cause of a never-written space answering empty.
-     c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
-        mounted, with the OpenAPI gap and the pages that work under a Lugh
-        sign-on and those that do not (users, repositories and tokens stay
-        `ilm_` only, by LDC's ruling; those pages should say why, not a bare
-        401); and to LDC. The branch's changelog still heads its entries 0.1.2: 0.2.0, as
-        on develop, in that commit. Tir Admin's proxy speaks TLS 1.3 to our listener,
-        whose ML-DSA-65 certificate is on the node; both `lugh` relaxations are
-        refused in the trial.
-        Known in the trial's build: Lugh's client d71d9ad may use its HTTPS
+   - The trial's build, feature/plugin-api (designed in
+     `2026-12-24-plugin-api.md`, "The trial's wiring"), is done (item 2 above).
+     a. Known in that build: Lugh's client d71d9ad may use its HTTPS
         client after it is gone when the node stops during a key fetch
         (`tools/ilmarinend.cpp:359`; by reading, not seen). Mended in
         feature/admin-verifier 902ce5f: taken at the next build, before this
         branch merges, with its optional `settings.keys.logger`.
-     d. **Then, its own commit there:** a whole HTTPS request through ilm's
+     b. **Next, its own commit there:** a whole HTTPS request through ilm's
         `HttpRequester` to a loopback server with its own CA, and one refused
         under another CA; red first with the trust line removed (LDC). Draft,
         not compiled: `build/scratch/https-call.py`. Dannan 0.15.0 refuses an

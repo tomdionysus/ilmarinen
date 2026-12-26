@@ -70,6 +70,11 @@ read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
   `advance`), and a README there "damaged" (`api/service.cpp`, `find_readme`).
   With a pack lost, the push's report names it in place of those reasons, and
   the README is 503, naming it.
+- The wordings, a pack named by its id, at most three and then "and N more":
+  "missing necessary objects: the repository has lost pack <id>"; "the
+  fast-forward check needs a commit not held: the repository has lost pack
+  <id>"; an unpack refused for want of a base or an object ends "; the
+  repository has lost pack <id>". With no pack lost, git's own words stand.
 - Where push says it (`repo/push.cpp`): `check` runs on the blocking executor
   and turns `ReceivedPack::check`'s "missing necessary objects" into the
   unpack reason (`off_thread`); the other two reasons are `PushCommand`'s, made
