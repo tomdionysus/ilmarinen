@@ -142,6 +142,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
       if (!left) return finish(false, "the deadline passed asking the copy counts");
       const size_t at_index = asked++;
       census->_counter(out.objects[at_index].id, *left, strand, [self = shared_from_this(), at_index](CopyCount count) {
+        // The deadline ended the census with this count still being asked: `out` has gone to the caller.
+        if (self->ended) return;
         self->out.objects[at_index].count = std::move(count);
         ++self->answered;
         self->ask();
