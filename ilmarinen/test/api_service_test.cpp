@@ -76,7 +76,9 @@
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/test/fixtures/passing_time.h"
@@ -209,6 +211,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     dannan::http::Router router;
     api->route(router);
     if (more) more(router);
+    if (git) git->route(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &time;
     server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
@@ -250,6 +253,17 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     api->serve_node(
         std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, [this] { return figures; },
                                                       [this] { return maintenance; }, std::move(claims), std::move(refill), time}));
+  }
+
+  // Git's routes too, beside the API's as the daemon has them, once served.
+  void with_git() {
+    http::GitServiceOptions options;
+    options.agent = "ilmarinen/test";
+    options.spool = spool;
+    options.lookup = deadline;
+    git = http::GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
+                                 faults, damage, files, entropy, &wall);
+    git->serve_repositories(repositories.at(0));
   }
 
   // One exchange over a connection of its own.
@@ -400,6 +414,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
+  std::shared_ptr<http::GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
   directory::User root;
@@ -1556,18 +1571,38 @@ TEST_F(ApiServiceTest, TheWritesOfARequestHaveOneLimitTogether) {
 }
 
 // 20 s a step: both writes are made inside 50 s, and nothing is left to read the owner's name.
+// The owner is asked for in another case than its own: the clone URL made of it is fetched from.
 TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRead) {
+  with_git();
   serve_with(passing(std::chrono::seconds(20)), limits(std::chrono::hours(1), std::chrono::seconds(50)));
-  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
+  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"ROOT","name":"engine","visibility":"public"})");
   ASSERT_EQ(answer.status, 201u) << answer.body;
   const auto made = answer.value();
   EXPECT_EQ(answer.header("Location"), "/api/v1/repos/" + std::string(made.at("id").as_string()));
   EXPECT_EQ(made.at("name").as_string(), "engine");
   // From the name the request gave: no field a client reads as text is null.
-  EXPECT_EQ(made.at("owner").at("name").as_string(), "root");
-  EXPECT_EQ(made.at("full_name").as_string(), "root/engine");
+  EXPECT_EQ(made.at("owner").at("name").as_string(), "ROOT");
+  EXPECT_EQ(made.at("full_name").as_string(), "ROOT/engine");
   ASSERT_TRUE(made.at("clone_url").is_string()) << answer.body;
-  EXPECT_TRUE(std::string(made.at("clone_url").as_string()).ends_with("/root/engine.git")) << answer.body;
+  const std::string url(made.at("clone_url").as_string());
+  ASSERT_EQ(url, "https://git.example.org/ROOT/engine.git");
+
+  const auto id = directory::RepoId::parse(std::string(made.at("id").as_string()));
+  ASSERT_TRUE(id);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *id, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*id, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  const auto path = url.substr(std::string("https://git.example.org").size());
+  const auto refs = get(path + "/info/refs?service=git-upload-pack");
+  ASSERT_EQ(refs.status, 200u) << refs.body;
+  EXPECT_NE(refs.body.find(r.c3.hex() + " refs/heads/main"), std::string::npos) << refs.body;
+  const auto fetched = exchange(bhttp::verb::post, path + "/git-upload-pack", std::nullopt,
+                                protocol::encode_data("want " + r.c3.hex() + "\n") + protocol::encode_flush() + protocol::encode_data("done\n"),
+                                "application/x-git-upload-pack-request");
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  EXPECT_TRUE(fetched.body.starts_with("0008NAK\nPACK")) << fetched.body.substr(0, 80);
   const auto held = call<directory::Found<directory::Entry<directory::Repo>>>(
       world, [&](auto executor, auto done) { names->repo_at_path("root", "engine", deadline, executor, done); });
   ASSERT_TRUE(held && held->value);
