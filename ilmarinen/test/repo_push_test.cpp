@@ -13,7 +13,10 @@
 // second push whose pack names objects only the repository holds is taken;
 // a non-fast-forward is refused with nothing committed; a pack that is not
 // one is "unpacker error" for every command; a body the protocol refuses
-// fails its feed.
+// fails its feed. Checked against every pack the repository holds, those its
+// indexes do not name among them: over indexes built before the last push, a
+// push standing on what that one brought is taken, one naming a tree nobody
+// holds is refused, and a branch is moved forward only.
 
 #include <gtest/gtest.h>
 
@@ -21,6 +24,7 @@
 #include <vector>
 
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
@@ -167,6 +171,56 @@ TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ng refs/heads/main non-fast-forward", "<flush>"}));
   EXPECT_FALSE(pushed->committed);
   EXPECT_TRUE(pushed->pack_refused.empty());
+}
+
+TEST_F(PushTest, OverIndexesBuiltBeforeTheLastPushEveryPackIsStillSearched) {
+  using testing::StoredRepository;
+  const auto id_of = [](git::ObjectType type, const std::string& content) { return git::object_id(sha1, type, bytes_of(content)); };
+  const auto main_to = [&](const git::ObjectId& old, const git::ObjectId& now, const std::vector<std::pair<git::ObjectType, std::string>>& objects) {
+    return push(0, body({{old, now, "refs/heads/main"}}, pack_of(objects)));
+  };
+  const std::vector<std::string> taken{"unpack ok", "ok refs/heads/main", "<flush>"};
+
+  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
+  const auto maintenance =
+      Maintenance::make(stores.api(0), packs.at(0), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"));
+  const auto built = call<Maintained>(world, [&](auto executor, auto done) { maintenance->maintain(repositories.at(0), a_repo(), executor, done); });
+  ASSERT_TRUE(built && built->finished) << (built ? built->why : "never answered");
+  ASSERT_EQ(built->built, 1u);
+
+  // c4 brings a tree and a blob of its own, all outside the indexes.
+  const std::string four = "four\n";
+  const auto t4 = StoredRepository::entry("100644", "d", id_of(git::ObjectType::blob, four));
+  const auto c4 = StoredRepository::commit(id_of(git::ObjectType::tree, t4), r.c3, 1700000600);
+  const auto c4_id = id_of(git::ObjectType::commit, c4);
+  const auto second = main_to(r.c3, c4_id, {{git::ObjectType::blob, four}, {git::ObjectType::tree, t4}, {git::ObjectType::commit, c4}});
+  ASSERT_TRUE(second && second->committed && second->committed->done()) << (second ? second->why : "never answered");
+  const auto stale = served(0, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == c4_id; });
+  ASSERT_TRUE(stale && stale->reach) << (stale ? stale->reach_why : "not served");
+  ASSERT_FALSE(stale->reach->position(c4_id));
+
+  // c5 is a commit alone: its parent and its tree are c4's.
+  const auto c5 = StoredRepository::commit(id_of(git::ObjectType::tree, t4), c4_id, 1700000700);
+  const auto c5_id = id_of(git::ObjectType::commit, c5);
+  const auto stands = main_to(c4_id, c5_id, {{git::ObjectType::commit, c5}});
+  ASSERT_TRUE(stands && stands->finished) << (stands ? stands->why : "never answered");
+  EXPECT_EQ(lines_of(stands->report), taken);
+
+  // A tree nobody holds.
+  const auto absent = id_of(git::ObjectType::tree, StoredRepository::entry("100644", "nowhere", r.blob1));
+  const auto c6 = StoredRepository::commit(absent, c5_id, 1700000800);
+  const auto missing = main_to(c5_id, id_of(git::ObjectType::commit, c6), {{git::ObjectType::commit, c6}});
+  ASSERT_TRUE(missing && missing->finished) << (missing ? missing->why : "never answered");
+  EXPECT_FALSE(missing->committed);
+  EXPECT_FALSE(missing->pack_refused.empty());
+
+  // Beside c4, on c3: no descendant of main's c5.
+  const auto beside = StoredRepository::commit(r.t3, r.c3, 1700000900);
+  const auto forced = main_to(c5_id, id_of(git::ObjectType::commit, beside), {{git::ObjectType::commit, beside}});
+  ASSERT_TRUE(forced && forced->finished) << (forced ? forced->why : "never answered");
+  EXPECT_EQ(lines_of(forced->report), (std::vector<std::string>{"unpack ok", "ng refs/heads/main non-fast-forward", "<flush>"}));
+  EXPECT_FALSE(forced->committed);
 }
 
 TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
