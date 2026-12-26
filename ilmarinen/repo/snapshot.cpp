@@ -14,6 +14,7 @@
 #include <tuple>
 
 #include "dannan/contract/thread_safety.h"
+#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/advertisement.h"
 
 namespace ilmarinen::repo {
@@ -37,8 +38,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
       : _repositories(std::move(repositories)),
         _packs(std::move(packs)),
         _repo(repo),
-        _time(_packs->time()),
-        _until(_time.now() + deadline),
+        _whole(_packs->time(), deadline),
         _executor(std::move(executor)),
         _done(std::move(done)),
         _limits(limits) {}
@@ -65,7 +65,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   // The caught-up question and the catch-up are each bounded by the shorter
   // of the limit's wait and what is left.
   std::optional<std::chrono::milliseconds> catch_up_wait() const {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return std::nullopt;
     return std::min(*left, _limits.catch_up);
   }
@@ -78,12 +78,6 @@ class Loader : public std::enable_shared_from_this<Loader> {
       if (found.finished && found.value) return self->read_meta(found.at);
       self->read_meta();
     });
-  }
-
-  std::optional<std::chrono::milliseconds> remaining() const {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
-    if (left.count() <= 0) return std::nullopt;
-    return left;
   }
 
   void end(SnapshotLoaded out) {
@@ -99,7 +93,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void read_meta(std::optional<dagda::heads::HeadIdentity> at = std::nullopt) {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return fail("loading the repository: past its deadline");
     _repositories->meta(_repo, at, *left, _executor, [self = shared_from_this(), at](Found<MetaSlot> found) {
       // Caught up at a head committed here but not yet decoded (a node
@@ -118,7 +112,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void read_refs(std::optional<std::string> from) {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return fail("loading the repository: past its deadline");
     _repositories->refs(_repo, std::move(from), _limits.page, _at, *left, _executor,
                         [self = shared_from_this()](Listing<std::pair<std::string, RefSlot>> page) {
@@ -132,7 +126,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void read_packs(std::optional<std::string> from) {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return fail("loading the repository: past its deadline");
     _repositories->packs(_repo, std::move(from), _limits.page, _at, *left, _executor, [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
       if (!page.finished) return self->fail("the repository's packs could not be read: " + page.why);
@@ -144,7 +138,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
   }
 
   void read_midx() {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return fail("loading the repository: past its deadline");
     _repositories->multi_pack_index(_repo, _at, *left, _executor, [self = shared_from_this()](Found<MidxSlot> found) {
       if (!found.finished) return self->fail("the repository's multi-pack index could not be read: " + found.why);
@@ -160,7 +154,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
 
   // Not reading it leaves the walk without it, never the load unfinished.
   void read_reach() {
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) return fail("loading the repository: past its deadline");
     _repositories->reach_index(_repo, _at, *left, _executor, [self = shared_from_this()](Found<ReachSlot> found) {
       if (!found.finished) {
@@ -179,7 +173,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
     while (_failed.empty() && _next < _wanted.size() && _next - _loaded < _limits.indexes_in_flight) {
       const size_t at = _next++;
       const bool multi = _wanted[at].second;
-      auto left = remaining();
+      auto left = _whole.left();
       if (!left && !multi) {
         --_next;
         _failed = "loading the repository's indexes: past its deadline";
@@ -240,7 +234,7 @@ class Loader : public std::enable_shared_from_this<Loader> {
                                       : "the reachability index is built with a multi-pack index that could not be used: " + _multi_why;
       return made();
     }
-    const auto left = remaining();
+    const auto left = _whole.left();
     if (!left) {
       _reach_why = "the reachability index: past the load's deadline";
       return made();
@@ -282,10 +276,8 @@ class Loader : public std::enable_shared_from_this<Loader> {
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
   const RepoId _repo;
-  // The pack store's time source: the load's deadline is measured as its
-  // reads' are.
-  const dannan::contract::TimeSource& _time;
-  const dannan::contract::TimePoint _until;
+  // The whole load's, by the pack store's time source, as its reads' are.
+  const limit::CallLimit _whole;
   const boost::asio::any_io_executor _executor;
   std::function<void(SnapshotLoaded)> _done;
   const SnapshotLimits _limits;
