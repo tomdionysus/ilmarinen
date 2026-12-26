@@ -86,7 +86,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   then over the new, then every test of the files touched), is in the queue for cores, from
   frozen copies at 46e7976. Next there, in order: that run read, its findings mended, the
   branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
-  its push by a 1 ms limit, now measured by the simulated time. `stop2` so far: C red on
+  its push by a 1 ms limit, now measured by the simulated time. The five branches of 0.1.3
+  merge without a conflict in the order given below (tried in memory only), and the release
+  notes are drafted in `2026-12-26-release-0.1.3.md`. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
