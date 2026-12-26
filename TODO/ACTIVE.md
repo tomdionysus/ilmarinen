@@ -74,9 +74,16 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
    port, with 11 tests on a stepped clock (design, "The maintenance lease").
    And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
-   tests (design, "Names").
-   Then the directory's calls on name claims, and the ports for
-   opening by kind and rule and for the hand-over. **With LDC, unanswered:**
+   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 8 tests
+   (`NameKeepingTest`): every create, rename and delete in `Directory` leaves a
+   `name-owed` entry (`OwedName` in `records.h`), and `NameKeeping::settle` and
+   `settle_all` settle them. Neither is called by the daemon.
+   **Next, in order:** the breaks for `NameKeepingTest` in `model-break.py` and
+   its name in model1.sh's `$BROKEN`, then `model-send.sh`; the wrappers of the
+   create, rename and delete calls, with `name_unconfirmed` and the taking back
+   of a change whose name is `taken`; `holds_name` and paths following the
+   decided value; marked names; then the ports for opening by kind and rule
+   and for the hand-over. **With LDC, unanswered:**
    no `ensure_local` in v10; how `Found` says the node became a member;
    whether a miss under `handover` is final; the spread a lone node owes; and
    readiness, since `caught_up` never holds on a node alone (design,

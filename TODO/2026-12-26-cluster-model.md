@@ -141,6 +141,13 @@ set states wait for the answer under "Founding and joining". The adapters are wr
 - `taken` by a thing whose record here has another name is a release that was
   lost: that release is settled and the claim made once more. With no record
   here it stays `taken`, since the holder may be one not heard of yet.
+- Each write of an entry carries a new random id, so an entry written again is
+  never taken for the one that was read. The entry is read before the record:
+  a change made after the record was read has written the entry anew, and the
+  removal then fails and the name is settled again.
+- At the move of a cluster that has names already, an entry is written for each
+  of them, since only a write leaves one. Until the decided-key adapter exists
+  entries only pile up, so this does not ship before it.
 - Proposed form of a marked name, not settled: the name, `~`, and the first
   eight hex digits of the thing's identity. No owner or repository name may
   hold `~`, so nobody can take one. `Named<T>::holds_name` already tells a
