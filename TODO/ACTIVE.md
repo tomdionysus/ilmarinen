@@ -77,9 +77,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   the directory's calls on an injected time, and six tests; d4a9cac the await test
   corrected; c5b39af the REST API's five tests; ce5a01b the git service's eight. The
   code: directory, sign-in, access, init and await_shards (de9739d), then the git service
-  with the push keepalive and the LFS upload limits. None is compiled, none pushed. Next
-  there, in order: the REST API with its sum in the comment and docs; the pin to Dannan
-  0.14.2; the five private copies replaced; one run, the tests red on the old code,
+  with the push keepalive and the LFS upload limits (7baa166), the REST API with its sum in
+  the comment and docs, 160 s at worst (95f5cb2), and the pin to Dannan 0.14.2 (7ca8ecf).
+  None is compiled, none pushed. Its run, `deadline1` (the new tests over the old code,
+  then over the new, then every test of the files touched), is in the queue for cores. Next
+  there, in order: that run read; the private copies of the limit (four on the live line)
+  replaced; one run, the tests red on the old code,
   then green. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
