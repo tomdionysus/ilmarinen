@@ -54,6 +54,7 @@ Every error is `{"error": {"code": "...", "message": "..."}}`:
 | 401 | `unauthenticated` | no token, or one that does not check (with a Bearer challenge) |
 | 403 | `forbidden` | the caller sees it but may not do this |
 | 404 | `not_found` | it is not there, or not the caller's to see |
+| 408 | `request_timeout` | the body did not arrive in time |
 | 409 | `conflict` | the name is taken |
 | 415 | `unsupported_media_type` | the body is not `application/json` |
 | 422 | `invalid` | a member is wrong, unknown or missing |
@@ -63,3 +64,20 @@ A body past 64 KiB is refused 413 by the HTTP server before it is read.
 
 A repository's `clone_url` is `https.public_url` followed by
 `/<owner>/<name>.git`; it is null when the node has no `https.public_url`.
+
+A 201 to `POST /api/v1/repos` says the repository was made. When the node could
+not then read its owner's name, `owner.name`, `full_name` and `clone_url` are
+null in that answer; `Location` is where the repository is read later.
+
+Every request is bounded. At worst it takes the sum of these, 160 s:
+
+| Part | Limit |
+|---|---|
+| signing in, and every read before the body | 20 s |
+| the body, however it is sent | 30 s (408) |
+| every read after the body | 20 s |
+| the writes and the read after them; or a copy census | 60 s |
+| sending the answer | 30 s |
+
+A read, a write or a census past its limit is answered 503. A 503 to a write
+does not say that nothing was written: the answer, not the write, was missed.

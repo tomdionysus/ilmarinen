@@ -55,6 +55,7 @@ inline constexpr std::string_view code_forbidden = "forbidden";                 
 inline constexpr std::string_view code_not_found = "not_found";                 // 404
 inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
 inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
+inline constexpr std::string_view code_timeout = "request_timeout";             // 408: the body did not arrive in time
 inline constexpr std::string_view code_unavailable = "unavailable";             // 503
 
 // POST /api/v1/users.
@@ -110,7 +111,8 @@ json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
 // A repository, under its owner's name; with a public URL, its clone URL.
-json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// With no owner's name known, that, `full_name` and `clone_url` are null.
+json::value repo_json(const directory::Repo& repo, std::optional<std::string_view> owner_name, const std::optional<std::string>& public_url);
 // A finished copy census of a repository: {"repository", "complete",
 // "short", "objects": [{"id", "kind", "wanted", "held", "holders",
 // "unanswered", "absent", "owed"}], "uncounted": [{"id", "kind"}]}; `short`

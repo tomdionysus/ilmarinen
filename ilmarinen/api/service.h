@@ -36,8 +36,10 @@
 // the shard spaces are open, making a repository answers 503.
 //
 // Thread-safe. Every handler continues on a strand of its own made from
-// `executor`; it waits only on the directory's and the shard spaces' calls,
-// each bounded by its deadline.
+// `executor`; it waits only on the request's body and on the directory's and
+// the shard spaces' calls. Each limit of ApiOptions is over a whole stretch
+// of a request, however many calls it makes, each given what is left; their
+// sum bounds the request (service.cpp, `route`; docs/api.md).
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -57,12 +59,17 @@
 namespace ilmarinen::api {
 
 struct ApiOptions {
-  // Authenticating and each read.
+  // Signing in and every read before the body, together; the reads after it.
   std::chrono::milliseconds lookup{20000};
-  // Each write: the directory's commit, a shard's commit.
+  // The whole of a request's body, from the first wait for it (408).
+  std::chrono::milliseconds body{30000};
+  // A handler's writes, the directory's and a shard's, and what is read after
+  // them, together.
   std::chrono::milliseconds write{60000};
   // A repository's copy census, whole.
   std::chrono::milliseconds census{60000};
+  // Sending the answer.
+  std::chrono::milliseconds answer{30000};
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;
   // What a 503 tells the client to wait.
