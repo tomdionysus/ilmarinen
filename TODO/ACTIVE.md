@@ -27,9 +27,13 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   On feature/control-limit-live (build/wt-live, from 22644a2) and
   feature/control-limit (build/wt-control, from develop d5cc707); neither
   compiled nor committed.
-- **Next:** build and test on a claimed node (red by dropping the line that sets
-  the limit, then the whole suite), stage beside the live libraries, which do
-  not change, and show it to LDC.
+- **Next:** `limit1` (build/scratch/limit1.sh, queued for 2 cores): the test red
+  with the line that sets the limit dropped, then the whole suite. Then commit
+  both branches, stage the binary and show it to LDC.
+- **Installing** replaces `ilmarinend` alone (build/first-cluster/install-bin.sh,
+  never run): the live nodes do not all have the same libdannan patch, so each
+  keeps its own libraries. It checks the binary before stopping anything and
+  arms a revert.
 - **Waits on Tom, asked through LDC 2026-12-26:** may the patch be built ahead
   of 0.2.0, may it be installed one node at a time with an armed revert, and
   its version. Nothing live is changed before that.
