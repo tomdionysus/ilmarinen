@@ -70,20 +70,20 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection, entries 89 to 125 too (text
-   19a0ca64eb1292c2, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
+   **Draft 4g** was answered with no objection, entries 89 to 129 too (text
+   ded9142444be5229, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
    several keys or several sets is built until 4.7 passes its model; nothing of
    ours is. Entry 115 finds a fault in `name_keeping`: its
    change is in the design, "Names", and comes before those files are committed.
    Dagda (through LDC): its merged read tells a removed key, with the removal's
    version, from one never held, while the marker lives; after that the two look
    alike. Our owed entry that says `removed` counts as 115's marker, kept until
-   the claim is freed, where no live thing stands under the id (entry 122). With
-   LDC: that grants, ended by a value, need no space of their own (entry 123). LDC was told that the kit's `UserStore`, kept
+   the claim is freed, where no live thing stands under the id (entry 122). Grants, ended
+   by a value, need no space of their own (entry 129). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users; Dagda
    builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
-   marked names and the owner index, and entry 115's change in `name_claims`, `name_keeping` and `present_name`, not
-   begun. Our gap, the hand-over of
+   marked names and the owner index, and entry 115's change, designed to the call ("Names, as entry 115 is
+   built" in the design), no code written yet. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
@@ -800,6 +800,12 @@ AskUserQuestion.
   record that asked** (draft 4g, entry 115, 2026-12-26; it replaces the identity
   alone): a retry is still the same claim, a lost answer is settled by a strict
   read, and an old copy cannot free a name its holder has taken back.
+- **A delete marks every name still owed for the thing as removed, not only the
+  one it has now** (ours, 2026-12-26): a rename not settled yet keeps its old
+  claim, and once the record is gone nothing else says that claim may go.
+- **Only the node that ran the found act seeds administrators** (ours,
+  2026-12-26; draft 4g's entry 128 lets any founding member): in our last-writer
+  space a node that had not heard a grant's ending would write it standing again.
 - **A write's shortfall is reported by the store and judged by us** (ours,
   2026-12-26): 4f never refuses for a shortfall of copies, so `PackStore` says
   what is enough, one holder for a push and the spread for a repack, whose

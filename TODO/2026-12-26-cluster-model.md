@@ -269,7 +269,7 @@ stays in the merged record.
   and unconfirmed until any node rewrites the claim. A claim no copy can judge
   is freed by an operator's act.
 - The administrators' seed (entry 124): each seeded grant's id is derived from
-  the founding's id and its place in the seed, and only the node that founded
+  the founding's id and the sign-in name (entry 128), and only the node that founded
   seeds again, against its own store: in a last-writer space, one that had not
   heard of a grant's ending would write over it.
 - At the move of a cluster that has names already, an entry is written for each
@@ -417,3 +417,41 @@ and D1.
 - `init` twice: `already_founded`, nothing changed. On old stores: refused.
 - Each of the four object answers, at fetch, LFS, repack and refill.
 - An empty hand-over is answered.
+
+## Names, as entry 115 is built
+
+- **The value** of a name's decided key: `NameClaim{claimant, asked}`, record
+  kind 15, `asked` the version (stamp, node) of the whole record that asked.
+  `OwedName` gains `removed`; `present_name` answers the name with its record's
+  version.
+- **Covers** is one function in `name_claims`, yes or not: "does not" and
+  "cannot say" both free nothing. Today's versions are in one total order, so
+  they cannot tell two writes made apart from one that followed the other: a
+  cut-off side's later write can free a name the other side's record still
+  has, and its holder is then shown as needing a rename. Dagda's v10 versions
+  can say so, and nothing here ships before them.
+- **`claim(key, claim)`**: change from nothing; on `declined`, another's is
+  `taken` (with its whole claim), the same claimant's at a version no older is
+  `held`, at an older one is written again with ours by a compare against the
+  value read. A decline that names what was expected is unconfirmed.
+- **`release(key, claimant, ours)`**, `ours` none for a thing removed for good:
+  begins from what this node holds as decided, or a strict read when that is not
+  a claim it may free; removes by a compare against that value; judges again on
+  `declined`. It answers `released` (nothing or another holds it), `kept` (this
+  copy does not cover the claim) or `unconfirmed`.
+- **Settling** a thing whose record is not here releases only when its owed entry
+  says `removed`; otherwise it is unconfirmed and the entry stays. An old name
+  goes only once the new one is decided its own: known from what this node holds
+  as decided, else by settling the new name first. A new name that is another's
+  leaves the old claim, until another asks for that name.
+- **A name found taken**: the holder's claim goes if its record here has another
+  name and covers the claim, or its owed entry for that name says `removed`.
+  `kept` leaves it taken.
+- **A delete** writes `removed` on the entry of the name the thing has, and on
+  every other entry still owed for it, read through first.
+- Left to an operator's act: a thing deleted on one side while the other renamed
+  it, whose later name has no `removed` entry.
+- Tests, each with its break: an old copy frees nothing; a name taken back stays
+  and its claim is written again; a thing not here frees nothing and stays owed;
+  a removed thing's names go, its unsettled old one too; an old name stays while
+  the new one is another's; one name given on two sides stays claimed.
