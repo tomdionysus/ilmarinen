@@ -75,10 +75,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   injected time source, in place of the five private copies; its shape and each site's
   limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
   the directory's calls on an injected time, and six tests; d4a9cac the await test
-  corrected; c5b39af the REST API's five tests; ce5a01b the git service's eight. None is
-  compiled, none pushed. Next there, in order: the code at each site (directory, sign-in,
-  access, init, await_shards, then the git service, then the REST API with its sum in the
-  comment and docs); the pin to Dannan 0.14.2; one run, the tests red on the old code,
+  corrected; c5b39af the REST API's five tests; ce5a01b the git service's eight. The
+  code: directory, sign-in, access, init and await_shards (de9739d), then the git service
+  with the push keepalive and the LFS upload limits. None is compiled, none pushed. Next
+  there, in order: the REST API with its sum in the comment and docs; the pin to Dannan
+  0.14.2; the five private copies replaced; one run, the tests red on the old code,
   then green. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
@@ -1035,6 +1036,8 @@ AskUserQuestion.
   the service a blocking executor that only the test turns: the job that takes the pack
   runs, the next (the finish's) is held in injected time past `idle`, no sleep; the
   failing one is ended by its own push limit, set to 1 ms.
+  A client that asked for the side band but no report is told of a failure after a
+  keepalive on the error band (band 3), so git exits non-zero there too.
   An LFS upload's route `idle` is `lfs_store` plus `idle`, and `idle` itself bounds each
   read of its body: no new setting.
   An LFS upload has no side band. Accepted by LDC, each of its two tests red first (a store
