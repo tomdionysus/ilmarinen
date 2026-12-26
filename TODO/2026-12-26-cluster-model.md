@@ -126,6 +126,22 @@ The adapter over Dannan's register leases, to be written when G6 is served:
 - The lease guards nothing: what is committed under it is safe done twice.
 - Still to choose: the term, and the space the leases live on.
 
+### Objects by class (next; not written)
+
+The store's objects are written and read in one file, `repo/pack_store.cpp`:
+a piece written (:232), an index offered to the control store (:294), a piece
+read (:456). Index reads already go through `ControlReads`. One port takes the
+three:
+
+- a write names its class (pack pieces, or indexes) and what it needs: this
+  node only (a push), or a count of holders (a repack, and every index that is
+  named). It answers the holders reached; a shortfall is reported and
+  `PackStore` decides, as `write_index`'s `holders` does now;
+- a read answers `ObjectAnswer`'s five, never an end code of Dagda's;
+- under v10, "not found" and `named_and_gone` answered with `handover` set are
+  not final (its header: "`brought` may yet change it"), so they are
+  `unreachable`.
+
 ## Needed from below (sent to LDC, 2026-12-26)
 
 Dannan: D1 found act as a call; D2 found-over naming kinds, rules and classes;
