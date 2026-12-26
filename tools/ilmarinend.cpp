@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
+      if (packs) packs->stop();
       packs.reset();
       if (blocking) blocking->join();
       if (store) store->stop();
