@@ -25,8 +25,8 @@ inside it.
 | Issue and pull request numbers (not built) | decided, "accept now, number when decided" | R14 |
 
 Making a thing with a name: the record, with its random identity, is written
-merged at once; the name is then claimed by a set-if-absent on one key. Until
-that is decided the answer carries `name_unconfirmed`. No change of ours spans
+merged at once; the name is then claimed by a set-if-absent on one key
+("Names", below). Until that is decided the answer carries `name_unconfirmed`. No change of ours spans
 several decided keys, so nothing here waits on 4.7's several-keys rule.
 
 Object classes, all named at the domain's birth, since the set is fixed there:
@@ -119,10 +119,28 @@ set states wait for the answer under "Founding and joining". The adapters are wr
 - A claim answers `held`, `taken` (by whom) or `unconfirmed`. No majority is
   `unconfirmed`, never a refusal. A rename claims the new name before it lets
   the old one go.
-- To write on it: the directory's calls (`create_user`, `create_org`,
-  `create_repo`, the renames and deletes) taking the claim out of their one
-  commit; claiming again for what is unconfirmed when a majority returns, on
-  its event; `name_unconfirmed` in the API.
+- The directory's merged name registers stay, in the same commit as the
+  record: they are the node's own guard ("free as far as this node knows",
+  refused at once) and how a path is found before its name is decided. Where
+  the decided key has a value, that value wins; `holds_name` follows it.
+- What is owed is stored: each commit that makes, renames or deletes a named
+  thing also writes `name-owed/<name key>/<identity>`. Settling one entry is
+  one rule: if the thing's record still has that name, claim it; otherwise
+  release it. The entry is then removed, on condition that it is as it was
+  read; if it is not, it is settled again. So a node that stops between the
+  two steps loses nothing.
+- Entries are settled by the call that wrote them, before it answers; and by
+  any node at its start and when it gains `may_decide`. Doing one twice is
+  harmless. No timer, and no walk of every record.
+- A rename settles its new name first, and the old one only once the new one
+  is held.
+- `taken`, found by the call itself, before anything was answered: the call
+  takes its own change back and answers a conflict, as today. The loser is
+  kept under a marked name only when it had already been acknowledged as
+  `name_unconfirmed`. If the taking back fails, it is kept and marked too.
+- `taken` by a thing whose record here has another name is a release that was
+  lost: that release is settled and the claim made once more. With no record
+  here it stays `taken`, since the holder may be one not heard of yet.
 - Proposed form of a marked name, not settled: the name, `~`, and the first
   eight hex digits of the thing's identity. No owner or repository name may
   hold `~`, so nobody can take one. `Named<T>::holds_name` already tells a
