@@ -38,7 +38,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    (`model-send.sh` first after any change; whole suite, then the deliberate
    breaks of `model-break.py`), each piece committed by itself; then `heard1`;
    (b) meanwhile the ports for opening by kind and rule and for the hand-over,
-   a lost pack (**in hand**, read and designed, nothing written: "A lost pack,
+   a lost pack (**in hand**, the code written, uncompiled; its tests next: "A lost pack,
    as it is built" in the design; first the load, red tests before it), the
    four answers used by push and serve, and marked names.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the

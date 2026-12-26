@@ -80,6 +80,9 @@ read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
   record it already has.
 - Maintenance keeps the lost pack's record: a repack removes only the packs it
   read. The indexes are made over the present packs, and again if it returns.
+- While packs are lost, an object not there is logged as that, not counted as
+  damage: it may be in one of them, and the lost packs are in the message. With
+  none lost, a missing object is damage as before.
 - A pack whose index is there and whose piece is lost is the other half: found
   only when the piece is read, and told by that read's answer.
 
