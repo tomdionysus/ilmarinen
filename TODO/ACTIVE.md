@@ -28,7 +28,7 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   most of a third: 1760 builds on the full node, 223 and 173 on two others,
   about 1.6 GB of control files. The split between those two indexes, the
   packs' own and the tree nodes is not measured. The mend is designed in
-  `2026-12-26-index-rewrites.md` (draft 1, not reviewed, not built). It needs
+  `2026-12-26-index-rewrites.md` (draft 2, with LDC, not built). It needs
   nothing from Dagda; collection is still wanted.
 - **A full store reopened with a higher limit takes puts again** (Dagda,
   2026-12-26, by reading 0.7.0, not run): the limit is read at each opening and
@@ -72,16 +72,29 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   it, and the tag's message and develop's changelog say so. LDC told.
 - **To clean up after the proof:** the kept old binary (`ilmarinend.before-limit`)
   on each node, once the revert is disarmed and a day has passed.
-- **After it:** the limit only buys time. Collecting what no repository names
-  (Open items, "Collection") is what ends the growth.
+- **When all four are proven** (Tom, through LDC): every project waits until the
+  forge's patch is "in, tested and running". Tell LDC so plainly; it then sends
+  "FORGE MENDED", and all push to both remotes and write CLEAR, this project too
+  (addresses checked first). Say whether to spread the pushes out: until 0.1.3
+  each still rewrites both indexes, so a few projects at a time is the advice.
+- **To check then:** Tir Admin UI Library's `develop`, `feature/one-look` and tag
+  0.1.8 (object 3bcd756 on b144a6f), pushed about 20:00Z, whose listing answered
+  503; tell LDC.
+- **The full store is not cleaned by hand.** About nine tenths of it is
+  superseded index pairs (estimated from sizes and order). Dagda agrees: nothing
+  is dropped outside Dagda, no provider is registered on 0.7.0, wait for its
+  step 7, which waits 30 days after it first sees an object unreferenced.
 
-**Standing down** (Tom, 2026-12-26 evening, through LDC): every project but
-Dannan, Dagda and Ilmarinen; the live patch is first. Tom's
-answers, through LDC: the index rewrites' mend and Dagda's collection, "Both,
-ahead of 0.2.0", the design to LDC before building; the fourth node, "Yes,
-include it", after the other three, only `ilmarinend` touched; no package from
-0.1.2. With LDC: `2026-12-26-index-rewrites.md` (draft 1) and two questions on
-it: its defaults, and whether it goes on the live line too (recommended).
+**After the limit, "Both, ahead of 0.2.0"** (Tom, 2026-12-26, through LDC):
+1. **0.1.3, the index rewrites' mend**: "Live line and develop", "16 packs, a
+   quarter". Before the install, LDC wants the design's hash, the proof by test
+   that a pair that is behind never gives a wrong answer, and the cost of a clone
+   and a fetch measured once. Then node by node, the fourth last, no package.
+2. **Collection**, Dagda's step 7 moved up: it sends the reference type's shape
+   before its code. Ours is in Open items, "Collection".
+
+Ilmarinen may go on with development (Tom, that evening); Dannan and Dagda are
+ahead of it in the queue for cores.
 
 **The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
 and integrating with the new Dannan/Dagda structure ... Everything comes
@@ -852,6 +865,14 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A pair of indexes that is behind** (2026-12-26): a have the repository holds
+  but the pair does not makes the bitmap selection stand aside for the walk, as
+  dropping it resends the whole history; the fetch and the maintenance run share
+  one rule for when a build is due, or each fetch would start a run for nothing;
+  a pair whose view will not load is not by itself a reason to build.
+- **No offline clean-up and no compression of the live control store**
+  (2026-12-26): the raised limit gives the time, and only Dagda can drop an object
+  safely.
 - **Break-glass: "Removal stops it"** (Tom, 2026-12-26, through LDC): a node's
   settings never let in a token, credential or administrator that its copy of
   the cluster's data shows as removed; an operator who needs one puts a new one
