@@ -75,11 +75,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   injected time source, in place of the five private copies; its shape and each site's
   limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
   the directory's calls on an injected time, and six tests; d4a9cac the await test
-  corrected; c5b39af the REST API's five tests. None is compiled, none pushed. Next there,
-  in order: the git service's tests (sign-in and access in one limit, an LFS batch, an LFS
-  download, a push's finish slower than `idle`, one failing after a keepalive, an LFS store
-  slower than `idle`, an LFS body that stops); the code at each site; the pin to Dannan
-  0.14.2. `stop2` so far: C red on
+  corrected; c5b39af the REST API's five tests; ce5a01b the git service's eight. None is
+  compiled, none pushed. Next there, in order: the code at each site (directory, sign-in,
+  access, init, await_shards, then the git service, then the REST API with its sum in the
+  comment and docs); the pin to Dannan 0.14.2; one run, the tests red on the old code,
+  then green. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
@@ -1034,7 +1034,7 @@ AskUserQuestion.
   after a keepalive, and before one the answer stays the HTTP error it was. The tests give
   the service a blocking executor that only the test turns: the job that takes the pack
   runs, the next (the finish's) is held in injected time past `idle`, no sleep; the
-  failing one has its spooled pack removed first.
+  failing one is ended by its own push limit, set to 1 ms.
   An LFS upload's route `idle` is `lfs_store` plus `idle`, and `idle` itself bounds each
   read of its body: no new setting.
   An LFS upload has no side band. Accepted by LDC, each of its two tests red first (a store
