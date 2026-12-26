@@ -57,14 +57,6 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   0.1.3". develop needs it too.
 - **LDC's rule for live nodes** (2026-12-26): a read goes to one node, one request
   at a time, never to several at once.
-- **A rewritten history stays fetchable by its old ids** (found 2026-12-26 21:15Z,
-  after macha-client-rn's was rewritten to take device details out). The names
-  show only the new history, but protocol v2 serves an unnamed commit by id to
-  anyone who may read the repository, as git does; v0 refuses. Nothing on the
-  live line collects such objects, and no API deletes or hides a repository.
-  Removal is collection's work (Open items, "Collection"): after a force-push the
-  old packs must go, from every node. Whether to do anything sooner is Tom's,
-  asked through LDC.
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
   packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
   1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
@@ -921,6 +913,10 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (Tom, through LDC: "It doesn't matter."): after a force-push the
+  forge goes on serving the old commits by id over protocol v2, as git does until
+  it prunes. Nothing is done sooner; collection removes them when it comes.
 
 - 2026-12-26 (Tom, directly): a repo:write token for macha-client-rn's session,
   made with a 30-day expiry (to 2027-01-25). Tom's order was one repository only;
