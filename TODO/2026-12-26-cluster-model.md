@@ -94,7 +94,13 @@ the point of no return. Proved on a copy of live state first.
 
 ## Ports
 
-Ours, each with a fake: the found act; open by kind and merge rule; object put
+Written, not compiled: the found act (`node/found_act.h`); an index read with
+its answer (`repo/control_reads.h`). Pack pieces still go through Dagda's
+`Objects` in `repo/pack_store.cpp`, whose end is mapped to the same answers.
+Today's Dagda can only say "out of reach", never "not found" or "gone", so
+fault 3's mend ships only with G3.
+
+To come, each with a fake: open by kind and merge rule; object put
 and read by class; node and set states; the hand-over; a lease with a term; a
 decided change on one key. The adapters are written when Dannan's and Dagda's
 calls exist.

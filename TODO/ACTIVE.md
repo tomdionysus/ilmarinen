@@ -20,15 +20,24 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    the faults it lists in our own code; the adapters as Dannan's and Dagda's
    calls land (G1 and D1 first). On feature/cluster-model (build/wt-model, from
    feature/plugin-api's e24a7b1; the trial's commit is merged in once made).
-   The plan went to LDC 2026-12-26. Faults 1 and 2 (503 for a push that ran out
-   of time or could not read; "not found on any node this one can reach") are
-   written there with their tests, uncommitted, not yet compiled:
-   `build/scratch/model1.sh` runs them red then the suite, from frozen copies
-   (`model-send.sh` makes them), queued by `queued.sh` once trial2 has ended.
-   Next are faults 3 to 5, which need the four answers carried out of
-   `repo/pack_store.h`'s reads and not only a text.
+   The plan went to LDC 2026-12-26. Written there, uncommitted and **never
+   compiled**:
+   - faults 1 and 2 (503 for a push that ran out of time or could not read;
+     "not found on any node this one can reach"), with their tests;
+   - the founding port, `node/found_act.h`, and `make_cluster` in
+     `node/init.{h,cpp}` with a scripted fake and 7 tests. The daemon's `init`
+     is not on it until D1. Its red needs a deliberate break: the old code does
+     not compile with the tests;
+   - the index-read port, `repo/control_reads.{h,cpp}`: the store's answer is
+     carried on every read of `repo/pack_store.h`, and maintenance does not
+     rebuild over a multi-pack index only out of reach (fault 3). Owed: its
+     line in `ilmarinen/CMakeLists.txt`, its fake and its tests.
+   Then: refill saying which objects are out of reach and which lost (fault 5);
+   fault 4 once develop is merged in; the other ports. The run is
+   `build/scratch/model1.sh` from frozen copies (`model-send.sh`, to be run
+   again first, and the breaks added), queued by `queued.sh` after trial2.
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
-   `trial2.log`): the whole suite with Lugh, then the build without it. The red
+   `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
    green; `check` 0). Then the commit in build/wt-api (changelog to 0.2.0, the
    PROBE test left out), the report to Tir Admin, and the PROBE's result to
@@ -42,10 +51,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
   scripts and sources held only there, and three loose scripts, are in
   `build/scratch/node-copies/`. Not compared: the sibling clones, the
   rehearsals, the logs, files over 2 MB. Nothing is removed before LDC's word.
-- Faults 3 to 5 also wait for develop to be merged in: the maintenance schedule
-  is only there. The merge conflicts in `test/fixtures/held.h`,
-  `test/repo_maintenance_test.cpp` and `tools/ilmarinend.cpp`, and comes after
-  the trial's commit.
+- Develop merges into feature/cluster-model after the trial's commit; it
+  conflicts in `test/fixtures/held.h`, `test/repo_maintenance_test.cpp` and
+  `tools/ilmarinend.cpp`.
 - Questions go to LDC, who puts them to Tom. Nothing of 4.7's several-keys rule
   is built until its model passes.
 
@@ -74,19 +82,8 @@ too"):
      Dagda "trial-160" (017b76403), Lugh's client d71d9ad (verifier 2c3dfcc).
      Designed in `2026-12-24-plugin-api.md`, "The trial's wiring".
      a. The code, tests and docs are written in build/wt-api, uncommitted.
-     b. **In hand: the run again**, going since 2026-12-25 20:41Z
-        (`build/scratch/trial1.sh`, result `trial1.log`). The first, on the
-        trial set, g++ Release: 26 named tests red over the stubs, then 64 of
-        65 green and `check` exit 0; the whole suite and the build without
-        Lugh have not run, as the script stops at a named failure. It was
-        `AdminTokenVerifierTest.ADirectoryThatCannotBeReadIsAFailure`, which
-        took a space nobody has written as unreadable. Dagda (by reading):
-        background work can found such a space; the empty answer is likely
-        their fault mended in 88cefefc3, which the trial set lacks. The test
-        now reads a space the node never opened. The red run has a break for it
-        and one for the ML-DSA-65 test, which had passed over the stubs, and a
-        `PROBE` line with the never-written space's generation, owed to Dagda
-        (0 or 1 is that fault; 2 or more, the space was founded).
+     b. The run: "In hand", above. The trial set's Dagda lacks 88cefefc3, the
+        likely cause of a never-written space answering empty.
      c. `install.md`, `docs/api.md` and the changelog are written; the commit; the report to Tir Admin to be
         mounted, with the OpenAPI gap and the pages that work under a Lugh
         sign-on and those that do not (users, repositories and tokens stay
@@ -726,6 +723,11 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **Today's Dagda never proves an object lost** (ours, 2026-12-26, by reading
+  0.8.6): its `not_found` and `ensure_local` speak of the nodes reached, so our
+  adapter answers "out of reach", and only G3 can bring "not found" or "gone".
+  Consequence: until G3 a multi-pack index that is truly lost is not rebuilt,
+  so the cluster-model branch does not ship before G3's adapter.
 - **The admin interface does not care what it is served under** (Tom,
   2026-12-25, through LDC): "individual admin interfaces should really be just
   containers for the admin plugin for that system", and all use the common
