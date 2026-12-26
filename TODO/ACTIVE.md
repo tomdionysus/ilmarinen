@@ -75,9 +75,30 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   injected time source, in place of the five private copies; its shape and each site's
   limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
   the directory's calls on an injected time, and six tests, never compiled and not
-  pushed; the await_shards one does not reach the chain and is corrected first. Then the
-  git service's and the REST API's tests, then the code at each site. The four index
+  pushed. Next there, in order: the await_shards test corrected (the count never set;
+  another write on node 1 moves the head, so the caught-up notice runs the converge and
+  then the count, 6 s a look against 10 s: some wait must say "past its deadline"); the
+  git service's and the REST API's tests; the code at each site. `stop2` so far: C red on
+  its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
+  in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
+- **Found by reading, 2026-12-26, neither tested nor told to LDC yet: the server's idle
+  limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
+  connection, with no answer, when no byte has moved for that long, and a handler at work
+  moves none.
+  - REST (`api/service.cpp:380`): `idle` is unset, so 30 s, under `write` and `census`
+    (60 s each): a call slower than 30 s is cut off, never told 503. And a body sent a
+    byte at a time is progress for ever: it has no bound of its own. Mended with the
+    deadlines (Decisions), each red first.
+  - git (`http/git_service.h:103`): `idle` is 120 s; a push's `finish` may take an hour and
+    an LFS store 30 min with nothing sent, so a push that takes longer than 120 s after its
+    last byte loses its answer though it may commit. Whether it goes in 0.1.3 is LDC's
+    question. Dannan 0.17's `handler_idle` splits the two bounds.
+- **To settle by one read of one node:** the live line pins Dannan 0.14.1, whose HTTP
+  server keeps the place of an exchange that ended badly (256 of them, then 503 to all but
+  `/health`; mended in 0.14.2). Each node's package is 0.14.2, but the daemon loads
+  `/opt/ilmarinen/lib/libdannan.so.0.14`, whose own version is not known. If it is 0.14.1,
+  0.1.3 brings 0.14.2.
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
@@ -1007,6 +1028,12 @@ AskUserQuestion.
   bounded; and the answer for a founded repository says that it was made and that the
   owner's name is not known, never a success that claims more than is known. So: 201
   with its Location, the owner's name and the clone URL null.
+  Added after reading Dannan's server (to go to LDC): the REST body gets a limit of its
+  own, 30 s for all of it, answered 408, as `idle` bounds only a silent client; the route's
+  `idle` is longer than the longest silent work (one `lookup` and one `write` or `census`)
+  and time to send the answer; and the route's `total` is the one sum, lookup + body +
+  lookup + the longer of write and census + sending the answer, written once in the code
+  and repeated in docs/api.md. So the server itself holds the request to the sum.
 
 - 2026-12-26 (Tom, through LDC: "Agents may commit, merge and push."): work is
   committed, merged and pushed to both remotes as it lands, after its review
