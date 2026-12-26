@@ -120,7 +120,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   stop2-break.py) runs them red (trees C, D; E under ASan) then green; only after `stop1`
   has ended (same node directory). LDC's second test, a build in the middle of a write,
   is not written: the write is one of the blocking CONTROL calls below, so what ends it
-  waits on the same choice.
+  waits on Dagda's bounded calls.
   `PackStore::stop()` ends every operation out with "the node is stopping" (which
   cancels its timer, the thing that holds `join()`), answers later calls the same way,
   posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
@@ -134,9 +134,22 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     no no-progress bound. Three peers: 16.5 min.
   Closing the store before `join()` is no way out: `dagda::Node::stop()` ends `offer`'s
   calls (`begin_stop`) but not `ensure_local`'s, then destroys the store under the thread.
-  **Waits on LDC's choice** (numbers and three options sent 2026-12-26 21:51Z; raising
-  `TimeoutStopSec` alone hides the problem). Recommended: a Dagda 0.7.x patch by Dagda's
-  session, a call that ends both and refuses new ones, made before `join()`.
+  **Tom's ruling** (2026-12-26, through LDC): "That shouldn't be possible at all. All
+  calls are bounded as per the laws. Rethink." The three options are withdrawn. Read
+  since, and sent to LDC:
+  - 0.7.0 and 0.8.6 take no deadline on either call by any path; `NodeOptions::store`'s
+    limits are for one call to one peer. A head space reading a tree node it lacks uses
+    the same unbounded pull. Dagda has bounded both, from our finding, in 0.9.0 (contract
+    version 9, unreleased), which 0.1.3 cannot take. Whether Dagda makes a 0.7.x patch
+    is LDC's to raise with Dagda; LDC's second test waits on it.
+  - Our three calls without a deadline: `repo/pack_store.cpp:272`, `:317`, `:375`.
+  - **Our own breach:** one deadline handed afresh to each step of a chain.
+    `directory/directory.cpp` `named` and `repo_at_path`; `node/init.cpp` `initialise`;
+    `http/git_service.cpp` the LFS view, an LFS batch (each object) and an LFS download
+    (each read); `node/await_shards.cpp`. To mend: one deadline over the whole, each step
+    given what is left, a stepped-clock test red first. **Waits on LDC:** which release
+    (recommended: `repo_at_path` and `named` in 0.1.3, the rest on develop). Not yet
+    traced for it: push, LFS upload, access, the REST handlers.
   The daemon's order of stopping has no test of its own.
 - `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
   cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
