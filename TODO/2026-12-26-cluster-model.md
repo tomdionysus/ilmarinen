@@ -53,6 +53,11 @@ them stay in the one domain, since collection does not cross domains.
 | not found | serve the other packs, name the missing one | mark missing, keep the record |
 | `named_and_gone` | as not found | as not found; told once |
 
+**A lost piece.** A pack whose index is read but one of whose pieces is lost
+for good ends what needs it as damage naming the pack, in a fetch, a push and
+the API alike (`repo/serve.cpp`): "try again" would never come true. A piece
+out of reach stays 503.
+
 **A lost pack, as it is built.** Today any pack's own index that cannot be
 read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
 - An index answered not found or gone makes its pack *lost*: it is left out of
