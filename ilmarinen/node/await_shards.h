@@ -38,6 +38,7 @@
 #include "dannan/contract/thread_safety.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::node {
 
@@ -62,7 +63,7 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
 
  private:
   void read(bool converge);
-  void count();
+  void count(limit::CallLimit limit);
   void unwatch() DANNAN_REQUIRES(_mutex);
 
   dagda::Context& _context;
