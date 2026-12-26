@@ -42,10 +42,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    (its result is `build/scratch/model1.log`; the first compile of all the
    above, the whole suite, then the deliberate breaks; `model-send.sh` first
    after any change), then
-   each piece committed by itself; (b) `heard1` the same way; (c) the ports read
-   against draft 4g and Dagda's revised header; (d) the ports for opening by
-   kind and rule and for the hand-over, the four answers used by push and serve,
-   and marked names.
+   each piece committed by itself; (b) `heard1` the same way; (c) the ports for
+   opening by kind and rule and for the directory's hand-over, the four answers
+   used by push and serve, and marked names.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -54,17 +53,18 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `holds_name` following the decided value. `create_org` has no caller and no
    delete to take it back by, so it goes with its routes.
    **Headers so far** (declarations only, corrections to LDC): Dannan's contract
-   2, feature/contract-2 ce92a524, `dannan/build/wt-contract2/dannan/cluster/`;
-   Dagda's v10, feature/cluster-contract 6ed22b571,
+   2, feature/contract-2 e34cf0bb, `dannan/build/wt-contract2/dannan/cluster/`;
+   Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
    **Draft 4g** is current, answered with no objection. It and Dagda's second
    header revision answer what we asked: the found and join answers carry the
    cause, `SetState` has `not_behind` and `holders_reached`, `ClassedObjects`
-   has `ensure_local`, a write's `spread_sought` is bounded by the members. The
-   ports written from the first headers are to be read against the revised ones.
-   Unanswered: whether a miss under `handover` is final (Dagda; taken as not
-   final until then).
+   has `ensure_local`, a write's `spread_sought` is bounded by the members, and
+   a miss under `handover` is not final. The ports were read against the revised
+   headers and fit (the design, "The ports read against the revised headers").
+   Unanswered, asked of Dagda through LDC: how a **shard's** brought head is
+   read and merged at a hand-over, the calls being for register keys only.
 2. **feature/plugin-api is committed**, b3cc1f5 (build/wt-api), green
    (COMPLETED, 2026-12-26), not pushed. Next there: develop merged in (three
    conflicts, below), the two HTTPS call tests, red first, in their own commit,
@@ -769,8 +769,8 @@ AskUserQuestion.
   shortens no wait** (2026-12-26): a node just heard has not yet given what it
   holds, so one try is too few; and a node that comes and goes must not defeat
   the back-off.
-- **A miss under a hand-over is not a loss** (2026-12-26, to be confirmed by
-  Dagda through LDC): what a returning node brought may still supply the
+- **A miss under a hand-over is not a loss** (2026-12-26, as Dagda's v10
+  header now says): what a returning node brought may still supply the
   object, so our adapter answers "out of reach", and nothing is rebuilt or
   told as gone.
 - **A refill says why each object is missing** (2026-12-26, the cluster

@@ -145,8 +145,10 @@ maintenance leases and a term's keeping (`repo/work_leases.h`,
 say "out of reach", never "not found" or "gone", so fault 3's mend ships only
 with G3.
 
-To come, each with a fake: open by kind and merge rule; the hand-over. Node and
-set states wait for the answer under "Founding and joining". The adapters are written when Dannan's and Dagda's calls exist.
+To come, each with a fake: open by kind and merge rule; the hand-over, the
+directory's first, since a shard's waits on the gap below; node and set states
+(`not_behind`, `holders_reached`). The adapters are written when Dannan's and
+Dagda's calls exist.
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
 
@@ -237,16 +239,51 @@ Dagda 0.8.6 keeps today's levels; tests script the port
   v10 adapter turns the call into its class: pieces, or indexes;
 - a read answers `ObjectAnswer`'s five, never an end code of Dagda's;
 - under v10, "not found" and `named_and_gone` answered with `handover` set are
-  not final (its header: "`brought` may yet change it"), so they are
-  `unreachable`.
+  not final (its header says so outright), so they are `unreachable`.
 
 A piece read that throws before it begins ends its waiters with that reason;
 before, its entry stayed and later readers of the piece waited out their
 deadlines.
 
-Open: v10's spread defaults to 2 copies, so on a cluster of one node
-a repack's pieces are always short and it would never repack. What is enough
-must be bounded by the nodes there are, before the v10 adapter is written.
+The copies sought are never above the members that may hold the class
+(`SpreadEvidence::members`, `spread_sought`), so a cluster of one node seeks
+one and repacks. A member that is down still counts: with it away a repack
+that falls short is not committed, and is tried again when it is heard.
+
+## The ports read against the revised headers (2026-12-26)
+
+Dannan's contract 2 at e34cf0bb, Dagda's v10 at 2bd42dd22. By reading only.
+
+- **The found act** fits. `already_founded` is ours where the list shows this
+  node as `Came::founded`, and `joined` where it shows `joined` or `former`.
+  The adapter reads the list (`Cluster::list()`, `Member::came`), not
+  `Found::cause`, which also has `back_from_away`, and that does not say who
+  founded. A refusal `already_founded` that names a peer fills `peer`.
+- **Decided keys** fit: `Expect::value_is` or `absent`, then `set` or `remove`;
+  a strict `read` settles `not_known`, the claimant's identity being the value.
+- **Leases by term** fit: `Lease::sent_ms`, `renew`, `give_up`,
+  `on_lease_lost`; `not_known` stays `unavailable`.
+- **Objects** fit: `one_node` and `spread` are `WriteLevel`'s; `ensure_local`
+  gives refill the four answers; the index reads take them from `read`.
+- **Opening** (the port to write): a fixed domain is refused `no_entry` until
+  its identity has reached the node, cut off or not, so a joining node waits on
+  `Catalogue::watch`, not on a timer. A merged space opens alone. A decided
+  space's first opening needs a deciding half (`no_majority`,
+  `domain_not_decided`), so it must never hold up the start: until it is open,
+  names are unconfirmed and maintenance has no lease, and it is asked for again
+  on an event.
+- **The hand-over** fits the directory, which is a register space:
+  `LateDataPort::keys` pages it, `keep_as_written` keeps a write at its own
+  stamp, so nothing is written anew. A write `below_frontier` cannot be told
+  from one deleted and forgotten: it goes to an operator.
+- **Gap: the hand-over of a shard.** A shard is no register space. It has its
+  own codec, merge and tree (`ShardOwner::spec`, `repo/shard.cpp`), and
+  `keys`, `keep_as_written` and `HandoverRead` speak of register keys only.
+  Nothing says how a host reads the brought head, or has it merged by the
+  space's own rule. Without it the pushes a former member took alone could not
+  be kept. Asked of Dagda through LDC (G7): for such a space, the brought state
+  as the space's codec reads it, its tree nodes readable, and one call that
+  merges it by the space's own merge with its dots as they were written.
 
 ## Needed from below (sent to LDC, 2026-12-26)
 
