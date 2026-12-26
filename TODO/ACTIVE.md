@@ -20,6 +20,15 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   ever removed: our shard spaces report no references to Dagda's collector, so
   every superseded index and tree node stays (packs there were written at up to
   about 0.6 GB a day).
+- **What writes so much** (read in 22644a2, counted in the logs 2026-12-26): a
+  push writes its own pack's index only (repo/push.cpp:354), but the maintenance
+  after it writes the whole repository's multi-pack and reachability indexes
+  again (repo/maintenance.cpp:137), and the old pair stays. Two busy days and
+  most of a third: 1760 builds on the full node, 223 and 173 on two others,
+  about 1.6 GB of control files. The split between those two indexes, the
+  packs' own and the tree nodes is not measured. To design after the live
+  patch, for LDC's review: not rewriting the pair after every push. It needs
+  nothing from Dagda; collection is still wanted.
 - **A full store reopened with a higher limit takes puts again** (Dagda,
   2026-12-26, by reading 0.7.0, not run): the limit is read at each opening and
   kept nowhere. So the new binary and a restart are the whole mend.
