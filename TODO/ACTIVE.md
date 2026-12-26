@@ -50,9 +50,11 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    its configure step: this branch needs the trial prefix (Dannan 0.16.0), and
    the script gave it 0.8.6's. Then each piece committed by itself; (b) `heard1`
    the same way, on 0.8.6's prefix (it is from develop); (c) **marked names** (the design,
-   "Marked names"; read, nothing written): the derived name, `marked_name` and
-   `needs_rename` for users and repositories in the API, the sign-in refusal
-   giving it, and an owner finding a repository that lost its name. The
+   "Marked names"): the derived name, the owner index, its walk and the lists
+   that say who holds a name are written in `directory/`, not in `model2` and
+   never compiled; to write are `marked_name` and `needs_rename` in the API, the
+   sign-in refusal giving the marked name, the docs, and the tests with their
+   breaks. The
    administrator role's callers move with the decided-key adapter, and the
    hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
@@ -67,7 +69,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** is current, answered with no objection. It and Dagda's second
+   **Draft 4g** was answered with no objection; the text that counts is now
+   Dannan's 6cbc000e (LDC), to be read against it. Our gap, the hand-over of
+   head spaces with a host's codec and merge, is with Dagda and Dannan. It and Dagda's second
    header revision answer what we asked: the found and join answers carry the
    cause, `SetState` has `not_behind` and `holders_reached`, `ClassedObjects`
    has `ensure_local`, a write's `spread_sought` is bounded by the members, and

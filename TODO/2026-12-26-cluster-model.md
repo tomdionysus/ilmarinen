@@ -242,7 +242,7 @@ stays in the merged record.
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.
 
-### Marked names (not yet written)
+### Marked names (records and directory written, never compiled)
 
 - The form is the name, `~`, and the first 12 hex digits of the thing's
   identity, as Lugh has it. No owner or repository name may hold `~`, so nobody
@@ -253,19 +253,23 @@ stays in the merged record.
   added, null while the name is held.
 - Found by reading: a repository that lost its name is shown by id with a
   `full_name` and a `clone_url` that lead to the other repository, and nothing
-  says it needs a rename. It is to show `needs_rename` and `marked_name`, and
-  no `clone_url`.
+  says it needs a rename. The same holds when its owner lost their name. It is
+  to show `needs_rename` and `marked_name`, a `full_name` built of the marked
+  name of whichever of the two holds none, and no `clone_url` unless both hold.
 - Found by reading: `repos_of` lists by the name index, so such a repository is
   missing from its owner's list, and only an administrator's list of all shows
   it. `delete_user` looks for a user's repositories the same way, so it would
   delete the owner of one that lost its name.
 - How its owner finds it (chosen 2026-12-26): an owner index,
   `owner-repo/<owner id>/<repo id>`, an `OwnedEntry` as tokens and keys have,
-  written when the repository is made, removed when it is deleted, and written
-  for the existing ones at the found-over. An owner's list stays in the order
+  written when the repository is made and removed when it is deleted. The walk
+  that indexes keys and tokens (`IndexWalk`) indexes repositories after them,
+  so existing ones need no step of their own at the found-over. An owner's list stays in the order
   of names, then goes on through the index with those that do not hold their
-  name; the cursor of that second part is `~<repo id>`, which no name can be.
-  `delete_user` asks the index. A mark written when a claim is lost was the
+  name; the cursor of that second part is `~<repo id>`, which no name can be,
+  and `~` alone where the names end. The first part lists only what holds the
+  name it is listed under. `delete_user` goes through both parts. The cost: an
+  owner's last pages walk the whole of their index. A mark written when a claim is lost was the
   other way; it would store what is derived.
 - `Directory::repos` gives `Named<Repo>`, reading each name's register at the
   page's head as `users` does, so every repository shown says whether it holds
