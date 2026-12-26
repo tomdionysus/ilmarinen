@@ -82,7 +82,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
-- **Found by reading, 2026-12-26, neither tested nor told to LDC yet: the server's idle
+- **Found by reading, 2026-12-26, told to LDC, not tested: the server's idle
   limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
   connection, with no answer, when no byte has moved for that long, and a handler at work
   moves none.
@@ -94,11 +94,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     an LFS store 30 min with nothing sent, so a push that takes longer than 120 s after its
     last byte loses its answer though it may commit. Whether it goes in 0.1.3 is LDC's
     question. Dannan 0.17's `handler_idle` splits the two bounds.
-- **To settle by one read of one node:** the live line pins Dannan 0.14.1, whose HTTP
-  server keeps the place of an exchange that ended badly (256 of them, then 503 to all but
-  `/health`; mended in 0.14.2). Each node's package is 0.14.2, but the daemon loads
-  `/opt/ilmarinen/lib/libdannan.so.0.14`, whose own version is not known. If it is 0.14.1,
-  0.1.3 brings 0.14.2.
+- **The live line runs Dannan 0.14.1** (read on one node: the daemon loads its own library
+  under `/opt/ilmarinen/lib`, not the 0.14.2 package). Its HTTP server keeps the place of an
+  exchange that ended badly (256 of them, then 503 to all but `/health`, until a restart);
+  mended in 0.14.2, same ABI. Not seen on the forge. Asked of LDC: 0.1.3 pins 0.14.2.
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
