@@ -46,11 +46,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   each node, read only (not read yet; no API gives them), the busiest repository's
   headroom, and what a read costs at 8000 packs.
 
-- **In progress:** two first compiles, each red then green on claimed build nodes.
-  `due1`: feature/index-due-live 7b19cdd (build/wt-due; log build/scratch/due1.log).
-  `next1`: feature/index-due-settings cbcc19b (build/wt-due-next; next1.sh, breaks in
+- **In progress:** `next1`, a first compile on a claimed build node, red then green:
+  feature/index-due-settings cbcc19b (build/wt-due-next; next1.sh, breaks in
   next-break.py, log next1.log), which holds the reader's mend, the pack bound's
-  removal and the two settings. Neither tree is edited until its run ends.
+  removal and the two settings. The tree is not edited until its run ends. Its green
+  part is expected to fail MaintenanceTest.PacksHoldingMoreThanAQuarter..., mended
+  in 9b9cb73 on feature/index-due-tests.
+- `due1` (feature/index-due-live 7b19cdd, g++ Release, filtered) ended: 6 red, each on
+  its fault; without the faults 62 passed and 1 failed, that test's expected count:
+  the fixture's pack holds 14 objects, not 10, so the fourth push is past a quarter.
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
@@ -66,7 +70,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
        fetch asks whenever `indexes_behind()`;
      - B: v0 serves any want the index holds; a push's missing object counts as
        held; a non-fast-forward passes; a fetch never asks.
-     Then green, and the branch merged into feature/index-due-settings;
+     `next2.sh` runs A, B and green, once next1 has ended (the same node directory).
+     Then the branch merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
