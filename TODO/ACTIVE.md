@@ -74,7 +74,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    change is in the design, "Names", and comes before those files are committed.
    Whether taking the administrator role away is final against a later edit from a
    cut-off side is with Tom (LDC). LDC was told that the kit's `UserStore`, kept
-   in Dagda, is wanted for our admin interface's users. Our gap, the hand-over of
+   in Dagda, is wanted for our admin interface's users; Dagda
+   builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
+   marked names and the owner index, `administrators` over a merged register, and
+   entry 115's change in `name_claims`, `name_keeping` and `present_name`. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
