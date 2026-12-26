@@ -124,27 +124,32 @@ The adapter over Dannan's register leases, to be written when G6 is served:
 - After `lease_wait` the work is asked for again on the event that ends the
   wait, never on a timer.
 - The lease guards nothing: what is committed under it is safe done twice.
+- The keeping of a term (count it from the asking, renew at half, stop on a
+  loss) is ours and testable now: `WorkLeases` over a slim port that asks,
+  renews and gives up, timed by Dannan's `TimeWait` on the injected clock.
+  Only the slim port's adapter waits for G6.
 - Still to choose: the term, and the space the leases live on.
 
-### Objects by class (`repo/pack_objects.h`; in hand, not compiled)
+### Objects by class (`repo/pack_objects.h`; written, not yet compiled)
 
-The store's objects are written and read in one file, `repo/pack_store.cpp`:
-a piece written (:232), an index offered to the control store (:294), a piece
-read (:456). Index reads already go through `ControlReads`. One port takes the
-three:
+`PackObjects` (`write_piece`, `read_piece`, `put_index`) carries every object
+call `PackStore` makes; index reads go through `ControlReads`. The adapter over
+Dagda 0.8.6 keeps today's levels; tests script the port
+(`test/fixtures/scripted_pack_objects.h`).
 
-- a write names its class (pack pieces, or indexes) and what it needs: this
-  node only (a push), or a count of holders (a repack, and every index that is
-  named). It answers the holders reached; a shortfall is reported and
-  `PackStore` decides, as `write_index`'s `holders` does now;
+- a write says how it is to be held, `one_node` (a push) or `spread` (a
+  repack), and answers the copies sought and reached; `PackStore` decides. The
+  v10 adapter turns the call into its class: pieces, or indexes;
 - a read answers `ObjectAnswer`'s five, never an end code of Dagda's;
 - under v10, "not found" and `named_and_gone` answered with `handover` set are
   not final (its header: "`brought` may yet change it"), so they are
   `unreachable`.
 
-`PackObjects` has `write_piece`, `read_piece` and `put_index`; `PackStore`
-takes it in place of `dagda::Context&` and decides whether what a write reached
-is enough. Open: v10's spread defaults to 2 copies, so on a cluster of one node
+Found while writing it, older than it and not fixed: a piece read that throws
+before it starts leaves its waiting entry in `PackStore::piece`, and later
+readers of that piece wait out their deadlines.
+
+Open: v10's spread defaults to 2 copies, so on a cluster of one node
 a repack's pieces are always short and it would never repack. What is enough
 must be bounded by the nodes there are, before the v10 adapter is written.
 

@@ -66,11 +66,12 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    else; callers: `tools/ilmarinend.cpp:358`, `repo_maintenance_test.cpp` (4),
    `repo_repack_run_test.cpp:186`. The adapter over `registers.h` renews within
    the term, counted from when the request was sent, and waits for a Dannan
-   that has the header. In hand after it: `repo/pack_objects.{h,cpp}`, the
-   pack store's object calls as a port (design, "Objects by class"). model1.sh's
-   red stage could not build (the new tests need headers the old commit lacks)
-   and would have passed for a red: its two tests are seen red in the breaks
-   instead. Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
+   that has the header. Written after it, not compiled: `repo/pack_objects.{h,cpp}`,
+   the pack store's object calls as a port, with 4 tests (design, "Objects by
+   class"). model1.sh runs the whole suite, then the new tests on deliberate
+   breaks; its run on the old commit is gone, since the tests need headers
+   that commit lacks and a failed build passed for a red. Next: the term
+   keeper (design, "The maintenance lease"). Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
    one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
@@ -766,6 +767,10 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **A write's shortfall is reported by the store and judged by us** (ours,
+  2026-12-26): 4f never refuses for a shortfall of copies, so `PackStore` says
+  what is enough, one holder for a push and the spread for a repack, whose
+  pieces replace sources every replica holds.
 - **The maintenance lease only saves double work; it guards nothing**
   (2026-12-26): a commit begun under it may land after it ended, and two nodes
   may repack at once. Both are safe, by reading: each repack's one commit names
