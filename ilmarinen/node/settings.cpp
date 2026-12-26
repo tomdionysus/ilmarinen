@@ -81,6 +81,7 @@ void add_settings(config::Reader& reader) {
            setting("storage.data.path", Kind::value, "the store's DATA directory, where packs' bytes live"),
            setting("storage.data.limit", Kind::value, "the most bytes the DATA directory holds"),
            setting("storage.data.reserve_free", Kind::value, "free bytes the DATA directory's filesystem keeps"),
+           setting("storage.control.limit", Kind::value, "the most bytes of control objects the store holds; default storage.data.limit"),
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
@@ -147,6 +148,8 @@ dagda::NodeOptions store_options(const config::Settings& settings, const dannan:
   if (!path) throw config::ConfigError("storage.data.path is required: packs' bytes live in the store's DATA directory");
   if (!limit) throw config::ConfigError("storage.data.limit is required with storage.data.path");
   out.pool.backends.push_back({*path, static_cast<uint64_t>(*limit), static_cast<uint64_t>(reserve.value_or(0))});
+  // Never the store's own default of 4 GiB: a node that reaches its limit takes no more pushes.
+  out.control.limit = static_cast<uint64_t>(settings.number("storage.control.limit", 1, most).value_or(*limit));
   return out;
 }
 
