@@ -18,6 +18,8 @@ add_library(ilmarinen STATIC
   "${PROJECT_BINARY_DIR}/generated/ilmarinen/api/openapi.cpp"
   access/access.cpp
   admin/cluster_members.cpp
+  admin/node_health.cpp
+  admin/plugin_manifest.cpp
   admin/token_verifier.cpp
   api/model.cpp
   api/service.cpp

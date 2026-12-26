@@ -21,28 +21,37 @@ constexpr const char* classical_groups = "/X25519:P-256:P-384";
 constexpr const char* post_quantum_signature = "mldsa65";
 constexpr const char* classical_signatures = ":ECDSA+SHA256:ECDSA+SHA384:ECDSA+SHA512:ed25519";
 
-}  // namespace
-
-dannan::listen::TlsTuning server_tuning(dannan::crypto::Relaxation key_exchange, dannan::crypto::Relaxation certificate, dannan::status::ScopedLogger logger) {
+// The lists with what the two relaxations let in; which end's certificate the
+// second is about is the caller's to say.
+dannan::listen::TlsTuning lists(const dannan::crypto::Relaxation& key_exchange, const dannan::crypto::Relaxation& certificate,
+                                dannan::status::ScopedLogger logger) {
   dannan::listen::TlsTuning out;
   out.groups = hybrid_group;
   if (!key_exchange.refuse) out.groups += classical_groups;
   out.signature_algorithms = post_quantum_signature;
   if (!certificate.refuse) out.signature_algorithms += classical_signatures;
   out.classical.logger.emplace(std::move(logger));
-  out.classical.groups = std::move(key_exchange);
+  out.classical.groups = key_exchange;
+  return out;
+}
+
+}  // namespace
+
+dannan::listen::TlsTuning server_tuning(dannan::crypto::Relaxation key_exchange, dannan::crypto::Relaxation certificate, dannan::status::ScopedLogger logger) {
+  auto out = lists(key_exchange, certificate, std::move(logger));
   out.classical.certificate = std::move(certificate);
   return out;
 }
 
-dannan::listen::TlsTuning client_tuning(dannan::status::ScopedLogger logger) {
-  dannan::listen::TlsTuning out;
-  out.groups = std::string(hybrid_group) + classical_groups;
-  out.signature_algorithms = std::string(post_quantum_signature) + classical_signatures;
-  out.classical.logger.emplace(std::move(logger));
-  out.classical.groups = dannan::crypto::Relaxation{"forge.key_exchange", "a classical key exchange with the forge", false};
-  out.classical.peer = dannan::crypto::Relaxation{"forge.certificate", "the forge's classical certificate", false};
+dannan::listen::TlsTuning client_tuning(dannan::crypto::Relaxation key_exchange, dannan::crypto::Relaxation certificate, dannan::status::ScopedLogger logger) {
+  auto out = lists(key_exchange, certificate, std::move(logger));
+  out.classical.peer = std::move(certificate);
   return out;
+}
+
+dannan::listen::TlsTuning client_tuning(dannan::status::ScopedLogger logger) {
+  return client_tuning({"forge.key_exchange", "a classical key exchange with the forge", false},
+                       {"forge.certificate", "the forge's classical certificate", false}, std::move(logger));
 }
 
 }  // namespace ilmarinen::http

@@ -9,16 +9,20 @@
 // Dannan's node-program helper words it ("<name> <version> (dannan x.y.z)"), and exits 0.
 // Its settings are the helper's and Ilmarinen's (node/settings.h), listed by --help; a setting
 // that cannot be used stops it with exit 2, `ilmarinend init` included (it runs the helper again,
-// with a node); a command word it does not know exits 2.
+// with a node); a command word it does not know exits 2. A plugin directory that holds no plugin,
+// and a Lugh named to a daemon built without Lugh, stop it so, naming the setting
+// (TODO/2026-12-24-plugin-api.md, "The trial's wiring").
 
 #include <gtest/gtest.h>
 #include <sys/wait.h>
 
 #include <array>
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <utility>
 
+#include "dannan/test/fixtures/temp_dir.h"
 #include "ilmarinen/version.h"
 
 namespace {
@@ -41,8 +45,8 @@ std::pair<int, std::string> run(const std::string& arguments) {
 TEST(Ilmarinend, HelpListsIlmarinensSettings) {
   const auto [code, printed] = run("--help");
   EXPECT_EQ(code, 0) << printed;
-  for (const char* flag :
-       {"--storage-data-path", "--storage-spool-path", "--storage-blocking-threads", "--init-shards", "--init-admin", "--https-public-url", "--cluster-state"})
+  for (const char* flag : {"--storage-data-path", "--storage-spool-path", "--storage-blocking-threads", "--init-shards", "--init-admin", "--https-public-url",
+                           "--cluster-state", "--admin-cors-origins", "--admin-plugin-path", "--lugh-issuers", "--lugh-ca"})
     EXPECT_NE(printed.find(flag), std::string::npos) << flag;
 }
 
@@ -51,6 +55,28 @@ TEST(Ilmarinend, InitWithoutANodesStateIsRefusedAsASetting) {
   EXPECT_EQ(code, 2) << printed;
   EXPECT_EQ(printed.rfind("ilmarinend: ", 0), 0u) << printed;
 }
+
+// What the settings below are read after: a state directory and a cluster key.
+std::string node_flags(const dannan::test::TempDir& dir) {
+  std::ofstream(dir.path() / "cluster.key") << "a cluster key of a test and of nothing else";
+  return "--cluster-state " + (dir.path() / "state").string() + " --cluster-key " + (dir.path() / "cluster.key").string() + " ";
+}
+
+TEST(Ilmarinend, APluginDirectoryWithNoPluginIsRefusedByName) {
+  const dannan::test::TempDir dir;
+  const auto [code, printed] = run(node_flags(dir) + "--admin-plugin-path " + dir.path().string());
+  EXPECT_EQ(code, 2) << printed;
+  EXPECT_NE(printed.find("admin.plugin_path"), std::string::npos) << printed;
+}
+
+#ifndef ILMARINEN_LUGH
+TEST(Ilmarinend, ALughNamedToADaemonBuiltWithoutItIsRefusedByName) {
+  const dannan::test::TempDir dir;
+  const auto [code, printed] = run(node_flags(dir) + "--lugh-issuers https://lugh.example.org");
+  EXPECT_EQ(code, 2) << printed;
+  EXPECT_NE(printed.find("lugh.issuers"), std::string::npos) << printed;
+}
+#endif
 
 TEST(Ilmarinend, AnUnknownCommandWordExitsTwo) {
   const auto [code, printed] = run("frobnicate");

@@ -8,6 +8,8 @@
 add_executable(ilmarinen_tests
   access_test.cpp
   admin_cluster_members_test.cpp
+  admin_plugin_manifest_test.cpp
+  admin_routes_test.cpp
   admin_token_verifier_test.cpp
   api_model_test.cpp
   api_service_test.cpp
@@ -111,6 +113,10 @@ foreach(format ${ILMARINEN_FUZZ_TARGETS})
   target_sources(ilmarinen_tests PRIVATE ../fuzz/${format}_fuzz.cpp)
 endforeach()
 target_link_libraries(ilmarinen_tests PRIVATE ilmarinen dannan::testing dagda::test_fixtures GTest::gtest_main ilmarinen_warnings)
+if(ILMARINEN_LUGH)
+  target_link_libraries(ilmarinen_tests PRIVATE lugh::client)
+  set_property(SOURCE admin_routes_test.cpp tools_ilmarinend_test.cpp APPEND PROPERTY COMPILE_DEFINITIONS ILMARINEN_LUGH)
+endif()
 # The process tests run the real programs.
 add_dependencies(ilmarinen_tests ilm ilmarinend)
 target_compile_definitions(ilmarinen_tests PRIVATE ILM_BINARY="$<TARGET_FILE:ilm>"

@@ -58,6 +58,19 @@
 //     before it asks afresh whether a space has caught up, after reads of
 //     its peers' heads fail in a row (node/caught_up_gate.h), 1000 to
 //     3600000, default 30000.
+//   admin.cors_origins: the origins the administration API answers from a
+//     browser (Tir Admin's console), each `https://<host>[:<port>]` as a
+//     browser sends it: lower case, no path, no `:443`; none by default.
+//   admin.plugin_path: the directory of the built Tir Admin plugin
+//     (admin/plugin_manifest.h); none: the node offers no plugin.
+//   lugh.issuers: each Lugh whose access tokens are believed, as they name it
+//     (`iss`, an https URL); none: no Lugh is asked.
+//   lugh.ca: the roots the issuers' certificates chain to; default the
+//     system's.
+//   tls.relaxations.lugh.key_exchange.refuse and
+//     tls.relaxations.lugh.certificate.refuse: whether a Lugh with no
+//     post-quantum key exchange, or with a classical certificate, is not
+//     connected to (http/tls.h); default no, with a WARN at each use.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
@@ -106,6 +119,19 @@ struct HttpsSettings {
 
 inline constexpr uint16_t https_default_port = 443;
 
+struct AdminSettings {
+  std::vector<std::string> cors_origins;
+  std::optional<std::filesystem::path> plugin;
+};
+
+struct LughSettings {
+  std::vector<std::string> issuers;
+  std::optional<std::filesystem::path> ca;
+  // What of a Lugh's TLS is taken that is not post-quantum: http/tls.h.
+  dannan::crypto::Relaxation key_exchange;
+  dannan::crypto::Relaxation certificate;
+};
+
 struct NodeSettings {
   std::filesystem::path spool;
   size_t blocking_threads = 4;
@@ -115,6 +141,8 @@ struct NodeSettings {
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
   size_t ls_refs_max_prefixes = 65536;
   std::chrono::milliseconds gate_backoff_most{30000};
+  AdminSettings admin;
+  LughSettings lugh;
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.
@@ -141,6 +169,11 @@ void require_node(const dannan::config::Settings& settings, const dannan::NodeCo
 // host of letters, digits, '-' and '.', or a bracketed address, an optional
 // port, and nothing after.
 bool valid_public_url(std::string_view url) noexcept;
+
+// Whether `origin` is an https origin as a browser writes it, which is how
+// admin.cors_origins is matched: a public URL in lower case without the
+// scheme's own port.
+bool valid_origin(std::string_view origin) noexcept;
 
 // Ilmarinen's settings, checked.
 NodeSettings node_settings(const dannan::config::Settings& settings, const dannan::NodeConfig& node);

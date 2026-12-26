@@ -29,6 +29,9 @@ set(ILMARINEN_FUZZ_TARGETS api_body cli_configuration delta directory_record for
 # On: Dannan and Dagda are the installed packages (find_package), never copies, and the install
 # rules are defined, as a Debian build has it. Off: each is fetched at its pin.
 option(ILMARINEN_SYSTEM_DEPENDENCIES "Build against the installed Dannan and Dagda and define the install rules" OFF)
+# On: the administration API also takes the access tokens of the Lughs that lugh.issuers names, by
+# Lugh's installed client. Off: a node that names one does not start, and says why.
+option(ILMARINEN_LUGH "Take Lugh's sign-on on the administration API; needs ILMARINEN_SYSTEM_DEPENDENCIES" OFF)
 
 # Boost comes only through dannan::dannan, at Dannan's exact pin: a Boost found here first
 # would define Boost::headers from another copy (Debian's), and Dannan's own lookup would reuse it.
@@ -51,6 +54,9 @@ elseif(NOT DANNAN_SANITIZE STREQUAL "")
 endif()
 if(ILMARINEN_SYSTEM_DEPENDENCIES AND NOT DANNAN_SANITIZE STREQUAL "")
   message(FATAL_ERROR "DANNAN_SANITIZE=${DANNAN_SANITIZE} needs Dannan and Dagda built from source: turn ILMARINEN_SYSTEM_DEPENDENCIES off")
+endif()
+if(ILMARINEN_LUGH AND NOT ILMARINEN_SYSTEM_DEPENDENCIES)
+  message(FATAL_ERROR "ILMARINEN_LUGH needs Lugh's installed client and the Dannan it was built on: turn ILMARINEN_SYSTEM_DEPENDENCIES on")
 endif()
 
 # Dannan, the network layer, and Dagda, the store, each at its tag, cloned from the sibling
@@ -81,6 +87,9 @@ if(ILMARINEN_SYSTEM_DEPENDENCIES)
   # matches its release exactly: no release promises another's ABI yet.
   find_package(dannan ${ILMARINEN_DANNAN_VERSION} CONFIG REQUIRED)
   find_package(dagda ${ILMARINEN_DAGDA_VERSION} EXACT CONFIG REQUIRED)
+  if(ILMARINEN_LUGH)
+    find_package(lugh CONFIG REQUIRED)
+  endif()
 else()
   # One process, one Dannan: a build that already has it keeps its own.
   if(NOT TARGET dannan::dannan)

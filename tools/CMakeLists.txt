@@ -8,6 +8,11 @@
 # ilmarinend is the service: a node of the cluster running Ilmarinen.
 add_executable(ilmarinend ilmarinend.cpp)
 target_link_libraries(ilmarinend PRIVATE ilmarinen ilmarinen_warnings)
+# Lugh's sign-on is the daemon's alone: the library names nothing of it.
+if(ILMARINEN_LUGH)
+  target_link_libraries(ilmarinend PRIVATE lugh::client)
+  target_compile_definitions(ilmarinend PRIVATE ILMARINEN_LUGH)
+endif()
 
 # ilm is the command line, for a user's own machine: it needs only the libraries
 # it calls, so the store is not among them.

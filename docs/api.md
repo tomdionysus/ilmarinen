@@ -49,6 +49,21 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
 | `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
 
+### What a console reads
+
+These answer Tir Admin's contract. All but the first three need the scope
+`ilmarinen:read`, which an administrator's `admin` token of Ilmarinen's own
+gives, as does a token from a Lugh named in `lugh.issuers`.
+
+| Path | Answers |
+|---|---|
+| `GET /health` | 200 while this node takes work, for the load balancer |
+| `GET /ready` | the same, with the names of the checks that keep the node out of service |
+| `GET /.well-known/tir-admin.json` | the plugin's manifest, 404 when `admin.plugin_path` is not set |
+| `GET /api/v1/whoami` | the caller and its scopes |
+| `GET /api/v1/cluster` | the cluster's id and members, each with its state and version |
+| `GET /api/v1/node` | this node, its version, and each check with its reason |
+
 An administrator cannot demote, suspend or delete themselves: another
 administrator does. A suspended user's tokens are refused until it is active
 again. A user's id is never given to another, and a deleted user's name is

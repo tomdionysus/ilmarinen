@@ -5,10 +5,10 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-// The HTTPS listener's TLS lists and ilm's (http/tls.h), by handshakes over loopback with the ECDSA
-// certificate a public authority issues. The post-quantum design of 2026-12-06: the hybrid first, a
-// classical key exchange a named relaxation that WARNs at each use and can be refused, so that git
-// clients without the hybrid are served and none that has it is let off.
+// The HTTPS listener's TLS lists, ilm's and those a Lugh is called with (http/tls.h), by handshakes over
+// loopback with the ECDSA certificate a public authority issues and the ML-DSA-65 one a private one may. The post-quantum design of 2026-12-06: the hybrid
+// first, a classical key exchange a named relaxation that WARNs at each use and can be refused, so that git clients without the hybrid are served and none that
+// has it is let off.
 
 #include <gtest/gtest.h>
 #include <openssl/evp.h>
@@ -46,34 +46,47 @@ using dannan::test::RecordingSink;
 constexpr const char* hybrid = "X25519MLKEM768";
 constexpr const char* all_signatures = "mldsa65:ECDSA+SHA256";
 
-// A P-256 certificate of its own signing for 127.0.0.1, and its key, as PEM files.
-class EcdsaCertificate {
+using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
+using Certificate = std::unique_ptr<X509, decltype(&X509_free)>;
+
+// A server's chain and key and the roots it is trusted by, as PEM files; its
+// certificate is for 127.0.0.1.
+class Identity {
  public:
-  EcdsaCertificate() {
-    const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256"), EVP_PKEY_free);
-    const std::unique_ptr<X509, decltype(&X509_free)> made(X509_new(), X509_free);
+  std::filesystem::path chain() const { return _directory.path() / "chain.pem"; }
+  std::filesystem::path key() const { return _directory.path() / "key.pem"; }
+  std::filesystem::path roots() const { return _directory.path() / "roots.pem"; }
+
+ protected:
+  using Extensions = std::vector<std::pair<int, const char*>>;
+
+  // Signed by `issuer_key`; its own issuer when there is none.
+  static Certificate certify(EVP_PKEY* key, const char* name, const Extensions& extensions, const X509* issuer, EVP_PKEY* issuer_key, const EVP_MD* digest) {
+    Certificate made(X509_new(), X509_free);
     if (!key || !made) throw std::runtime_error("cannot make a certificate");
     X509_set_version(made.get(), 2);
-    ASN1_INTEGER_set(X509_get_serialNumber(made.get()), 1);
+    ASN1_INTEGER_set(X509_get_serialNumber(made.get()), issuer ? 2 : 1);
     X509_gmtime_adj(X509_getm_notBefore(made.get()), -60);
     X509_gmtime_adj(X509_getm_notAfter(made.get()), 3600);
-    X509_NAME_add_entry_by_txt(X509_get_subject_name(made.get()), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("forge"), -1, -1, 0);
-    X509_set_issuer_name(made.get(), X509_get_subject_name(made.get()));
-    X509_set_pubkey(made.get(), key.get());
+    X509_NAME_add_entry_by_txt(X509_get_subject_name(made.get()), "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(name), -1, -1, 0);
+    X509_set_issuer_name(made.get(), X509_get_subject_name(issuer ? issuer : made.get()));
+    X509_set_pubkey(made.get(), key);
     X509V3_CTX context;
     X509V3_set_ctx_nodb(&context);
     X509V3_set_ctx(&context, made.get(), made.get(), nullptr, nullptr, 0);
-    for (const auto& [nid, value] : {std::pair{NID_basic_constraints, "critical,CA:TRUE"}, std::pair{NID_subject_alt_name, "IP:127.0.0.1"}}) {
+    for (const auto& [nid, value] : extensions) {
       const std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension(X509V3_EXT_conf_nid(nullptr, &context, nid, value), X509_EXTENSION_free);
       if (!extension || X509_add_ext(made.get(), extension.get(), -1) != 1) throw std::runtime_error("cannot extend a certificate");
     }
-    if (X509_sign(made.get(), key.get(), EVP_sha256()) == 0) throw std::runtime_error("cannot sign a certificate");
-    write(chain(), [&](std::FILE* file) { return PEM_write_X509(file, made.get()); });
-    write(this->key(), [&](std::FILE* file) { return PEM_write_PrivateKey(file, key.get(), nullptr, nullptr, 0, nullptr, nullptr); });
+    if (X509_sign(made.get(), issuer_key, digest) == 0) throw std::runtime_error("cannot sign a certificate");
+    return made;
   }
 
-  std::filesystem::path chain() const { return _directory.path() / "chain.pem"; }
-  std::filesystem::path key() const { return _directory.path() / "key.pem"; }
+  void keep(X509* leaf, EVP_PKEY* leaf_key, X509* root) const {
+    write(chain(), [&](std::FILE* file) { return PEM_write_X509(file, leaf); });
+    write(key(), [&](std::FILE* file) { return PEM_write_PrivateKey(file, leaf_key, nullptr, nullptr, 0, nullptr, nullptr); });
+    write(roots(), [&](std::FILE* file) { return PEM_write_X509(file, root); });
+  }
 
  private:
   struct Close {
@@ -89,6 +102,30 @@ class EcdsaCertificate {
   dannan::test::TempDir _directory;
 };
 
+// A P-256 certificate of its own signing.
+class EcdsaCertificate : public Identity {
+ public:
+  EcdsaCertificate() {
+    const Key key(EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256"), EVP_PKEY_free);
+    const auto made =
+        certify(key.get(), "forge", {{NID_basic_constraints, "critical,CA:TRUE"}, {NID_subject_alt_name, "IP:127.0.0.1"}}, nullptr, key.get(), EVP_sha256());
+    keep(made.get(), key.get(), made.get());
+  }
+};
+
+// An ML-DSA-65 certificate from an ML-DSA-65 authority. The signature has no
+// digest of its own (RFC 9881).
+class MlDsaCertificate : public Identity {
+ public:
+  MlDsaCertificate() {
+    const Key root_key(EVP_PKEY_Q_keygen(nullptr, nullptr, "ML-DSA-65"), EVP_PKEY_free);
+    const auto root = certify(root_key.get(), "authority", {{NID_basic_constraints, "critical,CA:TRUE"}}, nullptr, root_key.get(), nullptr);
+    const Key leaf_key(EVP_PKEY_Q_keygen(nullptr, nullptr, "ML-DSA-65"), EVP_PKEY_free);
+    const auto leaf = certify(leaf_key.get(), "forge", {{NID_subject_alt_name, "IP:127.0.0.1"}}, root.get(), root_key.get(), nullptr);
+    keep(leaf.get(), leaf_key.get(), root.get());
+  }
+};
+
 struct HttpTls : testing::Test {
   struct Met {
     std::shared_ptr<dannan::listen::Stream> stream;
@@ -102,12 +139,21 @@ struct HttpTls : testing::Test {
                          {server_log, "tls"});
   }
 
-  void listen(dannan::listen::TlsTuning tuning) {
+  // As the node calls a Lugh.
+  dannan::listen::TlsTuning calling_lugh(bool refuse_key_exchange, bool refuse_certificate) {
+    return client_tuning({lugh_key_exchange_relaxation, lugh_key_exchange_allows, refuse_key_exchange},
+                         {lugh_certificate_relaxation, lugh_certificate_allows, refuse_certificate}, {client_log, "lugh"});
+  }
+
+  void listen(dannan::listen::TlsTuning tuning) { listen(std::move(tuning), certificate); }
+
+  void listen(dannan::listen::TlsTuning tuning, const Identity& identity) {
+    roots = identity.roots();
     dannan::listen::ListenerConfig config;
     config.name = "https";
     config.host = "127.0.0.1";
-    config.certificates = std::make_shared<dannan::listen::Certificates>(
-        dannan::listen::CertificatePaths{.chain = certificate.chain(), .key = certificate.key(), .client_ca = {}});
+    config.certificates =
+        std::make_shared<dannan::listen::Certificates>(dannan::listen::CertificatePaths{.chain = identity.chain(), .key = identity.key(), .client_ca = {}});
     config.tls.tuning = std::move(tuning);
     listener.emplace(context, std::move(config), &time);
     listener->start(context.get_executor(), [this](std::shared_ptr<dannan::listen::Stream> stream) { served.push_back(std::move(stream)); });
@@ -132,7 +178,7 @@ struct HttpTls : testing::Test {
 
   Met meet(dannan::listen::TlsTuning tuning) {
     dannan::listen::ClientTls tls;
-    tls.trust = std::make_shared<const dannan::listen::ClientTrust>(certificate.chain());
+    tls.trust = std::make_shared<const dannan::listen::ClientTrust>(roots);
     tls.tuning = std::move(tuning);
     std::optional<Met> met;
     connector.connect(context.get_executor(), "127.0.0.1", listener->port(), std::move(tls), std::chrono::seconds(10),
@@ -166,7 +212,9 @@ struct HttpTls : testing::Test {
 
   const EcdsaCertificate certificate;
   const dannan::contract::SteadyTimeSource time;
+  std::filesystem::path roots;
   std::shared_ptr<RecordingSink> server_log = std::make_shared<RecordingSink>();
+  std::shared_ptr<RecordingSink> client_log = std::make_shared<RecordingSink>();
   boost::asio::io_context context;
   std::vector<std::shared_ptr<dannan::listen::Stream>> served;
   std::optional<dannan::listen::StreamListener> listener;
@@ -232,6 +280,40 @@ TEST_F(HttpTls, IlmMeetsAForgeWithoutTheHybrid) {
   const auto met = meet(client_tuning({std::make_shared<RecordingSink>(), "ilm"}));
   ASSERT_TRUE(met.stream) << met.why;
   EXPECT_EQ(met.group, "x25519");
+}
+
+// Every classical relaxation refused, at both ends, and nothing left to WARN of.
+TEST_F(HttpTls, AnMlDsaCertificateIsServedAndTakenWithNothingClassicalAllowed) {
+  const MlDsaCertificate post_quantum;
+  listen(serving(true, true), post_quantum);
+  const auto met = meet(calling_lugh(true, true));
+  ASSERT_TRUE(met.stream) << met.why;
+  EXPECT_EQ(met.group, hybrid);
+  while (served.empty() && context.run_one() != 0) {
+  }
+  EXPECT_EQ(served.size(), 1u);
+  EXPECT_EQ(server_log->count(LogLevel::warn, ""), 0u) << server_log->text();
+  EXPECT_EQ(client_log->count(LogLevel::warn, ""), 0u) << client_log->text();
+}
+
+TEST_F(HttpTls, ALughsClassicalCertificateIsTakenAndNamedUnlessRefused) {
+  listen(serving());
+  const auto met = meet(calling_lugh(true, false));
+  ASSERT_TRUE(met.stream) << met.why;
+  EXPECT_EQ(met.group, hybrid);
+  EXPECT_EQ(client_log->count(LogLevel::warn, lugh_certificate_relaxation), 1u) << client_log->text();
+  EXPECT_FALSE(meet(calling_lugh(true, true)).stream);
+}
+
+TEST_F(HttpTls, ALughWithoutTheHybridIsTakenAndNamedUnlessRefused) {
+  auto old = offering("X25519");
+  old.classical.certificate = dannan::crypto::Relaxation{"test.certificate", "an ECDSA certificate", false};
+  listen(std::move(old));
+  const auto met = meet(calling_lugh(false, false));
+  ASSERT_TRUE(met.stream) << met.why;
+  EXPECT_EQ(met.group, "x25519");
+  EXPECT_EQ(client_log->count(LogLevel::warn, lugh_key_exchange_relaxation), 1u) << client_log->text();
+  EXPECT_FALSE(meet(calling_lugh(true, false)).stream);
 }
 
 }  // namespace

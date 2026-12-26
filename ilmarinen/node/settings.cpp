@@ -80,6 +80,13 @@ bool valid_public_url(std::string_view url) noexcept {
   return port >= 1 && port <= 65535;
 }
 
+bool valid_origin(std::string_view origin) noexcept {
+  if (!valid_public_url(origin) || origin.ends_with(":443")) return false;
+  for (const char c : origin)
+    if (std::isupper(static_cast<unsigned char>(c))) return false;
+  return true;
+}
+
 void add_settings(config::Reader& reader) {
   for (auto s : {
            setting("storage.data.path", Kind::value, "the store's DATA directory, where packs' bytes live"),
@@ -99,11 +106,17 @@ void add_settings(config::Reader& reader) {
                    "the ref-prefixes one ls-refs may name before it is answered with every ref, as git does, 1 to 1048576; default 65536"),
            setting("gate.backoff_most_ms", Kind::value,
                    "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
+           setting("admin.cors_origins", Kind::list, "the origins the administration API answers from a browser, each https://<host>[:<port>]; default none"),
+           setting("admin.plugin_path", Kind::value, "the directory of the built Tir Admin plugin; default none"),
+           setting("lugh.issuers", Kind::list, "each Lugh whose access tokens are believed, as they name it; default none"),
+           setting("lugh.ca", Kind::value, "the roots the issuers' certificates chain to; default the system's"),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
   dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::key_exchange_relaxation, http::key_exchange_allows);
   dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::certificate_relaxation, http::certificate_allows);
+  dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::lugh_key_exchange_relaxation, http::lugh_key_exchange_allows);
+  dannan::supervise::add_relaxation_setting(reader, std::string(settings_prefix), http::lugh_certificate_relaxation, http::lugh_certificate_allows);
 }
 
 void require_node(const config::Settings& settings, const dannan::NodeConfig& node) {
@@ -146,6 +159,19 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (const auto most = settings.number("ls_refs.max_prefixes", 1, 1 << 20)) out.ls_refs_max_prefixes = static_cast<size_t>(*most);
   if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
     out.gate_backoff_most = std::chrono::milliseconds(*most);
+  out.admin.cors_origins = settings.list("admin.cors_origins");
+  for (const auto& origin : out.admin.cors_origins)
+    if (!valid_origin(origin))
+      throw settings.refuse("admin.cors_origins", "a list of https://<host>[:<port>] as a browser sends them: lower case, no path, no :443");
+  if (const auto plugin = settings.path_of("admin.plugin_path")) out.admin.plugin = *plugin;
+  out.lugh.issuers = settings.list("lugh.issuers");
+  constexpr std::string_view scheme = "https://";
+  for (const auto& issuer : out.lugh.issuers)
+    if (!issuer.starts_with(scheme) || issuer.size() == scheme.size())
+      throw settings.refuse("lugh.issuers", "a list of https URLs, as the issuers' tokens name them");
+  if (const auto ca = settings.path_of("lugh.ca")) out.lugh.ca = *ca;
+  out.lugh.key_exchange = dannan::supervise::relaxation_setting(settings, http::lugh_key_exchange_relaxation, http::lugh_key_exchange_allows);
+  out.lugh.certificate = dannan::supervise::relaxation_setting(settings, http::lugh_certificate_relaxation, http::lugh_certificate_allows);
   return out;
 }
 

@@ -163,6 +163,64 @@ TEST(NodeSettings, TheGatesBackOffIsBounded) {
     EXPECT_THROW((void)node_settings(read({"--gate-backoff-most-ms", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, TheConsolesOriginsArePlainHttpsOriginsAndNoneByDefault) {
+  EXPECT_TRUE(node_settings(read({}), a_node()).admin.cors_origins.empty());
+  EXPECT_EQ(node_settings(read({"--admin-cors-origins", "https://admin.example.org", "--admin-cors-origins", "https://[2001:db8::1]:8443"}), a_node())
+                .admin.cors_origins,
+            (std::vector<std::string>{"https://admin.example.org", "https://[2001:db8::1]:8443"}));
+  // Each could never equal what a browser sends, or would answer everyone.
+  for (const char* bad :
+       {"*", "null", "http://admin.example.org", "https://admin.example.org/", "https://Admin.example.org", "https://admin.example.org:443"}) {
+    try {
+      (void)node_settings(read({"--admin-cors-origins", bad}), a_node());
+      ADD_FAILURE() << "taken: " << bad;
+    } catch (const config::ConfigError& refused) {
+      EXPECT_NE(std::string(refused.what()).find("admin.cors_origins"), std::string::npos) << refused.what();
+    }
+  }
+}
+
+TEST(NodeSettings, ThePluginAndLughAreNoneUnlessSet) {
+  const auto defaults = node_settings(read({}), a_node());
+  EXPECT_FALSE(defaults.admin.plugin);
+  EXPECT_TRUE(defaults.lugh.issuers.empty());
+  EXPECT_FALSE(defaults.lugh.ca);
+  const auto set = node_settings(read({"--admin-plugin-path", "/usr/share/ilmarinen/plugin", "--lugh-issuers", "https://lugh.example.org", "--lugh-issuers",
+                                       "https://sso.example.net/lugh", "--lugh-ca", "/etc/ilmarinen/lugh-ca.pem"}),
+                                 a_node());
+  EXPECT_EQ(set.admin.plugin, std::filesystem::path("/usr/share/ilmarinen/plugin"));
+  EXPECT_EQ(set.lugh.issuers, (std::vector<std::string>{"https://lugh.example.org", "https://sso.example.net/lugh"}));
+  EXPECT_EQ(set.lugh.ca, std::filesystem::path("/etc/ilmarinen/lugh-ca.pem"));
+}
+
+TEST(NodeSettings, ALughsClassicalTlsIsTakenUnlessRefusedByName) {
+  const auto defaults = node_settings(read({}), a_node());
+  EXPECT_FALSE(defaults.lugh.key_exchange.refuse);
+  EXPECT_FALSE(defaults.lugh.certificate.refuse);
+  EXPECT_EQ(defaults.lugh.key_exchange.name, "lugh.key_exchange");
+  EXPECT_EQ(defaults.lugh.certificate.name, "lugh.certificate");
+  const auto exchange = node_settings(read({"--tls-relaxations-lugh-key-exchange-refuse"}), a_node());
+  EXPECT_TRUE(exchange.lugh.key_exchange.refuse);
+  EXPECT_FALSE(exchange.lugh.certificate.refuse);
+  // The listener's own are other settings.
+  EXPECT_FALSE(exchange.https.key_exchange.refuse);
+  const auto certificate = node_settings(read({"--tls-relaxations-lugh-certificate-refuse"}), a_node());
+  EXPECT_TRUE(certificate.lugh.certificate.refuse);
+  EXPECT_FALSE(certificate.lugh.key_exchange.refuse);
+  EXPECT_FALSE(certificate.https.certificate.refuse);
+}
+
+TEST(NodeSettings, AnIssuerNotReachedOverTlsIsRefusedByName) {
+  for (const char* bad : {"http://lugh.example.org", "lugh.example.org", "https://"}) {
+    try {
+      (void)node_settings(read({"--lugh-issuers", bad}), a_node());
+      ADD_FAILURE() << "taken: " << bad;
+    } catch (const config::ConfigError& refused) {
+      EXPECT_NE(std::string(refused.what()).find("lugh.issuers"), std::string::npos) << refused.what();
+    }
+  }
+}
+
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {
   // The default is (fall + 1) x inter of HAProxy's check, (2 + 1) x 5 s, under
   // Dannan's node.drain_ms default of 30 s.

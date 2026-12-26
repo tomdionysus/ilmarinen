@@ -155,7 +155,9 @@ TEST_F(AdminTokenVerifierTest, ASuspendedUsersTokenIsUnresolved) {
 }
 
 TEST_F(AdminTokenVerifierTest, ADirectoryThatCannotBeReadIsAFailure) {
-  // Nothing is written to the space yet, so no read of it can finish.
+  // A space this node has not opened: no read of it can finish. One opened and
+  // never written may be founded all the same, and then read as empty.
+  directory = std::make_shared<const directory::Directory>(stores.api(0), dagda::heads::SpaceId{});
   const auto made = auth::make_token(directory::UserId::random(), "a token", {"admin"}, std::nullopt, start_ns);
   const auto text = made.text.reveal();
   const auto verdict = verify(std::string(text.begin(), text.end()));

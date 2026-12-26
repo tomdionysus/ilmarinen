@@ -56,17 +56,29 @@
 #include "dagda/domain/wrap.h"
 #include "dagda/node.h"
 #include "dagda/store/local_store_files.h"
+#include "dannan/admin/api.h"
+#include "dannan/admin/common.h"
+#include "dannan/admin/dannan_routes.h"
+#include "dannan/admin/lists.h"
+#include "dannan/admin/sign_on.h"
 #include "dannan/config/environment.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/crypto/algorithm.h"
 #include "dannan/crypto/openssl/adapters.h"
 #include "dannan/crypto/openssl/standard.h"
+#include "dannan/encoding/base.h"
 #include "dannan/http/server.h"
+#include "dannan/http/static_site.h"
+#include "dannan/json/json.h"
 #include "dannan/listen/certificates.h"
 #include "dannan/listen/listener.h"
 #include "dannan/storage/file_system.h"
 #include "dannan/supervise/node_program.h"
+#include "ilmarinen/admin/cluster_members.h"
+#include "ilmarinen/admin/node_health.h"
+#include "ilmarinen/admin/plugin_manifest.h"
+#include "ilmarinen/admin/token_verifier.h"
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/directory/index_walk.h"
@@ -91,6 +103,10 @@
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/repo/spool_files.h"
 #include "ilmarinen/version.h"
+#ifdef ILMARINEN_LUGH
+#include "lugh/client/admin_verifier.h"
+#include "lugh/client/relying_party.h"
+#endif
 
 namespace {
 
@@ -103,6 +119,9 @@ constexpr std::chrono::milliseconds init_deadline{120000};
 // The registers the index walk (directory/index_walk.h) reads at a time.
 constexpr size_t index_page = 256;
 constexpr const char* readiness_check = "ilmarinen.repos";
+// The administration API's service (dannan/admin/api.h): its scopes' prefix, and the audience a
+// Lugh's access token must name.
+constexpr const char* admin_service = "ilmarinen";
 // The node's counters line (node/counters.h), once a minute.
 constexpr std::chrono::milliseconds counters_period{60000};
 // What the HTTP server refuses by itself is logged at most once in this (node/refusals_log.h).
@@ -237,9 +256,25 @@ int main(int argc, char** argv) {
   dagda::NodeOptions store_options;
   std::shared_ptr<const dagda::domain::StorageKey> storage_key;
   repo::PackStoreOptions pack_options;
+  // The Tir Admin plugin's manifest; empty: the node offers none.
+  dannan::json::object plugin_manifest;
+  std::string cluster_id;
+  std::chrono::milliseconds clock_offset_bound{0};
   spec.configure = [&](const dannan::config::Settings& read, dannan::NodeConfig& config) {
     node::require_node(read, config);
     settings = node::node_settings(read, config);
+#ifndef ILMARINEN_LUGH
+    if (!settings.lugh.issuers.empty()) throw dannan::config::ConfigError("lugh.issuers: this ilmarinend was built without Lugh's sign-on (ILMARINEN_LUGH)");
+#endif
+    if (settings.admin.plugin) {
+      try {
+        plugin_manifest = ilmarinen::admin::read_plugin_manifest(files, *settings.admin.plugin).document();
+      } catch (const std::runtime_error& error) {
+        throw dannan::config::ConfigError(std::string("admin.plugin_path: ") + error.what());
+      }
+    }
+    if (config.key) cluster_id = dannan::encoding::hex(config.key->cluster_id());
+    clock_offset_bound = config.clock_offset_bound;
     store_options = node::store_options(read, config);
     store_options.wall = &wall;
     store_options.files = &files;
@@ -274,6 +309,20 @@ int main(int argc, char** argv) {
   std::shared_ptr<node::ShardOpening> opening;
   std::shared_ptr<http::GitService> git;
   std::shared_ptr<api::ApiService> api_service;
+  // The administration kit's routes, each part outliving those below it: who a bearer is, the Api,
+  // Dannan's routes, the plugin's files and the routes every service answers.
+  std::optional<ilmarinen::admin::TokenVerifier> token_verifier;
+#ifdef ILMARINEN_LUGH
+  std::optional<lugh::client::RelyingParty> relying_party;
+  std::optional<lugh::client::AdminVerifier> lugh_verifier;
+#endif
+  std::optional<dannan::admin::FirstOf> verifier;
+  std::optional<dannan::admin::Api> admin_api;
+  std::optional<dannan::admin::DannanRoutes> dannan_routes;
+  const auto members_spec = dannan::admin::cluster_spec();
+  std::optional<dannan::admin::VectorSource<dannan::admin::ClusterMember>> members;
+  std::optional<dannan::http::StaticSite> plugin_site;
+  std::optional<dannan::admin::Common> common_routes;
   std::shared_ptr<dannan::listen::Certificates> certificates;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::shared_ptr<node::RefusalsLog> refusals;
@@ -300,6 +349,18 @@ int main(int argc, char** argv) {
       refusals.reset();
       git.reset();
       api_service.reset();
+      common_routes.reset();
+      plugin_site.reset();
+      members.reset();
+      dannan_routes.reset();
+      admin_api.reset();
+      verifier.reset();
+#ifdef ILMARINEN_LUGH
+      if (relying_party) relying_party->stop();
+      lugh_verifier.reset();
+      relying_party.reset();
+#endif
+      token_verifier.reset();
       if (awaiting) awaiting->stop();
       awaiting.reset();
       awaiting_heads.reset();
@@ -384,9 +445,60 @@ int main(int argc, char** argv) {
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage, &wall);
+
+    // The administration API by Dannan's kit (TODO/2026-12-24-plugin-api.md). A token of ours,
+    // `ilm_`, is ours alone to judge, so no Lugh sees one nor answers for it.
+    token_verifier.emplace(directory, wall, api_options.lookup);
+    std::vector<dannan::admin::FirstOf::Entry> verifiers{{*token_verifier, "ilm_"}};
+#ifdef ILMARINEN_LUGH
+    if (!settings.lugh.issuers.empty()) {
+      lugh::client::RelyingParty::Settings trusted;
+      trusted.issuers = settings.lugh.issuers;
+      trusted.audience = admin_service;
+      if (settings.lugh.ca) trusted.ca_path = settings.lugh.ca->string();
+      trusted.tls = http::client_tuning(settings.lugh.key_exchange, settings.lugh.certificate, program.logger("ilmarinen.lugh"));
+      relying_party.emplace(program.io(), std::move(trusted), steady_time, wall, environment);
+      lugh_verifier.emplace(relying_party->verifier(), admin_service);
+      verifiers.push_back({*lugh_verifier, {}});
+      relying_party->start();
+    }
+#endif
+    verifier.emplace(std::move(verifiers));
+    dannan::admin::ApiOptions admin_options;
+    admin_options.service = admin_service;
+    admin_options.version = kVersion;
+    admin_options.cors_origins = settings.admin.cors_origins;
+    admin_api.emplace(std::move(admin_options), *verifier, steady_time, wall, program.io().get_executor(), program.logger("ilmarinen.admin"));
+    dannan_routes.emplace(
+        *admin_api, context.nodes(), context.hlc(), context.time().source(), wall, [&dannan_node] { return dannan_node.votes(); }, clock_offset_bound);
+    members.emplace(members_spec, [&] { return ilmarinen::admin::cluster_members(dannan_routes->members(), context.nodes().roster()); });
+    const std::string version = kVersion;
+    context.nodes().advertise(ilmarinen::admin::version_advert, dannan::net::Bytes(version.begin(), version.end()));
+    dannan::admin::CommonOptions common_options;
+    common_options.cluster_id = cluster_id;
+    common_options.node_id = dannan::identity::to_string(context.identity().id());
+    common_options.version = version;
+    common_options.manifest = plugin_manifest;
+    if (settings.admin.plugin) {
+      dannan::http::StaticSiteOptions site;
+      site.root = *settings.admin.plugin;
+      // A module's name carries its content's hash.
+      site.immutable_prefix = "/plugin-";
+      site.blocking = blocking->get_executor();
+      plugin_site.emplace(std::move(site), files);
+      common_options.module_prefix = ilmarinen::admin::plugin_prefix;
+    }
+    common_routes.emplace(
+        std::move(common_options), *admin_api, steady_time, [&context] { return ilmarinen::admin::node_ready(context.readiness()); },
+        [&context] { return ilmarinen::admin::node_checks(context.readiness()); }, *members, plugin_site ? &*plugin_site : nullptr);
+
+    // The first route that matches wins, so an owner named `admin` is git's; the kit's Api comes
+    // last, as it answers whatever none of them does.
     dannan::http::Router router;
     api_service->route(router);
     git->route(router);
+    common_routes->install(router);
+    admin_api->install(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &steady_time;
     server_options.trusted_proxies = settings.https.trusted_proxies;
