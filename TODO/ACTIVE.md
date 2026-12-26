@@ -43,14 +43,18 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
    (3), the git service (1), the README (1). The code came before them, so each
    is to be seen red by a deliberate break in `model-break.py`.
-   **Next, in order:** (a) **`model2` is in the board's queue** by `queued.sh`
-   (its result is `build/scratch/model2.log`; the first compile of all the
+   **Next, in order:** (a) **`model2` runs** from the frozen copy
+   `model-tree`, started by `queued.sh` (its result is `build/scratch/model2.log`; the first compile of all the
    above, the whole suite, then the deliberate breaks of `model-break.py` and
    `model-break2.py`; `model-send.sh` first after any change). `model1` ended at
    its configure step: this branch needs the trial prefix (Dannan 0.16.0), and
    the script gave it 0.8.6's. Then each piece committed by itself; (b) `heard1`
-   the same way, on 0.8.6's prefix (it is from develop); (c) marked names. The administrator role's callers move with the
-   decided-key adapter, and the hand-over is wired after them.
+   the same way, on 0.8.6's prefix (it is from develop); (c) **marked names** (the design,
+   "Marked names"; read, nothing written): the derived name, `marked_name` and
+   `needs_rename` for users and repositories in the API, the sign-in refusal
+   giving it, and an owner finding a repository that lost its name. The
+   administrator role's callers move with the decided-key adapter, and the
+   hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -751,8 +755,9 @@ AskUserQuestion.
   recommendation: one move and one stop). The tag still needs his yes.
 - **Undoing a found-over sets aside what was written after it**, recoverable,
   until Dagda's separate move to layout v20 (Tom, 2026-12-26, through LDC).
-- **The maintenance lease saves double work and guards nothing** (ours, accepted
-  by LDC, 2026-12-26), so it carries no fence.
+- **A marked name is `<name>~<first 12 hex digits of the identity>`** (ours,
+  2026-12-26, LDC to be told): Lugh's form, so the stack has one. Derived and
+  never stored; no name may hold `~`, so nobody can take one.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
@@ -767,8 +772,8 @@ AskUserQuestion.
   2026-12-26): 4f never refuses for a shortfall of copies, so `PackStore` says
   what is enough, one holder for a push and the spread for a repack, whose
   pieces replace sources every replica holds.
-- **The maintenance lease only saves double work; it guards nothing**
-  (2026-12-26): a commit begun under it may land after it ended, and two nodes
+- **The maintenance lease only saves double work; it guards nothing** (ours,
+  accepted by LDC, 2026-12-26): a commit begun under it may land after it ended, and two nodes
   may repack at once. Both are safe, by reading: each repack's one commit names
   a pack holding all it withdraws. So no fence by lease number is asked for.
 - **A node heard again gives parked maintenance all its tries again, and

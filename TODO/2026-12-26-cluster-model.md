@@ -241,10 +241,23 @@ stays in the merged record.
 - At the move of a cluster that has names already, an entry is written for each
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.
-- Proposed form of a marked name, not settled: the name, `~`, and the first
-  eight hex digits of the thing's identity. No owner or repository name may
-  hold `~`, so nobody can take one. `Named<T>::holds_name` already tells a
-  loser from a holder, so the mark is derived and not stored.
+
+### Marked names (not yet written)
+
+- The form is the name, `~`, and the first 12 hex digits of the thing's
+  identity, as Lugh has it. No owner or repository name may hold `~`, so nobody
+  can take one. `Named<T>::holds_name` already tells a loser from a holder, so
+  the mark is derived and not stored.
+- A user who lost their name cannot sign in; the refusal gives the marked name
+  (R12, R16). The API already shows `needs_rename` for a user; `marked_name` is
+  added, null while the name is held.
+- Found by reading: a repository that lost its name is shown by id with a
+  `full_name` and a `clone_url` that lead to the other repository, and nothing
+  says it needs a rename. It is to show `needs_rename` and `marked_name`, and
+  no `clone_url`.
+- Found by reading: `repos_of` lists by the name index, so such a repository is
+  missing from its owner's list, and only an administrator's list of all shows
+  it. How its owner finds it is still to be chosen.
 
 ### The maintenance lease (`repo/work_leases.h`; written, not yet compiled)
 
