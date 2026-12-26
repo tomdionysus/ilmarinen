@@ -48,10 +48,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   out at once; one answered past the deadline ends the census and hands its list
   away, and the next writes into the list that has gone. Mend and two tests on
   feature/census-late-answer (build/wt-census, 72c03bb, pushed). `census1` (g++ Release):
-  each test crashed (SIGSEGV) in its own process on the live source; mended, 8 passed. Then `census2`
-  (census2.sh), the same two once under ASan, red then green (LDC's condition; a
-  null write is expected, as every handler shares the state's ownership; a
-  use-after-free report would mean the cause is misread). Dagda 0.7.0 cannot
+  each test crashed (SIGSEGV) in its own process on the live source; mended, 8 passed. `census2`:
+  the same two under ASan, red (a null pointer, SEGV at 0xd0) then green; no use-after-free.
+  Dagda 0.7.0 cannot
   cancel a count; each ends at the census's own deadline. Tom: "Add it to
   0.1.3". develop needs it too.
 - **LDC's rule for live nodes** (2026-12-26): a read goes to one node, one request
@@ -68,8 +67,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop2` (the pack store's stop, below) and `census2`, both running,
-  each on 2 cores through queued.sh, which releases their claims. The chained
+- **In progress:** `stop2` (the pack store's stop, below) and `deadline1` (the
+  whole-request limits, red then green, their first compile), both running, each on 2 cores through queued.sh, which releases their claims. The chained
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
   injected time source, in place of the five private copies; its shape and each site's
@@ -208,7 +207,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
   1. the chained deadlines, each site red then green on a stepped clock; then, once
-     `stop2` and `census2` are read too, feature/index-due-tests (3a8bfea),
+     `stop2` is read too, feature/index-due-tests (3a8bfea),
      feature/census-late-answer, feature/maintenance-stop, feature/pack-store-stop and
      feature/whole-deadlines merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
@@ -1027,6 +1026,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-26 (answered to LDC): the forge needs no call that waits for a spread by ids. A
+  push commits its refs once its pack is persisted on the node that took it (design 4.4),
+  and Dagda spreads it from there; only a repack waits, by writing at `spread`, and one
+  cut off by a restart is begun again. Dagda's contract 10, revision 4, drops every form
+  without a deadline and throws on a zero one: at (d), see that no call site can pass zero.
 - 2026-12-26 (LDC): a push whose finish outlasts the server's idle limit still gets its
   answer, by git's own means: receive-pack's keepalive, an empty sideband-1 packet every
   few seconds while it finishes, once the client asked for a side band (git's

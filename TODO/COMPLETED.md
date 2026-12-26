@@ -2,6 +2,15 @@
 
 The record, newest first.
 
+## 2026-12-26: a copy count answered after its census ended changes nothing
+
+feature/census-late-answer 72c03bb, for 0.1.3. The fault that ended two live daemons.
+Each test in its own process; the whole suite is owed by 0.1.3 itself.
+
+- `census1`, g++ Release: both red (SIGSEGV) on the live source; mended, 8 passed.
+- `census2`, under ASan: both red, SEGV at 0xd0 in the zero page; mended, both passed.
+  No use-after-free was reported.
+
 ## 2026-12-26: the maintenance stops before its pool is joined
 
 feature/maintenance-stop fbd7b37, for 0.1.3. `stop1`, g++ Release, warnings as errors,
