@@ -53,6 +53,24 @@ them stay in the one domain, since collection does not cross domains.
 | not found | serve the other packs, name the missing one | mark missing, keep the record |
 | `named_and_gone` | as not found | as not found; told once |
 
+**A lost pack, as it is built.** Today any pack's own index that cannot be
+read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
+- An index answered not found or gone makes its pack *lost*: it is left out of
+  the snapshot's packs and listed beside them, with why. Any other failure
+  (out of reach, unfinished, a wrong kind or format) still fails the load.
+- A multi-pack index that names a lost pack is not used in that load: it names
+  each object once, in one pack, so an object also held by a present pack it
+  covers would be missed. The present packs' own indexes are searched.
+- A reachability index over a lost pack is unusable, as over any pack absent.
+- An answer that ends for want of an object names the lost packs. The git
+  service does this in one place, `stream`; push and the API do it for theirs.
+- A push that brings a lost pack again is taken: the pack is not among the
+  packs present.
+- Maintenance keeps the lost pack's record: a repack removes only the packs it
+  read. The indexes are made over the present packs, and again if it returns.
+- A pack whose index is there and whose piece is lost is the other half: found
+  only when the piece is read, and told by that read's answer.
+
 A retired node may bring a pack back, so its record is never dropped for this.
 
 ## Faults in our own code to fix with it (found by reading, none reproduced)
