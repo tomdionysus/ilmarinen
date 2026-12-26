@@ -34,13 +34,14 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Fault 4 is on feature/heard-maintenance (build/wt-heard, from develop
    d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
    and 4 tests.
-   **In hand: a lost pack** ("A lost pack, as it is built" in the design). The
-   code is written, and the two `PushCommand` tests; next the tests of the
-   load, maintenance, the push, the git service and the README, and a deliberate
-   break for each, since the code came before its tests. In `model-break.py`
-   the snapshot break is to be adapted to the new text.
-   **Next, in order:** (a) `model1` by `queued.sh` (`model-send.sh` first after
-   any change; whole suite, then the deliberate breaks of `model-break.py`),
+   **A lost pack** ("A lost pack, as it is built" in the design) is written
+   with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
+   (3), the git service (1), the README (1). The code came before them, so each
+   is to be seen red by a deliberate break in `model-break.py`.
+   **Next, in order:** (a) **`model1` is in the board's queue** by `queued.sh`
+   (its result is `build/scratch/model1.log`; the first compile of all the
+   above, the whole suite, then the deliberate breaks; `model-send.sh` first
+   after any change), then
    each piece committed by itself; (b) `heard1` the same way; (c) the ports read
    against draft 4g and Dagda's revised header; (d) the ports for opening by
    kind and rule and for the hand-over, the four answers used by push and serve,
