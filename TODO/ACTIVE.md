@@ -25,7 +25,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    - faults 1 and 2 (503 for a push that ran out of time or could not read;
      "not found on any node this one can reach"), with their tests;
    - the founding port, `node/found_act.h`, and `make_cluster` in
-     `node/init.{h,cpp}` with a scripted fake and 7 tests. The daemon's `init`
+     `node/init.{h,cpp}` with a scripted fake and 8 tests; a node that joined
+     another's cluster is refused and makes nothing (`FoundAnswer::joined`). The daemon's `init`
      is not on it until D1. Its red needs a deliberate break: the old code does
      not compile with the tests;
    - the index-read port, `repo/control_reads.{h,cpp}`: the store's answer is
@@ -52,10 +53,14 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `found_here` answers "already founded" on a joined member too: may `Found`
    say how the node became one, so that `init` goes on only where it founded;
    (c) whether a miss under a hand-over is not final.
-   Next while the run waits: `init` refusing on a joining node; fault 4 once
-   develop is merged in; the other ports (open by kind and rule, object put
-   and read by class, node and set states, hand-over, lease by term, the
-   decided change on one key).
+   Fault 4 is on feature/heard-maintenance (build/wt-heard, from develop
+   d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
+   tries parked repositories again, with 4 tests. The daemon does not call it
+   until Dannan serves D4. `build/scratch/heard1.sh` runs it, after model1.
+   Next while the runs wait: the lease by term (`repo/maintenance.cpp`, shaped
+   on `registers.h`), then the other ports (open by kind and rule, object put
+   and read by class, node and set states, hand-over, the decided change on
+   one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -70,7 +75,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
 - The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
   scripts and sources held only there, and three loose scripts, are in
   `build/scratch/node-copies/`. Not compared: the sibling clones, the
-  rehearsals, the logs, files over 2 MB. Nothing is removed before LDC's word.
+  rehearsals, the logs, files over 2 MB: those stay. LDC allows the compared
+  trees to be removed, each looked at first; `bounds`, `model` and
+  `dagda-0.8.6` stay, `trial` and `trial-check` until trial2 has ended.
+- The admin trial is stopped (Tom, 2026-12-26). Our owed run still ends, for
+  the commit.
+- Feature branches commit and push freely (Tom, 2026-12-26); a merge to
+  develop, a tag or a release needs a fresh yes.
 - Develop merges into feature/cluster-model after the trial's commit; it
   conflicts in `test/fixtures/held.h`, `test/repo_maintenance_test.cpp` and
   `tools/ilmarinend.cpp`.
@@ -743,6 +754,10 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **A node heard again gives parked maintenance all its tries again, and
+  shortens no wait** (2026-12-26): a node just heard has not yet given what it
+  holds, so one try is too few; and a node that comes and goes must not defeat
+  the back-off.
 - **A miss under a hand-over is not a loss** (2026-12-26, to be confirmed by
   Dagda through LDC): what a returning node brought may still supply the
   object, so our adapter answers "out of reach", and nothing is rebuilt or
