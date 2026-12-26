@@ -257,7 +257,19 @@ stays in the merged record.
   no `clone_url`.
 - Found by reading: `repos_of` lists by the name index, so such a repository is
   missing from its owner's list, and only an administrator's list of all shows
-  it. How its owner finds it is still to be chosen.
+  it. `delete_user` looks for a user's repositories the same way, so it would
+  delete the owner of one that lost its name.
+- How its owner finds it (chosen 2026-12-26): an owner index,
+  `owner-repo/<owner id>/<repo id>`, an `OwnedEntry` as tokens and keys have,
+  written when the repository is made, removed when it is deleted, and written
+  for the existing ones at the found-over. An owner's list stays in the order
+  of names, then goes on through the index with those that do not hold their
+  name; the cursor of that second part is `~<repo id>`, which no name can be.
+  `delete_user` asks the index. A mark written when a claim is lost was the
+  other way; it would store what is derived.
+- `Directory::repos` gives `Named<Repo>`, reading each name's register at the
+  page's head as `users` does, so every repository shown says whether it holds
+  its name.
 
 ### The maintenance lease (`repo/work_leases.h`; written, not yet compiled)
 

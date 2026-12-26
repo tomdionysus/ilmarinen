@@ -755,6 +755,10 @@ AskUserQuestion.
   recommendation: one move and one stop). The tag still needs his yes.
 - **Undoing a found-over sets aside what was written after it**, recoverable,
   until Dagda's separate move to layout v20 (Tom, 2026-12-26, through LDC).
+- **An owner's repositories are indexed under the owner** (ours, 2026-12-26):
+  `owner-repo/<owner id>/<repo id>`, so that one which lost its name is still
+  in its owner's list, after the named ones, and still stops the owner's
+  deletion. The name index alone lists only what holds a name.
 - **A marked name is `<name>~<first 12 hex digits of the identity>`** (ours,
   2026-12-26, LDC to be told): Lugh's form, so the stack has one. Derived and
   never stored; no name may hold `~`, so nobody can take one.
