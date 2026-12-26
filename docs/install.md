@@ -58,6 +58,9 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      where packs' bytes live, on the node's SSD. A path outside
      `/var/lib/ilmarinen` is also named in a systemd drop-in
      (`ReadWritePaths=`), since the service may write nowhere else.
+   - `storage.control.limit`: the most bytes of control objects (packs'
+     indexes, repositories' trees) the store keeps under `cluster.state`;
+     unset, `storage.data.limit`. A node that reaches it refuses pushes.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
    - `https.public_url`: the cluster's URL as clients call it; the REST
