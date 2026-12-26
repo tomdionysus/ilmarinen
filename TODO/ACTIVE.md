@@ -59,8 +59,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
   packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
   1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
-  these are the four with the most index builds. LDC has them. Owed to LDC: what a
-  read costs at 8000 packs. The other counts wait for the mended route.
+  these are the four with the most index builds. LDC has them. The other counts wait for the mended route.
 - **(g), found so far:** `/health` carries readiness only, and
   `node/counters.{h,cpp}` writes a line a minute from sources wired in
   `tools/ilmarinend.cpp:189`: the control store's bytes against its limit and a
@@ -69,8 +68,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop1` (the shutdown mend, below) and `census2` running, `packcost`
-  queued, each on 2 cores through queued.sh, which releases their claims. The four index
+- **In progress:** `stop1` (the shutdown mend, below) and `census2` running,
+  each on 2 cores through queued.sh, which releases their claims. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
 - **Found by reading, not reproduced: ilmarinend has the same flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
@@ -145,8 +144,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     so a request by path may take several lookups' time; push and LFS upload hold one
     deadline over the whole of each phase and are right.
   The daemon's order of stopping has no test of its own.
-- `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
-  cost at 1, 1000, 4000 and 8000 packs. Run once; queued.
+- **What a read costs by pack count** (`packcost`, 2026-12-26, once, g++ Release, a
+  simulated cluster, packs of one object, no multi-pack index naming any): at 1, 1000,
+  4000 and 8000 packs a cached load takes 14, 23, 57 and 129 ms; a find in the oldest
+  pack 0.07, 26, 253 and 819 us; a fetch of 9 objects 0.8, 2.2, 13 and 27 ms. Nothing
+  here argues for the 4096 bound. A find is dear only while packs are unnamed, so (g)
+  watches the count of unnamed packs too. LDC has the figures.
 - `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
