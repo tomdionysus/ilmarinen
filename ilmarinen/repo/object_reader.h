@@ -17,7 +17,10 @@
 //
 // ObjectReader gives an object's type, size and content by id. The Locator
 // says where it is; its entry is read, and a delta's chain followed down to a
-// whole object, within max_delta_depth, then applied back up. A blob asked for
+// whole object, within max_delta_depth, then applied back up. A delta's base
+// is read from the delta's own pack when that holds it, as git reads it: a
+// stored pack holds its deltas' bases, so its chains are no longer than when it
+// was received, whatever other packs hold the same objects as. A blob asked for
 // without its content is answered from the index alone. It reads nothing
 // itself: it asks `requests()` for byte ranges of stored packs and is answered
 // with `supply()`, as the walk and the fetch pack are. Several objects are read
@@ -73,6 +76,10 @@ class PackLayouts {
   // The entry at `offset` of `pack`. Throws std::invalid_argument for a pack
   // not given, and StoredPackError for an offset that is no entry's.
   Entry at(const git::PackName& pack, uint64_t offset);
+
+  // Where `pack` itself holds `id`; nothing when it does not. Throws
+  // std::invalid_argument for a pack not given.
+  std::optional<uint64_t> offset_of(const git::PackName& pack, const git::ObjectId& id) const;
 
  private:
   struct Layout {
