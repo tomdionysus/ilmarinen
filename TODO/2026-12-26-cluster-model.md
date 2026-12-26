@@ -1,7 +1,7 @@
 # Ilmarinen on the new cluster model
 
-2026-12-26, draft 1, not yet reviewed; no code. The model is Dannan's cluster
-design, draft 4f (sha256 1fd014fad51e7ccb...), and its record,
+2026-12-26, draft 1, not yet reviewed. The model is Dannan's cluster
+design, draft 4g (sha256 6cbc000e9ca8b9b6...), and its record,
 `2026-12-25-cluster-model.md` in Dannan's TODO, which wins where they differ.
 Section numbers below are the design's. This takes the place of
 `2026-12-25-cluster-merge.md` (never committed): clusters never merge (R24),
@@ -112,9 +112,8 @@ its `replicated` count is short (`repo/maintenance.cpp:448`).
   more than half the set is reached (contract 2, `SetState`), so a node alone
   or cut off would never be ready. A space counts once it has `arrived` and is
   behind no holder this node reaches, however few they are, as the gate counts
-  today. The contract folds that into `caught_up`; asked of LDC on 2026-12-26:
-  say "behind no holder reached" apart from "more than half are reached".
-  Until it is served, `GateHeads` stays the port and the gate stays as it is.
+  today: draft 4g's `not_behind`, told apart from `caught_up` at our asking,
+  with `holders_reached` to tell a lone node. Until it is served, `GateHeads` stays the port and the gate stays as it is.
 - A former member's hand-over is answered explicitly, an empty one too, or its
   copies are never collected. Late data is judged item by item; what cannot be
   settled goes to an operator.

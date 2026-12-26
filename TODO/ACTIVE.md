@@ -53,10 +53,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 6ed22b571,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Routed by LDC, unanswered:** to Dagda, a replacement for `ensure_local`,
-   whether a miss under `handover` is final (taken as not final until then), and
-   the spread a lone node owes; to Dannan, how `Found` says the node became a
-   member, and a set state for "behind no holder reached".
+   **Draft 4g** is current, answered with no objection. It and Dagda's second
+   header revision answer what we asked: the found and join answers carry the
+   cause, `SetState` has `not_behind` and `holders_reached`, `ClassedObjects`
+   has `ensure_local`, a write's `spread_sought` is bounded by the members. The
+   ports written from the first headers are to be read against the revised ones.
+   Unanswered: whether a miss under `handover` is final (Dagda; taken as not
+   final until then).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), running since 16:11Z on 2026-12-26: the whole suite with Lugh,
    then the build without it. The red
@@ -748,7 +751,7 @@ AskUserQuestion.
   the first decided keeps a name and the loser is marked (R12, R16); clusters
   never merge (R24); founding is an explicit act (R26); object classes in one
   domain (round 29); "Build stable parts, model 4.7" (round 31). Every host
-  answered draft 4f with no objection.
+  answered draft 4f with no objection; so did we draft 4g.
 - **The new structure replaces Dannan 0.16.0 and Dagda 0.9.0 as releases, and
   0.2.0 is built on it** (Tom, 2026-12-26, through LDC; ours was the
   recommendation: one move and one stop). The tag still needs his yes.
