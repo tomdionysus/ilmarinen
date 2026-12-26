@@ -72,8 +72,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   each on 2 cores through queued.sh, which releases their claims. The chained
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
-  injected time source, in place of the five private copies; the sites are read, no
-  code is changed yet. The four index
+  injected time source, in place of the five private copies; its shape and each site's
+  limit are under Decisions. No code is changed yet: the red tests come first. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
@@ -982,6 +982,23 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (Tom, through LDC: "No need for CLEAR. Dannan, Dagda and Ilmarinen
+  are to continue until there is no work to do."): the list a to g is worked
+  through without stopping. Live installs and tags are not covered by it.
+
+- 2026-12-26 (decided here, told to LDC with leave to object): how the chained
+  deadlines are bounded in 0.1.3. One value, `CallLimit` (the instant a call ends, by
+  the injected time source, and what is left of it), replaces the five private
+  copies. `Directory::open` takes the time source and `Directory::time()` gives it,
+  as `PackStore::time()` does, so sign-in, access and init need no new argument.
+  The limits: one `lookup` over sign-in and the access decision together; one over
+  a snapshot's load, as now; one over an LFS view with every lookup of its batch;
+  one `fetch` over a whole LFS download. In the REST API one `lookup` from the
+  request's arrival to its body, a new one for the reads after the body (whose
+  arrival is the client's time, bounded by the route's idle limit), and one `write`
+  over a handler's commits and the read after them. A founded repository whose
+  owner's name cannot then be read is still made, and must not be answered as a failure.
 
 - 2026-12-26 (Tom, through LDC: "Agents may commit, merge and push."): work is
   committed, merged and pushed to both remotes as it lands, after its review
