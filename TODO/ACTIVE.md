@@ -75,8 +75,12 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    port, with 11 tests on a stepped clock (design, "The maintenance lease").
    And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
    tests (design, "Names").
-   Then the other ports (open by kind and rule, node and set states,
-   hand-over), and the directory's calls on name claims.
+   Then the directory's calls on name claims, and the ports for
+   opening by kind and rule and for the hand-over. **With LDC, unanswered:**
+   no `ensure_local` in v10; how `Found` says the node became a member;
+   whether a miss under `handover` is final; the spread a lone node owes; and
+   readiness, since `caught_up` never holds on a node alone (design,
+   "Founding and joining").
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -771,6 +775,13 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **Readiness never waits for a majority** (ours, 2026-12-26): a space counts
+  once it is behind no holder this node reaches, so `caught_up` alone, which
+  needs more than half the set, is not the gate. A node alone serves what it
+  has (Tom, 2026-12-02).
+- **A name's decided value is the claimant's identity** (ours, 2026-12-26): a
+  retry is then the same claim, and a lost answer is settled by a strict read,
+  which contract 2 asks of a host that must know which change stands.
 - **A write's shortfall is reported by the store and judged by us** (ours,
   2026-12-26): 4f never refuses for a shortfall of copies, so `PackStore` says
   what is enough, one holder for a push and the spread for a repack, whose

@@ -78,7 +78,13 @@ its `replicated` count is short (`repo/maintenance.cpp:448`).
   `holds_stores`. It runs first, on one node; the rest join. One configuration
   fits every node: `cluster.bootstrap` goes.
 - The start-up gate (`node/caught_up_gate.h`, `node/await_shards.h`) gives way
-  to `arrived` and `caught_up` where they say the same thing.
+  to the set states, but not to `caught_up` alone. That one holds only while
+  more than half the set is reached (contract 2, `SetState`), so a node alone
+  or cut off would never be ready. A space counts once it has `arrived` and is
+  behind no holder this node reaches, however few they are, as the gate counts
+  today. The contract folds that into `caught_up`; asked of LDC on 2026-12-26:
+  say "behind no holder reached" apart from "more than half are reached".
+  Until it is served, `GateHeads` stays the port and the gate stays as it is.
 - A former member's hand-over is answered explicitly, an empty one too, or its
   copies are never collected. Late data is judged item by item; what cannot be
   settled goes to an operator.
@@ -102,8 +108,8 @@ maintenance leases and a term's keeping (`repo/work_leases.h`,
 say "out of reach", never "not found" or "gone", so fault 3's mend ships only
 with G3.
 
-To come, each with a fake: open by kind and merge rule; node and set states;
-the hand-over. The adapters are written when Dannan's and Dagda's calls exist.
+To come, each with a fake: open by kind and merge rule; the hand-over. Node and
+set states wait for the answer under "Founding and joining". The adapters are written when Dannan's and Dagda's calls exist.
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
 
