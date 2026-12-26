@@ -33,7 +33,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      and `grants_of`, with 6 tests and their breaks;
    - the store's answer in `serve` and `read_objects` (2 tests): a range whose
      every copy is lost is damage naming its pack, one out of reach is not;
-   - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
+   - names: `directory/name_claims` (17 tests) and `directory/name_keeping` (24):
      each create, rename and delete leaves a `name-owed` entry, and the create,
      change and delete of users and repositories in `NameKeeping` write, settle,
      and take back a write whose name is another's;
@@ -70,21 +70,23 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection, entries 89 to 129 too (text
-   ded9142444be5229, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
+   **Draft 4g** was answered with no objection, entries 1 to 131 (text
+   f3dba9e4e561105e, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
    several keys or several sets is built until 4.7 passes its model; nothing of
-   ours is. Entry 115 finds a fault in `name_keeping`: its
-   change is in the design, "Names", and comes before those files are committed.
+   ours is.
    Dagda (through LDC): its merged read tells a removed key, with the removal's
    version, from one never held, while the marker lives; after that the two look
    alike. Our owed entry that says `removed` counts as 115's marker, kept until
    the claim is freed, where no live thing stands under the id (entry 122). Grants, ended
    by a value, need no space of their own (entry 129). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users; Dagda
-   builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
-   marked names and the owner index, and entry 115's change, designed to the call ("Names, as entry 115 is
-   built" in the design), no code
-   written yet; entries 1 to 131 are answered with no objection. Our gap, the hand-over of
+   builds that adapter after its step 6 (LDC). **Before `model3`**: entry 115's
+   change ("Names, as entry 115 is built" in the design) is written, with the
+   tests of the claims and the keeping, not compiled. Left: a directory test that
+   a delete marks every owed name as removed, a test of one name given on two
+   sides; one API test of the list past the `~` cursor and one of the sign-in
+   refusal for marked names; a break for each new test (`model-break3.py`), the
+   older breaks checked against the rewritten files; the changelog line. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
@@ -804,6 +806,10 @@ AskUserQuestion.
 - **A delete marks every name still owed for the thing as removed, not only the
   one it has now** (ours, 2026-12-26): a rename not settled yet keeps its old
   claim, and once the record is gone nothing else says that claim may go.
+- **A settling that has read the thing's record here and then finds it gone
+  takes it as removed** (ours, 2026-12-26): a claim decided after the delete's
+  own settling would otherwise be held for ever, its `removed` entry already
+  spent. A thing never read here is still no evidence.
 - **Only the node that ran the found act seeds administrators** (ours,
   2026-12-26; draft 4g's entry 128 lets any founding member): in our last-writer
   space a node that had not heard a grant's ending would write it standing again.

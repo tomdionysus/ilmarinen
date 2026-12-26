@@ -440,7 +440,10 @@ and D1.
   `declined`. It answers `released` (nothing or another holds it), `kept` (this
   copy does not cover the claim) or `unconfirmed`.
 - **Settling** a thing whose record is not here releases only when its owed entry
-  says `removed`; otherwise it is unconfirmed and the entry stays. An old name
+  says `removed`, or when this same settling has already read the record here (it
+  was deleted meanwhile, and the delete's own settling may have spent the entry
+  before the claim was decided); otherwise it is unconfirmed and the entry stays.
+  An old name
   goes only once the new one is decided its own: known from what this node holds
   as decided, else by settling the new name first. A new name that is another's
   leaves the old claim, until another asks for that name.
@@ -466,7 +469,7 @@ and D1.
   the old name"). A holder that cannot be read leaves the claim unconfirmed.
 - `ARenameMadeWhileTheNameIsBeingClaimedIsNotLost` expected the new name still
   owed; that was wrong by this design, since settling the old name settles the
-  new one first: it is to be decided and nothing owed.
+  new one first: it now expects it decided and nothing owed.
 
 ## If grants ever move to the store's own removal marker
 
