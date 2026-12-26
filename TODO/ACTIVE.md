@@ -90,6 +90,30 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
    quarter". Before the install, LDC wants the design's hash, the proof by test
    that a pair that is behind never gives a wrong answer, and the cost of a clone
    and a fetch measured once. Then node by node, the fourth last, no package.
+   Draft 2 is with LDC (sent 2026-12-26); it is not built or installed before LDC
+   accepts it. The code goes in build/wt-due (feature/index-due-live, from
+   22644a2; merges feature/control-limit-live once that is committed), then the
+   same on develop. What to write, read out in the live code:
+   - repo/snapshot.{h,cpp}: `IndexRule{max_unnamed_packs = 16, growth_divisor = 4}`
+     and `Snapshot::build_due(reach_named, rule)`: no packs, no; no reach record,
+     yes; a multi-pack index whose packs are all present and which leaves at most
+     that many packs unnamed, holding no more than 1/divisor of its packs'
+     objects (0: that rule off), no; else yes. For a fetch, `reach_named` is
+     `reach || !reach_why.empty()`. `indexes_behind()` stays, for reading only;
+   - repo/maintenance.{h,cpp}: `MaintenanceOptions::index`; `covered()` gives way
+     to `build_due`; `Maintenance::due(snapshot)`; http/git_service.cpp
+     `index_if_behind` asks that; the header prose of both;
+   - repo/reach_select.cpp:55: any have with no position leaves the answer to the
+     walk; repo/fetch_command.cpp:110 passes `common`;
+   - tests that state today's behaviour and must change with the design, told to
+     LDC: `ReachSelectTest.AHaveTheIndexLacksIsPassedOver` (it becomes: is left to
+     the walk) and `MaintenanceTest.APackPushedAfterIsCoveredByTheNextBuild`
+     (max_unnamed_packs 0 keeps its purpose);
+   - the settings `maintenance.index.*` (node/settings.cpp, config, install.md),
+     the changelog on develop, version 0.1.3.
+   If the measured clone after a push is dear, the next step is git's own way: walk
+   from a want outside the pair down to the first commits inside it, and take
+   their bitmaps (`ReachSelect` already asks for objects to read).
 2. **Collection**, Dagda's step 7 moved up: it sends the reference type's shape
    before its code. Ours is in Open items, "Collection".
 
