@@ -46,6 +46,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -392,6 +393,19 @@ TEST_F(HttpGitServiceTest, AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue) {
     asked.restart();
     return asked.poll();
   };
+  // However the test ends, a build under way ends before the context it runs
+  // on: a push's is run after all that was asked before it.
+  struct AtEnd {
+    std::function<void()> run;
+    ~AtEnd() { run(); }
+  } const drained{[&] {
+    const auto ended = std::make_shared<bool>(false);
+    EXPECT_TRUE(maintenance->after_push(repositories.at(0), open_repo, [ended](repo::Maintained) { *ended = true; }));
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+      turn();
+      return *ended;
+    })) << "maintenance never ended";
+  }};
   const auto fetch = [&](const git::ObjectId& want) {
     const auto got =
         post("public", "git-upload-pack",
