@@ -13,13 +13,12 @@
 #include <stdexcept>
 #include <utility>
 
+#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/serve.h"
 
 namespace ilmarinen::repo {
 namespace {
-
-using Clock = std::chrono::steady_clock;
 
 constexpr const char* unstored = "cluster could not store the pack";
 
@@ -86,7 +85,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   uint64_t spooled = 0;
 
   // The end.
-  Clock::time_point until;
+  // The whole finish's, set as it starts, by the pack store's time source.
+  std::optional<limit::CallLimit> whole;
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
   std::ifstream spool_in;
@@ -131,11 +131,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return out;
   }
 
-  std::optional<std::chrono::milliseconds> left() const {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(until - Clock::now());
-    if (rest.count() <= 0) return std::nullopt;
-    return rest;
-  }
+  std::optional<std::chrono::milliseconds> left() const { return whole->left(); }
 
   void end(Pushed out) {
     spool_in.close();
@@ -522,7 +518,7 @@ void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_execut
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
   _state->executor = std::move(executor);
   _state->done = std::move(done);
-  _state->until = Clock::now() + deadline;
+  _state->whole.emplace(_state->packs->time(), deadline);
   _state->start_end();
 }
 

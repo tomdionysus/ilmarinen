@@ -14,6 +14,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "ilmarinen/limit/call_limit.h"
+
 namespace ilmarinen::repo {
 
 std::string_view kind_name(StoredKind kind) noexcept {
@@ -35,7 +37,8 @@ std::string_view kind_name(StoredKind kind) noexcept {
 struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   std::shared_ptr<const CopyCensus> census;
   RepoId repo;
-  dannan::contract::TimePoint end;
+  // The whole census's, set as it starts.
+  std::optional<limit::CallLimit> whole;
   boost::asio::any_io_executor strand;
   boost::asio::any_io_executor caller;
   std::function<void(Census)> done;
@@ -48,13 +51,6 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   size_t answered = 0;
   bool over = false;
   bool ended = false;
-
-  // What is left of the deadline; none once it has passed.
-  std::optional<std::chrono::milliseconds> remaining() const {
-    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end - census->_packs->time().now());
-    if (left.count() <= 0) return std::nullopt;
-    return left;
-  }
 
   void add(const dagda::store::ObjectId& id, StoredKind kind) {
     if (listed.contains(id)) return;
@@ -84,7 +80,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   }
 
   void list(std::optional<std::string> from) {
-    const auto left = remaining();
+    const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed listing the packs");
     census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
                                  [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
@@ -101,7 +97,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   }
 
   void multi() {
-    const auto left = remaining();
+    const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the multi-pack index");
     census->_repositories->multi_pack_index(repo, at, *left, strand, [self = shared_from_this()](Found<MidxSlot> found) {
       if (!found.finished) return self->finish(false, "the multi-pack index could not be read: " + found.why);
@@ -112,7 +108,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   }
 
   void reach() {
-    const auto left = remaining();
+    const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the reachability index");
     census->_repositories->reach_index(repo, at, *left, strand, [self = shared_from_this()](Found<ReachSlot> found) {
       if (!found.finished) return self->finish(false, "the reachability index could not be read: " + found.why);
@@ -125,7 +121,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   // The pieces each pack's index names, one index at a time.
   void load(size_t next) {
     if (next == packs.size() || over) return ask();
-    const auto left = remaining();
+    const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the pack indexes");
     census->_packs->index(packs[next], *left, strand, [self = shared_from_this(), next](IndexRead read) {
       if (!read.finished) return self->finish(false, "the pack index " + dagda::store::to_string(self->packs[next]) + " could not be read: " + read.why);
@@ -138,7 +134,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     if (ended) return;
     if (answered == out.objects.size()) return finish(true);
     while (asked < out.objects.size() && asked - answered < census->_limits.in_flight) {
-      const auto left = remaining();
+      const auto left = whole->left();
       if (!left) return finish(false, "the deadline passed asking the copy counts");
       const size_t at_index = asked++;
       census->_counter(out.objects[at_index].id, *left, strand, [self = shared_from_this(), at_index](CopyCount count) {
@@ -160,7 +156,7 @@ void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, b
   auto walk = std::make_shared<Walk>();
   walk->census = shared_from_this();
   walk->repo = repo;
-  walk->end = _packs->time().now() + deadline;
+  walk->whole.emplace(_packs->time(), deadline);
   walk->strand = boost::asio::make_strand(executor);
   walk->caller = std::move(executor);
   walk->done = std::move(done);
