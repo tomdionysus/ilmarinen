@@ -69,6 +69,14 @@ PackLayouts::Entry PackLayouts::at(const git::PackName& pack, uint64_t offset) {
   return {end - offset, entry->second};
 }
 
+std::optional<uint64_t> PackLayouts::offset_of(const git::PackName& pack, const git::ObjectId& id) const {
+  const auto found = _packs.find(pack);
+  if (found == _packs.end()) throw std::invalid_argument("pack layouts: a pack without its index");
+  const auto entry = found->second.index->find(id);
+  if (!entry) return std::nullopt;
+  return entry->offset;
+}
+
 struct ObjectReader::State {
   // One entry of a chain, from the object asked for down to a whole one:
   // its bytes, header and stream, read as one range.
@@ -176,6 +184,8 @@ struct ObjectReader::State {
       Range base{};
       if (last.header->base_offset) {
         base = range_of(last.range.pack, *last.header->base_offset);
+      } else if (const auto own = layouts->offset_of(last.range.pack, *last.header->base_id)) {
+        base = range_of(last.range.pack, *own);
       } else {
         const auto found = locator->find(*last.header->base_id);
         if (!found) throw StoredPackError("stored pack: a delta's base no pack holds", last.range.pack, last.range.offset);

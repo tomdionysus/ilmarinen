@@ -8,7 +8,9 @@
 // Reading objects from stored packs (repo/object_reader.h; design, section
 // 4.1): an entry's extent from its pack's own index; an object's content
 // rebuilt through its chain of ofs- and ref-deltas, across packs, within the
-// chain's bound (gitformat-pack, "Deltified representation"); a blob's type
+// chain's bound (gitformat-pack, "Deltified representation"); a delta's base
+// taken from the delta's own pack when it is there, so that packs holding one
+// object in different forms do not make one long chain; a blob's type
 // and size from the index alone; what no pack holds answered as nothing;
 // the ranges outstanding bounded by the objects in flight (discipline 5);
 // and stored bytes that are not what the index says refused.
@@ -76,6 +78,38 @@ TEST(ObjectReaderTest, ReadsWholeObjectsAndRebuildsChainsAcrossPacks) {
   EXPECT_EQ(got.at(s.d2)->size, s.v2.size());
   EXPECT_EQ(got.at(s.t)->type, ObjectType::tree);
   EXPECT_EQ(got.at(s.t)->content, bytes_of(s.tree_bytes));
+}
+
+TEST(ObjectReaderTest, ADeltasBaseIsReadFromItsOwnPackWhenItIsThere) {
+  // v1 is whole in the older pack, where v2 is a delta on it, and a delta on v0
+  // in the newer, which the locator prefers.
+  const Stored s;
+  const testing::OnePack older(1, 2, 1 << 20, [&](git::PackWriter& w) {
+    w.add_object(ObjectType::blob, as_bytes(s.v1));
+    w.add_ref_delta(s.d1, *git::create_delta(as_bytes(s.v1), as_bytes(s.v2), 1000));
+  });
+  const testing::OnePack newer(2, 2, 1 << 20, [&](git::PackWriter& w) {
+    w.add_object(ObjectType::blob, as_bytes(s.v0));
+    w.add_ref_delta(s.b0, *git::create_delta(as_bytes(s.v0), as_bytes(s.v1), 1000));
+  });
+  const Locator locator(sha1, {newer.name, older.name}, {}, {{newer.name, &*newer.index}, {older.name, &*older.index}});
+  ASSERT_EQ(locator.find(s.d1)->pack, newer.name);
+  PackLayouts layouts(sha1, {{newer.name, &*newer.index}, {older.name, &*older.index}});
+  ObjectReader reader(sha1, locator, layouts, {.max_delta_depth = 1});
+  reader.want(s.d2, true);
+  for (int round = 0; round < 100; ++round) {
+    const auto ranges = reader.requests();
+    if (ranges.empty()) break;
+    for (const auto& range : ranges) {
+      EXPECT_EQ(range.pack, older.name);
+      const auto& pack = range.pack == older.name ? older.bytes : newer.bytes;
+      ASSERT_NO_THROW(reader.supply(range, std::span<const uint8_t>(pack).subspan(range.offset, range.length)));
+    }
+  }
+  const auto got = reader.take();
+  ASSERT_EQ(got.size(), 1u);
+  ASSERT_TRUE(got[0].second);
+  EXPECT_EQ(got[0].second->content, bytes_of(s.v2));
 }
 
 TEST(ObjectReaderTest, ABlobsTypeAndSizeComeFromTheIndexAlone) {
