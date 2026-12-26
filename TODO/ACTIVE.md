@@ -68,10 +68,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop1` (the shutdown mend, below) and `census2` running,
+- **In progress:** `stop2` (the pack store's stop, below) queued and `census2` running,
   each on 2 cores through queued.sh, which releases their claims. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
-- **Found by reading, not reproduced: ilmarinend has the same flaw at shutdown.**
+- **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
+  flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
   blocking pool, then stops the store. A run is owned only by its own callbacks
   (`repo/maintenance.cpp:251`; the running one also keeps the Maintenance, :306).
@@ -82,11 +83,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `join()` may wait out a build, and `next()` starts the next one waiting.
   No repository is closed while the daemon runs, and a run holds its own.
   Tom, through LDC, 21:33Z: "Add it to 0.1.3". On feature/maintenance-stop
-  (build/wt-stop, 64f02f0 and its five tests fbd7b37, pushed), not compiled, nothing
-  seen red yet. `stop1` (build/scratch/stop1.sh, log stop1.log) runs each test in its
-  own process on two broken trees (stop-break.py: A, the run neither counted nor
-  waited for; B, no bound, no stop between steps, the queue kept), then
-  `Maintenance*` green:
+  (build/wt-stop, 64f02f0 and its five tests fbd7b37, pushed), proven by `stop1` (in
+  COMPLETED):
   - `Maintenance::stop()` starts nothing new, drops what waits (each told), and the
     run ends at its next step, releasing its lease; the run counts as work on the
     pool, so `join()` waits for it;
@@ -107,8 +105,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Written, not compiled (feature/pack-store-stop, build/wt-stop2, 0545a21, on fbd7b37,
   pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
   order (AnAnswerAfterTheBoundTouchesNothingThatHasGone). `stop2` (build/scratch/stop2.sh,
-  stop2-break.py) runs them red (trees C, D; E under ASan) then green; only after `stop1`
-  has ended (same node directory). LDC's second test, a build in the middle of a write,
+  stop2-break.py) runs them red (trees C, D; E under ASan) then green; queued
+  since `stop1` ended. LDC's second test, a build in the middle of a write,
   is not written: the write is one of the blocking CONTROL calls below, so what ends it
   waits on Dagda's bounded calls.
   `PackStore::stop()` ends every operation out with "the node is stopping" (which
@@ -161,7 +159,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. once `stop1`, `stop2` and `census2` are read: feature/index-due-tests (3a8bfea),
+  1. once `stop2` and `census2` are read: feature/index-due-tests (3a8bfea),
      feature/census-late-answer, feature/maintenance-stop and feature/pack-store-stop
      merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch

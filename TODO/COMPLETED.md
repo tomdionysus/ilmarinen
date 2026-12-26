@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-26: the maintenance stops before its pool is joined
+
+feature/maintenance-stop fbd7b37, for 0.1.3. `stop1`, g++ Release, warnings as errors,
+each red test in its own process; the whole suite is owed by 0.1.3 itself.
+
+- As in 0.1.2 (the run neither counted nor waited for): all five red, "the pool was
+  joined with the run still out"; then two SIGSEGV, one abort, one hang to its limit.
+- No useful bound, the run going on past a stop, the queue kept: all five red, each on
+  its own assertion.
+- Mended: `Maintenance*`, **21 passed**.
+
 ## 2026-12-26: 0.1.3's index tests, each red on its own fault, then green
 
 feature/index-due-tests 3a8bfea, on cbcc19b: a stale pair of indexes never gives a
