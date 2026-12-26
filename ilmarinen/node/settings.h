@@ -50,8 +50,7 @@
 //     this node's extent size hold.
 //   maintenance.index.max_unnamed_packs: the packs a repository's multi-pack
 //     index may leave unnamed before both its indexes are built again, 0 to
-//     4096 (the most packs a repository holds), default 16; 0 builds them after
-//     every push. A larger number writes less and lets a clone or fetch walk
+//     1048576, default 16; 0 builds them after every push. A larger number writes less and lets a clone or fetch walk
 //     more; it changes no answer (repo/snapshot.h, IndexRule).
 //   maintenance.index.growth_divisor: they are also built again once the
 //     unnamed packs hold more than one part in this many of the objects the
