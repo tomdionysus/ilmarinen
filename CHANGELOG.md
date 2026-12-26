@@ -64,6 +64,9 @@ deletions; and a repack that every node takes part in.
   to be tried again, and those left for the day, with why (`maintenance`).
 - `gate.backoff_most_ms`: how long a starting node waits before it asks
   again, once reads of its peers' heads keep failing.
+- `storage.control.limit`: the most bytes of packs' indexes and repositories'
+  trees a node keeps. Unset, it is `storage.data.limit`; it was a fixed 4 GiB
+  that no setting changed, and a node that reached it refused every push.
 - Damaged stored objects are answered `damaged` and counted apart from other
   failures.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
@@ -88,11 +91,23 @@ deletions; and a repack that every node takes part in.
   took it is lost for good soon afterwards, before it was copied; a node
   restored from an older copy of its disk may lose acknowledged writes; and a
   store under load may answer that it is busy after 120 seconds.
+- Indexes and trees that newer ones replace are not removed yet, so what
+  `storage.control.limit` counts only grows.
 - Until a repository's indexes are built, clones and fetches are served without
   them, more slowly.
 - That work, and the removal of a deleted repository's records, is done one
   repository at a time on each node: no faster when the node is idle or many
   wait, and with no setting for its share of the node.
+
+## 0.1.2
+
+One mend, on the release line the first cluster runs. It is cut from an earlier
+commit than 0.1.1 and is not a successor to it: it runs on Dagda 0.7.0, has
+none of 0.1.1's changes, and has no package. An installation of 0.1.1 stays as
+it is until 0.2.0.
+
+- `storage.control.limit`, as in 0.2.0 above: a node whose packs' indexes and
+  repositories' trees reached 4 GiB refused every push.
 
 ## 0.1.1
 
