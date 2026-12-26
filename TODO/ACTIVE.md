@@ -70,9 +70,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `next2` (feature/index-due-tests 9b9cb73; the four tests below) and
-  `census1`, side by side on one build node, 2 cores each. `next2`'s claim is
-  released by hand.
+- **In progress:** `census1` (running, 2 cores) and `next3` (queued, 2 cores); both
+  go through queued.sh, which releases their claims.
 - `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
   the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
   EqualPushes... only because the planted lookup fault stops the builds themselves,
@@ -101,14 +100,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
   MaintenanceTest.PacksHoldingMoreThanAQuarter... on its own wrong count; green, 100
-  passed and that one failed, its count mended in 9b9cb73, which next2 runs.
+  passed and that one failed, its count mended in 9b9cb73 and green in next2.
 - `due1` (feature/index-due-live 7b19cdd, g++ Release, filtered) ended: 6 red, each on
   its fault; without the faults 62 passed and 1 failed, that test's expected count:
   the fixture's pack holds 14 objects, not 10, so the fourth push is past a quarter.
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. the remaining tests are written and committed, never compiled, in
+  1. the remaining tests are written, green in next2, their reds owed by next3, in
      build/wt-due-tests (feature/index-due-tests, from cbcc19b):
      PushTest.OverIndexesBuiltBeforeTheLastPushEveryPackIsStillSearched,
      V0FetchCommandTest.AnIndexBuiltBeforeTheLastPushServesAndRefusesTheSameWants,
