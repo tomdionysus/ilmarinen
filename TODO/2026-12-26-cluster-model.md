@@ -180,7 +180,7 @@ keeping and the owing would leave the name undecided for good.
 in the merged user record, so a brought user kept as written could be made an
 administrator, and nothing handed over grants a role (4.9).
 
-### Administrators (calls on `Directory`; to be written before `model3`)
+### Administrators (calls on `Directory`; written, not yet compiled)
 
 Administrators live in a merged space, and taking one away is final: a removal
 beats any later edit of that id for good, and adding the person again makes a
@@ -210,6 +210,11 @@ and `init`'s first administrator (`node/init.cpp`). At the found-over, each
 administrator there is gets a grant before the first request is served. The
 hand-over leaves every brought `administrator/` key out, and logs it. Suspension
 stays in the merged record.
+
+Seeding (entries 128 and 132): any administrators' record of an older form stops
+the seed; those administrators are carried over instead, once, by the node that
+ran the founding act. What a node's settings name is never let in where this
+node's copy shows it removed ("Removal stops it", Tom, 2026-12-26).
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
 
@@ -470,6 +475,14 @@ and D1.
 - `ARenameMadeWhileTheNameIsBeingClaimedIsNotLost` expected the new name still
   owed; that was wrong by this design, since settling the old name settles the
   new one first: it now expects it decided and nothing owed.
+
+## The directory's concurrent rule
+
+`Directory::open` names `ConcurrentRule::later_write_wins` on the store's
+defaults. Every space founded by a released Dagda (to 0.8.6) has that rule, and
+opens under it; unnamed, a space founded on the 0.9.0 line would be `keep_both`
+for good (Dagda, through LDC, 2026-12-26).
+`DirectoryTest.OfTwoWritesASplitKeptApartOneIsKept` holds it.
 
 ## If grants ever move to the store's own removal marker
 

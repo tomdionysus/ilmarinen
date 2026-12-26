@@ -104,7 +104,9 @@ sign-on form and the standalone host, is written once by Tir Admin in
 Decided (Tom, 2026-12-24): the kit's `admin::PasswordSignOn`, as it is. Its
 users are in the node's own configuration (`admin.users`), its sessions in one
 node's memory, so a page that lands on another node signs on again. A token is
-never pasted into a page. The verifiers are joined by the kit's `FirstOf`,
+never pasted into a page. Of these users, one the node's copy of the cluster's
+data shows as removed is not let in ("Removal stops it", Tom, 2026-12-26); an
+operator who needs break-glass puts a new one in the file. The verifiers are joined by the kit's `FirstOf`,
 sessions by their prefix `dss_`, ours by `ilm_`.
 
 ## The trial's wiring (2026-12-25)

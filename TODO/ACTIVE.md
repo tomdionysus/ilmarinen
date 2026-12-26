@@ -33,7 +33,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      and `grants_of`, with 6 tests and their breaks;
    - the store's answer in `serve` and `read_objects` (2 tests): a range whose
      every copy is lost is damage naming its pack, one out of reach is not;
-   - names: `directory/name_claims` (17 tests) and `directory/name_keeping` (24):
+   - names: `directory/name_claims` (17 tests) and `directory/name_keeping` (25):
      each create, rename and delete leaves a `name-owed` entry, and the create,
      change and delete of users and repositories in `NameKeeping` write, settle,
      and take back a write whose name is another's;
@@ -51,11 +51,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    The deliberate breaks failed to compile under the same warnings, so the
    broken tree now switches those warnings off. `model3` is the same run with
    the marked names in it: the whole suite, then every new test on its break.
+   Every test is written; left before it is queued are the breaks
+   (`model-break3.py`) and `model3.sh`.
    Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,
-   the sign-in refusal and the docs, never compiled; the tests with their
-   breaks are being written, and go in `model3`. The
+   the sign-in refusal and the docs, never compiled; their tests are written and
+   go in `model3`. The
    administrator role's callers move to the grants, which waits on
    nothing, and the hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
@@ -71,7 +73,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
    **Draft 4g** was answered with no objection, entries 1 to 131 (text
-   f3dba9e4e561105e, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
+   f3dba9e4e561105e, 2026-12-26); 132, on an old administrators' record, was
+   added after. **Hold** (Dannan, through LDC): nothing over
    several keys or several sets is built until 4.7 passes its model; nothing of
    ours is.
    Dagda (through LDC): its merged read tells a removed key, with the removal's
@@ -80,13 +83,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    the claim is freed, where no live thing stands under the id (entry 122). Grants, ended
    by a value, need no space of their own (entry 129). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users; Dagda
-   builds that adapter after its step 6 (LDC). **Before `model3`**: entry 115's
-   change ("Names, as entry 115 is built" in the design) is written, with the
-   tests of the claims and the keeping, not compiled. Left: a directory test that
-   a delete marks every owed name as removed, a test of one name given on two
-   sides; one API test of the list past the `~` cursor and one of the sign-in
-   refusal for marked names; a break for each new test (`model-break3.py`), the
-   older breaks checked against the rewritten files; the changelog line. Our gap, the hand-over of
+   builds that adapter after its step 6 (LDC). Entry 115's change
+   ("Names, as entry 115 is built" in the design) is written with its tests. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
@@ -767,6 +765,18 @@ AskUserQuestion.
 
 ## Decisions
 
+- **Break-glass: "Removal stops it"** (Tom, 2026-12-26, through LDC): a node's
+  settings never let in a token, credential or administrator that its copy of
+  the cluster's data shows as removed; an operator who needs one puts a new one
+  in the file. A node cut off honours its own setting until the removal reaches
+  it. It binds the admin interface's users (`admin.users`) and any token named
+  in settings. Entry 132: an old administrators' record in any form stops the
+  seed and is carried over, once, by the node that ran the founding act.
+- **The directory's space names its concurrent rule** (2026-12-26):
+  `later_write_wins`, set on `Registers::defaults()`. Dagda's 0.9.0 line founds
+  an unnamed space `keep_both`, while one founded earlier stays later-write-wins:
+  a new cluster and an upgraded one would have differed. A test cluster founded
+  by an earlier build of these branches is `keep_both` and is founded again.
 - **The cluster model** (Tom with Dannan, 2026-12-25 and 26, rounds 1 to 31;
   Dannan's record holds them). What binds us: a node alone is never unworkable;
   a push is merged and a branch moved on both sides is kept both ways (R19);
