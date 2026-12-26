@@ -17,15 +17,16 @@
 // work to the holder; a claim lost to a record this node had not yet heard
 // is read by what stands: another's claim is held elsewhere, a release is
 // asked for again. Holding it, it loads the repository fresh (the bounded
-// caught-up question, as a fetch does) and, unless a multi-pack index already
-// names every present pack beside a reachability index, writes a multi-pack
+// caught-up question, as a fetch does) and, when a build is due
+// (`Snapshot::build_due`: none is usable, or the packs it leaves out are more
+// than `IndexRule` allows), writes a multi-pack
 // index over them, builds the reachability index from every ref's tip by
 // reading the stored packs (repo/reach_command.h), writes it, and, if the
 // lease still stands, commits both. Each index it writes, a rolled pack's
 // too, is held by a majority of the agreed roster before a commit names it:
 // a node cut off from the others names nothing and loses nothing, and the
 // next push or fetch asks again. It loads again after its commit and
-// builds again while a pack arrived meanwhile, at most `rounds` builds, and
+// builds again while one is due, at most `rounds` builds, and
 // takes the lease at most `rounds` times. It
 // then releases the lease and loads once more: a pack whose push found the
 // lease held while this node held it is built for here, by taking the lease
@@ -51,7 +52,8 @@
 // runs on a strand of `blocking`, never the io threads the clients are
 // served on. When a repository is maintained, and again after a run that
 // ended short, is repo/maintenance_schedule.h's: owed() says from the
-// repository's own records whether anything is. Until the index is built a
+// repository's own records whether anything is, by the rule a run builds by; a
+// fetch asks by it too (`http::GitServiceOptions::index`). Until the index is built a
 // fetch walks without it; the index only speeds the walk.
 //
 // Contract. maintain() and owed() complete on the caller's executor exactly
@@ -126,6 +128,8 @@ struct MaintenanceOptions {
   std::chrono::milliseconds build{std::chrono::hours(1)};
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
+  // What a build may leave out before the next is due.
+  IndexRule index;
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
   RepackOptions repack;
@@ -155,8 +159,8 @@ struct Maintained {
   std::string why;
 };
 
-// Whether a repository's records say that maintenance is owed: its indexes are
-// behind its packs, or a repack is due.
+// Whether a repository's records say that maintenance is owed: a build of its
+// indexes is due, or a repack is.
 struct MaintenanceOwed {
   bool finished = false;
   bool owed = false;

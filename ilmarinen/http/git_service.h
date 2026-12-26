@@ -131,6 +131,10 @@ struct GitServiceOptions {
   protocol::FetchLimits fetch_limits;
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
+  // When a fetch asks for a build of the indexes: the rule the maintenance
+  // builds by (repo::MaintenanceOptions::index), or it asks for runs that
+  // build nothing.
+  repo::IndexRule index;
   repo::PushOptions push_options;
   // What an LFS action's URL begins with (https.public_url); none: the
   // request's own host.
@@ -169,7 +173,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
 
   // The shard spaces, once open: until then every git route answers 503.
   // `maintenance`, when given, is told of every push committed and of every
-  // fetch that finds the repository's indexes behind its packs.
+  // fetch that finds a build of the repository's indexes due.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::MaintenanceSchedule> maintenance = nullptr);
   // Adds the git routes to `router`, each through guard().
   void route(dannan::http::Router& router);

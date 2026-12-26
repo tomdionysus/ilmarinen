@@ -87,6 +87,17 @@ struct SnapshotLimits {
   std::chrono::milliseconds reach_load{10000};
 };
 
+// When a repository's indexes are built again: what a build may leave out of
+// its multi-pack index before the next is due. Readers look in the packs left
+// out by their own indexes, so this bounds their work, never their answers.
+struct IndexRule {
+  // Present packs the multi-pack index may leave unnamed.
+  size_t max_unnamed_packs = 16;
+  // A build is due once the unnamed packs hold more than one part in this many
+  // of the objects the named ones hold; 0 leaves the objects uncounted.
+  uint32_t growth_divisor = 4;
+};
+
 class Snapshot {
  public:
   RepoId repo;
@@ -109,9 +120,15 @@ class Snapshot {
   bool reach_covers_all = false;
 
   // Whether the indexes are behind the packs: packs are present and no
-  // usable reachability index covers them all. A fetch that finds them so
-  // asks for their build (repo/maintenance.h).
+  // usable reachability index covers them all.
   bool indexes_behind() const noexcept { return !packs.empty() && !reach_covers_all; }
+
+  // Whether the indexes are to be built again: packs are present, and no
+  // reachability index is named, or no multi-pack index names only present
+  // packs and leaves out no more than `rule` allows. One named that would not
+  // load is no reason: the walk runs without it.
+  bool build_due(const IndexRule& rule) const { return build_due(rule, reach || !reach_why.empty()); }
+  bool build_due(const IndexRule& rule, bool reach_named) const;
 
   const Locator& locator() const { return *_locator; }
   // Where a pack's bytes are, from its index. Throws std::out_of_range for a

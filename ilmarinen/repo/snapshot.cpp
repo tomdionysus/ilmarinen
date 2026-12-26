@@ -349,6 +349,22 @@ Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std
   _locator = std::make_unique<Locator>(meta.format, pack_names, multis, packs);
 }
 
+bool Snapshot::build_due(const IndexRule& rule, bool reach_named) const {
+  if (packs.empty()) return false;
+  if (!reach_named) return true;
+  for (const auto* multi : multis) {
+    const std::set<git::PackName> named(multi->pack_names().begin(), multi->pack_names().end());
+    if (!std::all_of(named.begin(), named.end(), [&](const git::PackName& name) { return _by_name.contains(name); })) continue;
+    uint64_t inside = 0;
+    uint64_t outside = 0;
+    for (const auto& pack : packs) (named.contains(pack.name) ? inside : outside) += pack.index->size();
+    if (packs.size() - named.size() > rule.max_unnamed_packs) continue;
+    if (rule.growth_divisor != 0 && outside * rule.growth_divisor > inside) continue;
+    return false;
+  }
+  return true;
+}
+
 const git::PackBytes& Snapshot::bytes_of(const git::PackName& pack) const { return _by_name.at(pack)->pack_bytes(); }
 
 std::optional<git::ObjectId> Snapshot::resolve(const std::string& name) const {

@@ -12,7 +12,7 @@
 // the bitmapped commits it reaches, the trees of the commits passed read
 // for what no bitmap covers, so nothing the client holds is sent; a tree
 // that cannot be read errs on the side of sending; a have the index lacks
-// is passed over;
+// leaves the fetch to the walk, which follows it down to what the client holds;
 // blob:none leaves out the blobs; a want without a bitmap, a shallow fetch
 // or another filter is left to the walk; the client holds what its haves
 // reach; and the selection is bounded as the walk is.
@@ -153,13 +153,12 @@ TEST(ReachSelectTest, ATreeThatCannotBeReadErrsOnTheSideOfSending) {
   }
 }
 
-TEST(ReachSelectTest, AHaveTheIndexLacksIsPassedOver) {
+TEST(ReachSelectTest, AHaveTheIndexLacksIsLeftToTheWalk) {
   const Indexed indexed;
   const auto& line = indexed.history.line;
-  const auto with = indexed.select({line[249]}, {absent, line[199]});
-  const auto without = indexed.select({line[249]}, {line[199]});
-  ASSERT_TRUE(with && without);
-  EXPECT_EQ(with->listed, without->listed);
+  EXPECT_FALSE(indexed.select({line[249]}, {absent}));
+  EXPECT_FALSE(indexed.select({line[249]}, {absent, line[199]}));
+  EXPECT_TRUE(indexed.select({line[249]}, {line[199]}));
 }
 
 TEST(ReachSelectTest, TheClientHoldsWhatItsHavesReachAndNothingElse) {

@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <exception>
 #include <map>
-#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -39,20 +38,6 @@ std::string repo_hex(const RepoId& repo) {
   auto prefix = repo_prefix(repo);
   if (!prefix.empty() && prefix.back() == '/') prefix.pop_back();
   return prefix;
-}
-
-// Whether a multi-pack index the snapshot holds names every present pack,
-// with a reachability index named beside it. Both are named in one commit,
-// so while that multi-pack index is a candidate, the index built over it is
-// one too.
-bool covered(const Snapshot& snapshot, bool has_reach) {
-  if (snapshot.packs.empty()) return true;
-  if (!has_reach) return false;
-  for (const auto* multi : snapshot.multis) {
-    const std::set<git::PackName> named(multi->pack_names().begin(), multi->pack_names().end());
-    if (std::all_of(snapshot.packs.begin(), snapshot.packs.end(), [&](const git::IndexedPack& pack) { return named.count(pack.name) > 0; })) return true;
-  }
-  return false;
 }
 
 // The packs a repack of the snapshot rolls up now, as places in its `packs`,
@@ -214,23 +199,23 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
           }
           self->_repositories->reach_index(self->_repo, snapshot->at, self->_options.load, self->_strand, [self, phase, snapshot](Found<ReachSlot> found) {
             if (!found.finished) return self->failed(phase, "the reachability index's record could not be read: " + found.why);
-            if (covered(*snapshot, found.value.has_value())) return self->settled(phase);
-            self->uncovered(phase, snapshot);
+            if (!snapshot->build_due(self->_options.index, found.value.has_value())) return self->settled(phase);
+            self->due(phase, snapshot);
           });
         },
         _options.snapshot);
   }
 
-  // The indexes cover the packs, or there is nothing to cover.
+  // No build is due.
   void settled(Phase phase) {
     if (phase == Phase::holding) return release();
     _out.finished = true;
     end();
   }
 
-  void uncovered(Phase phase, std::shared_ptr<const Snapshot> snapshot) {
+  void due(Phase phase, std::shared_ptr<const Snapshot> snapshot) {
     if (_builds >= _options.rounds) {
-      const auto why = "packs still uncovered after " + std::to_string(_builds) + " builds";
+      const auto why = "a build still due after " + std::to_string(_builds) + " builds";
       return phase == Phase::holding ? failed(phase, why) : end_short(why);
     }
     if (phase == Phase::released) return acquire();
@@ -383,8 +368,8 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     auto snapshot = std::move(_roll_snapshot);
     _repositories->reach_index(_repo, snapshot->at, _options.load, _strand, [self = shared_from_this(), snapshot](Found<ReachSlot> found) {
       if (!found.finished) return self->failed(Phase::holding, "the reachability index's record could not be read: " + found.why);
-      if (covered(*snapshot, found.value.has_value())) return self->settled(Phase::holding);
-      self->uncovered(Phase::holding, snapshot);
+      if (!snapshot->build_due(self->_options.index, found.value.has_value())) return self->settled(Phase::holding);
+      self->due(Phase::holding, snapshot);
     });
   }
 
@@ -672,9 +657,9 @@ void Maintenance::owed(std::shared_ptr<const Repositories> repositories, const R
         if (!snapshot) return answer({true, false, {}});
         if (!due_repack(*snapshot, self->_options.repack).packs.empty()) return answer({true, true, {}});
         if (self->_stopped->load(std::memory_order_acquire)) return answer({false, false, "maintenance stopped"});
-        repositories->reach_index(repo, snapshot->at, self->_options.load, strand, [snapshot, answer](Found<ReachSlot> found) {
+        repositories->reach_index(repo, snapshot->at, self->_options.load, strand, [snapshot, answer, rule = self->_options.index](Found<ReachSlot> found) {
           if (!found.finished) return answer({false, false, "the reachability index's record could not be read: " + found.why});
-          answer({true, !covered(*snapshot, found.value.has_value()), {}});
+          answer({true, snapshot->build_due(rule, found.value.has_value()), {}});
         });
       },
       _options.snapshot);
