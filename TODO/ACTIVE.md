@@ -784,6 +784,14 @@ they should, now"):
   first lets a value name CONTROL ids, which `TreeReferences` cannot today
   (DATA only) and our pack, multi-pack and reach indexes need. Dagda sends the
   type's shape, and says when it lands. Ours, in this order:
+  Dagda sent the shape 2026-12-26 (no code yet): `control` beside `data` in
+  `TreeReferences` and `TreeRecordShape`, `child_control`, and an option
+  `values_say_references` recorded in the head, turned on once by a commit.
+  Answered the same day: a pack entry written so far does not name its extents,
+  so we rewrite each from its index before the flag, and the flag is to be
+  refused while a value cannot name everything; a fetch (to 6 h) and a write
+  before its commit (to 1 h) need holds, not a fixed window. Asked: how a cluster
+  turns it on node by node, and what the retry window is.
   1. every value names all it keeps alive: its CONTROL indexes, its LFS pieces,
      and every pack extent, one child record each in the entry's child sequence
      (a child record names one object; ids inside an index's bytes are not
