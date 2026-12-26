@@ -73,7 +73,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
   injected time source, in place of the five private copies; its shape and each site's
-  limit are under Decisions. No code is changed yet: the red tests come first. The four index
+  limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
+  the directory's calls on an injected time, and six tests, never compiled and not
+  pushed; the await_shards one does not reach the chain and is corrected first. Then the
+  git service's and the REST API's tests, then the code at each site. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
@@ -999,6 +1002,11 @@ AskUserQuestion.
   arrival is the client's time, bounded by the route's idle limit), and one `write`
   over a handler's commits and the read after them. A founded repository whose
   owner's name cannot then be read is still made, and must not be answered as a failure.
+  LDC, 2026-12-26, accepted it with two notes: the worst case of a whole REST request is
+  written as one sum in the code's comment and in the docs, so a reader sees that it is
+  bounded; and the answer for a founded repository says that it was made and that the
+  owner's name is not known, never a success that claims more than is known. So: 201
+  with its Location, the owner's name and the clone URL null.
 
 - 2026-12-26 (Tom, through LDC: "Agents may commit, merge and push."): work is
   committed, merged and pushed to both remotes as it lands, after its review
