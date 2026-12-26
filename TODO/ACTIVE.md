@@ -28,9 +28,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      decided keys (`directory/decided_keys.h`), the wait for a space to open
      (`node/await_opening`, 6 tests), and the directory's hand-over
      (`directory/late_records`, 8 tests), and the administrator role as a
-     decided key (`directory/administrators`, 7 tests; no caller moved). The
-     last three came after `model1`'s tree was frozen: they are not in it, and
-     their breaks are `model-break2.py`;
+     decided key (`directory/administrators`, 7 tests; no caller moved);
+   - the store's answer in `serve` and `read_objects` (2 tests): a range whose
+     every copy is lost is damage naming its pack, one out of reach is not;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
      each create, rename and delete leaves a `name-owed` entry, and the create,
      change and delete of users and repositories in `NameKeeping` write, settle,
@@ -43,13 +43,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
    (3), the git service (1), the README (1). The code came before them, so each
    is to be seen red by a deliberate break in `model-break.py`.
-   **Next, in order:** (a) **`model1` is in the board's queue** by `queued.sh`
-   (its result is `build/scratch/model1.log`; the first compile of all the
-   above, the whole suite, then the deliberate breaks; `model-send.sh` first
-   after any change), then
-   each piece committed by itself; (b) `heard1` the same way; (c) a second
-   run for what `model1` does not hold; (d) the four answers used by
-   push and serve; marked names. The administrator role's callers move with the
+   **Next, in order:** (a) **`model2` is in the board's queue** by `queued.sh`
+   (its result is `build/scratch/model2.log`; the first compile of all the
+   above, the whole suite, then the deliberate breaks of `model-break.py` and
+   `model-break2.py`; `model-send.sh` first after any change). `model1` ended at
+   its configure step: this branch needs the trial prefix (Dannan 0.16.0), and
+   the script gave it 0.8.6's. Then each piece committed by itself; (b) `heard1`
+   the same way, on 0.8.6's prefix (it is from develop); (c) marked names. The administrator role's callers move with the
    decided-key adapter, and the hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
