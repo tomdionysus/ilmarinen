@@ -16,7 +16,28 @@ record is in COMPLETED). Pushes work again through all four live nodes since
 20:26Z that day, on 0.1.2. **There is no all-clear.** Tom, directly: "I'll want
 to see that 4GiB shrinking before you tell cluster it's fixed", and, asked how:
 "Wait for step 7". 0.1.2 raises the cap and 0.1.3 slows the growth; neither
-frees a byte. All projects' pushes to the forge are held by LDC, this one's too.
+frees a byte.
+
+**Tom's order** (2026-12-26, through LDC): "just install 0.1.2 and raise limits,
+get everyone to push, then work on exclusively with dannan, dagda, and ilmarinen
+until we have a stable, working, long term forge." The order to it, accepted by
+LDC: (a) 0.1.3; (g) a node warns, and shows in its health, well before a store or
+pack limit is reached, with a test; (b) repack on the live nodes; (c) references
+declared, with Dagda's step 7; (d) the new Dannan and Dagda line; (e) the whole
+gate on that build, sanitizers too; (f) the move, rehearsed on a copy, then one
+announced stop. SSH, the admin page, pack bounds, releases and issues wait behind
+these; SSH leaving the front of 0.2.0 is with Tom, through LDC.
+
+- **Limits:** every live node's control limit is 100 GiB (`storage.data.limit`,
+  as `storage.control.limit` is unset); 4.3 GB at most is used. No raise needed.
+- **Pushes are open** since about 20:39Z. This project's 32 refs match on both
+  remotes (CLEAR). LDC opens the others in two groups; this session watches the
+  live logs (build/first-cluster/settled.sh `<since>`) and tells LDC of a refusal.
+- **The 4096-pack refusal:** the live line cannot load a repository past 4096
+  packs. Index builds in the logs, a floor for its packs: 344 for the busiest;
+  the most in a day for one repository, 112. LDC wants the real pack counts on
+  each node, read only (not read yet; no API gives them), the busiest repository's
+  headroom, and what a read costs at 8000 packs.
 
 - **In progress:** `due1`, 0.1.3's first compile and named tests, red then green
   (build/scratch/due1.sh, log due1.log, on a claimed build node). Until it ends,
@@ -25,7 +46,8 @@ frees a byte. All projects' pushes to the forge are held by LDC, this one's too.
   1. the rest of 0.1.3 in build/wt-due-next (feature/index-due-settings, from
      7b19cdd with 0.1.2's branch merged). Written there, never compiled: the two
      settings, `maintenance.index.max_unnamed_packs` and `.growth_divisor`, their
-     test and docs (695ceb3). To write, each seen red first: a push whose objects
+     test and docs (695ceb3, c594893), and develop's removal of the 4096-pack
+     bound with its test (dc92525, from c7b3a94), to be seen red here first. To write, each seen red first: a push whose objects
      stand on one only in the unnamed pack, a missing object refused, a
      fast-forward taken and a non-fast-forward refused without force; v0's want
      that is no tip, reachable only through the unnamed pack, and one reachable
@@ -55,10 +77,6 @@ frees a byte. All projects' pushes to the forge are held by LDC, this one's too.
   commit that never landed, waits 30 days. Ours is in Open items, "Collection".
 - **To measure the shrink from,** `du -sb` of `metadata-objects` on 2026-12-26,
   in the order installed: 4295318852, 4293330055, 4293602334, 2286032964.
-- **When pushes are released:** push the branches and tag 0.1.2 to both remotes
-  (addresses checked first), write CLEAR; projects push in groups of three, the
-  next when this session says the last group's maintenance has settled.
-- **Open, with LDC for Tom:** whether the projects may push before the shrink.
 - **Never delete** the owed-copies file on a live node; its warning on 0.7.0 is
   harmless (mended since 0.8.5).
 
@@ -850,12 +868,16 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The live line's 4096-pack bound goes in 0.1.3** (2026-12-26; LDC agreed): the
+  change is small and already on develop. It buys time only, so repack still has
+  to reach the live nodes.
+
 - **The live store shrinks by Dagda's step 7 only** (Tom, 2026-12-26: "Wait for
   step 7"). No offline tool is built and nothing is dropped by hand: a node that
   drops objects alone gets them back by repair. The all-clear waits for the store
   measured smaller.
-- **Both of the index rule's numbers are settings** (2026-12-26), up to the 4096
-  packs a repository may hold; 0 packs builds after every push, 0 for the divisor
+- **Both of the index rule's numbers are settings** (2026-12-26), each up to
+  1048576; 0 packs builds after every push, 0 for the divisor
   leaves objects uncounted. They change cost, never an answer.
 
 - **A pair of indexes that is behind** (2026-12-26): a have the repository holds
