@@ -30,9 +30,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      (`directory/late_records`, 8 tests);
    - administrators as grants (Decisions): the record (kind 14), and on
      `Directory` `give_administrator`, `end_administrator`, `is_administrator`
-     and `grants_of`, with 5 tests in `directory_test.cpp`. Still to write: the
-     record's own test and the breaks, in place of those of
-     `directory/administrators`, which is taken out;
+     and `grants_of`, with 6 tests and their breaks;
    - the store's answer in `serve` and `read_objects` (2 tests): a range whose
      every copy is lost is damage naming its pack, one out of reach is not;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
@@ -72,17 +70,19 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection, entries 89 to 119 too (text
-   cbe832b10d8a115f, 2026-12-26). Entry 115 finds a fault in `name_keeping`: its
+   **Draft 4g** was answered with no objection, entries 89 to 125 too (text
+   19a0ca64eb1292c2, 2026-12-26). **Hold** (Dannan, through LDC): nothing over
+   several keys or several sets is built until 4.7 passes its model; nothing of
+   ours is. Entry 115 finds a fault in `name_keeping`: its
    change is in the design, "Names", and comes before those files are committed.
    Dagda (through LDC): its merged read tells a removed key, with the removal's
    version, from one never held, while the marker lives; after that the two look
-   alike. Whether our owed entry that says `removed` counts as 115's marker is
-   with Dannan (LDC). LDC was told that the kit's `UserStore`, kept
+   alike. Our owed entry that says `removed` counts as 115's marker, kept until
+   the claim is freed, where no live thing stands under the id (entry 122). With
+   LDC: that grants, ended by a value, need no space of their own (entry 123). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users; Dagda
    builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
-   marked names and the owner index, the grants' record test and breaks, and
-   entry 115's change in `name_claims`, `name_keeping` and `present_name`, not
+   marked names and the owner index, and entry 115's change in `name_claims`, `name_keeping` and `present_name`, not
    begun. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its

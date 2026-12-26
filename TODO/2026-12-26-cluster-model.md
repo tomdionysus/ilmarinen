@@ -262,9 +262,16 @@ stays in the merged record.
   a claim is let go only on a later one, by a compare against the value read,
   and a name taken back is claimed again with the later version. A record not
   here frees nothing: only an owed entry that says `removed` does, written in
-  the removing commit and kept until the claim is freed (told to LDC as our
-  reading of "the removal's marker", to be confirmed). A claim no copy can judge
+  the removing commit and kept until the claim is freed (entry 122
+  confirms it, where the copy holds no live thing under the id). One function
+  compares versions and answers covers, does not cover or cannot say; only
+  "covers" frees a claim. A name both cut-off sides gave one thing stays claimed
+  and unconfirmed until any node rewrites the claim. A claim no copy can judge
   is freed by an operator's act.
+- The administrators' seed (entry 124): each seeded grant's id is derived from
+  the founding's id and its place in the seed, and only the node that founded
+  seeds again, against its own store: in a last-writer space, one that had not
+  heard of a grant's ending would write over it.
 - At the move of a cluster that has names already, an entry is written for each
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.
