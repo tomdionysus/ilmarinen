@@ -107,7 +107,7 @@ struct FetchCommand::State {
 
   void start_walk() {
     if (reach) {
-      select = std::make_unique<ReachSelect>(reach, wants, arguments.haves, arguments.filter, deepen, limits.walk);
+      select = std::make_unique<ReachSelect>(reach, wants, common, arguments.filter, deepen, limits.walk);
       if (select->answers()) {
         phase = Phase::select;
         send_head();

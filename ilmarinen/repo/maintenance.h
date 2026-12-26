@@ -17,12 +17,13 @@
 // work to the holder; a claim lost to a record this node had not yet heard
 // is read by what stands: another's claim is held elsewhere, a release is
 // asked for again. Holding it, it loads the repository fresh (the bounded
-// caught-up question, as a fetch does) and, unless a multi-pack index already
-// names every present pack beside a reachability index, writes a multi-pack
+// caught-up question, as a fetch does) and, when a build is due
+// (`Snapshot::build_due`: none is usable, or the packs it leaves out are more
+// than `IndexRule` allows), writes a multi-pack
 // index over them, builds the reachability index from every ref's tip by
 // reading the stored packs (repo/reach_command.h), writes it, and, if the
 // lease still stands, commits both. It loads again after its commit and
-// builds again while a pack arrived meanwhile, at most `rounds` builds, and
+// builds again while one is due, at most `rounds` builds, and
 // takes the lease at most `rounds` times. It
 // then releases the lease and loads once more: a pack whose push found the
 // lease held while this node held it is built for here, by taking the lease
@@ -38,8 +39,8 @@
 // they are asked for, and one past it is dropped with a log line, to be
 // indexed when next asked for (discipline 5).
 //
-// A fetch that finds a repository's indexes behind its packs
-// (`Snapshot::indexes_behind`) asks too: so a repository stored before its
+// A fetch that finds a build due (`due`) asks too, by the same rule, so that
+// one that finds none due starts nothing: so a repository stored before its
 // first build, or one whose build a lost node never finished, is indexed by
 // its next fetch, not left to walk until its next push. A build that fails
 // is not retried here: it logs, and the repository is not built again for a
@@ -96,6 +97,8 @@ struct MaintenanceOptions {
   size_t rounds = 4;
   // Repositories waiting on this node.
   size_t waiting = 1024;
+  // What a build may leave out before the next is due.
+  IndexRule index;
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
 };
@@ -127,12 +130,15 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // Brings `repo`'s indexes up to its packs, as the header says.
   void maintain(std::shared_ptr<const Repositories> repositories, const RepoId& repo, boost::asio::any_io_executor executor, Done done);
 
+  // Whether a fetch holding `snapshot` is to ask for a build.
+  bool due(const Snapshot& snapshot) const;
+
   // A push to `repo` was committed: its maintenance is run when this node's
   // turn comes, its outcome logged. False when it was dropped, the wait
   // full. `done`, when given, is told the outcome on `blocking`.
   bool after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
 
-  // A fetch found `repo`'s indexes behind its packs: as after_push, but
+  // A fetch found a build of `repo`'s indexes due: as after_push, but
   // false, and nothing asked, when a build for a fetch ended short on this
   // node and no push has asked since.
   bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});

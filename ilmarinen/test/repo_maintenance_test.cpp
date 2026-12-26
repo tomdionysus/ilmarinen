@@ -10,8 +10,9 @@
 // the build names a multi-pack index over every present pack and the
 // reachability index built over it in one commit, which every node reads;
 // the index holds what its tips reach. A second call finds them covering
-// the packs and builds nothing; a pack pushed after is covered by the next
-// build. While another node holds the repository's lease, the work is left
+// the packs and builds nothing; packs pushed after are left out of it, and found
+// by their own indexes, until more than sixteen are, or they hold more than a
+// quarter of the objects the named ones do, or a named one is withdrawn. While another node holds the repository's lease, the work is left
 // to it. A repository with no packs, or none at all, needs nothing. After a
 // push, repositories are maintained one at a time on a node, each waiting
 // once, and one past the bound on waiting is dropped (discipline 5). A fetch
@@ -73,8 +74,12 @@ class MaintenanceTest : public testing::SimRepositories {
   }
 
   // A second pack on node `i`: c4 on c3, its tree t3, main moved to it.
-  git::ObjectId push_c4(size_t i) {
-    const auto content = testing::StoredRepository::commit(r.t3, r.c3, 1700000600);
+  git::ObjectId push_c4(size_t i) { return push_commit(i, r.c3, 1700000600); }
+
+  // A pack of one object on node `i`: a commit on `parent`, main's tip, with
+  // the tree t3; main is moved to it.
+  git::ObjectId push_commit(size_t i, const git::ObjectId& parent, int64_t when) {
+    const auto content = testing::StoredRepository::commit(r.t3, parent, when);
     const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
     std::vector<uint8_t> pack;
     git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
@@ -84,9 +89,23 @@ class MaintenanceTest : public testing::SimRepositories {
     const auto added = store_pack(i, a_repo(), pack);
     EXPECT_TRUE(added);
     if (!added) return c4;
-    const auto pushed = commit(i, {*added, UpdateRef{a_repo(), "refs/heads/main", r.c3, c4}}, true);
+    const auto pushed = commit(i, {*added, UpdateRef{a_repo(), "refs/heads/main", parent, c4}}, true);
     EXPECT_TRUE(pushed.done()) << pushed.why;
     return c4;
+  }
+
+  std::shared_ptr<Maintenance> with_rule(size_t i, IndexRule rule) {
+    MaintenanceOptions options;
+    options.index = rule;
+    return Maintenance::make(stores.api(i), packs.at(i), world.io.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  }
+
+  // What one run on node 0 under `rule` built.
+  size_t built_under(IndexRule rule) {
+    const auto running = with_rule(0, rule);
+    const auto ran = call<Maintained>(world, [&](auto executor, auto done) { running->maintain(repositories.at(0), a_repo(), executor, done); });
+    EXPECT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+    return ran ? ran->built : 0;
   }
 
   std::optional<Maintained> maintain(size_t i, const RepoId& repo = a_repo()) {
@@ -160,7 +179,8 @@ TEST_F(MaintenanceTest, APackPushedAfterIsCoveredByTheNextBuild) {
   ASSERT_EQ(maintain(0)->built, 1u);
   converge(1, a_repo());
   const auto c4 = push_c4(1);
-  const auto ran = maintain(1);
+  const auto strict = with_rule(1, {.max_unnamed_packs = 0});
+  const auto ran = call<Maintained>(world, [&](auto executor, auto done) { strict->maintain(repositories.at(1), a_repo(), executor, done); });
   ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
   EXPECT_EQ(ran->built, 1u);
 
@@ -178,6 +198,53 @@ TEST_F(MaintenanceTest, APackPushedAfterIsCoveredByTheNextBuild) {
   const auto bitmap = view.bitmap(*view.position(c4));
   ASSERT_TRUE(bitmap);
   EXPECT_EQ(bitmap->count(), 10u);  // c4, c1 to c3, t1 to t3, blob1 to blob3
+}
+
+TEST_F(MaintenanceTest, PacksAreLeftUnnamedUpToTheBoundAndTheNextIsBuiltFor) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const IndexRule by_packs{.max_unnamed_packs = 16, .growth_divisor = 0};
+  auto tip = r.c3;
+  for (int n = 1; n <= 16; ++n) {
+    tip = push_commit(0, tip, 1700000600 + n);
+    ASSERT_EQ(built_under(by_packs), 0u) << n << " packs unnamed";
+  }
+  const auto behind = loaded(0);
+  ASSERT_TRUE(behind && behind->reach) << (behind ? behind->reach_why : "not loaded");
+  EXPECT_FALSE(with_rule(0, by_packs)->due(*behind));
+  EXPECT_TRUE(behind->locator().find(tip));
+  EXPECT_FALSE(behind->reach->position(tip));
+
+  tip = push_commit(0, tip, 1700000700);
+  EXPECT_TRUE(with_rule(0, by_packs)->due(*loaded(0)));
+  EXPECT_EQ(built_under(by_packs), 1u);
+  const auto after = loaded(0);
+  ASSERT_TRUE(after && after->reach);
+  EXPECT_FALSE(after->indexes_behind());
+  EXPECT_TRUE(after->reach->position(tip));
+}
+
+TEST_F(MaintenanceTest, PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor) {
+  make();  // ten objects
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto one = push_commit(0, r.c3, 1700000601);
+  const auto two = push_commit(0, one, 1700000602);
+  EXPECT_EQ(built_under({}), 0u);
+  push_commit(0, two, 1700000603);
+  EXPECT_EQ(built_under({}), 1u);
+}
+
+TEST_F(MaintenanceTest, ANamedPackWithdrawnIsBuiltFor) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto first = loaded(0);
+  ASSERT_TRUE(first);
+  push_c4(0);
+  ASSERT_FALSE(maintenance.at(0)->due(*loaded(0)));
+  ASSERT_TRUE(commit(0, {RemovePack{a_repo(), object_of(first->packs.front().name)}}).done());
+  const auto withdrawn = loaded(0);
+  ASSERT_TRUE(withdrawn);
+  EXPECT_TRUE(maintenance.at(0)->due(*withdrawn));
 }
 
 TEST_F(MaintenanceTest, WhileAnotherNodeHoldsTheLeaseTheWorkIsLeftToIt) {

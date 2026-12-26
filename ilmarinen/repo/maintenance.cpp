@@ -27,20 +27,6 @@ namespace {
 
 using dagda::lease::Acquisition;
 
-// Whether a multi-pack index the snapshot holds names every present pack,
-// with a reachability index named beside it. Both are named in one commit,
-// so while that multi-pack index is a candidate, the index built over it is
-// one too.
-bool covered(const Snapshot& snapshot, bool has_reach) {
-  if (snapshot.packs.empty()) return true;
-  if (!has_reach) return false;
-  for (const auto* multi : snapshot.multis) {
-    const std::set<git::PackName> named(multi->pack_names().begin(), multi->pack_names().end());
-    if (std::all_of(snapshot.packs.begin(), snapshot.packs.end(), [&](const git::IndexedPack& pack) { return named.count(pack.name) > 0; })) return true;
-  }
-  return false;
-}
-
 // One call of maintain(): every step on `strand`, one at a time.
 struct Run : std::enable_shared_from_this<Run> {
   enum class Phase : uint8_t { holding, released };
@@ -111,23 +97,23 @@ struct Run : std::enable_shared_from_this<Run> {
           auto snapshot = loaded.snapshot;
           self->_repositories->reach_index(self->_repo, snapshot->at, self->_options.load, self->_strand, [self, phase, snapshot](Found<ReachSlot> found) {
             if (!found.finished) return self->failed(phase, "the reachability index's record could not be read: " + found.why);
-            if (covered(*snapshot, found.value.has_value())) return self->settled(phase);
-            self->uncovered(phase, snapshot);
+            if (!snapshot->build_due(self->_options.index, found.value.has_value())) return self->settled(phase);
+            self->due(phase, snapshot);
           });
         },
         _options.snapshot);
   }
 
-  // The indexes cover the packs, or there is nothing to cover.
+  // No build is due.
   void settled(Phase phase) {
     if (phase == Phase::holding) return release();
     _out.finished = true;
     end();
   }
 
-  void uncovered(Phase phase, std::shared_ptr<const Snapshot> snapshot) {
+  void due(Phase phase, std::shared_ptr<const Snapshot> snapshot) {
     if (_builds >= _options.rounds) {
-      const auto why = "packs still uncovered after " + std::to_string(_builds) + " builds";
+      const auto why = "a build still due after " + std::to_string(_builds) + " builds";
       return phase == Phase::holding ? failed(phase, why) : end_short(why);
     }
     if (phase == Phase::released) return acquire();
@@ -265,6 +251,8 @@ void Maintenance::maintain(std::shared_ptr<const Repositories> repositories, con
   auto run = std::make_shared<Run>(_context, _packs, std::move(repositories), repo, _options, strand, std::move(executor), std::move(done));
   boost::asio::post(strand, [run] { run->acquire(); });
 }
+
+bool Maintenance::due(const Snapshot& snapshot) const { return snapshot.build_due(_options.index); }
 
 bool Maintenance::after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done) {
   {

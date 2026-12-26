@@ -47,13 +47,16 @@ ReachSelect::ReachSelect(std::shared_ptr<const ReachView> view, const std::vecto
     _wanted |= *bitmap;
     _want_positions.push_back(*position);
   }
+  // A have newer than the index holds what the index cannot say: dropped, all
+  // the client has below it would be sent again. The walk follows it down.
+  for (const auto& id : haves)
+    if (!_view->position(id)) return;
   _answers = true;
   _no_blobs = !filter.empty();
   _had = Bitmap(objects);
   _queued = Bitmap(objects);
   _walked.assign(_view->commits().size(), false);
-  for (const auto& id : haves)
-    if (const auto position = _view->position(id)) add_have(*position);
+  for (const auto& id : haves) add_have(*_view->position(id));
 }
 
 void ReachSelect::read_later(uint32_t position) {
