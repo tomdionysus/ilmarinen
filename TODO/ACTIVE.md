@@ -41,10 +41,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   needs it too, and has the same fault. No pushes refused. Its users clone from
   GitHub until 0.1.3 is live.
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
-  packs. Index builds in the logs, a floor for its packs: 344 for the busiest;
-  the most in a day for one repository, 112. LDC wants the real pack counts on
-  each node, read only (not read yet; no API gives them), the busiest repository's
-  headroom, and what a read costs at 8000 packs.
+  packs. The real counts are read, read only, by `GET /api/v1/repos/{id}/copies`
+  (its `pack_index` entries; packs are listed first, so the count stands even where
+  the census stops at its object limit). First read, 2026-12-26 21:00Z, one node:
+  1155 packs in the repository with the most index builds. The log's floor of 344
+  was far too low. `build/scratch/packs-count.sh` counts all 30 repositories seen in
+  the logs on every live node (pc-1.txt to pc-4.txt there). Owed to LDC: those
+  counts, the busiest one's headroom, then what a read costs at 8000 packs.
+- **(g), found so far:** `/health` carries readiness only, and
+  `node/counters.{h,cpp}` writes a line a minute from sources wired in
+  `tools/ilmarinend.cpp:189`: the control store's bytes against its limit and a
+  repository's packs belong there, with a warning before the limit. To find: what
+  Dagda reports of its control store's use. LDC asks that the slow answers of a
+  peer to metadata history (2500 ms) be counted in it too.
 
 - **In progress:** `next1`, a first compile on a claimed build node, red then green:
   feature/index-due-settings cbcc19b (build/wt-due-next; next1.sh, breaks in
