@@ -299,7 +299,8 @@ int main(int argc, char** argv) {
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
     // serves, and maintenance stopped (its runs in flight call the store no more: Dagda's parts
-    // are valid only while it runs), so nothing new reaches the store; then the requests that were cut
+    // are valid only while it runs), and the pack store, which ends what is out, so nothing new
+    // reaches the store; then the requests that were cut
     // waited for until none holds a service, which needs the store and the pool (a bound, not an
     // expectation: node/last_holder.h); then the store stopped, which
     // answers every call still in flight on the executor that call named, the blocking pool's
@@ -347,6 +348,7 @@ int main(int argc, char** argv) {
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
+      if (packs) packs->stop();
       packs.reset();
       const auto held = node::end_services(
           services, requests_end, requests_end,

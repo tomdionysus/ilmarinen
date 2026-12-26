@@ -45,6 +45,12 @@
 // ids, never content. Arguments past the bounds throw std::invalid_argument
 // before anything starts.
 //
+// Stopping (law 4). stop() ends every operation out as its deadline would,
+// `why` saying the node is stopping, so none holds the caller's executor to a
+// deadline of an hour; every later call ends the same way. Work not yet begun
+// on `blocking` makes no call to Dagda. A CONTROL call already inside Dagda is
+// not cut short: it holds its thread until Dagda gives it up.
+//
 // Waits: writes as Objects::write and Control::offer do, reads as
 // Objects::read and Control::ensure_local do; the ledger is only asked,
 // never waited on. Thread-safe; kept alive by each call it starts. Its
@@ -60,6 +66,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -205,6 +212,10 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   void read(const git::PackBytes& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
             Read done);
 
+  // Ends every operation out and every later one, each through its own
+  // executor. Returns at once; a second call does nothing.
+  void stop();
+
   // `objects` keeps the pieces and takes the indexes, `control` reads the
   // indexes; null for either throws std::invalid_argument. `memory` (the node's retained-memory ledger, which the piece
   // cache is charged to) and `time`, which every deadline is measured by,
@@ -243,6 +254,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   const dannan::contract::TimeSource& _time;
   const boost::asio::any_io_executor _blocking;
   const PackStoreOptions _options;
+  std::stop_source _stopping;
 
   mutable dannan::contract::Mutex _mutex;
   ByteCache<PackId, git::PackIndex> _indexes DANNAN_GUARDED_BY(_mutex);
