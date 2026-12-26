@@ -796,8 +796,9 @@ they should, now"):
   the head it reads and all it puts. Ours to add with it: a hold opened before
   the first put in push, index build and LFS upload, and over each fetch; a
   refusal at start of a fetch or write limit not shorter than `garbage_grace`,
-  which alone keeps a fetch's extents on other nodes. Asked: that a commit past
-  its caller's deadline keeps its hold until it lands or cannot.
+  which alone keeps a fetch's extents on other nodes. A commit keeps
+  its hold until it lands or cannot (agreed). The shape is settled; the code
+  comes after Dagda's steps 5 and 6, and Dagda says when it lands.
   1. every value names all it keeps alive: its CONTROL indexes, its LFS pieces,
      and every pack extent, one child record each in the entry's child sequence
      (a child record names one object; ids inside an index's bytes are not
