@@ -70,7 +70,13 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's step 5, G1 at its step 6.
    **Draft 4g** was answered with no objection; the text that counts is now
    Dannan's 6cbc000e (LDC), to be read against it. Our gap, the hand-over of
-   head spaces with a host's codec and merge, is with Dagda and Dannan. It and Dagda's second
+   head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
+   header's third revision declares a read of the brought head (its record, its
+   state as bytes for our codec, a tree reader) and one call that merges it by
+   the space's own merge, keeping each commit's dots; the code comes at Dagda's
+   step 9. Brought below the dropped frontier is refused unless the host says so
+   explicitly. Until then a former member's lone pushes stay on that node as a
+   batch. 4g and Dagda's second
    header revision answer what we asked: the found and join answers carry the
    cause, `SetState` has `not_behind` and `holders_reached`, `ClassedObjects`
    has `ensure_local`, a write's `spread_sought` is bounded by the members, and
