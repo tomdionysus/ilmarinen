@@ -124,10 +124,12 @@ The adapter over Dannan's register leases, to be written when G6 is served:
 - After `lease_wait` the work is asked for again on the event that ends the
   wait, never on a timer.
 - The lease guards nothing: what is committed under it is safe done twice.
-- The keeping of a term (count it from the asking, renew at half, stop on a
-  loss) is ours and testable now: `WorkLeases` over a slim port that asks,
-  renews and gives up, timed by Dannan's `TimeWait` on the injected clock.
-  Only the slim port's adapter waits for G6.
+- The keeping of a term is `TermWorkLeases` (`repo/term_leases.h`; written, not
+  compiled): counted from the asking, renewed at half the term, asked for again
+  at half of what is left down to an eighth of the term, ended at once by a
+  loss or a declined renewal, never stood up again by a late answer. It is
+  timed by Dannan's `TimeWait` on the injected clock. Only the adapter of its
+  port `TermLeases` waits for G6.
 - Still to choose: the term, and the space the leases live on.
 
 ### Objects by class (`repo/pack_objects.h`; written, not yet compiled)

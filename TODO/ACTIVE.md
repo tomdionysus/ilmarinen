@@ -70,8 +70,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    the pack store's object calls as a port, with 4 tests (design, "Objects by
    class"). model1.sh runs the whole suite, then the new tests on deliberate
    breaks; its run on the old commit is gone, since the tests need headers
-   that commit lacks and a failed build passed for a red. Next: the term
-   keeper (design, "The maintenance lease"). Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
+   that commit lacks and a failed build passed for a red. Also written, not compiled:
+   `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
+   port, with 11 tests on a stepped clock (design, "The maintenance lease").
+   Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
    one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
