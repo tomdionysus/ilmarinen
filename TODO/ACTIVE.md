@@ -74,15 +74,17 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
    port, with 11 tests on a stepped clock (design, "The maintenance lease").
    And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
-   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 14
+   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 16
    tests (`NameKeepingTest`): every create, rename and delete in `Directory` leaves a
    `name-owed` entry (`OwedName` in `records.h`), and `NameKeeping::settle` and
-   `settle_all` settle them. `create_user`, `change_user` and
-   `delete_user` there write, settle, and take back a write whose name is
-   another's (`NamedWrite`). Nothing calls them yet.
-   **Next, in order:** the same three calls for
-   repositories, and `create_org`; the callers moved to them (`api/service.cpp`,
-   `node/init.cpp`, `repo/purge.cpp`) with `name_unconfirmed` in the API; `holds_name` and paths following the
+   `settle_all` settle them. The create, change and
+   delete of users and of repositories there write, settle, and take back a write whose name is
+   another's (`NamedWrite`). Nothing calls them yet:
+   the callers (`api/service.cpp`, `node/init.cpp`, `repo/purge.cpp`) move to
+   them, with `name_unconfirmed` in the API, when a decided-key adapter can be
+   wired, since a stand-in in the daemon would be a stopgap. `create_org` has
+   no caller and no delete to take it back by; it goes with its routes.
+   **Next, in order:**  `holds_name` and paths following the
    decided value; marked names; then the ports for opening by kind and rule
    and for the hand-over. **With LDC, unanswered:**
    no `ensure_local` in v10; how `Found` says the node became a member;
