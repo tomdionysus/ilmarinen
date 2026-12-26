@@ -37,9 +37,19 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   never run): the live nodes do not all have the same libdannan patch, so each
   keeps its own libraries. It checks the binary before stopping anything and
   arms a revert.
-- **Waits on Tom, asked through LDC 2026-12-26:** may the patch be built ahead
-  of 0.2.0, may it be installed one node at a time with an armed revert, and
-  its version. Nothing live is changed before that.
+- **Tom's answers (2026-12-26, through LDC):** "Build and install": 22644a2 plus
+  the setting and its test, gated on a claimed Pi (red, then the whole suite
+  once), then one node at a time, each with an armed revert and a check that
+  push and fetch work; the restarts are accepted. "Tag 0.1.2", cut from 22644a2
+  plus the change. Collection is on 0.2.0's list. LDC wants the counts, each
+  install and the tag's hash; GitHub is the copy until the forge is mended.
+- **The tag:** build/wt-live says 0.1.2. It is made after the installs are
+  proven. 22644a2 is no ancestor of 0.1.1 or `main` (they part at b4a1e2cf0), so
+  0.1.2 sits on Dagda 0.7.0, older than 0.1.1's 0.8.5: no package is made from
+  it, and the tag's message and develop's changelog say so. LDC told.
+- **Room left, 2026-12-26 evening:** under 4 MB at each of the other two nodes.
+- **To clean up after the proof:** the kept old binary (`ilmarinend.before-limit`)
+  on each node, once the revert is disarmed and a day has passed.
 - **After it:** the limit only buys time. Collecting what no repository names
   (Open items, "Collection") is what ends the growth.
 
