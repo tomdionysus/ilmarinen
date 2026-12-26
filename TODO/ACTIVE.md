@@ -40,19 +40,30 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   its test in cbcc19b (feature/index-due-settings), not yet compiled; develop
   needs it too, and has the same fault. No pushes refused. Its users clone from
   GitHub until 0.1.3 is live.
+- **The copies route crashes the node; call it on no live node before 0.1.3 is
+  there.** 2026-12-26 20:59Z: a count of the packs, asked of all four live nodes at
+  once, ended two daemons (SIGSEGV; back and ready within ten seconds; no push or
+  fetch seen cut off, though a session straight to the git port is in no proxy
+  log). Cause, by reading (repo/copy_census.cpp:83, :145): up to 8 copy counts are
+  out at once; one answered past the deadline ends the census and hands its list
+  away, and the next writes into the list that has gone. Mend and two tests on
+  feature/census-late-answer (build/wt-census, 72c03bb, not pushed), not yet run:
+  `census1` waits in the queue for 2 cores (census1.sh, log census1.log): each
+  test red in its own process on the live source, then green. Tom: "Add it to
+  0.1.3". develop needs it too.
+- **LDC's rule for live nodes** (2026-12-26): a read goes to one node, one request
+  at a time, never to several at once.
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
-  packs. The real counts are read, read only, by `GET /api/v1/repos/{id}/copies`
-  (its `pack_index` entries; packs are listed first, so the count stands even where
-  the census stops at its object limit). First read, 2026-12-26 20:57Z, one node:
-  1155 packs in the repository with the most index builds. The log's floor of 344
-  was far too low. `build/scratch/packs-count.sh` counts all 30 repositories seen in
-  the logs on every live node (pc-1.txt to pc-4.txt there). Owed to LDC: those
-  counts, the busiest one's headroom, then what a read costs at 8000 packs.
+  packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
+  1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
+  these are the four with the most index builds. LDC has them. Owed to LDC: what a
+  read costs at 8000 packs. The other counts wait for the mended route.
 - **(g), found so far:** `/health` carries readiness only, and
   `node/counters.{h,cpp}` writes a line a minute from sources wired in
   `tools/ilmarinend.cpp:189`: the control store's bytes against its limit and a
-  repository's packs belong there, with a warning before the limit. To find: what
-  Dagda reports of its control store's use. LDC asks that the slow answers of a
+  repository's packs belong there, with a warning before the limit. Dagda
+  0.7.0 already publishes `dagda.control.used` and `dagda.control.limit` in the
+  node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
 - **In progress:** `next1`, a first compile on a claimed build node, red then green:
@@ -80,7 +91,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      - B: v0 serves any want the index holds; a push's missing object counts as
        held; a non-fast-forward passes; a fetch never asks.
      `next2.sh` runs A, B and green, once next1 has ended (the same node directory).
-     Then the branch merged into feature/index-due-settings;
+     Then that branch and feature/census-late-answer merged into
+     feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
@@ -895,6 +907,10 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (Tom, through LDC): the copy census's crash is mended in 0.1.3,
+  "Add it to 0.1.3", its test red first: an ordinary administrator's request
+  could end a node.
 
 - **The reader's mend goes in 0.1.3** (Tom, 2026-12-26: "Add it to 0.1.3"): a
   delta's base is read from its own pack first, as git does. Installed only after
