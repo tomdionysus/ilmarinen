@@ -292,20 +292,21 @@ json::value token_json(const directory::Token& token) {
                       {"created_at", rfc3339(token.created_ns)}};
 }
 
-json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url) {
-  const std::string full_name = std::string(owner_name) + "/" + repo.name;
+json::value repo_json(const directory::Repo& repo, std::optional<std::string_view> owner_name, const std::optional<std::string>& public_url) {
+  std::optional<std::string> full_name;
+  if (owner_name) full_name = std::string(*owner_name) + "/" + repo.name;
   json::object out{{"id", dannan::identity::to_string(repo.id)},
                    {"owner", json::object{{"kind", repo.owner.kind == directory::OwnerKind::user ? "user" : "org"},
                                           {"id", id_text(repo.owner.id)},
-                                          {"name", std::string(owner_name)}}},
+                                          {"name", owner_name ? json::value(std::string(*owner_name)) : json::value(nullptr)}}},
                    {"name", repo.name},
-                   {"full_name", full_name},
+                   {"full_name", full_name ? json::value(*full_name) : json::value(nullptr)},
                    {"visibility", repo.visibility == directory::Visibility::public_ ? "public" : "private"},
                    {"description", repo.description},
                    {"default_branch", repo.default_branch},
                    {"object_format", repo.format == git::ObjectFormat::sha1 ? "sha1" : "sha256"},
                    {"created_at", rfc3339(repo.created_ns)}};
-  out["clone_url"] = public_url ? json::value(*public_url + "/" + full_name + ".git") : json::value(nullptr);
+  out["clone_url"] = public_url && full_name ? json::value(*public_url + "/" + *full_name + ".git") : json::value(nullptr);
   return out;
 }
 

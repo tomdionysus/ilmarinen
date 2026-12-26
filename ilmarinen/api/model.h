@@ -68,6 +68,7 @@ inline constexpr std::string_view no_readme = "README not found";
 inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
 inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
 inline constexpr std::string_view code_damaged = "damaged";                     // 500: stored objects are not what they should be
+inline constexpr std::string_view code_timeout = "request_timeout";             // 408: the body did not arrive in time
 inline constexpr std::string_view code_unavailable = "unavailable";             // 503
 
 // POST /api/v1/users.
@@ -142,7 +143,8 @@ json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
 // A repository, under its owner's name; with a public URL, its clone URL.
-json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// With no owner's name known, that, `full_name` and `clone_url` are null.
+json::value repo_json(const directory::Repo& repo, std::optional<std::string_view> owner_name, const std::optional<std::string>& public_url);
 // A repository's README with the members GitHub gives it: {"type": "file",
 // "name", "path", "sha", "size", "encoding", "content"}. Its content is in
 // base64; left out, `encoding` is "none" and `content` empty.

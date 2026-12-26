@@ -175,6 +175,8 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     ApiOptions options;
     options.lookup = lookup;
     options.write = write;
+    // No test by a passing time has its body meet its limit first.
+    if (lookup > std::chrono::minutes(1)) options.body = lookup;
     options.public_url = "https://git.example.org";
     options.readme_content = readme_content;
     return options;
