@@ -69,18 +69,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `next3` and `stop1` running, `census2` queued, each on 2 cores through queued.sh,
-  which releases their claims (`stop1`: the shutdown mend, below).
-- `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
-  the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
-  EqualPushes... only because the planted lookup fault stops the builds themselves,
-  so it does not count. Tree B: AFetchAsks... red, then a segfault hid the other
-  three. By reading, not proven: the test left a build running on an io context
-  local to it; 3a8bfea drains the build first.
-- `next3` (next3.sh, running): tree B again, each test in its own process, then the
-  four green on 3a8bfea. EqualPushes... counts only when red on tree B's "a build for
-  every push", which leaves the build working (the coordinator's condition). A
-  crash here again means the reading above is wrong.
+- **In progress:** `stop1` (the shutdown mend, below) and `census2` running, `packcost`
+  queued, each on 2 cores through queued.sh, which releases their claims. The four index
+  tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
 - **Found by reading, not reproduced: ilmarinend has the same flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
   blocking pool, then stops the store. A run is owned only by its own callbacks
@@ -148,12 +139,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     `http/git_service.cpp` the LFS view, an LFS batch (each object) and an LFS download
     (each read); `node/await_shards.cpp`. To mend: one deadline over the whole, each step
     given what is left, a stepped-clock test red first. **Waits on LDC:** which release
-    (recommended: `repo_at_path` and `named` in 0.1.3, the rest on develop). Not yet
-    traced for it: push, LFS upload, access, the REST handlers.
+    (recommended: `repo_at_path` and `named` in 0.1.3, the rest on develop). Traced
+    since, by reading: `auth/authenticate.cpp` (token, then user), `access/access.cpp`
+    (the path, the grant, the membership) and the steps of `api/service.cpp` do the same,
+    so a request by path may take several lookups' time; push and LFS upload hold one
+    deadline over the whole of each phase and are right.
   The daemon's order of stopping has no test of its own.
 - `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
-  cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
-  directory).
+  cost at 1, 1000, 4000 and 8000 packs. Run once; queued.
 - `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
@@ -165,20 +158,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. the remaining tests are written, green in next2, their reds owed by next3, in
-     build/wt-due-tests (feature/index-due-tests, from cbcc19b):
-     PushTest.OverIndexesBuiltBeforeTheLastPushEveryPackIsStillSearched,
-     V0FetchCommandTest.AnIndexBuiltBeforeTheLastPushServesAndRefusesTheSameWants,
-     MaintenanceTest.EqualPushesWriteUnderSixTimesTheLastPair and
-     HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue. Each is to be
-     seen red in two broken trees, as one break would hide another:
-     - A: `Locator::find` skips the packs no multi-pack index names; v0's reach walk
-       is given only the advertised ids the index holds; a fetch never asks;
-     - B: v0 serves any want the index holds; a push's missing object counts as
-       held; a non-fast-forward passes; a build for every push; a fetch asks
-       whenever `indexes_behind()`.
-     `next2.sh` runs A, B and green, once next1 has ended (the same node directory).
-     Then that branch, feature/census-late-answer and feature/maintenance-stop
+  1. once `stop1`, `stop2` and `census2` are read: feature/index-due-tests (3a8bfea),
+     feature/census-late-answer, feature/maintenance-stop and feature/pack-store-stop
      merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any

@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-26: 0.1.3's index tests, each red on its own fault, then green
+
+feature/index-due-tests 3a8bfea, on cbcc19b: a stale pair of indexes never gives a
+wrong answer to a push, a v0 want or a fetch, and equal pushes do not each write the
+pair again. g++ Release, warnings as errors, filtered runs; the whole suite is owed
+by 0.1.3 itself.
+
+- `next2` (9b9cb73): green, 155 passed. On tree A all four red, but EqualPushes only
+  because the planted fault stopped the builds; on tree B one red, then a crash hid
+  the rest: the test left its build running on an io context that had gone.
+- `next3` (3a8bfea, which waits for that build): tree B, each test in its own process,
+  four red on their own assertions (EqualPushes: 705866 bytes against a bound of
+  195420, on "a build for every push"); then the four green.
+
 ## 2026-12-26: 0.1.2, the control store's cap, live on all four nodes
 
 The forge had refused pushes since 18:56Z: one node's control store was full at
