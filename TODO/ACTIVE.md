@@ -78,12 +78,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `next1`, a first compile on a claimed build node, red then green:
-  feature/index-due-settings cbcc19b (build/wt-due-next; next1.sh, breaks in
-  next-break.py, log next1.log), which holds the reader's mend, the pack bound's
-  removal and the two settings. The tree is not edited until its run ends. Its green
-  part is expected to fail MaintenanceTest.PacksHoldingMoreThanAQuarter..., mended
-  in 9b9cb73 on feature/index-due-tests.
+- **In progress:** `next2` (feature/index-due-tests 9b9cb73; the four tests below) and
+  `census1`, side by side on one build node, 2 cores each. `next2`'s claim is
+  released by hand.
+- `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
+  2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
+  and the settings each on its planted fault, and
+  MaintenanceTest.PacksHoldingMoreThanAQuarter... on its own wrong count; green, 100
+  passed and that one failed, its count mended in 9b9cb73, which next2 runs.
 - `due1` (feature/index-due-live 7b19cdd, g++ Release, filtered) ended: 6 red, each on
   its fault; without the faults 62 passed and 1 failed, that test's expected count:
   the fixture's pack holds 14 objects, not 10, so the fourth push is past a quarter.
