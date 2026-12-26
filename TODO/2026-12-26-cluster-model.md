@@ -203,11 +203,9 @@ Dagda 0.8.6 keeps today's levels; tests script the port
   not final (its header: "`brought` may yet change it"), so they are
   `unreachable`.
 
-Found while writing it, older than it and not fixed: a piece read that throws
-before it starts leaves its waiting entry in `PackStore::piece`, and later
-readers of that piece wait out their deadlines.
-That is mended in
-build/wt-model, with a test by the fake; it runs with the rest.
+A piece read that throws before it begins ends its waiters with that reason;
+before, its entry stayed and later readers of the piece waited out their
+deadlines.
 
 Open: v10's spread defaults to 2 copies, so on a cluster of one node
 a repack's pieces are always short and it would never repack. What is enough

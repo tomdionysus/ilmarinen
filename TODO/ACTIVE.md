@@ -16,81 +16,46 @@ and integrating with the new Dannan/Dagda structure ... Everything comes
 through you ... All work that can be got on with must happen contonuosly
 until, something blocks it"). All work was stopped from 2026-12-25 until then.
 1. **Conform to the cluster model**, designed in `2026-12-26-cluster-model.md`
-   (draft 1, not reviewed). Next, in order: our ports and fakes with red tests;
-   the faults it lists in our own code; the adapters as Dannan's and Dagda's
-   calls land (G1 and D1 first). On feature/cluster-model (build/wt-model, from
-   feature/plugin-api's e24a7b1; the trial's commit is merged in once made).
-   The plan went to LDC 2026-12-26. Written there, uncommitted and **never
-   compiled**:
-   - faults 1 and 2 (503 for a push that ran out of time or could not read;
-     "not found on any node this one can reach"), with their tests;
-   - the founding port, `node/found_act.h`, and `make_cluster` in
-     `node/init.{h,cpp}` with a scripted fake and 8 tests; a node that joined
-     another's cluster is refused and makes nothing (`FoundAnswer::joined`). The daemon's `init`
-     is not on it until D1. Its red needs a deliberate break: the old code does
-     not compile with the tests;
-   - the index-read port, `repo/control_reads.{h,cpp}`: the store's answer is
-     carried on every read of `repo/pack_store.h`, and maintenance does not
-     rebuild over a multi-pack index only out of reach (fault 3);
-   - fault 5, in `repo/refill.{h,cpp}`, `api/model.cpp`, `openapi.json`,
-     `docs/api.md` and `docs/install.md`: each of `missing_objects` has an
-     `answer` (`unreachable`, `not_found`, `gone`, `unfinished`).
-   The tests and the fake (`test/fixtures/scripted_control_reads.h`, given to
-   every `SimRepositories`) are written too. `build/scratch/model1.sh` runs
-   red, the whole suite, then the deliberate breaks (`model-break.py`), from
-   copies frozen by `model-send.sh` (run it again after any change); queue it
-   by `queued.sh` once trial2 has ended, then commit each piece by itself.
-   **Upstream headers landed** (LDC, 2026-12-26; declarations only,
-   corrections to LDC): Dannan's contract 2, feature/contract-2 ce92a524,
-   `dannan/build/wt-contract2/dannan/cluster/` (`cluster.h` Operator for D1 and
-   D2, states and member event D3; `list.h` Reach D4, Clock D5; `registers.h`
-   the one-key decided change and lease, G5 and G6); Dagda's v10,
-   feature/cluster-contract 6ed22b571,
-   `dagda/build/wt-contract/dagda/context_v10.h` (G2, G3, G7, G8). Not yet:
-   G1 (Dagda step 6); the class change is served at Dagda step 5.
-   Both read against our ports, which fit. Asked of LDC, open: (a) Dagda v10
-   has no replacement for `ensure_local`, which the refill needs; (b)
-   `found_here` answers "already founded" on a joined member too: may `Found`
-   say how the node became one, so that `init` goes on only where it founded;
-   (c) whether a miss under a hand-over is not final.
+   (draft 1, not reviewed), on feature/cluster-model (build/wt-model, from
+   feature/plugin-api's e24a7b1). Written there, all uncommitted and **never
+   compiled**, each with its fake and tests:
+   - faults 1, 2, 3 and 5 of that file: 503 for a push that ran out of time or
+     could not read, the store's answer carried on every read, `missing_objects`
+     with an `answer`;
+   - ports: founding (`node/found_act.h`, `make_cluster`), index reads
+     (`repo/control_reads`), objects (`repo/pack_objects`), the maintenance
+     lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
+     decided keys (`directory/decided_keys.h`);
+   - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
+     each create, rename and delete leaves a `name-owed` entry, and the create,
+     change and delete of users and repositories in `NameKeeping` write, settle,
+     and take back a write whose name is another's;
+   - a piece read that throws before it begins ends its waiters, with a test.
    Fault 4 is on feature/heard-maintenance (build/wt-heard, from develop
    d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
-   tries parked repositories again, with 4 tests. The daemon does not call it
-   until Dannan serves D4. `build/scratch/heard1.sh` runs it, after model1.
-   Next while the runs wait: the maintenance lease as a port, written in
-   build/wt-model with 7 tests, not compiled, in the model1 run: `repo/work_leases.{h,cpp}` (`WorkLeases::take` answers
-   `held`, `held_elsewhere`, `ask_again` or `unavailable`, with a `HeldLease`
-   that says `standing()` and is given up by `give_up()`), an adapter over
-   Dagda 0.8.6's leases, and `test/fixtures/scripted_work_leases.h`. It takes
-   the place of `dagda::Context&` in `Maintenance`, which uses it for nothing
-   else; callers: `tools/ilmarinend.cpp:358`, `repo_maintenance_test.cpp` (4),
-   `repo_repack_run_test.cpp:186`. The adapter over `registers.h` renews within
-   the term, counted from when the request was sent, and waits for a Dannan
-   that has the header. Written after it, not compiled: `repo/pack_objects.{h,cpp}`,
-   the pack store's object calls as a port, with 4 tests (design, "Objects by
-   class"). model1.sh runs the whole suite, then the new tests on deliberate
-   breaks; its run on the old commit is gone, since the tests need headers
-   that commit lacks and a failed build passed for a red. Also written, not compiled:
-   `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
-   port, with 11 tests on a stepped clock (design, "The maintenance lease").
-   And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
-   tests (design, "Names"). And `directory/name_keeping.{h,cpp}` with 16
-   tests (`NameKeepingTest`): every create, rename and delete in `Directory` leaves a
-   `name-owed` entry (`OwedName` in `records.h`), and `NameKeeping::settle` and
-   `settle_all` settle them. The create, change and
-   delete of users and of repositories there write, settle, and take back a write whose name is
-   another's (`NamedWrite`). Nothing calls them yet:
-   the callers (`api/service.cpp`, `node/init.cpp`, `repo/purge.cpp`) move to
-   them, with `name_unconfirmed` in the API, when a decided-key adapter can be
-   wired, since a stand-in in the daemon would be a stopgap. `create_org` has
-   no caller and no delete to take it back by; it goes with its routes.
-   **Next, in order:**  `holds_name` and paths following the
-   decided value; marked names; then the ports for opening by kind and rule
-   and for the hand-over. **With LDC, unanswered:**
-   no `ensure_local` in v10; how `Found` says the node became a member;
-   whether a miss under `handover` is final; the spread a lone node owes; and
-   readiness, since `caught_up` never holds on a node alone (design,
-   "Founding and joining").
+   and 4 tests.
+   **Next, in order:** (a) when item 2's run ends, `model1` by `queued.sh`
+   (`model-send.sh` first after any change; whole suite, then the deliberate
+   breaks of `model-break.py`), each piece committed by itself; then `heard1`;
+   (b) meanwhile the ports for opening by kind and rule and for the hand-over,
+   a pack with a gone piece (serve the others, name it, keep its record), the
+   four answers used by push and serve, and marked names.
+   **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
+   adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
+   names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
+   `repo/purge.cpp`) moved to `NameKeeping`, with `name_unconfirmed` in the API,
+   since a stand-in for decided keys in the daemon would be a stopgap;
+   `holds_name` following the decided value. `create_org` has no caller and no
+   delete to take it back by, so it goes with its routes.
+   **Headers so far** (declarations only, corrections to LDC): Dannan's contract
+   2, feature/contract-2 ce92a524, `dannan/build/wt-contract2/dannan/cluster/`;
+   Dagda's v10, feature/cluster-contract 6ed22b571,
+   `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
+   Dagda's step 5, G1 at its step 6.
+   **Routed by LDC, unanswered:** to Dagda, a replacement for `ensure_local`,
+   whether a miss under `handover` is final (taken as not final until then), and
+   the spread a lone node owes; to Dannan, how `Found` says the node became a
+   member, and a set state for "behind no holder reached".
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -99,9 +64,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda: a never-written space answered finished=1, value=0, generation=1.
 3. Behind those: pack bounds step 3, the index move (likely replaced by an
    object class), pack bounds steps 4 to 6, SSH, the admin's own listener.
-- **With Tom, through LDC:** whether 0.2.0 ships on the new structure in place of
-  Dannan 0.16.0 and Dagda 0.9.0 (recommended: one move, one stop). Until
-  answered no 0.9.0 repin is started.
+- **0.2.0 is built on the new structure** (Tom, 2026-12-26, Decisions). Below,
+  what is to be done "at the repin" to Dannan 0.16.0 or Dagda 0.9.0 is done at
+  the move to the new structure; no pin to either is made.
 - The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
   scripts and sources held only there, and three loose scripts, are in
   `build/scratch/node-copies/`. Not compared: the sibling clones, the
@@ -782,6 +747,13 @@ AskUserQuestion.
   never merge (R24); founding is an explicit act (R26); object classes in one
   domain (round 29); "Build stable parts, model 4.7" (round 31). Every host
   answered draft 4f with no objection.
+- **The new structure replaces Dannan 0.16.0 and Dagda 0.9.0 as releases, and
+  0.2.0 is built on it** (Tom, 2026-12-26, through LDC; ours was the
+  recommendation: one move and one stop). The tag still needs his yes.
+- **Undoing a found-over sets aside what was written after it**, recoverable,
+  until Dagda's separate move to layout v20 (Tom, 2026-12-26, through LDC).
+- **The maintenance lease saves double work and guards nothing** (ours, accepted
+  by LDC, 2026-12-26), so it carries no fence.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
