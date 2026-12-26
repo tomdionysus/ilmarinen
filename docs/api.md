@@ -66,8 +66,9 @@ A repository's `clone_url` is `https.public_url` followed by
 `/<owner>/<name>.git`; it is null when the node has no `https.public_url`.
 
 A 201 to `POST /api/v1/repos` says the repository was made. When the node could
-not then read its owner's name, `owner.name`, `full_name` and `clone_url` are
-null in that answer; `Location` is where the repository is read later.
+not then read its owner's name again, `owner.name`, `full_name` and `clone_url`
+are made of the name as the request gave it, whatever its letters' case; no
+field is null for that reason. A GET of `Location` gives the whole record.
 
 Every request is bounded. At worst it takes the sum of these, 160 s:
 

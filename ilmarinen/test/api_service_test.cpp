@@ -30,7 +30,7 @@
 // - every wait of a request has its limit (Tom, 2026-12-26: "All calls are bounded as per the
 //   laws"): the reads up to the body share one, a handler's writes and the read after them another,
 //   and the body, however it is sent, has 30 s (408). A repository named when the limit is met was
-//   made, and is answered so, its owner's name and clone URL null as they are not known.
+//   made, and is answered so, by its owner's name as the request gave it; no field is null for it.
 
 #include <gtest/gtest.h>
 
@@ -541,8 +541,11 @@ TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRea
   const auto made = answer.value();
   EXPECT_EQ(answer.header("Location"), "/api/v1/repos/" + std::string(made.at("id").as_string()));
   EXPECT_EQ(made.at("name").as_string(), "engine");
-  EXPECT_TRUE(made.at("full_name").is_null()) << answer.body;
-  EXPECT_TRUE(made.at("clone_url").is_null()) << answer.body;
+  // From the name the request gave: no field a client reads as text is null.
+  EXPECT_EQ(made.at("owner").at("name").as_string(), "root");
+  EXPECT_EQ(made.at("full_name").as_string(), "root/engine");
+  ASSERT_TRUE(made.at("clone_url").is_string()) << answer.body;
+  EXPECT_TRUE(std::string(made.at("clone_url").as_string()).ends_with("/root/engine.git")) << answer.body;
   const auto held = call<directory::Found<directory::Entry<directory::Repo>>>(
       world, [&](auto executor, auto done) { names->repo_at_path("root", "engine", deadline, executor, done); });
   ASSERT_TRUE(held && held->value);
