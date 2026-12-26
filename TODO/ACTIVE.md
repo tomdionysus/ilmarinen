@@ -12,8 +12,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 ## Resume here
 
 **First: the live forge refuses pushes** (found 2026-12-26, since 18:56Z). One
-live node's control store is full, 82 bytes under 4 GiB; two others had about
-11 MB left; the fourth was not looked at. The full node also answers 503 for
+live node's control store is full, 82 bytes under 4 GiB; two others have under
+4 MB left; the fourth was not looked at (its address asked of LDC). The full node also answers 503 for
 repositories whose tree nodes it would have to fetch, as it cannot keep them.
 - **Cause, read in the code:** 4 GiB is `ControlStoreOptions::limit`'s default
   in Dagda, and `store_options` never sets it. It fills because nothing in it is
@@ -30,9 +30,19 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   On feature/control-limit-live (build/wt-live, from 22644a2) and
   feature/control-limit (build/wt-control, from develop d5cc707, with its
   changelog); neither compiled nor committed.
-- **Next:** `limit1` (build/scratch/limit1.sh, queued for 2 cores): the test red
-  with the line that sets the limit dropped, then the whole suite. Then commit
-  both branches, stage the binary and show it to LDC.
+- **Next, in order:**
+  1. `limit1` (build/scratch/limit1.sh, queued for 2 cores): the test red with
+     the line that sets the limit dropped, then the whole suite (the live commit
+     counted 542);
+  2. commit the live branch, the mend and the version apart; commit the develop
+     one, which is compiled with a later build;
+  3. stage the binary: its hash the same here and on the build node, its
+     libraries' names those the live nodes have (`libdagda.so.0.7.0`,
+     `libdannan.so.0.14`);
+  4. a board note, then the first node; a push and a fetch through that node; a
+     fresh login; disarm. Only then the next. If a push fails on the first, stop,
+     let the revert run and tell LDC;
+  5. tell LDC and Manannan, then the tag.
 - **Installing** replaces `ilmarinend` alone (build/first-cluster/install-bin.sh,
   never run): the live nodes do not all have the same libdannan patch, so each
   keeps its own libraries. It checks the binary before stopping anything and
@@ -47,7 +57,6 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   proven. 22644a2 is no ancestor of 0.1.1 or `main` (they part at b4a1e2cf0), so
   0.1.2 sits on Dagda 0.7.0, older than 0.1.1's 0.8.5: no package is made from
   it, and the tag's message and develop's changelog say so. LDC told.
-- **Room left, 2026-12-26 evening:** under 4 MB at each of the other two nodes.
 - **To clean up after the proof:** the kept old binary (`ilmarinend.before-limit`)
   on each node, once the revert is disarmed and a day has passed.
 - **After it:** the limit only buys time. Collecting what no repository names
