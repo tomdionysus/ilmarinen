@@ -73,13 +73,30 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **In progress:** `next2` (feature/index-due-tests 9b9cb73; the four tests below) and
   `census1`, side by side on one build node, 2 cores each. `next2`'s claim is
   released by hand.
-- `next2` so far: tree A, all four red, but EqualPushes... only because the planted
-  lookup fault stops the builds themselves. Tree B, AFetchAsks... red, then a crash
-  at that test's end hid the other three: its own flaw (a build still running on an
-  io context local to the test), not the product's; mended, the builds drained
-  first, in feature/index-due-tests' last commit. Owed: `next3` (next3.sh): tree B
-  again, each test in its own process, then the four green. Until it has run,
-  EqualPushes... has not been seen red on its own fault.
+- `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
+  the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
+  EqualPushes... only because the planted lookup fault stops the builds themselves,
+  so it does not count. Tree B: AFetchAsks... red, then a segfault hid the other
+  three. By reading, not proven: the test left a build running on an io context
+  local to it; 3a8bfea drains the build first.
+- `next3` (next3.sh, queued): tree B again, each test in its own process, then the
+  four green on 3a8bfea. EqualPushes... counts only when red on tree B's "a build for
+  every push", which leaves the build working (the coordinator's condition). A
+  crash here again means the reading above is wrong.
+- **Found by reading, not reproduced: ilmarinend has the same flaw at shutdown.**
+  `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
+  blocking pool, then stops the store. A run is owned only by its own callbacks
+  (`repo/maintenance.cpp:251`; the running one also keeps the Maintenance, :306).
+  Its pack store writes hold a timer on the pool, so `join()` waits for them; its
+  lease, load and commit calls (:49, :89, :98, :175, :183) go straight to the store
+  with the strand, which `join()` does not count. One of those out at `join()` may be
+  answered on a pool already destroyed. Also, nothing tells a run to stop, so
+  `join()` may wait out a build, and `next()` starts the next one waiting.
+  No repository is closed while the daemon runs, and a run holds its own.
+  Mend proposed: `Maintenance::stop()` (nothing new started, the queue dropped, the
+  run ending at its next step) and the run's strand tracked as outstanding work, so
+  `join()` waits for it; a test red first. Whether it goes in 0.1.3 is asked of the
+  coordinator.
 - `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
