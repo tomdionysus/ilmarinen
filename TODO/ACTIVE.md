@@ -94,7 +94,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     last byte loses its answer though it may commit. **Both are mended in 0.1.3** (LDC,
     2026-12-26: "Not a known gap"). A push: keepalives, as git's receive-pack sends them
     (Decisions), test red first: a finish slower than `idle` still gets its answer. An LFS
-    upload: LDC wants the options with a recommendation; ours is under Decisions.
+    upload: a longer `idle` and our own limit on each read of the body (Decisions).
     Dannan 0.17's `handler_idle` splits the two bounds.
 - **Deploy fault: the live nodes do not load the same Dannan** (read on all four,
   2026-12-26): two daemons load 0.14.1 and two 0.14.2, though the package on every node
@@ -107,7 +107,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   forge. **0.1.3 pins 0.14.2** (LDC, 2026-12-26: yes, "installed with 0.1.3, not
   before"): the install replaces that library too, with its way back, and reads the loaded
   library's version on each node after. Ends for good when Ilmarinen is installed from its
-  package.
+  package: 0.1.3's notes say that is later work (LDC).
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
   `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
@@ -1023,8 +1023,11 @@ AskUserQuestion.
   that has gone silent before that still loses its place at 120 s. What follows, decided
   here: the first keepalive goes after one whole interval, so a quick push is answered as
   today; once one is sent the status is 200, so a push that then fails says so in the
-  side band, never by an HTTP status. An LFS upload has no side band. To go to LDC as the
-  recommendation: the route's `idle` longer than the store's limit, and the service's own
+  side band, never by an HTTP status. LDC, the same day, accepted all of it: that failure
+  "must reach git as a real report-status failure (unpack error or "ng" per ref), so the
+  git client exits non-zero", with a test: a finish that fails after a keepalive has gone.
+  An LFS upload has no side band. Accepted by LDC, each of its two tests red first (a store
+  slower than 120 s is answered; a body that stops for 120 s gets 408): the route's `idle` longer than the store's limit, and the service's own
   limit of 120 s on each read of the body, answered 408, so a client that has stopped
   sending cannot use the longer one. Refused: an early 200 with padding (it claims a store
   not made), and waiting for Dannan 0.17.
