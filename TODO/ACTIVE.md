@@ -107,7 +107,24 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     destroy the pool, as the store's stop may still post an answer to it.
   Known and left: a pack store read or write has its own timer on the pool, and may
   hold `join()` to its own deadline (an hour in a build) when a peer is silent. By
-  reading only. Asked of LDC: bound it in 0.1.3 if small (recommended), or later.
+  reading only. LDC, 2026-12-26: accepted the pool's order and the 10 s bound, the
+  second on one condition, and the pack store's wait is bounded in this same mend:
+  - "A run that is let go must touch nothing destroyed after it. Its callbacks may
+    reach only what they own, and the pool and store that outlive it." Test: a stop
+    lets a run go, the answer comes after the bound, no use-after-free under ASan
+    (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
+  - Test: silent peers, a build in the middle of a write, the stop ends inside the
+    bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
+  Designed, not written (on feature/maintenance-stop, only once `stop1` has ended):
+  `PackStore::stop()` ends every operation out with "the node is stopping" (which
+  cancels its timer, the thing that holds `join()`), answers later calls the same way,
+  posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
+  daemon calls it straight after `maintenance->stop()`. What it cannot end is a thread
+  inside one of Dagda 0.7.0's blocking CONTROL calls: `ensure_local` asks each peer in
+  turn (`metadata_call` each), `offer` probes each (`control_call`) and then sends. Read
+  those two values, and how `offer` goes over the peers, in the 0.7.0 sources
+  (`distributed_store.h`, `ControlObjectFetch::pull`) before saying the stop fits in
+  90 s with the drain; if it does not, use the bounded forms or tell LDC.
   The daemon's order of stopping has no test of its own.
 - `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
   cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
