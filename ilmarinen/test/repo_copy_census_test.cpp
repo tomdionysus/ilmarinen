@@ -20,6 +20,8 @@
 //   never inline;
 // - the copy counts still being asked when the deadline ends the census are
 //   answered into nothing: the census is told once, as it stood;
+// - two censuses of one repository run at once, and the end of one, with its
+//   late answers, does not touch the other;
 // - a census needs its collaborators and limits of at least 1.
 
 #include <gtest/gtest.h>
@@ -256,6 +258,67 @@ TEST_F(CopyCensusTest, CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing
   EXPECT_FALSE(told.front().complete);
   EXPECT_FALSE(told.front().why.empty());
   EXPECT_EQ(told.front().objects.size(), named.size());
+  packs.at(0).reset();
+}
+
+TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameRepositoryToFinish) {
+  dannan::test::SteppedTime stepped;
+  PackStoreOptions options;
+  options.piece_bytes = 100;
+  packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), stepped, blocking.get_executor(), options);
+  const auto repo = RepoId::random();
+  const auto named = push(repo);
+  CensusLimits limits;
+  limits.in_flight = 3;
+  ASSERT_GT(named.size(), limits.in_flight) << "too few pieces to leave one unasked";
+
+  struct Asked {
+    dagda::store::ObjectId id;
+    boost::asio::any_io_executor executor;
+    std::function<void(CopyCount)> done;
+  };
+  std::vector<Asked> pending;
+  std::vector<Census> first, second;
+  {
+    const auto census = census_on(
+        0,
+        [&pending](const dagda::store::ObjectId& id, std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(CopyCount)> done) {
+          pending.push_back({id, std::move(executor), std::move(done)});
+        },
+        limits);
+    census->count(repo, deadline, world.io.get_executor(), [&first](Census got) { first.push_back(std::move(got)); });
+    census->count(repo, 3 * deadline, world.io.get_executor(), [&second](Census got) { second.push_back(std::move(got)); });
+  }
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return pending.size() == 2 * limits.in_flight || !first.empty() || !second.empty(); }));
+  ASSERT_TRUE(first.empty() && second.empty());
+
+  stepped.advance(deadline + std::chrono::milliseconds(1));
+  size_t asked_of_both = 0, answered = 0;
+  while (second.empty()) {
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !pending.empty() || !second.empty(); })) << "the second census stalled";
+    for (auto& asked : std::exchange(pending, {})) {
+      ++asked_of_both;
+      CopyCount count;
+      count.id = asked.id;
+      count.wanted = 3;
+      count.held = 2;
+      boost::asio::post(asked.executor, [done = std::move(asked.done), count, &answered] {
+        done(count);
+        ++answered;
+      });
+    }
+  }
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return answered == asked_of_both && !first.empty(); }));
+  ASSERT_EQ(first.size(), 1u);
+  EXPECT_FALSE(first.front().finished);
+  ASSERT_EQ(second.size(), 1u);
+  EXPECT_TRUE(second.front().finished) << second.front().why;
+  EXPECT_TRUE(second.front().complete);
+  ASSERT_EQ(second.front().objects.size(), named.size());
+  for (const auto& object : second.front().objects) {
+    EXPECT_EQ(object.count.id, object.id);
+    EXPECT_EQ(object.count.held, 2u);
+  }
   packs.at(0).reset();
 }
 
