@@ -47,8 +47,15 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    feature/cluster-contract 6ed22b571,
    `dagda/build/wt-contract/dagda/context_v10.h` (G2, G3, G7, G8). Not yet:
    G1 (Dagda step 6); the class change is served at Dagda step 5.
-   Next while the run waits: read both against our ports; then fault 4 once
-   develop is merged in, and the other ports.
+   Both read against our ports, which fit. Asked of LDC, open: (a) Dagda v10
+   has no replacement for `ensure_local`, which the refill needs; (b)
+   `found_here` answers "already founded" on a joined member too: may `Found`
+   say how the node became one, so that `init` goes on only where it founded;
+   (c) whether a miss under a hand-over is not final.
+   Next while the run waits: `init` refusing on a joining node; fault 4 once
+   develop is merged in; the other ports (open by kind and rule, object put
+   and read by class, node and set states, hand-over, lease by term, the
+   decided change on one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -736,6 +743,10 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **A miss under a hand-over is not a loss** (2026-12-26, to be confirmed by
+  Dagda through LDC): what a returning node brought may still supply the
+  object, so our adapter answers "out of reach", and nothing is rebuilt or
+  told as gone.
 - **A refill says why each object is missing** (2026-12-26, the cluster
   model's four answers): an operator waits for a node out of reach and turns
   to a backup for a loss. The answer is a required member of
