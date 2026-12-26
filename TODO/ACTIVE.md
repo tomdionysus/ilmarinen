@@ -47,9 +47,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   log). Cause, by reading (repo/copy_census.cpp:83, :145): up to 8 copy counts are
   out at once; one answered past the deadline ends the census and hands its list
   away, and the next writes into the list that has gone. Mend and two tests on
-  feature/census-late-answer (build/wt-census, 72c03bb, not pushed), not yet run:
+  feature/census-late-answer (build/wt-census, 72c03bb, pushed), not yet run:
   `census1` waits in the queue for 2 cores (census1.sh, log census1.log): each
-  test red in its own process on the live source, then green. Tom: "Add it to
+  test red in its own process on the live source, then green. Then `census2`
+  (census2.sh), the same two once under ASan, red then green (LDC's condition; a
+  null write is expected, as every handler shares the state's ownership; a
+  use-after-free report would mean the cause is misread). Dagda 0.7.0 cannot
+  cancel a count; each ends at the census's own deadline. Tom: "Add it to
   0.1.3". develop needs it too.
 - **LDC's rule for live nodes** (2026-12-26): a read goes to one node, one request
   at a time, never to several at once.
