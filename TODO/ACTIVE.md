@@ -694,12 +694,21 @@ they should, now"):
   `EntryValues::references` returns nothing (`repo/shard.cpp:81`). Ilmarinen
   writes no `ReachabilityProvider`: by Dagda's decision of 2026-12-13 a head
   space declares that its values report their references and the node's own
-  provider collects for it (`2026-12-13-repack.md`, "C"). Found 2026-12-26 by
-  reading: the declaration is not in Dagda's tree yet, and `TreeReferences`
-  carries DATA ids only, while pack, multi-pack and reach indexes are CONTROL.
-  Asked of Dagda that day: which step carries it, CONTROL ids, and whether a
-  large pack's extents go in the entry's child sequence. Ours after it: name
-  them all, declare, drop AddPack's explicit claims.
+  provider collects for it (`2026-12-13-repack.md`, "C"). Confirmed by Dagda
+  2026-12-26: it is step 7 of its build order (contract version 10), after
+  object classes (5) and the merged spaces' delete rule (6); not written. Step 7
+  first lets a value name CONTROL ids, which `TreeReferences` cannot today
+  (DATA only) and our pack, multi-pack and reach indexes need. Dagda sends the
+  type's shape, and says when it lands. Ours, in this order:
+  1. every value names all it keeps alive: its CONTROL indexes, its LFS pieces,
+     and every pack extent, one child record each in the entry's child sequence
+     (a child record names one object; ids inside an index's bytes are not
+     seen). This changes the entry's stored form;
+  2. once every node runs that, the spaces declare;
+  3. then AddPack's explicit claims go, and those already written
+     (`ControlClaims`, never released) are released. Until then they pin what
+     they hold, so declaring alone frees only superseded tree nodes, after the
+     grace, and not the old indexes.
 - **Repack and gc** under the repository's lease (Ilmarinen, after SSH):
   the choice and the midx build are written; left the repack, the provider
   and the claims released. Repack keeps every object a kept pack names, or
