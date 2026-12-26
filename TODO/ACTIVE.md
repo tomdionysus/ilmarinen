@@ -30,12 +30,19 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      not compile with the tests;
    - the index-read port, `repo/control_reads.{h,cpp}`: the store's answer is
      carried on every read of `repo/pack_store.h`, and maintenance does not
-     rebuild over a multi-pack index only out of reach (fault 3). Owed: its
-     line in `ilmarinen/CMakeLists.txt`, its fake and its tests.
-   Then: refill saying which objects are out of reach and which lost (fault 5);
-   fault 4 once develop is merged in; the other ports. The run is
-   `build/scratch/model1.sh` from frozen copies (`model-send.sh`, to be run
-   again first, and the breaks added), queued by `queued.sh` after trial2.
+     rebuild over a multi-pack index only out of reach (fault 3);
+   - fault 5, in `repo/refill.{h,cpp}`, `api/model.cpp`, `openapi.json`,
+     `docs/api.md` and `docs/install.md`: each of `missing_objects` has an
+     `answer` (`unreachable`, `not_found`, `gone`, `unfinished`).
+   Being written, tests only: `repo_refill_test.cpp` and
+   `repo_pack_store_test.cpp`, `api_model_test.cpp`, the fake
+   `test/fixtures/scripted_control_reads.h` given to `SimRepositories`, and
+   three cases in `repo_maintenance_test.cpp` (lost, gone, out of reach);
+   then the changelog and clang-format.
+   Then: `build/scratch/model-send.sh` again, break stages added to
+   `model1.sh` for founding, index reads and refill, and that run queued by
+   `queued.sh` after trial2; fault 4 once develop is merged in; the other
+   ports.
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -723,6 +730,11 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **A refill says why each object is missing** (2026-12-26, the cluster
+  model's four answers): an operator waits for a node out of reach and turns
+  to a backup for a loss. The answer is a required member of
+  `missing_objects`; a fetch that throws, or says an object is here when it is
+  not, is `unfinished`, since nothing is known.
 - **Today's Dagda never proves an object lost** (ours, 2026-12-26, by reading
   0.8.6): its `not_found` and `ensure_local` speak of the nodes reached, so our
   adapter answers "out of reach", and only G3 can bring "not found" or "gone".
