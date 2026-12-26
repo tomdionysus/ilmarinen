@@ -40,7 +40,8 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   feature/control-limit (build/wt-control, from develop d5cc707, with its
   changelog); neither compiled nor committed.
 - **Next, in order:**
-  1. `limit1` (build/scratch/limit1.sh, queued for 2 cores): the test red with
+  1. `limit1` (build/scratch/limit1.sh, running since 19:40Z 2026-12-26 on a build
+     node, claim held to 21:40Z; log build/scratch/limit1.log): the test red with
      the line that sets the limit dropped, then the whole suite (the live commit
      counted 542);
   2. commit the live branch, the mend and the version apart; commit the develop
@@ -72,6 +73,11 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   on each node, once the revert is disarmed and a day has passed.
 - **After it:** the limit only buys time. Collecting what no repository names
   (Open items, "Collection") is what ends the growth.
+
+**Standing down** (Tom, 2026-12-26 evening, through LDC): every project but
+Dannan, Dagda and Ilmarinen; the live patch is first. Waiting on LDC and Tom:
+whether the fourth node runs Ilmarinen, 0.1.2 off `main` (no package from it
+meanwhile), and LDC's review of `2026-12-26-index-rewrites.md`, not yet sent.
 
 **The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
 and integrating with the new Dannan/Dagda structure ... Everything comes
