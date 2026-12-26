@@ -46,21 +46,30 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   each node, read only (not read yet; no API gives them), the busiest repository's
   headroom, and what a read costs at 8000 packs.
 
-- **In progress:** `due1`, 0.1.3's first compile and named tests, red then green
-  (build/scratch/due1.sh, log due1.log, on a claimed build node). Until it ends,
-  build/wt-due (feature/index-due-live, 7b19cdd) is not edited.
+- **In progress:** two first compiles, each red then green on claimed build nodes.
+  `due1`: feature/index-due-live 7b19cdd (build/wt-due; log build/scratch/due1.log).
+  `next1`: feature/index-due-settings cbcc19b (build/wt-due-next; next1.sh, breaks in
+  next-break.py, log next1.log), which holds the reader's mend, the pack bound's
+  removal and the two settings. Neither tree is edited until its run ends.
+- An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
+  2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. the rest of 0.1.3 in build/wt-due-next (feature/index-due-settings, from
-     7b19cdd with 0.1.2's branch merged). Written there, never compiled: the two
-     settings, `maintenance.index.max_unnamed_packs` and `.growth_divisor`, their
-     test and docs (695ceb3, c594893), and develop's removal of the 4096-pack
-     bound with its test (dc92525, from c7b3a94), to be seen red here first. To write, each seen red first: a push whose objects
-     stand on one only in the unnamed pack, a missing object refused, a
-     fast-forward taken and a non-fast-forward refused without force; v0's want
-     that is no tip, reachable only through the unnamed pack, and one reachable
-     from nothing refused; a guard on lookups; a fetch asks for no maintenance
-     until a build is due, then for one; N equal pushes' bytes under six times
-     the last pair's. Bring in what `due1` shows must be mended;
+  1. the remaining tests, in build/wt-due-tests (feature/index-due-tests, from
+     cbcc19b; nothing written there yet), each seen red first by a break:
+     - repo_push_test: after a build, c4 pushed with a new tree and blob (outside
+       the pair); then a push standing on that tree is taken, one naming a tree
+       nobody holds is refused with nothing committed, a fast-forward is taken and
+       a non-fast-forward refused;
+     - repo_v0_fetch_command_test over `stale_reach()`: c2 and c1, reached only
+       through c3, are served as without the index; `old`, `late` and an unknown
+       id are refused;
+     - repo_maintenance_test: N equal pushes of ten commits (`push_commit` given a
+       count), the bytes of every pair built under six times the last pair's,
+       with the count rule out of the way;
+     - http_git_service_test: a fetch asks for no maintenance until a build is due,
+       then for one (that fixture has no maintenance yet).
+     Lookups are already guarded (LocatorTest, AnObjectInPacksSinceIsFoundInTheNewest
+     and AnObjectOnlyInAWithdrawnPackIsNotFound);
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
@@ -74,7 +83,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   draft 2, accepted; every reader test red against a stale pair, then green; the
   two faults each red then green. Tom: "Live line and develop", "16 packs, a
   quarter".
-- **The shrink** waits on Dagda's step 7 (after its steps 5 and 6, no date), then
+- **The shrink** waits on Dagda's step 7, which reaches us with the whole 0.9.0
+  line, not before it (Tom, 2026-12-26, through LDC: there is one release); then
   all four nodes move in one announced stop, which needs Tom's fresh yes. Tom's
   grace for superseded control objects is "Sooner, as proposed". It cannot reach
   nodes on 0.7.0. Dagda plans to compact control packs until no dead bytes are
