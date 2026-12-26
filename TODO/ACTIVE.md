@@ -27,9 +27,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
      decided keys (`directory/decided_keys.h`), the wait for a space to open
      (`node/await_opening`, 6 tests), and the directory's hand-over
-     (`directory/late_records`, 8 tests). The last two came after `model1`'s
-     tree was frozen: they are not in it, and their breaks are
-     `model-break2.py`;
+     (`directory/late_records`, 8 tests), and the administrator role as a
+     decided key (`directory/administrators`, 7 tests; no caller moved). The
+     last three came after `model1`'s tree was frozen: they are not in it, and
+     their breaks are `model-break2.py`;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
      each create, rename and delete leaves a `name-owed` entry, and the create,
      change and delete of users and repositories in `NameKeeping` write, settle,
@@ -47,9 +48,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    above, the whole suite, then the deliberate breaks; `model-send.sh` first
    after any change), then
    each piece committed by itself; (b) `heard1` the same way; (c) a second
-   run for what `model1` does not hold; (d) the administrator role and
-   suspension told apart, which the hand-over waits on; the four answers used by
-   push and serve; marked names.
+   run for what `model1` does not hold; (d) the four answers used by
+   push and serve; marked names. The administrator role's callers move with the
+   decided-key adapter, and the hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -774,6 +775,10 @@ AskUserQuestion.
   shortens no wait** (2026-12-26): a node just heard has not yet given what it
   holds, so one try is too few; and a node that comes and goes must not defeat
   the back-off.
+- **A node cut off goes on answering who administers from what it holds**
+  (2026-12-26, ours, from Tom's rule that a lone node is never unworkable): it
+  may hold to a role taken away meanwhile; giving or taking one away needs a
+  deciding half.
 - **A brought user or repository has its name owed again** (2026-12-26, ours):
   a name settled in the founding left has no entry to settle it by, so without
   this it would never be decided in the founding joined.

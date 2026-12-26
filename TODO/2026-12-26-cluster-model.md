@@ -171,9 +171,25 @@ settled in the founding left, so nothing else would have it decided in this one.
 That holds for a record found already held too, or a node stopping between the
 keeping and the owing would leave the name undecided for good.
 
-**Not to be wired before the administrator role is a decided key**: `admin` is
+**Not to be wired before the callers use the decided role below**: `admin` is
 in the merged user record, so a brought user kept as written could be made an
 administrator, and nothing handed over grants a role (4.9).
+
+### Administrators (`directory/administrators.h`; written, not yet compiled)
+
+One decided key each, `administrator/<user id>`, there while the user is one.
+Giving and taking away are conditional changes, and one whose end was not learnt
+is settled by a strict read. Whether a user is one is read from what this node
+holds (`DecidedKeys::held`), so an administrator can work on a node cut off; that
+node may hold to a role taken away meanwhile until it hears. What it cannot read
+makes nobody an administrator. 7 tests.
+
+`User` loses `admin` when the callers move, with the decided-key adapter: the
+user record's codec, sign-in and access (`auth/authenticate.cpp`,
+`access/access.cpp`), the API's user calls (`api/service.cpp`, `api/model.cpp`)
+and `init`'s first administrator (`node/init.cpp`). At the found-over, each
+administrator there is gets a key before the first request is served. Suspension
+stays in the merged record.
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
 
