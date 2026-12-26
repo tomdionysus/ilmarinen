@@ -12,8 +12,8 @@
 // the index holds what its tips reach. A second call finds them covering
 // the packs and builds nothing; packs pushed after are left out of it, and found
 // by their own indexes, until more than sixteen are, or they hold more than a
-// quarter of the objects the named ones do, or a named one is withdrawn. While another node holds the repository's lease, the work is left
-// to it. A repository with no packs, or none at all, needs nothing. After a
+// quarter of the objects the named ones do, or a named one is withdrawn. While
+// another node holds the repository's lease, the work is left to it. A repository with no packs, or none at all, needs nothing. After a
 // push, repositories are maintained one at a time on a node, each waiting
 // once, and one past the bound on waiting is left to a walk (discipline 5). A
 // fetch that finds the indexes behind the packs asks for the build the same
@@ -47,18 +47,29 @@
 // What equal pushes cost: every pair built over them, together, is under six
 // times the last (the growth rule alone; a pair for each push would be the
 // sum of them all).
+//
+// A stop (law 4, discipline 5) starts nothing more. The pool is not joined
+// before the run on it has ended, whether the lease, a load or the commit is
+// out; the run then takes no further step, its lease left to the drain before
+// the stop (repo_repack_run_test.cpp) or to lapse. A store that does not
+// answer, its peers silent, holds the stop no longer than its bound. A run
+// asked for after a stop is answered at once that it ended short.
 
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -661,6 +672,143 @@ TEST_F(OwedCopiesTest, ArePaidWhenTheOthersAreBack) { node_two_is_paid(false); }
 // mends the owed pass: enabled at that repin, when it must pass, and never
 // deleted (Lir, 2026-12-21).
 TEST_F(OwedCopiesTest, DISABLED_ArePaidThoughOneCheckIsNeverAnswered) { node_two_is_paid(true); }
+
+// Node 0's maintenance on a pool of its own, as the daemon runs it, held at
+// one step just before the call to the store goes out.
+class MaintenanceStopTest : public MaintenanceTest {
+ protected:
+  void SetUp() override { held = let_go.get_future().share(); }
+
+  // The run is held the first time it comes to `at`. Every step has `each`,
+  // and a stop waits at most `bound`.
+  void hold_at(MaintenanceStep at, std::chrono::milliseconds each = deadline, std::chrono::milliseconds bound = deadline / 2) {
+    MaintenanceOptions options;
+    options.lease = options.load = options.build = each;
+    options.stop = bound;
+    options.stepped = [this, at](MaintenanceStep step) {
+      {
+        std::lock_guard lock(mutex);
+        steps.push_back(step);
+      }
+      if (step != at || reached.exchange(true)) return;
+      held.wait();
+    };
+    stopped = Maintenance::make(
+        stores.api(0), [this] { return members(0); }, packs.at(0), files, pool.get_executor(),
+        dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  }
+
+  // Asks for a run of a_repo() and brings it to the held step.
+  bool brought_there() {
+    stopped->maintain(repositories.at(0), a_repo(), pool.get_executor(), [this](Maintained out) { ended = std::move(out); });
+    return dagda::test::run_paced(world, [&] { return reached.load(); });
+  }
+
+  // Stops, lets the held call go out and joins the pool with the world
+  // running. What the join found is read only after it: how long it took by
+  // the world's time, or none when it never ended.
+  std::optional<std::chrono::milliseconds> stop_and_join() {
+    const auto from = time.now();
+    stopped->stop();
+    let_go.set_value();
+    std::atomic<bool> joined{false};
+    bool ended_by_then = false;
+    std::thread joiner([&] {
+      pool.join();
+      ended_by_then = ended.has_value();
+      joined = true;
+    });
+    const bool in_time = dagda::test::run_paced(world, [&] { return joined.load(); });
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(time.now() - from);
+    joiner.join();
+    EXPECT_TRUE(ended_by_then) << "the pool was joined with the run still out";
+    if (!in_time) return std::nullopt;
+    return took;
+  }
+
+  std::vector<MaintenanceStep> stepped() {
+    std::lock_guard lock(mutex);
+    return steps;
+  }
+
+  std::mutex mutex;
+  std::vector<MaintenanceStep> steps;
+  std::atomic<bool> reached{false};
+  std::promise<void> let_go;
+  std::shared_future<void> held;
+  // Written on the pool, read once it is joined.
+  std::optional<Maintained> ended;
+  boost::asio::thread_pool pool{2};
+  std::shared_ptr<Maintenance> stopped;
+};
+
+TEST_F(MaintenanceStopTest, AStopWithTheLeaseBeingTakenLoadsNothing) {
+  make();
+  hold_at(MaintenanceStep::acquire);
+  ASSERT_TRUE(brought_there());
+  ASSERT_TRUE(stop_and_join());
+  ASSERT_TRUE(ended);
+  EXPECT_FALSE(ended->finished);
+  EXPECT_EQ(ended->why, "maintenance stopped");
+  EXPECT_EQ(stepped(), (std::vector{MaintenanceStep::acquire}));
+}
+
+TEST_F(MaintenanceStopTest, AStopWithALoadOutBuildsNothing) {
+  make();
+  hold_at(MaintenanceStep::load);
+  ASSERT_TRUE(brought_there());
+  ASSERT_TRUE(stop_and_join());
+  ASSERT_TRUE(ended);
+  EXPECT_FALSE(ended->finished);
+  EXPECT_EQ(ended->built, 0u);
+  EXPECT_EQ(stepped(), (std::vector{MaintenanceStep::acquire, MaintenanceStep::load}));
+}
+
+TEST_F(MaintenanceStopTest, AStopWithTheCommitOutKeepsItAndLoadsNoMore) {
+  make();
+  hold_at(MaintenanceStep::commit);
+  ASSERT_TRUE(brought_there());
+  ASSERT_TRUE(stop_and_join());
+  ASSERT_TRUE(ended);
+  EXPECT_EQ(ended->built, 1u);
+  EXPECT_EQ(stepped(), (std::vector{MaintenanceStep::acquire, MaintenanceStep::load, MaintenanceStep::build, MaintenanceStep::commit}));
+  EXPECT_TRUE(reach_of(0)) << "the commit that was out named the pair";
+}
+
+TEST_F(MaintenanceStopTest, SilentPeersHoldAStopNoLongerThanItsBound) {
+  make();
+  constexpr std::chrono::milliseconds each{8000};
+  hold_at(MaintenanceStep::commit, each, each / 4);
+  ASSERT_TRUE(brought_there());
+  nodes.network().partition({{0}, {1, 2}});
+  const auto out_since = time.now();
+  const auto took = stop_and_join();
+  // The store answers by its deadline, on a pool that is joined and still
+  // there, as the daemon keeps it until its store has stopped.
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return time.now() - out_since > each * 5 / 4; }));
+  ASSERT_TRUE(took);
+  EXPECT_LT(*took, each / 2);
+  ASSERT_TRUE(ended);
+  EXPECT_FALSE(ended->finished);
+}
+
+TEST_F(MaintenanceStopTest, ARunAskedForAfterAStopIsAnsweredAndCallsNothing) {
+  make();
+  hold_at(MaintenanceStep::acquire);
+  ASSERT_TRUE(brought_there());
+  stopped->stop();
+  std::optional<Maintained> late;
+  std::optional<MaintenanceOwed> owed;
+  stopped->maintain(repositories.at(0), a_repo(), pool.get_executor(), [&](Maintained out) { late = std::move(out); });
+  stopped->owed(repositories.at(0), a_repo(), pool.get_executor(), [&](MaintenanceOwed out) { owed = std::move(out); });
+  ASSERT_TRUE(stop_and_join()) << "a second stop is the first";
+  ASSERT_TRUE(late);
+  EXPECT_FALSE(late->finished);
+  EXPECT_EQ(late->why, "maintenance stopped");
+  ASSERT_TRUE(owed);
+  EXPECT_FALSE(owed->finished);
+  EXPECT_EQ(stepped(), (std::vector{MaintenanceStep::acquire})) << "the late one was begun";
+}
 
 TEST_F(MaintenanceTest, ABuildNamesBothIndexesOverEveryPackAndEveryNodeReadsThem) {
   make();
