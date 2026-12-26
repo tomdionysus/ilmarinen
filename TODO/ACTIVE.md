@@ -70,15 +70,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `census1` (running, 2 cores) and `next3` (queued, 2 cores); both
-  go through queued.sh, which releases their claims.
+- **In progress:** `census1` and `next3`, both running on 2 cores through queued.sh,
+  which releases their claims; and the shutdown mend, being written (below).
 - `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
   the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
   EqualPushes... only because the planted lookup fault stops the builds themselves,
   so it does not count. Tree B: AFetchAsks... red, then a segfault hid the other
   three. By reading, not proven: the test left a build running on an io context
   local to it; 3a8bfea drains the build first.
-- `next3` (next3.sh, queued): tree B again, each test in its own process, then the
+- `next3` (next3.sh, running): tree B again, each test in its own process, then the
   four green on 3a8bfea. EqualPushes... counts only when red on tree B's "a build for
   every push", which leaves the build working (the coordinator's condition). A
   crash here again means the reading above is wrong.
@@ -92,10 +92,23 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   answered on a pool already destroyed. Also, nothing tells a run to stop, so
   `join()` may wait out a build, and `next()` starts the next one waiting.
   No repository is closed while the daemon runs, and a run holds its own.
-  Mend proposed: `Maintenance::stop()` (nothing new started, the queue dropped, the
-  run ending at its next step) and the run's strand tracked as outstanding work, so
-  `join()` waits for it; a test red first. Whether it goes in 0.1.3 is asked of the
-  coordinator.
+  Tom, through LDC, 21:33Z: "Add it to 0.1.3". On feature/maintenance-stop
+  (build/wt-stop, from 3a8bfea), drafted 2026-12-26, not compiled, its tests not
+  written, neither seen red:
+  - `Maintenance::stop()` starts nothing new, drops what waits (each told), and the
+    run ends at its next step, releasing its lease; the run counts as work on the
+    pool, so `join()` waits for it;
+  - that wait is bounded (`MaintenanceOptions::stop`, 10 s): a stop never waits out
+    a silent peer (law 4), and the unit is killed after 90 s;
+  - ilmarinend: stop the maintenance, join the pool, stop the store, and only then
+    destroy the pool, as the store's stop may still post an answer to it.
+  Tests owed, red first: a stop with a run out on the lease, on a load and on the
+  commit; the queue dropped; a silent peer met within the bound.
+  Known and left: a pack store read or write has its own timer on the pool, and may
+  hold `join()` to its own deadline (an hour in a build) when a peer is silent.
+- `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
+  cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
+  directory).
 - `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
   2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
   and the settings each on its planted fault, and
@@ -120,14 +133,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
        held; a non-fast-forward passes; a build for every push; a fetch asks
        whenever `indexes_behind()`.
      `next2.sh` runs A, B and green, once next1 has ended (the same node directory).
-     Then that branch and feature/census-late-answer merged into
-     feature/index-due-settings;
+     Then that branch, feature/census-late-answer and feature/maintenance-stop
+     merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
      pair to the first commits inside it, then their bitmaps;
   3. install node by node, the binary only, each with an armed revert; no
-     package. The kept old binary of 0.1.2's install goes first (it may, a day
+     package. No index build may be running at a node's stop: 0.1.2 has the
+     shutdown flaw. The kept old binary of 0.1.2's install goes first (it may, a day
      after 20:26Z 2026-12-26), as the install script refuses while it is there;
   4. the same change on develop, with its changelog. The storage setting for
      develop is on feature/control-limit (8af4a30), never compiled.
@@ -936,6 +950,11 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (Tom, through LDC): the shutdown flaw is mended in 0.1.3, "Add it to
+  0.1.3". Decided here, to be told to LDC: the stop's wait for a run is bounded, and
+  the pool is joined before the store stops but destroyed after it, because the
+  store's stop ends calls in flight and may answer them on the pool.
 
 - 2026-12-26 (Tom, through LDC: "It doesn't matter."): after a force-push the
   forge goes on serving the old commits by id over protocol v2, as git does until
