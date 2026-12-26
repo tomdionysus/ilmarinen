@@ -114,8 +114,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
   - Test: silent peers, a build in the middle of a write, the stop ends inside the
     bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
-  Written, not compiled (feature/pack-store-stop, build/wt-stop2, on fbd7b37; two tests in
-  repo_pack_store_test.cpp, red run owed; LDC's two tests above not yet written):
+  Written, not compiled (feature/pack-store-stop, build/wt-stop2, 0545a21, on fbd7b37,
+  pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
+  order (AnAnswerAfterTheBoundTouchesNothingThatHasGone). `stop2` (build/scratch/stop2.sh,
+  stop2-break.py) runs them red (trees C, D; E under ASan) then green; only after `stop1`
+  has ended (same node directory). LDC's second test, a build in the middle of a write,
+  is not written: the write is one of the blocking CONTROL calls below, so what ends it
+  waits on the same choice.
   `PackStore::stop()` ends every operation out with "the node is stopping" (which
   cancels its timer, the thing that holds `join()`), answers later calls the same way,
   posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
