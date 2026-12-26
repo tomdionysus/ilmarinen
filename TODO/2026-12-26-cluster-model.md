@@ -126,7 +126,7 @@ The adapter over Dannan's register leases, to be written when G6 is served:
 - The lease guards nothing: what is committed under it is safe done twice.
 - Still to choose: the term, and the space the leases live on.
 
-### Objects by class (next; not written)
+### Objects by class (`repo/pack_objects.h`; in hand, not compiled)
 
 The store's objects are written and read in one file, `repo/pack_store.cpp`:
 a piece written (:232), an index offered to the control store (:294), a piece
@@ -141,6 +141,12 @@ three:
 - under v10, "not found" and `named_and_gone` answered with `handover` set are
   not final (its header: "`brought` may yet change it"), so they are
   `unreachable`.
+
+`PackObjects` has `write_piece`, `read_piece` and `put_index`; `PackStore`
+takes it in place of `dagda::Context&` and decides whether what a write reached
+is enough. Open: v10's spread defaults to 2 copies, so on a cluster of one node
+a repack's pieces are always short and it would never repack. What is enough
+must be bounded by the nodes there are, before the v10 adapter is written.
 
 ## Needed from below (sent to LDC, 2026-12-26)
 

@@ -66,8 +66,11 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    else; callers: `tools/ilmarinend.cpp:358`, `repo_maintenance_test.cpp` (4),
    `repo_repack_run_test.cpp:186`. The adapter over `registers.h` renews within
    the term, counted from when the request was sent, and waits for a Dannan
-   that has the header. Then the other ports (open by kind and rule, object put
-   and read by class, node and set states, hand-over, the decided change on
+   that has the header. In hand after it: `repo/pack_objects.{h,cpp}`, the
+   pack store's object calls as a port (design, "Objects by class"). model1.sh's
+   red stage could not build (the new tests need headers the old commit lacks)
+   and would have passed for a red: its two tests are seen red in the breaks
+   instead. Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
    one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
