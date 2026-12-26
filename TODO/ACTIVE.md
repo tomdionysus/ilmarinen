@@ -125,22 +125,23 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   **Tom's ruling** (2026-12-26, through LDC): "That shouldn't be possible at all. All
   calls are bounded as per the laws. Rethink." The three options are withdrawn. Read
   since, and sent to LDC:
-  - 0.7.0 and 0.8.6 take no deadline on either call by any path; `NodeOptions::store`'s
-    limits are for one call to one peer. A head space reading a tree node it lacks uses
-    the same unbounded pull. Dagda has bounded both, from our finding, in 0.9.0 (contract
-    version 9, unreleased), which 0.1.3 cannot take. Whether Dagda makes a 0.7.x patch
-    is LDC's to raise with Dagda; LDC's second test waits on it.
-  - Our three calls without a deadline: `repo/pack_store.cpp:272`, `:317`, `:375`.
-  - **Our own breach:** one deadline handed afresh to each step of a chain.
-    `directory/directory.cpp` `named` and `repo_at_path`; `node/init.cpp` `initialise`;
-    `http/git_service.cpp` the LFS view, an LFS batch (each object) and an LFS download
-    (each read); `node/await_shards.cpp`. To mend: one deadline over the whole, each step
-    given what is left, a stepped-clock test red first. **Waits on LDC:** which release
-    (recommended: `repo_at_path` and `named` in 0.1.3, the rest on develop). Traced
-    since, by reading: `auth/authenticate.cpp` (token, then user), `access/access.cpp`
-    (the path, the grant, the membership) and the steps of `api/service.cpp` do the same,
-    so a request by path may take several lookups' time; push and LFS upload hold one
-    deadline over the whole of each phase and are right.
+  - **Dagda 0.7.0's breach, shipped and recorded** (Tom, 2026-12-26, through LDC: "Ship,
+    gap recorded"). `Control::ensure_local` and `offer` take no deadline by any path;
+    `NodeOptions::store`'s limits are for one call to one peer. We call them at
+    `repo/pack_store.cpp:272`, `:317` and `:375`: our caller is answered on time, the pool
+    thread is not freed. Dagda's own `heads/control_node_store.cpp:33`, a head space
+    reading a tree node it lacks, uses the same pull. No 0.7.x patch; the fix comes with
+    the one new Dagda line (d). 0.1.3's release notes say all this, claim no stop inside
+    90 s, and ask that no index build runs before a stop. LDC's second test (silent
+    peers, a build in the middle of a write) is proven on the new line.
+  - **Our own breach, all of it mended in 0.1.3** (Tom, the same day: "All of them in
+    0.1.3"): one deadline handed afresh to each step of a chain. Each of these takes one
+    deadline at its start and gives each step what is left, a stepped-clock test red
+    first: sign-in (`auth/authenticate.cpp`), access (`access/access.cpp`),
+    `repo_at_path` and `named` (`directory/directory.cpp`), the REST handlers
+    (`api/service.cpp`), `node/init.cpp`, `node/await_shards.cpp`, and in
+    `http/git_service.cpp` the LFS view, batch and download (one limit over the whole
+    download). Push and LFS upload hold one over each phase and are right.
   The daemon's order of stopping has no test of its own.
 - **What a read costs by pack count** (`packcost`, 2026-12-26, once, g++ Release, a
   simulated cluster, packs of one object, no multi-pack index naming any): at 1, 1000,
