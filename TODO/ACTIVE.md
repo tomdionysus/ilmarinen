@@ -26,13 +26,20 @@ pack limit is reached, with a test; (b) repack on the live nodes; (c) references
 declared, with Dagda's step 7; (d) the new Dannan and Dagda line; (e) the whole
 gate on that build, sanitizers too; (f) the move, rehearsed on a copy, then one
 announced stop. SSH, the admin page, pack bounds, releases and issues wait behind
-these; SSH leaving the front of 0.2.0 is with Tom, through LDC.
+these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **Limits:** every live node's control limit is 100 GiB (`storage.data.limit`,
   as `storage.control.limit` is unset); 4.3 GB at most is used. No raise needed.
 - **Pushes are open** since about 20:39Z. This project's 32 refs match on both
   remotes (CLEAR). LDC opens the others in two groups; this session watches the
   live logs (build/first-cluster/settled.sh `<since>`) and tells LDC of a refusal.
+- **A repository that cannot be cloned** (found 2026-12-26 20:44Z): AthenaSIP,
+  "a chain past max_delta_depth", in a full clone, in one branch fetched alone and
+  in its index build; six others clone. The reader took a delta's base from
+  another pack, where it is a delta again; each stored pack is sound. Mended with
+  its test in cbcc19b (feature/index-due-settings), not yet compiled; develop
+  needs it too, and has the same fault. No pushes refused. Its users clone from
+  GitHub until 0.1.3 is live.
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
   packs. Index builds in the logs, a floor for its packs: 344 for the busiest;
   the most in a day for one repository, 112. LDC wants the real pack counts on
@@ -867,6 +874,11 @@ change to a live node are Tom's, each on a fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **The reader's mend goes in 0.1.3** (Tom, 2026-12-26: "Add it to 0.1.3"): a
+  delta's base is read from its own pack first, as git does. Installed only after
+  the clone and fetch figures and LDC's go; the figures include one ordinary
+  fetch by an up-to-date AthenaSIP clone.
 
 - **The live line's 4096-pack bound goes in 0.1.3** (2026-12-26; LDC agreed): the
   change is small and already on develop. It buys time only, so repack still has
