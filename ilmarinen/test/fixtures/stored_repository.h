@@ -15,7 +15,8 @@
 //   an orphan branch `orphan` (no parent, newest);
 //   late <- old <- c2, where `old` is dated before every commit of the main line.
 //
-// Its reachability index (repo/reach_view.h), bitmaps at every ref's id, and
+// Its reachability index (repo/reach_view.h), bitmaps at every ref's id, the
+// one built before c3, its tags and `late` were pushed, and
 // the pack with some entries' bytes zeroed, so that reading them fails.
 
 #include <algorithm>
@@ -102,12 +103,26 @@ struct StoredRepository {
 
   // The reachability index over the pack, its bitmaps at every ref's id,
   // bound to the multi-pack index of the one pack.
-  std::shared_ptr<const ReachView> reach() const {
-    const auto indexed = packs();
+  std::shared_ptr<const ReachView> reach() const { return reach_over(*index, {c3, late, orphan, tag, tag2}); }
+
+  // As it was before c3, its tags and `late` were pushed: those and what came
+  // with them (t3, blob3) are outside it, as in a pack pushed since the build.
+  std::shared_ptr<const ReachView> stale_reach() const {
+    const std::vector<git::ObjectId> since{c3, late, tag, tag2, t3, blob3};
+    std::vector<git::IndexEntry> entries;
+    for (size_t at = 0; at < index->size(); ++at) {
+      const auto entry = index->entry(at);
+      if (std::find(since.begin(), since.end(), entry.id) == since.end()) entries.push_back(entry);
+    }
+    return reach_over(git::PackIndex::parse(git::encode_pack_index(sha1, index->pack_bytes(), std::move(entries))), {c2, old, orphan});
+  }
+
+  std::shared_ptr<const ReachView> reach_over(const git::PackIndex& over, std::vector<git::ObjectId> tips) const {
+    const std::vector<git::IndexedPack> indexed{{name, &over}};
     auto midx = std::make_shared<const git::PackIndex>(git::PackIndex::parse(git::multi_pack_index_of(sha1, indexed)));
     git::PackName midx_name{};
     midx_name.fill(9);
-    ReachBuilder builder(midx.get(), midx_name, {c3, late, orphan, tag, tag2});
+    ReachBuilder builder(midx.get(), midx_name, std::move(tips));
     for (int round = 0; round < 1000; ++round) {
       const auto ids = builder.requests();
       if (ids.empty()) break;

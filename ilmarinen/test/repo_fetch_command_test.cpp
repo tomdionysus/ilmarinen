@@ -18,7 +18,9 @@
 // sent before the walk when no shallow-info has to come first. With the
 // reachability index (design, section 4.5), a fetch it can answer sends
 // what the wants reach less what the haves reach and reads nothing the
-// client has; one it cannot answer walks, with the same answer.
+// client has; one it cannot answer walks, with the same answer. An index built
+// before the last pushes changes no answer: what it lacks is wanted, had,
+// common and counted to ready as with none.
 
 #include <gtest/gtest.h>
 
@@ -343,6 +345,53 @@ TEST(FetchCommandTest, AFetchTheIndexCannotAnswerWalksWithTheSameAnswer) {
     const auto without = fetch(r, arguments);
     EXPECT_EQ(with.response.lines, without.response.lines);
     EXPECT_EQ(ids_in(with.response.pack), ids_in(without.response.pack));
+  }
+}
+
+// The client is ahead of the index on main and asks for an older branch: it
+// holds all below c3, so it lacks one commit.
+TEST(FetchCommandTest, AHaveNewerThanTheIndexLeavesOutAllItReaches) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.old.hex(), "have " + r.c3.hex(), "done", "ofs-delta"}, {}, {}, r.stale_reach());
+  EXPECT_TRUE(run.response.ended);
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.old}));
+}
+
+TEST(FetchCommandTest, AHaveNewerThanTheIndexIsCommonAndCountsToReady) {
+  Repository r;
+  const auto run = fetch(r, {"want " + r.c2.hex(), "have " + r.c3.hex()}, {}, {}, r.stale_reach());
+  ASSERT_GE(run.response.lines.size(), 3u);
+  EXPECT_EQ(run.response.lines[1], "ACK " + r.c3.hex());
+  EXPECT_EQ(run.response.lines[2], "ready");
+  EXPECT_TRUE(ids_in(run.response.pack).empty());
+}
+
+// A have nobody here holds says nothing, and does not cost the index's answer:
+// the trees the want reaches are unreadable, so a walk would fail.
+TEST(FetchCommandTest, AHaveTheRepositoryLacksLeavesTheIndexToAnswer) {
+  Repository r;
+  const auto stranger = git::object_id(sha1, ObjectType::commit, std::vector<uint8_t>{'x'});
+  const auto damaged = r.without({r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3});
+  const auto run = fetch(r, {"want " + r.late.hex(), "have " + stranger.hex(), "have " + r.c3.hex(), "done", "ofs-delta"}, {}, {}, r.reach(), &damaged);
+  EXPECT_EQ(ids_in(run.response.pack), (std::set<ObjectId>{r.late, r.old}));
+}
+
+TEST(FetchCommandTest, AnIndexBehindThePacksChangesNoAnswer) {
+  Repository r;
+  const auto stale = r.stale_reach();
+  for (const auto& arguments : std::vector<std::vector<std::string>>{
+           {"want " + r.c3.hex(), "want " + r.late.hex(), "want " + r.orphan.hex(), "want " + r.tag2.hex(), "done", "ofs-delta"},
+           {"want " + r.c3.hex(), "have " + r.c2.hex()},
+           {"want " + r.late.hex(), "have " + r.c3.hex(), "done"},
+           {"want " + r.orphan.hex(), "have " + r.c3.hex(), "done"},
+           {"want " + r.tag2.hex(), "have " + r.old.hex(), "done"},
+           {"want " + r.c3.hex(), "done", "filter blob:none"},
+           {"want " + r.c3.hex(), "deepen 1", "done"},
+       }) {
+    const auto with = fetch(r, arguments, {}, {}, stale);
+    const auto without = fetch(r, arguments);
+    EXPECT_EQ(with.response.lines, without.response.lines) << arguments[0];
+    EXPECT_EQ(ids_in(with.response.pack), ids_in(without.response.pack)) << arguments[0];
   }
 }
 
