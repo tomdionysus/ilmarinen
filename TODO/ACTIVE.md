@@ -73,8 +73,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    that commit lacks and a failed build passed for a red. Also written, not compiled:
    `repo/term_leases.{h,cpp}`, the keeping of a lease with a term over a slim
    port, with 11 tests on a stepped clock (design, "The maintenance lease").
-   Then the other ports (open by kind and rule, node and set states, hand-over, the decided change on
-   one key).
+   And `directory/decided_keys.h` with `directory/name_claims.{h,cpp}`, 9
+   tests (design, "Names").
+   Then the other ports (open by kind and rule, node and set states,
+   hand-over), and the directory's calls on name claims.
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65

@@ -94,16 +94,33 @@ the point of no return. Proved on a copy of live state first.
 
 ## Ports
 
-Written, not compiled: the found act (`node/found_act.h`); an index read with
-its answer (`repo/control_reads.h`). Pack pieces still go through Dagda's
-`Objects` in `repo/pack_store.cpp`, whose end is mapped to the same answers.
-Today's Dagda can only say "out of reach", never "not found" or "gone", so
-fault 3's mend ships only with G3.
+Written, none compiled: the found act (`node/found_act.h`); an index read with
+its answer (`repo/control_reads.h`); pack objects (`repo/pack_objects.h`);
+maintenance leases and a term's keeping (`repo/work_leases.h`,
+`repo/term_leases.h`); one decided key and name claims over it
+(`directory/decided_keys.h`, `directory/name_claims.h`). Today's Dagda can only
+say "out of reach", never "not found" or "gone", so fault 3's mend ships only
+with G3.
 
-To come, each with a fake: open by kind and merge rule; object put
-and read by class; node and set states; the hand-over; a lease with a term; a
-decided change on one key. The adapters are written when Dannan's and Dagda's
-calls exist.
+To come, each with a fake: open by kind and merge rule; node and set states;
+the hand-over. The adapters are written when Dannan's and Dagda's calls exist.
+
+### Names (`directory/name_claims.h`; written, not yet compiled)
+
+- The record is written first, merged. Its name is then claimed on one decided
+  key whose value is the claimant's identity, so a claim made again is the same
+  claim, and one whose answer was lost is settled by a strict read.
+- A claim answers `held`, `taken` (by whom) or `unconfirmed`. No majority is
+  `unconfirmed`, never a refusal. A rename claims the new name before it lets
+  the old one go.
+- To write on it: the directory's calls (`create_user`, `create_org`,
+  `create_repo`, the renames and deletes) taking the claim out of their one
+  commit; claiming again for what is unconfirmed when a majority returns, on
+  its event; `name_unconfirmed` in the API.
+- Proposed form of a marked name, not settled: the name, `~`, and the first
+  eight hex digits of the thing's identity. No owner or repository name may
+  hold `~`, so nobody can take one. `Named<T>::holds_name` already tells a
+  loser from a holder, so the mark is derived and not stored.
 
 ### The maintenance lease (`repo/work_leases.h`; written, not yet compiled)
 
