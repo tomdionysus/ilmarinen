@@ -25,8 +25,8 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   its own plan (`2026-12-10-dagda-upgrade.md`).
 - **The patch:** `storage.control.limit`, default `storage.data.limit`, one test.
   On feature/control-limit-live (build/wt-live, from 22644a2) and
-  feature/control-limit (build/wt-control, from develop d5cc707); neither
-  compiled nor committed.
+  feature/control-limit (build/wt-control, from develop d5cc707, with its
+  changelog); neither compiled nor committed.
 - **Next:** `limit1` (build/scratch/limit1.sh, queued for 2 cores): the test red
   with the line that sets the limit dropped, then the whole suite. Then commit
   both branches, stage the binary and show it to LDC.
@@ -80,8 +80,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    The deliberate breaks failed to compile under the same warnings, so the
    broken tree now switches those warnings off. `model3` is the same run with
    the marked names in it: the whole suite, then every new test on its break.
-   Every test is written; left before it is queued are the breaks
-   (`model-break3.py`) and `model3.sh`.
+   Everything for it is written (`model3.sh`: the suite, then four broken trees,
+   each applied to a copy without a fault); it is queued when `limit1` has
+   left the queue, after `model-send.sh` freezes the tree.
    Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,
