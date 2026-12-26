@@ -1,0 +1,121 @@
+# Ilmarinen on the new cluster model
+
+2026-12-26, draft 1, not yet reviewed; no code. The model is Dannan's cluster
+design, draft 4f (sha256 1fd014fad51e7ccb...), and its record,
+`2026-12-25-cluster-model.md` in Dannan's TODO, which wins where they differ.
+Section numbers below are the design's. This takes the place of
+`2026-12-25-cluster-merge.md` (never committed): clusters never merge (R24),
+and what remains is one cluster's late returns and former members.
+
+## What is kept where
+
+One fixed domain, `ilmarinen`, named in the record that first shows a member
+running it (4.1) and never ended. Deleting a repository is a merged delete
+inside it.
+
+| Data | Kind | Why |
+|---|---|---|
+| Repository shards (`ilmarinen.repos.<K>.<n>`): refs, packs, LFS entries | merged, our keep-both rule | a push is merged, `--atomic` too; a branch moved on both sides is kept both ways and reported (R19) |
+| Directory: users, organisations, repositories, members, access, tokens, keys | merged | accepted by any node, alone included |
+| Who holds a user's, organisation's or repository's name | decided, one key each | the first decided keeps it, the loser stands under a marked name (R12, R16) |
+| Administrator role | decided | one answer in the cluster; a former member's values never restore it |
+| Suspension of a user | merged | a cut-off node must be able to suspend |
+| Maintenance lease (`repo/<id>/maint`) | decided register, longest term named | leases live on an agreed register (3.4) |
+| LFS locks (not built) | decided | R22 |
+| Issue and pull request numbers (not built) | decided, "accept now, number when decided" | R14 |
+
+Making a thing with a name: the record, with its random identity, is written
+merged at once; the name is then claimed by a set-if-absent on one key. Until
+that is decided the answer carries `name_unconfirmed`. No change of ours spans
+several decided keys, so nothing here waits on 4.7's several-keys rule.
+
+Object classes, all named at the domain's birth, since the set is fixed there:
+`control` (shard trees), `data` (pack pieces, LFS objects), `index` (pack
+indexes). `index` would replace the one-way move of
+`2026-12-24-pack-indexes.md`; to be designed. Pieces and the records naming
+them stay in the one domain, since collection does not cross domains.
+
+## Our calls, by kind of condition (3.4)
+
+- A push's old value, and "this name is free as far as this node knows": the
+  node's own guard, part of a merged write.
+- `If-Match` with a real tag in our REST API (`2026-11-29-design.md`, planned,
+  no code): decided. `If-Match: *`: own guard. Merged objects take `If-Held`.
+- A create retried with the same identity makes one thing (R20); not checked
+  in the code today.
+
+## Reading an object: four answers
+
+| Answer | Fetch and LFS | Maintenance and refill |
+|---|---|---|
+| found | serve | go on |
+| `copies_unreachable` | 503, Retry-After | stop, try again when a peer is heard |
+| not found | serve the other packs, name the missing one | mark missing, keep the record |
+| `named_and_gone` | as not found | as not found; told once |
+
+A retired node may bring a pack back, so its record is never dropped for this.
+
+## Faults in our own code to fix with it (found by reading, none reproduced)
+
+1. An unfinished push is answered 500 without Retry-After (`repo/push.cpp:322`,
+   `:349`; `http/git_service.cpp:498`): 503.
+2. The git client is told "held by no node" where nodes were only out of reach
+   (`repo/pack_store.cpp:122`, `:437`).
+3. An unreadable multi-pack index is taken as uncovered and rebuilt
+   (`repo/snapshot.cpp:213`, `repo/maintenance.cpp:48`): only on not found or
+   `named_and_gone`.
+4. Maintenance parks after five tries and is not woken when the other side is
+   heard (`repo/maintenance_schedule.cpp:227`).
+5. Refill's `missing_objects` cannot tell unreachable from gone
+   (`repo/refill.cpp:168`).
+Also: at most 4096 writers a key (`repo/records.h:79`); repack must refuse when
+its `replicated` count is short (`repo/maintenance.cpp:448`).
+
+## Founding and joining
+
+- `ilmarinend init` runs the found act first (4.4), then writes the shard count
+  and the first administrator. It takes `already_founded` as done and refuses
+  `holds_stores`. It runs first, on one node; the rest join. One configuration
+  fits every node: `cluster.bootstrap` goes.
+- The start-up gate (`node/caught_up_gate.h`, `node/await_shards.h`) gives way
+  to `arrived` and `caught_up` where they say the same thing.
+- A former member's hand-over is answered explicitly, an empty one too, or its
+  copies are never collected. Late data is judged item by item; what cannot be
+  settled goes to an operator.
+
+## The live cluster's move
+
+One announced whole-cluster stop, with Tom's yes: clients kept off, every node
+stopped, a copy of every store taken, the new build installed, all started
+waiting, found-over (4.9) run once naming the nodes, every space's kind and
+merge rule and every class; checked; clients let back. Until clients are let
+back the old build and the copies are the way back. The first client write is
+the point of no return. Proved on a copy of live state first.
+
+## Ports
+
+Ours, each with a fake: the found act; open by kind and merge rule; object put
+and read by class; node and set states; the hand-over; a lease with a term; a
+decided change on one key. The adapters are written when Dannan's and Dagda's
+calls exist.
+
+## Needed from below (sent to LDC, 2026-12-26)
+
+Dannan: D1 found act as a call; D2 found-over naming kinds, rules and classes;
+D3 node states and the `member` event's cause; D4 member events and
+`peer_in_reach`; D5 the clock port. Dagda: G1 open by domain, kind and rule; G2
+object classes; G3 the four answers; G4 `arrived`, `caught_up`, `may_decide`;
+G5 a decided change on one key; G6 lease with a term; G7 the hand-over and late
+data; G8 the class a released store's control objects take. First needed: G1
+and D1.
+
+## Tests, each from the design's text and red first
+
+- A node alone takes a push, a new user and a new repository, and answers.
+- Two sides move one branch: both values stand and are reported.
+- Two sides take one name: the first decided keeps it, the other is marked,
+  keeps what it owns, and its tokens end.
+- Making an administrator with no majority in reach: refused, `no_majority`.
+- `init` twice: `already_founded`, nothing changed. On old stores: refused.
+- Each of the four object answers, at fetch, LFS, repack and refill.
+- An empty hand-over is answered.

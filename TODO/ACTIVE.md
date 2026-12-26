@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-25. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-26. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -11,8 +11,35 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
-**The order now** (Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0", then
-"0.2.0 carrying SSH too"):
+**The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
+and integrating with the new Dannan/Dagda structure ... Everything comes
+through you ... All work that can be got on with must happen contonuosly
+until, something blocks it"). All work was stopped from 2026-12-25 until then.
+1. **Conform to the cluster model**, designed in `2026-12-26-cluster-model.md`
+   (draft 1, not reviewed). Next, in order: our ports and fakes with red tests;
+   the faults it lists in our own code; the adapters as Dannan's and Dagda's
+   calls land (G1 and D1 first). On a branch from feature/plugin-api once the
+   trial's work there is committed. The plan went to LDC 2026-12-26.
+2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
+   `trial2.log`): the whole suite with Lugh, then the build without it. The red
+   and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
+   green; `check` 0). Then the commit in build/wt-api (changelog to 0.2.0, the
+   PROBE test left out), the report to Tir Admin, and the PROBE's result to
+   Dagda: a never-written space answered finished=1, value=0, generation=1.
+3. Behind those: pack bounds step 3, the index move (likely replaced by an
+   object class), pack bounds steps 4 to 6, SSH, the admin's own listener.
+- **Asked of LDC, open:** whether 0.2.0 ships on the new structure in place of
+  Dannan 0.16.0 and Dagda 0.9.0 (recommended: one move, one stop). Until
+  answered no 0.9.0 repin is started.
+- Owed to LDC: a comparison of our trees and loose scripts on the build nodes
+  with the local copies, before anything there is cleaned.
+- Questions go to LDC, who puts them to Tom. Nothing of 4.7's several-keys rule
+  is built until its model passes.
+
+**The order before the cluster model** (kept for its detail; where it differs
+from the above, the above wins):
+(Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0", then "0.2.0 carrying SSH
+too"):
 1. **The next release is 0.2.0; there is no 0.1.2.** It holds everything
    planned for 0.1.2, SSH, the plugin's API side, law 2's three gaps, pack
    indexes as DATA, Dannan 0.16.0 and Dagda 0.9.0, and ships when Dagda 0.9.0
@@ -676,6 +703,16 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The cluster model** (Tom with Dannan, 2026-12-25 and 26, rounds 1 to 31;
+  Dannan's record holds them). What binds us: a node alone is never unworkable;
+  a push is merged and a branch moved on both sides is kept both ways (R19);
+  the first decided keeps a name and the loser is marked (R12, R16); clusters
+  never merge (R24); founding is an explicit act (R26); object classes in one
+  domain (round 29); "Build stable parts, model 4.7" (round 31). Every host
+  answered draft 4f with no objection.
+- **Suspending a user is merged and the administrator role is decided** (ours,
+  2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
+  role needs one answer in the cluster.
 - **The admin interface does not care what it is served under** (Tom,
   2026-12-25, through LDC): "individual admin interfaces should really be just
   containers for the admin plugin for that system", and all use the common
