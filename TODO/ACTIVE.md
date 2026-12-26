@@ -11,6 +11,31 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 ## Resume here
 
+**First: the live forge refuses pushes** (found 2026-12-26, since 18:56Z). One
+live node's control store is full, 82 bytes under 4 GiB; two others had about
+11 MB left; the fourth was not looked at. The full node also answers 503 for
+repositories whose tree nodes it would have to fetch, as it cannot keep them.
+- **Cause, read in the code:** 4 GiB is `ControlStoreOptions::limit`'s default
+  in Dagda, and `store_options` never sets it. It fills because nothing in it is
+  ever removed: we register no `ReachabilityProvider`, so every superseded
+  index and tree node stays (packs there were written at up to about 0.6 GB a
+  day).
+- **What runs live** is 22644a2 (says 0.1.0; Dannan 0.14 and Dagda 0.7.0), not
+  0.1.1. The patch goes on that commit: 0.1.1 needs Dagda 0.8.5, whose move has
+  its own plan (`2026-12-10-dagda-upgrade.md`).
+- **The patch:** `storage.control.limit`, default `storage.data.limit`, one test.
+  On feature/control-limit-live (build/wt-live, from 22644a2) and
+  feature/control-limit (build/wt-control, from develop d5cc707); neither
+  compiled nor committed.
+- **Next:** build and test on a claimed node (red by dropping the line that sets
+  the limit, then the whole suite), stage beside the live libraries, which do
+  not change, and show it to LDC.
+- **Waits on Tom, asked through LDC 2026-12-26:** may the patch be built ahead
+  of 0.2.0, may it be installed one node at a time with an armed revert, and
+  its version. Nothing live is changed before that.
+- **After it:** the limit only buys time. Collecting what no repository names
+  (Open items, "Collection") is what ends the growth.
+
 **The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
 and integrating with the new Dannan/Dagda structure ... Everything comes
 through you ... All work that can be got on with must happen contonuosly
