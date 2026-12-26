@@ -47,9 +47,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   log). Cause, by reading (repo/copy_census.cpp:83, :145): up to 8 copy counts are
   out at once; one answered past the deadline ends the census and hands its list
   away, and the next writes into the list that has gone. Mend and two tests on
-  feature/census-late-answer (build/wt-census, 72c03bb, pushed), not yet run:
-  `census1` waits in the queue for 2 cores (census1.sh, log census1.log): each
-  test red in its own process on the live source, then green. Then `census2`
+  feature/census-late-answer (build/wt-census, 72c03bb, pushed). `census1` (g++ Release):
+  each test crashed (SIGSEGV) in its own process on the live source; mended, 8 passed. Then `census2`
   (census2.sh), the same two once under ASan, red then green (LDC's condition; a
   null write is expected, as every handler shares the state's ownership; a
   use-after-free report would mean the cause is misread). Dagda 0.7.0 cannot
@@ -70,8 +69,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `census1` and `next3`, both running on 2 cores through queued.sh,
-  which releases their claims; and `stop1` (the shutdown mend, below), queued for 2.
+- **In progress:** `next3` and `stop1` running, `census2` queued, each on 2 cores through queued.sh,
+  which releases their claims (`stop1`: the shutdown mend, below).
 - `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
   the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
   EqualPushes... only because the planted lookup fault stops the builds themselves,
@@ -115,7 +114,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
   - Test: silent peers, a build in the middle of a write, the stop ends inside the
     bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
-  Designed, not written (on feature/maintenance-stop, only once `stop1` has ended):
+  Written, not compiled (feature/pack-store-stop, build/wt-stop2, on fbd7b37; two tests in
+  repo_pack_store_test.cpp, red run owed; LDC's two tests above not yet written):
   `PackStore::stop()` ends every operation out with "the node is stopping" (which
   cancels its timer, the thing that holds `join()`), answers later calls the same way,
   posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
@@ -129,7 +129,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     no no-progress bound. Three peers: 16.5 min.
   Closing the store before `join()` is no way out: `dagda::Node::stop()` ends `offer`'s
   calls (`begin_stop`) but not `ensure_local`'s, then destroys the store under the thread.
-  **Waits on LDC's choice** (its rule: numbers and options first; raising
+  **Waits on LDC's choice** (numbers and three options sent 2026-12-26 21:51Z; raising
   `TimeoutStopSec` alone hides the problem). Recommended: a Dagda 0.7.x patch by Dagda's
   session, a call that ends both and refuses new ones, made before `join()`.
   The daemon's order of stopping has no test of its own.
