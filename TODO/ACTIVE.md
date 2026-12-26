@@ -120,11 +120,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   cancels its timer, the thing that holds `join()`), answers later calls the same way,
   posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
   daemon calls it straight after `maintenance->stop()`. What it cannot end is a thread
-  inside one of Dagda 0.7.0's blocking CONTROL calls: `ensure_local` asks each peer in
-  turn (`metadata_call` each), `offer` probes each (`control_call`) and then sends. Read
-  those two values, and how `offer` goes over the peers, in the 0.7.0 sources
-  (`distributed_store.h`, `ControlObjectFetch::pull`) before saying the stop fits in
-  90 s with the drain; if it does not, use the bounded forms or tell LDC.
+  inside one of Dagda 0.7.0's blocking CONTROL calls, and those do not fit in 90 s (read
+  in its sources, 2026-12-26, not measured). Both go over the active peers one after
+  another, from a list taken at the start, and take no deadline or stop from the caller:
+  - `ensure_local`: a peer moving no byte is given up after 30 s, one still moving after
+    5 min. Three peers: 90 s silent, 15 min slow.
+  - `offer`: a 30 s probe, then, the probe failing, the object is sent anyway, 5 min with
+    no no-progress bound. Three peers: 16.5 min.
+  Closing the store before `join()` is no way out: `dagda::Node::stop()` ends `offer`'s
+  calls (`begin_stop`) but not `ensure_local`'s, then destroys the store under the thread.
+  **Waits on LDC's choice** (its rule: numbers and options first; raising
+  `TimeoutStopSec` alone hides the problem). Recommended: a Dagda 0.7.x patch by Dagda's
+  session, a call that ends both and refuses new ones, made before `join()`.
   The daemon's order of stopping has no test of its own.
 - `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
   cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
