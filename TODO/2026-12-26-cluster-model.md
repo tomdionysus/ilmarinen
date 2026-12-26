@@ -180,24 +180,34 @@ keeping and the owing would leave the name undecided for good.
 in the merged user record, so a brought user kept as written could be made an
 administrator, and nothing handed over grants a role (4.9).
 
-### Administrators (`directory/administrators.h`; to be written again)
+### Administrators (calls on `Directory`; to be written before `model3`)
 
-Administrators kept as cluster data live in a merged space, the later write
-winning (Tom, 2026-12-26). The class written first keeps them as decided keys;
-it was never compiled or wired, and is to be written again before `model3`.
+Administrators live in a merged space, and taking one away is final: a removal
+beats any later edit of that id for good, and adding the person again makes a
+new id (Tom, 2026-12-26). The class written first keeps them as decided keys; it
+was never compiled or wired, and goes.
 
-One merged register each in the directory's space, `administrator/<user id>`,
-there while the user is one. Not a flag in the user record: there, a later write
-of the user's other details on a cut-off node would bring back a role taken away
-on the other side. Giving and taking away need no majority, and whether a user
-is one is read from what this node holds, so a node cut off may hold to a role
-taken away until it hears. What it cannot read makes nobody an administrator.
+The id is a grant's: each giving of the role writes one merged register,
+`administrator/<user id>/<grant id>`, the grant id random. A user is an
+administrator while any grant of theirs stands. Taking the role away writes
+every grant this node holds as ended. A grant is written as standing once, on
+condition that its key is absent, and after that only as ended, so no later
+write brings it back; ended is a value, not a removal, so this does not lean on
+how long the store keeps a removal's marker. A grant made on the other side of a
+split, not heard of when the role was taken away, has another id and stands: it
+is a new giving, and shows in the list.
+
+Not a flag in the user record: there, a later write of the user's other details
+on a cut-off node would bring back a role taken away on the other side. Giving
+and taking away need no majority, and whether a user is one is read from what
+this node holds, so a node cut off may hold to a role taken away until it hears.
+What it cannot read makes nobody an administrator.
 
 `User` loses `admin` when the callers move, which no longer waits on decided
 keys: the user record's codec, sign-in and access (`auth/authenticate.cpp`,
 `access/access.cpp`), the API's user calls (`api/service.cpp`, `api/model.cpp`)
 and `init`'s first administrator (`node/init.cpp`). At the found-over, each
-administrator there is gets a key before the first request is served. The
+administrator there is gets a grant before the first request is served. The
 hand-over leaves every brought `administrator/` key out, and logs it. Suspension
 stays in the merged record.
 
