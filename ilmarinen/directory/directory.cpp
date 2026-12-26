@@ -7,8 +7,11 @@
 
 #include "ilmarinen/directory/directory.h"
 
+#include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <stdexcept>
+
+#include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::directory {
 namespace {
@@ -63,6 +66,9 @@ Found<T> found(std::optional<T> value) {
   out.value = std::move(value);
   return out;
 }
+
+// What a call of several reads fails with once its limit is over.
+constexpr std::string_view past_deadline = "past its deadline";
 
 // A single register, decoded.
 template <class T, class Decode>
@@ -249,7 +255,10 @@ template <class T>
 void Directory::named(std::string key, Deadline deadline, Executor executor, Read<Named<T>> done) const {
   auto* context = &_context;
   const auto space = _space;
-  _context.registers().get(space, key, deadline, executor, [context, space, key, deadline, executor, done = std::move(done)](RegisterRead read) {
+  const limit::CallLimit limit(_time, deadline);
+  const auto first = limit.left();
+  if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Named<T>>(key + ": " + std::string(past_deadline))); });
+  _context.registers().get(space, key, *first, executor, [context, space, key, limit, executor, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<Named<T>>(read.why));
     if (!read.value) return done(found<Named<T>>(std::nullopt));
     std::optional<T> record;
@@ -258,7 +267,9 @@ void Directory::named(std::string key, Deadline deadline, Executor executor, Rea
     Named<T> named{{std::move(*record), read.value->version()}, false, std::nullopt};
     // The name's register, at the head the record was read at.
     const auto name_key = owner_name_key(named.entry.record.name);
-    context->registers().get_at(space, read.at, name_key, deadline, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
+    const auto left = limit.left();
+    if (!left) return done(failed<Named<T>>(name_key + ": " + std::string(past_deadline)));
+    context->registers().get_at(space, read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
       if (!name.finished) return done(failed<Named<T>>(name.why));
       if (name.value) {
         std::string name_why;
@@ -525,17 +536,22 @@ void Directory::repo_at_path(std::string_view owner_name, std::string_view name,
   auto* context = &_context;
   const auto space = _space;
   const auto owner_key = owner_name_key(owner_name);
-  auto by_name = [context, space, deadline, executor, done](dagda::heads::HeadIdentity at, std::string name_key, RegisterRead read) {
+  const limit::CallLimit limit(_time, deadline);
+  auto by_name = [context, space, limit, executor, done](dagda::heads::HeadIdentity at, std::string name_key, RegisterRead read) {
     if (!read.finished) return done(failed<Entry<Repo>>(read.why));
     if (!read.value) return done(found<Entry<Repo>>(std::nullopt));
     std::optional<RepoName> named;
     std::string why;
     if (!decoded<RepoName>(name_key, *read.value, decode_repo_name, named, why)) return done(failed<Entry<Repo>>(why));
     const auto key = repo_key(named->repo);
-    context->registers().get_at(space, at, key, deadline, executor, [key, done](RegisterRead repo_read) { repo_from(key, repo_read, done); });
+    const auto left = limit.left();
+    if (!left) return done(failed<Entry<Repo>>(key + ": " + std::string(past_deadline)));
+    context->registers().get_at(space, at, key, *left, executor, [key, done](RegisterRead repo_read) { repo_from(key, repo_read, done); });
   };
-  _context.registers().get(space, owner_key, deadline, executor,
-                           [context, space, owner_key, name = std::string(name), deadline, executor, done, by_name](RegisterRead read) {
+  const auto first = limit.left();
+  if (!first) return boost::asio::post(executor, [owner_key, done] { done(failed<Entry<Repo>>(owner_key + ": " + std::string(past_deadline))); });
+  _context.registers().get(space, owner_key, *first, executor,
+                           [context, space, owner_key, name = std::string(name), limit, executor, done, by_name](RegisterRead read) {
                              if (!read.finished) return done(failed<Entry<Repo>>(read.why));
                              if (!read.value) return done(found<Entry<Repo>>(std::nullopt));
                              std::optional<OwnerName> holder;
@@ -543,7 +559,9 @@ void Directory::repo_at_path(std::string_view owner_name, std::string_view name,
                              if (!decoded<OwnerName>(owner_key, *read.value, decode_owner_name, holder, why)) return done(failed<Entry<Repo>>(why));
                              const auto at = read.at;
                              auto name_key = repo_name_key(holder->owner, name);
-                             context->registers().get_at(space, at, name_key, deadline, executor,
+                             const auto left = limit.left();
+                             if (!left) return done(failed<Entry<Repo>>(name_key + ": " + std::string(past_deadline)));
+                             context->registers().get_at(space, at, name_key, *left, executor,
                                                          [at, name_key, by_name](RegisterRead name_read) { by_name(at, name_key, std::move(name_read)); });
                            });
 }

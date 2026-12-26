@@ -75,7 +75,7 @@ class PurgeTest : public testing::SimRepositories {
   PurgeTest() {
     for (size_t i = 0; i < nodes.size(); ++i) {
       const auto opened = call<std::pair<std::shared_ptr<const Directory>, std::string>>(world, [&](auto executor, auto done) {
-        Directory::open(stores.api(i), deadline, executor,
+        Directory::open(stores.api(i), time, deadline, executor,
                         [done](std::shared_ptr<const Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
       });
       if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s directory did not open: " << (opened ? opened->second : "never answered");

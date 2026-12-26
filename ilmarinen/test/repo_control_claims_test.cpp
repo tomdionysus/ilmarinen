@@ -293,7 +293,7 @@ TEST_F(ControlClaimsTest, AShardNeverCommittedToNamesNothing) {
 
 TEST_F(ControlClaimsTest, TheDirectorysTreeIsClaimedThoughItIsNoShard) {
   auto opened = std::make_shared<std::optional<std::shared_ptr<const directory::Directory>>>();
-  directory::Directory::open(stores.api(0), deadline, world.io.get_executor(),
+  directory::Directory::open(stores.api(0), time, deadline, world.io.get_executor(),
                              [opened](std::shared_ptr<const directory::Directory> got, std::string) { *opened = std::move(got); });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return opened->has_value(); }));
   ASSERT_TRUE(**opened);

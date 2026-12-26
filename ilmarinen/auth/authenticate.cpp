@@ -14,6 +14,7 @@
 
 #include "dannan/encoding/base.h"
 #include "ilmarinen/auth/token.h"
+#include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::auth {
 
@@ -92,8 +93,11 @@ void authenticate(std::shared_ptr<const directory::Directory> directory, std::op
 
   const auto id = token->id;
   auto presented = std::make_shared<TokenText>(std::move(*token));
+  const limit::CallLimit limit(directory->time(), deadline);
+  const auto first = limit.left();
+  if (!first) return post(executor, std::move(done), failed("the token could not be read: past its deadline"));
   directory->token(
-      id, deadline, executor, [directory, presented, now_ns, deadline, executor, done = std::move(done)](directory::Found<directory::Token> read) mutable {
+      id, *first, executor, [directory, presented, now_ns, limit, executor, done = std::move(done)](directory::Found<directory::Token> read) mutable {
         if (!read.finished) return done(failed("the token could not be read: " + read.why));
         if (!read.value) return done(refused("no such token"));
         const auto verdict = check_token(*read.value, *presented, now_ns);
@@ -101,7 +105,9 @@ void authenticate(std::shared_ptr<const directory::Directory> directory, std::op
         if (verdict == TokenVerdict::expired) return done(refused("the token has expired"));
         const auto scope = scope_level(read.value->scopes);
         const bool admin_scope = grants_admin(read.value->scopes);
-        directory->user(read.value->user, deadline, executor,
+        const auto left = limit.left();
+        if (!left) return done(failed("the token's user could not be read: past its deadline"));
+        directory->user(read.value->user, *left, executor,
                         [scope, admin_scope, scopes = read.value->scopes, done = std::move(done)](directory::Found<directory::Named<directory::User>> user) {
                           if (!user.finished) return done(failed("the token's user could not be read: " + user.why));
                           if (!user.value) return done(refused("the token's user is gone"));

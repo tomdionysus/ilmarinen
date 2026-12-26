@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/shard_opening.h"
@@ -325,7 +326,7 @@ class AwaitStopTest : public StopTest {
           if (counted) got.value = directory::Shards{4};
           boost::asio::post(io, [done = std::move(done), got] { done(got); });
         },
-        deadline, io.get_executor(),
+        time, deadline, io.get_executor(),
         [this](std::string why) {
           ++told;
           on_told(why);
@@ -336,6 +337,7 @@ class AwaitStopTest : public StopTest {
         });
   }
 
+  dannan::test::SteppedTime time;
   bool counted = false;
   std::atomic<size_t> counts{0};
   std::atomic<bool> found{false};

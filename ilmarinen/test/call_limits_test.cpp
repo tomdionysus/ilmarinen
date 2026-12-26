@@ -28,6 +28,7 @@
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/node/await_shards.h"
+#include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/test/fixtures/passing_time.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
@@ -178,9 +179,11 @@ TEST_F(CallLimitsTest, AWaitForTheShardCountReadsItInOneLimit) {
   const auto said_past = [waits] {
     return std::any_of(waits->begin(), waits->end(), [](const std::string& why) { return why.find(past) != std::string::npos; });
   };
+  const auto slow = passing(seconds(6));
+  node::DagdaGateHeads heads(stores.api(0));
   const auto awaiting = node::AwaitShards::start(
-      stores.api(0), passing(seconds(6)), limit, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
-      [found](uint32_t count) { *found = count; });
+      heads, slow->space(), [slow](auto within, auto executor, auto done) { slow->shards(within, std::move(executor), std::move(done)); }, *times.back(), limit,
+      world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); }, [found](uint32_t count) { *found = count; });
   const auto other = std::make_shared<const directory::Directory>(stores.api(1), time, names->space());
   directory::User eve;
   eve.id = directory::UserId::random();
