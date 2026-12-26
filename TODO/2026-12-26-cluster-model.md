@@ -242,7 +242,7 @@ stays in the merged record.
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.
 
-### Marked names (records and directory written, never compiled)
+### Marked names (written, never compiled)
 
 - The form is the name, `~`, and the first 12 hex digits of the thing's
   identity, as Lugh has it. No owner or repository name may hold `~`, so nobody

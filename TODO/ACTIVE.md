@@ -43,18 +43,17 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
    (3), the git service (1), the README (1). The code came before them, so each
    is to be seen red by a deliberate break in `model-break.py`.
-   **Next, in order:** (a) **`model2` runs** from the frozen copy
-   `model-tree`, started by `queued.sh` (its result is `build/scratch/model2.log`; the first compile of all the
-   above, the whole suite, then the deliberate breaks of `model-break.py` and
-   `model-break2.py`; `model-send.sh` first after any change). `model1` ended at
-   its configure step: this branch needs the trial prefix (Dannan 0.16.0), and
-   the script gave it 0.8.6's. Then each piece committed by itself; (b) `heard1`
-   the same way, on 0.8.6's prefix (it is from develop); (c) **marked names** (the design,
-   "Marked names"): the derived name, the owner index, its walk and the lists
-   that say who holds a name are written in `directory/`, not in `model2` and
-   never compiled; to write are `marked_name` and `needs_rename` in the API, the
-   sign-in refusal giving the marked name, the docs, and the tests with their
-   breaks. The
+   **Next, in order:** (a) **`model3`**: the first compile (`model2`,
+   2026-12-26, g++ Release, warnings as errors) found one fault, a `RangeRead`
+   made with its members out of order in `http/outbox.cpp`; no test has run.
+   The deliberate breaks failed to compile under the same warnings, so the
+   broken tree now switches those warnings off. `model3` is the same run with
+   the marked names in it: the whole suite, then every new test on its break.
+   Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
+   prefix (it is from develop); (c) **marked names** (the design,
+   "Marked names"): written in `directory/`, the API,
+   the sign-in refusal and the docs, never compiled; the tests with their
+   breaks are being written, and go in `model3`. The
    administrator role's callers move with the decided-key adapter, and the
    hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
