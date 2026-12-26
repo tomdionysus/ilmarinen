@@ -18,7 +18,7 @@ inside it.
 | Repository shards (`ilmarinen.repos.<K>.<n>`): refs, packs, LFS entries | merged, our keep-both rule | a push is merged, `--atomic` too; a branch moved on both sides is kept both ways and reported (R19) |
 | Directory: users, organisations, repositories, members, access, tokens, keys | merged | accepted by any node, alone included |
 | Who holds a user's, organisation's or repository's name | decided, one key each | the first decided keeps it, the loser stands under a marked name (R12, R16) |
-| Administrator role | decided | one answer in the cluster; a former member's values never restore it |
+| Administrator role | merged, a register of its own, the later write wins | ruled (Tom, 2026-12-26); a former member's values never restore it |
 | Suspension of a user | merged | a cut-off node must be able to suspend |
 | Maintenance lease (`repo/<id>/maint`) | decided register, longest term named | leases live on an agreed register (3.4) |
 | LFS locks (not built) | decided | R22 |
@@ -122,7 +122,7 @@ its `replicated` count is short (`repo/maintenance.cpp:448`).
   fits every node: `cluster.bootstrap` goes.
 - The start-up gate (`node/caught_up_gate.h`, `node/await_shards.h`) gives way
   to the set states, but not to `caught_up` alone. That one holds only while
-  more than half the set is reached (contract 2, `SetState`), so a node alone
+  more than half the set is reached, this node counted (draft 4g), so a node alone
   or cut off would never be ready. A space counts once it has `arrived` and is
   behind no holder this node reaches, however few they are, as the gate counts
   today: draft 4g's `not_behind`, told apart from `caught_up` at our asking,
@@ -176,24 +176,29 @@ settled in the founding left, so nothing else would have it decided in this one.
 That holds for a record found already held too, or a node stopping between the
 keeping and the owing would leave the name undecided for good.
 
-**Not to be wired before the callers use the decided role below**: `admin` is
+**Not to be wired before the callers use the role's own register below**: `admin` is
 in the merged user record, so a brought user kept as written could be made an
 administrator, and nothing handed over grants a role (4.9).
 
-### Administrators (`directory/administrators.h`; written, not yet compiled)
+### Administrators (`directory/administrators.h`; to be written again)
 
-One decided key each, `administrator/<user id>`, there while the user is one.
-Giving and taking away are conditional changes, and one whose end was not learnt
-is settled by a strict read. Whether a user is one is read from what this node
-holds (`DecidedKeys::held`), so an administrator can work on a node cut off; that
-node may hold to a role taken away meanwhile until it hears. What it cannot read
-makes nobody an administrator. 7 tests.
+Administrators kept as cluster data live in a merged space, the later write
+winning (Tom, 2026-12-26). The class written first keeps them as decided keys;
+it was never compiled or wired, and is to be written again before `model3`.
 
-`User` loses `admin` when the callers move, with the decided-key adapter: the
-user record's codec, sign-in and access (`auth/authenticate.cpp`,
+One merged register each in the directory's space, `administrator/<user id>`,
+there while the user is one. Not a flag in the user record: there, a later write
+of the user's other details on a cut-off node would bring back a role taken away
+on the other side. Giving and taking away need no majority, and whether a user
+is one is read from what this node holds, so a node cut off may hold to a role
+taken away until it hears. What it cannot read makes nobody an administrator.
+
+`User` loses `admin` when the callers move, which no longer waits on decided
+keys: the user record's codec, sign-in and access (`auth/authenticate.cpp`,
 `access/access.cpp`), the API's user calls (`api/service.cpp`, `api/model.cpp`)
 and `init`'s first administrator (`node/init.cpp`). At the found-over, each
-administrator there is gets a key before the first request is served. Suspension
+administrator there is gets a key before the first request is served. The
+hand-over leaves every brought `administrator/` key out, and logs it. Suspension
 stays in the merged record.
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
@@ -376,7 +381,8 @@ and D1.
 - Two sides move one branch: both values stand and are reported.
 - Two sides take one name: the first decided keeps it, the other is marked,
   keeps what it owns, and its tokens end.
-- Making an administrator with no majority in reach: refused, `no_majority`.
+- Making an administrator on a node alone is taken; a role taken away is not
+  brought back by a later write of the user's other details, nor by a hand-over.
 - `init` twice: `already_founded`, nothing changed. On old stores: refused.
 - Each of the four object answers, at fetch, LFS, repack and refill.
 - An empty hand-over is answered.

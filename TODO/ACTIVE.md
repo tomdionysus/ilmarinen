@@ -27,8 +27,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
      lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
      decided keys (`directory/decided_keys.h`), the wait for a space to open
      (`node/await_opening`, 6 tests), and the directory's hand-over
-     (`directory/late_records`, 8 tests), and the administrator role as a
-     decided key (`directory/administrators`, 7 tests; no caller moved);
+     (`directory/late_records`, 8 tests). `directory/administrators` (7 tests)
+     keeps the role as decided keys, which the ruling of 2026-12-26 overtook:
+     to be written again over a merged register before `model3`;
    - the store's answer in `serve` and `read_objects` (2 tests): a range whose
      every copy is lost is damage naming its pack, one out of reach is not;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
@@ -54,8 +55,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    "Marked names"): written in `directory/`, the API,
    the sign-in refusal and the docs, never compiled; the tests with their
    breaks are being written, and go in `model3`. The
-   administrator role's callers move with the decided-key adapter, and the
-   hand-over is wired after them.
+   administrator role's callers move to its merged register, which waits on
+   nothing, and the hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -68,8 +69,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection; the text that counts is now
-   Dannan's 6cbc000e (LDC), to be read against it. Our gap, the hand-over of
+   **Draft 4g** was answered with no objection, entries 89 to 114 too (text
+   bfea9e73a5a5a7ac, 2026-12-26). LDC was told that the kit's `UserStore`, kept
+   in Dagda, is wanted for our admin interface's users. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by
@@ -82,9 +84,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    has `ensure_local`, a write's `spread_sought` is bounded by the members, and
    a miss under `handover` is not final. The ports were read against the revised
    headers and fit (the design, "The ports read against the revised headers").
-   Unanswered, asked of Dagda through LDC: how a **shard's** brought head is
-   read and merged at a hand-over, the calls being for register keys only.
-2. **feature/plugin-api is committed**, b3cc1f5 (build/wt-api), green
+   2. **feature/plugin-api is committed**, b3cc1f5 (build/wt-api), green
    (COMPLETED, 2026-12-26), not pushed. Next there: develop merged in (three
    conflicts, below), the two HTTPS call tests, red first, in their own commit,
    and Lugh's 902ce5f with its logger before it merges to develop.
@@ -769,11 +769,14 @@ AskUserQuestion.
   in its owner's list, after the named ones, and still stops the owner's
   deletion. The name index alone lists only what holds a name.
 - **A marked name is `<name>~<first 12 hex digits of the identity>`** (ours,
-  2026-12-26, LDC to be told): Lugh's form, so the stack has one. Derived and
+  2026-12-26, told to LDC): Lugh's form, so the stack has one. Derived and
   never stored; no name may hold `~`, so nobody can take one.
-- **Suspending a user is merged and the administrator role is decided** (ours,
-  2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
-  role needs one answer in the cluster.
+- **Administrators kept as cluster data live in a merged space, the later write
+  winning** (Tom, 2026-12-26, through LDC). Ours: a register of its own,
+  `administrator/<user id>`, not a flag in the user record, so that a later
+  write of a user's other details cannot bring back a role taken away. What a
+  former member brings grants no role. Suspending a user stays in the merged
+  record: a cut-off node must be able to suspend.
 - **Readiness never waits for a majority** (ours, 2026-12-26): a space counts
   once it is behind no holder this node reaches, so `caught_up` alone, which
   needs more than half the set, is not the gate. A node alone serves what it
