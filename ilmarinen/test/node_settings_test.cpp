@@ -65,6 +65,17 @@ TEST(NodeSettings, TheStoresDataDirectoryIsRequired) {
   ASSERT_TRUE(options.key);
 }
 
+TEST(NodeSettings, TheControlObjectsMayHoldWhatTheDataDirectoryMayUnlessSet) {
+  const auto options = [](std::vector<std::string> more) {
+    more.insert(more.end(), {"--storage-data-path", "/srv/data", "--storage-data-limit", "107374182400"});
+    return store_options(read(with(std::move(more))), a_node());
+  };
+  EXPECT_EQ(options({}).control.limit, uint64_t{107374182400});
+  EXPECT_EQ(options({"--storage-control-limit", "8589934592"}).control.limit, uint64_t{8589934592});
+  EXPECT_GT(options({}).control.reserve_free, 0u);
+  for (const char* bad : {"0", "-1", "big"}) EXPECT_THROW((void)options({"--storage-control-limit", bad}), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, ANodeNeedsItsStateAndTheClusterKey) {
   EXPECT_THROW(require_node(read({}), a_node()), config::ConfigError);
   EXPECT_THROW(require_node(read(keyed), dannan::NodeConfig{}), config::ConfigError);

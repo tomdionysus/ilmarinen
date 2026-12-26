@@ -58,6 +58,10 @@ storage:
     # The most bytes it holds, and the free bytes its filesystem keeps.
     limit: 107374182400
     reserve_free: 10737418240
+  # The most bytes of control objects (packs' indexes, repositories' trees)
+  # the store keeps under cluster.state. Unset: storage.data.limit.
+  # control:
+  #   limit: 107374182400
   blocking_threads: 4
 
 # Read only by `ilmarinend init`.
