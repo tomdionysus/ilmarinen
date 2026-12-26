@@ -574,16 +574,16 @@
           "owner": {
             "type": "object",
             "required": ["kind", "id", "name"],
-            "properties": {"kind": {"type": "string", "enum": ["user", "org"]}, "id": {"$ref": "#/components/schemas/Id"}, "name": {"type": ["string", "null"], "description": "Null only in the answer to making the repository, when its owner's name could not then be read."}}
+            "properties": {"kind": {"type": "string", "enum": ["user", "org"]}, "id": {"$ref": "#/components/schemas/Id"}, "name": {"type": "string"}}
           },
           "name": {"type": "string"},
-          "full_name": {"type": ["string", "null"], "description": "Null only when owner.name is."},
+          "full_name": {"type": "string"},
           "visibility": {"type": "string", "enum": ["private", "public"]},
           "description": {"type": "string"},
           "default_branch": {"type": "string"},
           "object_format": {"type": "string", "enum": ["sha1", "sha256"]},
           "created_at": {"$ref": "#/components/schemas/Time"},
-          "clone_url": {"type": ["string", "null"], "description": "https.public_url/<owner>/<name>.git; null when the cluster has no public URL, or full_name is null."}
+          "clone_url": {"type": ["string", "null"], "description": "https.public_url/<owner>/<name>.git; null when the cluster has no public URL."}
         }
       },
       "NodeId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},

@@ -143,8 +143,7 @@ json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
 // A repository, under its owner's name; with a public URL, its clone URL.
-// With no owner's name known, that, `full_name` and `clone_url` are null.
-json::value repo_json(const directory::Repo& repo, std::optional<std::string_view> owner_name, const std::optional<std::string>& public_url);
+json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
 // A repository's README with the members GitHub gives it: {"type": "file",
 // "name", "path", "sha", "size", "encoding", "content"}. Its content is in
 // base64; left out, `encoding` is "none" and `content` empty.

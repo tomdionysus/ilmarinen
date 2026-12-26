@@ -451,7 +451,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 
   // Founds the repository in its shard, then names it in the directory, then
   // reads its owner's name to show: one limit over the three. Once named, the
-  // repository is made, and is answered so whatever becomes of that read.
+  // repository is made, and is answered so whatever becomes of that read: the
+  // name the request gave, which the directory has just found, stands in.
   void found_repo(const NewRepo& asked, const directory::Owner& owner) {
     const auto repositories = service->repositories();
     if (!repositories) return unavailable("the shard spaces are not open yet");
@@ -468,28 +469,30 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     const auto rest = left(writes, "founding the repository");
     if (!rest) return;
     repositories->commit({repo::CreateRepo{made.id, repo::Meta{made.format, "refs/heads/" + made.default_branch}}}, false, *rest, strand,
-                         guard([self = shared_from_this(), made, writes](repo::Committed committed) {
+                         guard([self = shared_from_this(), made, writes, asked = asked.owner](repo::Committed committed) {
                            if (!committed.done()) return self->unavailable("the repository's shard did not hold it: " + committed.why);
                            const auto to_name = self->left(writes, "naming the repository");
                            if (!to_name) return;
-                           self->names()->create_repo(made, *to_name, self->strand, self->guard([self, made, writes](directory::Written written) {
+                           self->names()->create_repo(made, *to_name, self->strand, self->guard([self, made, writes, asked](directory::Written written) {
                              if (written.outcome == directory::Written::Outcome::conflict)
                                return self->problem(Status::conflict, code_conflict, "the owner already has a repository named " + made.name);
                              if (!written.done()) return self->unavailable("the repository could not be named: " + written.why);
                              const auto to_read = writes.left();
-                             if (!to_read) return self->made_repo(made, {}, "past its deadline");
-                             self->owner_name(made.owner, *to_read, [self, made](directory::Found<std::string> name) {
-                               self->made_repo(made, name.value, name.finished ? "the owner is gone" : name.why);
+                             if (!to_read) return self->made_repo(made, asked, "past its deadline");
+                             self->owner_name(made.owner, *to_read, [self, made, asked](directory::Found<std::string> name) {
+                               if (name.value) return self->made_repo(made, *name.value);
+                               self->made_repo(made, asked, name.finished ? "the owner is gone" : name.why);
                              });
                            }));
                          }));
   }
 
-  // `owner`: its owner's name; none, for `why`, shows the names made of it as null.
-  void made_repo(const directory::Repo& made, const std::optional<std::string>& owner, const std::string& why) {
+  // `owner`: its owner's name, or the one asked for when `unread` says why the
+  // directory's own spelling was not read.
+  void made_repo(const directory::Repo& made, const std::string& owner, const std::string& unread = {}) {
     const auto id = dannan::identity::to_string(made.id);
-    log().info("repository " + owner.value_or("?") + "/" + made.name + " made");
-    if (!owner) log().warn("repository " + id + " was made, but its owner's name was not read: " + why);
+    log().info("repository " + owner + "/" + made.name + " made");
+    if (!unread.empty()) log().warn("repository " + id + " was made, but its owner's name was not read: " + unread);
     Headers headers;
     headers.set(bhttp::field::location, "/api/v1/repos/" + id);
     send(Status::created, repo_json(made, owner, options().public_url), std::move(headers));
