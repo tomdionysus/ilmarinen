@@ -18,8 +18,15 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
 1. **Conform to the cluster model**, designed in `2026-12-26-cluster-model.md`
    (draft 1, not reviewed). Next, in order: our ports and fakes with red tests;
    the faults it lists in our own code; the adapters as Dannan's and Dagda's
-   calls land (G1 and D1 first). On a branch from feature/plugin-api once the
-   trial's work there is committed. The plan went to LDC 2026-12-26.
+   calls land (G1 and D1 first). On feature/cluster-model (build/wt-model, from
+   feature/plugin-api's e24a7b1; the trial's commit is merged in once made).
+   The plan went to LDC 2026-12-26. Faults 1 and 2 (503 for a push that ran out
+   of time or could not read; "not found on any node this one can reach") are
+   written there with their tests, uncommitted, not yet compiled:
+   `build/scratch/model1.sh` runs them red then the suite, from frozen copies
+   (`model-send.sh` makes them), queued by `queued.sh` once trial2 has ended.
+   Next are faults 3 to 5, which need the four answers carried out of
+   `repo/pack_store.h`'s reads and not only a text.
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`): the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
