@@ -74,10 +74,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
   injected time source, in place of the five private copies; its shape and each site's
   limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
-  the directory's calls on an injected time, and six tests, never compiled and not
-  pushed; the await_shards test is corrected there, not yet committed. Next there, in
-  order: the git service's and the REST API's tests; the code at each site; the push's
-  keepalive (below), red first; the pin to Dannan 0.14.2. `stop2` so far: C red on
+  the directory's calls on an injected time, and six tests; d4a9cac the await test
+  corrected; c5b39af the REST API's five tests. None is compiled, none pushed. Next there,
+  in order: the git service's tests (sign-in and access in one limit, an LFS batch, an LFS
+  download, a push's finish slower than `idle`, one failing after a keepalive, an LFS store
+  slower than `idle`, an LFS body that stops); the code at each site; the pin to Dannan
+  0.14.2. `stop2` so far: C red on
   its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
   in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
@@ -1026,6 +1028,15 @@ AskUserQuestion.
   side band, never by an HTTP status. LDC, the same day, accepted all of it: that failure
   "must reach git as a real report-status failure (unpack error or "ng" per ref), so the
   git client exits non-zero", with a test: a finish that fails after a keepalive has gone.
+  Every failure of `Push::finish` comes before its commit (`repo/push.cpp`: only `commit()`
+  writes, and what it returns is reported per ref), so `fail()` fills in a report of
+  "unpack <why>" and an "ng" for each ref, which claims no more than is known; it is sent
+  after a keepalive, and before one the answer stays the HTTP error it was. The tests give
+  the service a blocking executor that only the test turns: the job that takes the pack
+  runs, the next (the finish's) is held in injected time past `idle`, no sleep; the
+  failing one has its spooled pack removed first.
+  An LFS upload's route `idle` is `lfs_store` plus `idle`, and `idle` itself bounds each
+  read of its body: no new setting.
   An LFS upload has no side band. Accepted by LDC, each of its two tests red first (a store
   slower than 120 s is answered; a body that stops for 120 s gets 408): the route's `idle` longer than the store's limit, and the service's own
   limit of 120 s on each read of the body, answered 408, so a client that has stopped
