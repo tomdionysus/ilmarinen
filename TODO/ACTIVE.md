@@ -91,7 +91,10 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
    that a pair that is behind never gives a wrong answer, and the cost of a clone
    and a fetch measured once. Then node by node, the fourth last, no package.
    Draft 2 is with LDC (sent 2026-12-26); it is not built or installed before LDC
-   accepts it. The code goes in build/wt-due (feature/index-due-live, from
+   accepts it. Written and committed as 7548861, never compiled: the rule, `due`,
+   the selection and their tests. Still to write: the tests in the design for
+   the push, the ready check, v0's want, and a fetch with a held have outside the
+   pair (in the command tests), the settings, the version. The code is in build/wt-due (feature/index-due-live, from
    22644a2; merges feature/control-limit-live once that is committed), then the
    same on develop. What to write, read out in the live code:
    - repo/snapshot.{h,cpp}: `IndexRule{max_unnamed_packs = 16, growth_divisor = 4}`
