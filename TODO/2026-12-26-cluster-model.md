@@ -18,7 +18,7 @@ inside it.
 | Repository shards (`ilmarinen.repos.<K>.<n>`): refs, packs, LFS entries | merged, our keep-both rule | a push is merged, `--atomic` too; a branch moved on both sides is kept both ways and reported (R19) |
 | Directory: users, organisations, repositories, members, access, tokens, keys | merged | accepted by any node, alone included |
 | Who holds a user's, organisation's or repository's name | decided, one key each | the first decided keeps it, the loser stands under a marked name (R12, R16) |
-| Administrator role | merged, a register of its own, the later write wins | ruled (Tom, 2026-12-26); a former member's values never restore it |
+| Administrator role | merged, one grant a key, written once and then only as ended | removal is final (Tom, 2026-12-26); a new grant is a new id ("administrators", below) |
 | Suspension of a user | merged | a cut-off node must be able to suspend |
 | Maintenance lease (`repo/<id>/maint`) | decided register, longest term named | leases live on an agreed register (3.4) |
 | LFS locks (not built) | decided | R22 |
@@ -339,7 +339,20 @@ The adapter over Dannan's register leases, to be written when G6 is served:
   loss or a declined renewal, never stood up again by a late answer. It is
   timed by Dannan's `TimeWait` on the injected clock. Only the adapter of its
   port `TermLeases` waits for G6.
-- Still to choose: the term, and the space the leases live on.
+- **The space (chosen 2026-12-26):** a decided space of their own,
+  `ilmarinen.maintenance`, one key per repository, its hexadecimal id. Not the
+  names' space: a renewal is a decided, durable write every half term for as
+  long as a run lasts, and the sets that decide names are not to carry it. The
+  longest term is an option of the whole space, so nothing else is to share it.
+  The purge of a deleted repository removes its key.
+- **The term (chosen 2026-12-26): 5 minutes**, which is also the space's longest.
+  A run may take hours, so a short term buys only traffic: this one is a renewal
+  every two and a half minutes for each repository in work, and a renewal that
+  fails is asked again for nearly two minutes more, which outlasts a restart or
+  a short cut. The cost is that a holder's death, or a formation opened without
+  consent, keeps that work waiting up to the term (and F). Nobody waits for
+  maintenance, and a run cut short is safe done again. It is not a node's
+  setting: the option is the space's, the same on every node.
 
 ### Objects by class (`repo/pack_objects.h`; written, not yet compiled)
 
