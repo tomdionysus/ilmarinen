@@ -790,8 +790,14 @@ they should, now"):
   Answered the same day: a pack entry written so far does not name its extents,
   so we rewrite each from its index before the flag, and the flag is to be
   refused while a value cannot name everything; a fetch (to 6 h) and a write
-  before its commit (to 1 h) need holds, not a fixed window. Asked: how a cluster
-  turns it on node by node, and what the retry window is.
+  before its commit (to 1 h) need holds, not a fixed window. Dagda took all of
+  it (design only, nothing written): `says_all(value)` guards the flag; the head
+  alone holds the state; an operation opens a hold, in that node's memory, over
+  the head it reads and all it puts. Ours to add with it: a hold opened before
+  the first put in push, index build and LFS upload, and over each fetch; a
+  refusal at start of a fetch or write limit not shorter than `garbage_grace`,
+  which alone keeps a fetch's extents on other nodes. Asked: that a commit past
+  its caller's deadline keeps its hold until it lands or cannot.
   1. every value names all it keeps alive: its CONTROL indexes, its LFS pieces,
      and every pack extent, one child record each in the entry's child sequence
      (a child record names one object; ids inside an index's bytes are not
