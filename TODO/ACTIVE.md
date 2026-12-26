@@ -68,8 +68,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop2` (the pack store's stop, below) queued and `census2` running,
-  each on 2 cores through queued.sh, which releases their claims. The four index
+- **In progress:** `stop2` (the pack store's stop, below) and `census2`, both running,
+  each on 2 cores through queued.sh, which releases their claims. The chained
+  deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
+  from 3a8bfea): one small value holding the instant a call ends, taken once from the
+  injected time source, in place of the five private copies; the sites are read, no
+  code is changed yet. The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
 - **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
   flaw at shutdown.**
@@ -102,11 +106,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
   - Test: silent peers, a build in the middle of a write, the stop ends inside the
     bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
-  Written, not compiled (feature/pack-store-stop, build/wt-stop2, 0545a21, on fbd7b37,
+  Written, compiling now (feature/pack-store-stop, build/wt-stop2, 0545a21, on fbd7b37,
   pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
   order (AnAnswerAfterTheBoundTouchesNothingThatHasGone). `stop2` (build/scratch/stop2.sh,
-  stop2-break.py) runs them red (trees C, D; E under ASan) then green; queued
-  since `stop1` ended. LDC's second test, a build in the middle of a write,
+  stop2-break.py) runs them red (trees C, D; E under ASan) then green. LDC's second test, a build in the middle of a write,
   is not written: the write is one of the blocking CONTROL calls below, so what ends it
   waits on Dagda's bounded calls.
   `PackStore::stop()` ends every operation out with "the node is stopping" (which
@@ -160,9 +163,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. once `stop2` and `census2` are read: feature/index-due-tests (3a8bfea),
-     feature/census-late-answer, feature/maintenance-stop and feature/pack-store-stop
-     merged into feature/index-due-settings;
+  1. the chained deadlines, each site red then green on a stepped clock; then, once
+     `stop2` and `census2` are read too, feature/index-due-tests (3a8bfea),
+     feature/census-late-answer, feature/maintenance-stop, feature/pack-store-stop and
+     feature/whole-deadlines merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
@@ -973,11 +977,15 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. The tag, the merge to main, the deploy and any
-change to a live node are Tom's, each on a fresh yes. Questions go by
+Nothing for the job in hand. A tag and any change to a live node need LDC's go
+and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- 2026-12-26 (Tom, through LDC: "Agents may commit, merge and push."): work is
+  committed, merged and pushed to both remotes as it lands, after its review
+  steps. Tags and installs on live nodes still need LDC's go and Tom's fresh yes.
 
 - 2026-12-26 (Tom, through LDC): the shutdown flaw is mended in 0.1.3, "Add it to
   0.1.3". Decided here, told to LDC with leave to object: the stop's wait for a run is bounded, and
