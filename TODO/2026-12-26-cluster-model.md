@@ -243,6 +243,18 @@ stays in the merged record.
   is let go at once. Without it two things that swapped names while no majority
   was in reach would wait on each other for ever.
 - A change that touches no name asks nothing of the decided keys.
+- **To change for draft 4g's entry 115** (found by reading it, 2026-12-26): a
+  refused claim frees its holder's when our copy shows the holder under another
+  name, without asking whether that copy is later than the claim, so an old copy
+  frees a name its holder has taken back. The claim's value is to be the
+  identity and the version of the record that asked (`RegisterVersion`, ordered,
+  which `Entry` has today); `present_name` gives the version with the name;
+  a claim is let go only on a later one, by a compare against the value read,
+  and a name taken back is claimed again with the later version. A record not
+  here frees nothing: only an owed entry that says `removed` does, written in
+  the removing commit and kept until the claim is freed (told to LDC as our
+  reading of "the removal's marker", to be confirmed). A claim no copy can judge
+  is freed by an operator's act.
 - At the move of a cluster that has names already, an entry is written for each
   of them, since only a write leaves one. Until the decided-key adapter exists
   entries only pile up, so this does not ship before it.
@@ -381,6 +393,8 @@ and D1.
 - Two sides move one branch: both values stand and are reported.
 - Two sides take one name: the first decided keeps it, the other is marked,
   keeps what it owns, and its tokens end.
+- An old copy frees no name its holder has taken back; a record not here frees
+  nothing; a removed thing's name is freed.
 - Making an administrator on a node alone is taken; a role taken away is not
   brought back by a later write of the user's other details, nor by a hand-over.
 - `init` twice: `already_founded`, nothing changed. On old stores: refused.

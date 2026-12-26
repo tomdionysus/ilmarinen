@@ -69,8 +69,11 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda's v10, feature/cluster-contract 2bd42dd22,
    `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
    Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection, entries 89 to 114 too (text
-   bfea9e73a5a5a7ac, 2026-12-26). LDC was told that the kit's `UserStore`, kept
+   **Draft 4g** was answered with no objection, entries 89 to 119 too (text
+   cbe832b10d8a115f, 2026-12-26). Entry 115 finds a fault in `name_keeping`: its
+   change is in the design, "Names", and comes before those files are committed.
+   Whether taking the administrator role away is final against a later edit from a
+   cut-off side is with Tom (LDC). LDC was told that the kit's `UserStore`, kept
    in Dagda, is wanted for our admin interface's users. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
