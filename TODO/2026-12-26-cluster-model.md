@@ -461,6 +461,13 @@ and D1.
   and the record fuzzer compile it). A record that is here again after a removal
   is judged by the record, never by the `removed` entry.
 
+- A holder whose record here has another name is let go for the next claimant
+  without waiting for its new name to be decided (3.7: "or another thing asks for
+  the old name"). A holder that cannot be read leaves the claim unconfirmed.
+- `ARenameMadeWhileTheNameIsBeingClaimedIsNotLost` expected the new name still
+  owed; that was wrong by this design, since settling the old name settles the
+  new one first: it is to be decided and nothing owed.
+
 ## If grants ever move to the store's own removal marker
 
 A space's options are fixed when it is founded (Dagda, through LDC, 2026-12-26):
