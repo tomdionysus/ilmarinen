@@ -145,6 +145,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void fail(std::string why) {
     Pushed out;
     out.why = std::move(why);
+    out.report = failure_report(out.why);
     end(std::move(out));
   }
   // What a step threw: a defect, never the client's bytes, which every
@@ -180,6 +181,23 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
         self->fault(error.what());
       }
     };
+  }
+
+  // What tells git's client that nothing of the push was done.
+  std::string failure_report(const std::string& why) const {
+    if (!request) return {};
+    const bool v2 = request->uses("report-status-v2");
+    if (!v2 && !request->uses("report-status")) return {};
+    std::vector<protocol::RefResult> results;
+    for (const auto& asked : request->commands) {
+      protocol::RefResult result;
+      result.ref = asked.ref;
+      result.error = why;
+      results.push_back(std::move(result));
+    }
+    const auto inner = protocol::encode_report_status(why, results, v2);
+    if (!request->uses("side-band-64k")) return inner;
+    return protocol::encode_sideband(protocol::Band::data, std::span(reinterpret_cast<const uint8_t*>(inner.data()), inner.size())) + protocol::encode_flush();
   }
 
   // Runs `work` on the blocking executor, then `next` on the caller's; what
@@ -546,6 +564,8 @@ bool Push::whole() const {
   if (s.refused || s.unpack_error || !s.request) return false;  // a broken body is told by its end
   return s.request->commands.empty() || !s.request->expects_pack() || s.received.checksummed();
 }
+
+bool Push::side_band() const { return _state->request && _state->request->uses("side-band-64k"); }
 
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
