@@ -54,22 +54,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. the remaining tests, in build/wt-due-tests (feature/index-due-tests, from
-     cbcc19b; nothing written there yet), each seen red first by a break:
-     - repo_push_test: after a build, c4 pushed with a new tree and blob (outside
-       the pair); then a push standing on that tree is taken, one naming a tree
-       nobody holds is refused with nothing committed, a fast-forward is taken and
-       a non-fast-forward refused;
-     - repo_v0_fetch_command_test over `stale_reach()`: c2 and c1, reached only
-       through c3, are served as without the index; `old`, `late` and an unknown
-       id are refused;
-     - repo_maintenance_test: N equal pushes of ten commits (`push_commit` given a
-       count), the bytes of every pair built under six times the last pair's,
-       with the count rule out of the way;
-     - http_git_service_test: a fetch asks for no maintenance until a build is due,
-       then for one (that fixture has no maintenance yet).
-     Lookups are already guarded (LocatorTest, AnObjectInPacksSinceIsFoundInTheNewest
-     and AnObjectOnlyInAWithdrawnPackIsNotFound);
+  1. the remaining tests are written and committed, never compiled, in
+     build/wt-due-tests (feature/index-due-tests, from cbcc19b):
+     PushTest.OverIndexesBuiltBeforeTheLastPushEveryPackIsStillSearched,
+     V0FetchCommandTest.AnIndexBuiltBeforeTheLastPushServesAndRefusesTheSameWants,
+     MaintenanceTest.EqualPushesWriteUnderSixTimesTheLastPair and
+     HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue. Each is to be
+     seen red in two broken trees, as one break would hide another:
+     - A: `Locator::find` skips the packs no multi-pack index names; v0's reach walk
+       is given only the advertised ids the index holds; a build for every push; a
+       fetch asks whenever `indexes_behind()`;
+     - B: v0 serves any want the index holds; a push's missing object counts as
+       held; a non-fast-forward passes; a fetch never asks.
+     Then green, and the branch merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
