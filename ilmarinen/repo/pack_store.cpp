@@ -16,6 +16,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <stop_token>
 #include <utility>
 
 namespace ilmarinen::repo {
@@ -36,9 +37,12 @@ const char* level_of(dagda::store::Durability level) {
   return "written";
 }
 
+constexpr const char* stopping_why = "the node is stopping";
+
 // An operation's one completion: the first finish() posts `done` to the
 // caller's executor, every later one does nothing, and the deadline, as the
-// time source measures it, finishes it unfinished when nothing has before.
+// time source measures it, or the store's stop, finishes it unfinished when
+// nothing has before.
 // The timer only wakes it to look again (Dannan's TimeSource::wake_within:
 // the whole remainder on the real clock, a step on a stepped one).
 template <class T>
@@ -47,9 +51,13 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   Completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
       : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline), _timer(_executor) {}
 
-  // Arms the deadline's timer: before any work that may finish it starts.
-  void arm(std::string what) {
+  // Arms the stop and the deadline's timer: before any work that may finish it
+  // starts. A stop asked for already finishes it here.
+  void arm(std::string what, std::stop_token stopping) {
     _what = std::move(what);
+    _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
+      if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
+    });
     look();
   }
 
@@ -72,15 +80,17 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
 
  private:
+  void end_unfinished(std::string why) {
+    T out;
+    out.why = std::move(why);
+    finish(std::move(out));
+  }
+
   // Past the deadline, finishes it; otherwise sleeps until the source says
   // to look again.
   void look() {
     const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
-    if (rest.count() <= 0) {
-      T out;
-      out.why = _what + ": past its deadline";
-      return finish(std::move(out));
-    }
+    if (rest.count() <= 0) return end_unfinished(_what + ": past its deadline");
     dannan::contract::Lock lock(_timer_mutex);
     if (ended()) return;
     _timer.expires_after(_time.wake_within(rest));
@@ -99,15 +109,17 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   dannan::contract::Mutex _timer_mutex;
   boost::asio::steady_timer _timer DANNAN_GUARDED_BY(_timer_mutex);
   std::atomic<bool> _ended{false};
+  // Last, so it is gone before anything its callback reaches.
+  std::optional<std::stop_callback<std::function<void()>>> _on_stop;
 };
 
 template <class T>
 std::shared_ptr<Completion<T>> completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done,
-                                          std::chrono::milliseconds deadline, std::string what) {
+                                          std::chrono::milliseconds deadline, std::string what, std::stop_token stopping) {
   if (deadline.count() <= 0) throw std::invalid_argument("pack store: a deadline that is not positive");
   if (!done) throw std::invalid_argument("pack store: no completion");
   auto out = std::make_shared<Completion<T>>(time, std::move(executor), std::move(done), deadline);
-  out->arm(std::move(what));
+  out->arm(std::move(what), std::move(stopping));
   return out;
 }
 
@@ -159,6 +171,8 @@ PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedge
   if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
 }
 
+void PackStore::stop() { _stopping.request_stop(); }
+
 // Writing: each piece read from the spool on `blocking`, then written, at
 // most pieces_in_flight of them between the two at once; the last written
 // finishes it.
@@ -185,7 +199,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
     size_t sought DANNAN_GUARDED_BY(mutex) = 0;
     std::vector<dagda::store::ObjectId> pieces DANNAN_GUARDED_BY(mutex);
   };
-  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces");
+  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces", _stopping.get_token());
   auto writing = std::make_shared<Writing>(std::move(spool), length, pieces_for(length, _options.piece_bytes));
 
   auto self = shared_from_this();
@@ -262,7 +276,7 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
                             Indexed done) {
   if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
   if (holders == 0) throw std::invalid_argument("pack store: an index no node need hold");
-  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index");
+  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index", _stopping.get_token());
   boost::asio::post(_blocking, [self = shared_from_this(), finish, holders, bytes = std::move(bytes)] {
     if (finish->ended()) return;
     IndexWritten out;
@@ -275,6 +289,9 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
     try {
       if (!self->_context.control().put(out.id, bytes)) {
         out.why = "the index " + text_of(out.id) + ": this node's control store did not take it";
+      } else if (finish->ended()) {
+        // Put, and offered to nobody: what asked has its answer.
+        return;
       } else {
         const auto offer = self->_context.control().offer({out.id});
         out.held_by = offer.held_by;
@@ -294,7 +311,7 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
 // ones wait on it; the load ends every waiter, each through its own
 // completion, so each keeps its own deadline.
 void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Loaded done) {
-  auto finish = completion<IndexRead>(_time, std::move(executor), std::move(done), deadline, "reading the index " + text_of(id));
+  auto finish = completion<IndexRead>(_time, std::move(executor), std::move(done), deadline, "reading the index " + text_of(id), _stopping.get_token());
   IndexDone waiter = [finish](std::shared_ptr<const git::PackIndex> index, std::string why) {
     IndexRead out;
     out.finished = index != nullptr;
@@ -318,6 +335,7 @@ void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boos
     size_t size = 0;
     std::string why;
     try {
+      if (self->_stopping.stop_requested()) throw std::runtime_error(stopping_why);
       auto bytes = self->_context.control().get(id);
       if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
       if (!bytes) {
@@ -344,7 +362,8 @@ void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boos
 // As index(): one load for an id, bound from the first caller's `multis`;
 // each waiter checks that the view is bound to one of its own.
 void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, ReachLoaded done) {
-  auto finish = completion<ReachRead>(_time, std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id));
+  auto finish =
+      completion<ReachRead>(_time, std::move(executor), std::move(done), deadline, "reading the reachability index " + text_of(id), _stopping.get_token());
   std::set<git::PackName> names;
   for (const auto& [name, midx] : multis) names.insert(name);
   ReachDone waiter = [finish, id, names](std::shared_ptr<const ReachView> view, std::string why) {
@@ -374,6 +393,7 @@ void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds
     size_t size = 0;
     std::string why;
     try {
+      if (self->_stopping.stop_requested()) throw std::runtime_error(stopping_why);
       auto bytes = self->_context.control().get(id);
       if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
       if (!bytes) {
@@ -483,7 +503,7 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
     throw std::invalid_argument("pack store: pieces other than the pack's length takes");
   if (offset > where.length || length > where.length - offset) throw std::invalid_argument("pack store: a range past the pack");
   if (length > std::numeric_limits<size_t>::max()) throw std::invalid_argument("pack store: a range past what memory holds");
-  auto finish = completion<RangeRead>(_time, std::move(executor), std::move(done), deadline, "reading a pack");
+  auto finish = completion<RangeRead>(_time, std::move(executor), std::move(done), deadline, "reading a pack", _stopping.get_token());
   if (length == 0) {
     RangeRead out;
     out.finished = true;

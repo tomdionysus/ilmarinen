@@ -310,10 +310,12 @@ int main(int argc, char** argv) {
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
     // serves, and maintenance stopped (its runs in flight call the store no more: Dagda's parts
-    // are valid only while it runs), so nothing new reaches the store; then the store stopped, which answers every call
-    // still in flight on the executor that call named, the blocking pool's among them, so that
-    // pool is still alive; then the pool joined, its threads ending on those answers rather than
-    // waiting on a store that answers only once stopped (law 4); then the store gone.
+    // are valid only while it runs, and each ends within its own bound), and the pack store,
+    // which ends what is out; so nothing new reaches the store; then the store stopped, which
+    // answers every call still in flight on the executor that call named, the blocking pool's
+    // among them, so that pool is still alive; then the pool joined, its threads ending on those
+    // answers rather than waiting on a store that answers only once stopped (law 4); then the
+    // store gone.
     // First of all the shard spaces' opening, whose answer reaches what is reset here.
     program.on_stop([&] {
       if (opening) opening->stop();
@@ -356,6 +358,7 @@ int main(int argc, char** argv) {
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
+      if (packs) packs->stop();
       packs.reset();
       if (store) store->stop();
       if (blocking) blocking->join();

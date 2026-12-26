@@ -242,7 +242,9 @@ ever pushed.
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
   not load leaves the old one serving.
 - `systemctl stop ilmarinen` drains: the node leaves the load balancer's
-  rotation, the transfers in flight end, then it stops.
+  rotation, the transfers in flight end, then it stops. A build of a
+  repository's indexes is not finished: it is waited for up to 10 seconds, and
+  the next push to that repository, or fetch from it, asks for it again.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.
