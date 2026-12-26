@@ -83,7 +83,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    in Dagda, is wanted for our admin interface's users; Dagda
    builds that adapter after its step 6 (LDC). **Before `model3`**: the tests of
    marked names and the owner index, and entry 115's change, designed to the call ("Names, as entry 115 is
-   built" in the design), no code written yet. Our gap, the hand-over of
+   built" in the design), no code
+   written yet; LDC's tenth pass (entries 128 to 131) is to be answered first. Our gap, the hand-over of
    head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
    header's third revision declares a read of the brought head (its record, its
    state as bytes for our codec, a tree reader) and one call that merges it by

@@ -455,3 +455,16 @@ and D1.
   and its claim is written again; a thing not here frees nothing and stays owed;
   a removed thing's names go, its unsettled old one too; an old name stays while
   the new one is another's; one name given on two sides stays claimed.
+- Code facts settled for it: `NameClaim` and its codec go in
+  `directory/records`, which then includes `dagda/heads/register_map.h` for
+  `RegisterVersion` (a u64 stamp, then the node's 16 bytes; only the core library
+  and the record fuzzer compile it). A record that is here again after a removal
+  is judged by the record, never by the `removed` entry.
+
+## If grants ever move to the store's own removal marker
+
+A space's options are fixed when it is founded (Dagda, through LDC, 2026-12-26):
+it would be a new space, founded with `tombstone_wins`, `TombstonePolicy::never`
+and `ConcurrentRule::later_write_wins` (the default is `keep_both`). An
+administrator carried over gets an id derived from the old record, put expecting
+the key absent. Nothing here needs it: grants are ended by a value.
