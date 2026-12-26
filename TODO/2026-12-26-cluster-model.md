@@ -70,8 +70,14 @@ read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
   `advance`), and a README there "damaged" (`api/service.cpp`, `find_readme`).
   With a pack lost, the push's report names it in place of those reasons, and
   the README is 503, naming it.
-- A push that brings a lost pack again is taken: the pack is not among the
-  packs present.
+- Where push says it (`repo/push.cpp`): `check` runs on the blocking executor
+  and turns `ReceivedPack::check`'s "missing necessary objects" into the
+  unpack reason (`off_thread`); the other two reasons are `PushCommand`'s, made
+  in `run_command`. Checks that cannot finish are already 503 there.
+- A push that brings a lost pack again is taken: `run_command` drops the new
+  pack only when it is among the packs present, so its index and pieces are
+  stored again and its record is added again. A test shows the shard takes a
+  record it already has.
 - Maintenance keeps the lost pack's record: a repack removes only the packs it
   read. The indexes are made over the present packs, and again if it returns.
 - A pack whose index is there and whose piece is lost is the other half: found
