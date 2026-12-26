@@ -17,9 +17,12 @@ live node's control store is full, 82 bytes under 4 GiB; two others had about
 repositories whose tree nodes it would have to fetch, as it cannot keep them.
 - **Cause, read in the code:** 4 GiB is `ControlStoreOptions::limit`'s default
   in Dagda, and `store_options` never sets it. It fills because nothing in it is
-  ever removed: we register no `ReachabilityProvider`, so every superseded
-  index and tree node stays (packs there were written at up to about 0.6 GB a
-  day).
+  ever removed: our shard spaces report no references to Dagda's collector, so
+  every superseded index and tree node stays (packs there were written at up to
+  about 0.6 GB a day).
+- **A full store reopened with a higher limit takes puts again** (Dagda,
+  2026-12-26, by reading 0.7.0, not run): the limit is read at each opening and
+  kept nowhere. So the new binary and a restart are the whole mend.
 - **What runs live** is 22644a2 (says 0.1.0; Dannan 0.14 and Dagda 0.7.0), not
   0.1.1. The patch goes on that commit: 0.1.1 needs Dagda 0.8.5, whose move has
   its own plan (`2026-12-10-dagda-upgrade.md`).
@@ -687,11 +690,16 @@ they should, now"):
   ten seconds: most likely the Directory's records had not reached the node
   that answered; the mechanism is not proven. A caller cannot tell it from a
   wrong token. After 0.1.0: find the cause, then the remedy goes to Tom.
-- **Collection** (Ilmarinen, with repack). No `ReachabilityProvider` is
-  registered, so Dagda's collector does nothing; the provider must list
-  the pack, midx and reach indexes and the pieces, or claim the indexes
-  with `Claims::retain(control)`. A pack index is a CONTROL object offered
-  only to the nodes active at write time (`repo/pack_store.cpp:255`).
+- **Collection** (Ilmarinen, with Dagda). Nothing of ours is ever collected:
+  `EntryValues::references` returns nothing (`repo/shard.cpp:81`). Ilmarinen
+  writes no `ReachabilityProvider`: by Dagda's decision of 2026-12-13 a head
+  space declares that its values report their references and the node's own
+  provider collects for it (`2026-12-13-repack.md`, "C"). Found 2026-12-26 by
+  reading: the declaration is not in Dagda's tree yet, and `TreeReferences`
+  carries DATA ids only, while pack, multi-pack and reach indexes are CONTROL.
+  Asked of Dagda that day: which step carries it, CONTROL ids, and whether a
+  large pack's extents go in the entry's child sequence. Ours after it: name
+  them all, declare, drop AddPack's explicit claims.
 - **Repack and gc** under the repository's lease (Ilmarinen, after SSH):
   the choice and the midx build are written; left the repack, the provider
   and the claims released. Repack keeps every object a kept pack names, or
@@ -799,8 +807,11 @@ AskUserQuestion.
   settings never let in a token, credential or administrator that its copy of
   the cluster's data shows as removed; an operator who needs one puts a new one
   in the file. A node cut off honours its own setting until the removal reaches
-  it. It binds the admin interface's users (`admin.users`) and any token named
-  in settings. Entry 132: an old administrators' record in any form stops the
+  it. It binds the admin interface's users (`admin.users`). Checked in the code
+  2026-12-26 (feature/plugin-api): no setting names a token or an administrator
+  a running node honours. Tokens are read from the directory alone
+  (`admin/token_verifier.cpp`), `init.admin` is read by `ilmarinend init` only,
+  and `PasswordSignOn` is not wired; the rule is met when it is, test first. Entry 132: an old administrators' record in any form stops the
   seed and is carried over, once, by the node that ran the founding act.
 - **The directory's space names its concurrent rule** (2026-12-26):
   `later_write_wins`, set on `Registers::defaults()`. Dagda's 0.9.0 line founds
