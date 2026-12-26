@@ -59,8 +59,13 @@
 // Contract. maintain() and owed() complete on the caller's executor exactly
 // once, never inline; each step they take has its deadline (`lease`, `load`,
 // `build`). Thread-safe; kept alive by the work it starts.
+//
+// A run counts as work on `blocking` until it has ended, so a pool joined
+// after stop() is joined with no run left on it. After stop() a run waits for
+// what the store still owes it at most `stop`, for a stop never waits out a
+// peer (law 4), and ends short. An answer later than that starts nothing, but
+// is still posted: the pool must outlive the store's own stop.
 
-#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
@@ -70,6 +75,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -117,6 +123,8 @@ struct RepackOptions {
 // The nodes a run needs to hold each index it writes: a majority of the
 // `members` of the agreed roster, or `asked` where that is more.
 size_t repack_index_holders(size_t members, std::optional<size_t> asked);
+// The calls to the store a run waits on, each named as it goes out.
+enum class MaintenanceStep : uint8_t { acquire, load, build, commit, release };
 
 struct MaintenanceOptions {
   // Acquiring and releasing the lease, each.
@@ -126,6 +134,10 @@ struct MaintenanceOptions {
   // Each step of a build: writing either index, reading the packs, the
   // commit. A bound, not an expectation.
   std::chrono::milliseconds build{std::chrono::hours(1)};
+  // How long a run may outlast stop(), by the pack store's time source.
+  std::chrono::milliseconds stop{10000};
+  // Told each step as it goes out, on `blocking`; empty tells nobody.
+  std::function<void(MaintenanceStep)> stepped;
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
   // What a build may leave out before the next is due.
@@ -221,10 +233,11 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   const boost::asio::any_io_executor _blocking;
   const dannan::status::ScopedLogger _log;
   const MaintenanceOptions _options;
-  // Set by stop(); read by every run at each step.
-  const std::shared_ptr<std::atomic<bool>> _stopped = std::make_shared<std::atomic<bool>>(false);
   // The runs started, for drain(); those ended are pruned as each starts.
   std::vector<std::weak_ptr<MaintenanceRun>> _runs DANNAN_GUARDED_BY(_mutex);
+
+  // Asked once, by stop(); every run holds its token.
+  std::stop_source _stopping;
 
   mutable dannan::contract::Mutex _mutex;
   bool _swept DANNAN_GUARDED_BY(_mutex) = false;
