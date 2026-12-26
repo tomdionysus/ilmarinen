@@ -58,7 +58,8 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    the spread a lone node owes; to Dannan, how `Found` says the node became a
    member, and a set state for "behind no holder reached".
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
-   `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
+   `trial2.log`), running since 16:11Z on 2026-12-26: the whole suite with Lugh,
+   then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
    green; `check` 0). Then the commit in build/wt-api (changelog to 0.2.0, the
    PROBE test left out), the report to Tir Admin, and the PROBE's result to

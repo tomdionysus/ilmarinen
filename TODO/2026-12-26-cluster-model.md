@@ -64,6 +64,12 @@ read fails the whole load (`repo/snapshot.cpp`, `Loader::loaded`).
 - A reachability index over a lost pack is unusable, as over any pack absent.
 - An answer that ends for want of an object names the lost packs. The git
   service does this in one place, `stream`; push and the API do it for theirs.
+- Three answers would be wrong rather than short, and are checked for: a push
+  over history in a lost pack is reported "non-fast-forward", "bad ref" or
+  "missing necessary objects" (`repo/push_command.cpp`, `check_commands`,
+  `advance`), and a README there "damaged" (`api/service.cpp`, `find_readme`).
+  With a pack lost, the push's report names it in place of those reasons, and
+  the README is 503, naming it.
 - A push that brings a lost pack again is taken: the pack is not among the
   packs present.
 - Maintenance keeps the lost pack's record: a repack removes only the packs it
