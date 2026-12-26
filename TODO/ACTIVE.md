@@ -39,8 +39,10 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   3. stage the binary: its hash the same here and on the build node, its
      libraries' names those the live nodes have (`libdagda.so.0.7.0`,
      `libdannan.so.0.14`);
-  4. a board note, then the first node; a push and a fetch through that node; a
-     fresh login; disarm. Only then the next. If a push fails on the first, stop,
+  4. a board note, then the first node; a push and a fetch through that node
+     (build/first-cluster/prove.sh `<ip>` `<port>`, on the test repository; red on
+     the full node 2026-12-26, a 503 to the push, and to `ls-remote` as well; the
+     other two answer that read, reached by a tunnel); a fresh login; disarm. Only then the next. If a push fails on the first, stop,
      let the revert run and tell LDC;
   5. tell LDC and Manannan, then the tag.
 - **Installing** replaces `ilmarinend` alone (build/first-cluster/install-bin.sh,
