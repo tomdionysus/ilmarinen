@@ -74,6 +74,10 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read
      is logged with its count in a row, as a warning from the third.
+   - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
+     repository's indexes are built again once they leave out more than 16
+     packs, or packs holding more than a quarter (one part in 4) of the
+     objects they name. The defaults suit most clusters.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):

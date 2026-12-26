@@ -379,6 +379,7 @@ int main(int argc, char** argv) {
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
     repo::MaintenanceOptions maintenance_options;
+    maintenance_options.index = settings.index;
     maintenance_options.repack.spool = settings.spool;
     maintenance = repo::Maintenance::make(
         store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
@@ -399,6 +400,7 @@ int main(int argc, char** argv) {
     git_options.agent = std::string("ilmarinen/") + kVersion;
     git_options.spool = settings.spool;
     git_options.idle = settings.https.idle;
+    git_options.index = settings.index;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
     git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
