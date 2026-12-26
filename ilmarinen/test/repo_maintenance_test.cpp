@@ -251,12 +251,14 @@ TEST_F(MaintenanceTest, PacksAreLeftUnnamedUpToTheBoundAndTheNextIsBuiltFor) {
 }
 
 TEST_F(MaintenanceTest, PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor) {
-  make();  // ten objects
+  make();
+  ASSERT_EQ(r.objects.size(), 14u);  // a quarter is three and a half
   ASSERT_EQ(maintain(0)->built, 1u);
   const auto one = push_commit(0, r.c3, 1700000601);
   const auto two = push_commit(0, one, 1700000602);
+  const auto three = push_commit(0, two, 1700000603);
   EXPECT_EQ(built_under({}), 0u);
-  push_commit(0, two, 1700000603);
+  push_commit(0, three, 1700000604);
   EXPECT_EQ(built_under({}), 1u);
 }
 
