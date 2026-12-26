@@ -76,7 +76,7 @@ class DirectoryTest : public ::testing::Test {
     for (size_t i = 0; i < size; ++i) {
       auto opened = std::make_shared<std::optional<std::shared_ptr<const Directory>>>();
       auto why = std::make_shared<std::string>();
-      Directory::open(stores.api(i), deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Directory> directory, std::string reason) {
+      Directory::open(stores.api(i), time, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Directory> directory, std::string reason) {
         *opened = std::move(directory);
         *why = std::move(reason);
       });
@@ -126,6 +126,7 @@ class DirectoryTest : public ::testing::Test {
   }
 
   World world;
+  dannan::test::sim::Time time{world};
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::vector<std::shared_ptr<const Directory>> directories;

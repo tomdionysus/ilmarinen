@@ -147,7 +147,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
  protected:
   HttpGitServiceTest() : time(world) {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), deadline, executor,
+      directory::Directory::open(stores.api(0), time, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) {

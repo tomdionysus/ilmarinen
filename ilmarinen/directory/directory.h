@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "dagda/context.h"
+#include "dannan/contract/time_source.h"
 #include "dannan/sched/walk.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/records.h"
@@ -116,8 +117,9 @@ class Directory {
   using Page = std::function<void(Listed<T>)>;
 
   // Opens or joins the directory's space on this node; `done` is given the
-  // directory, or none and why not. `context` outlives the directory.
-  static void open(dagda::Context& context, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
+  // directory, or none and why not. `context` and `time` outlive the directory.
+  static void open(dagda::Context& context, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                   Opened done);
 
   // Users. create_user writes the user and claims its name; rename_user
   // moves it to a new name, on condition that the user is as `read` found
@@ -179,8 +181,12 @@ class Directory {
 
   const dagda::heads::SpaceId& space() const noexcept { return _space; }
 
+  // What its calls' limits are measured by; a caller that chains several
+  // measures its own by it too.
+  const dannan::contract::TimeSource& time() const noexcept { return _time; }
+
   // Use open().
-  Directory(dagda::Context& context, dagda::heads::SpaceId space) : _context(context), _space(space) {}
+  Directory(dagda::Context& context, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space) : _context(context), _time(time), _space(space) {}
 
  private:
   void commit(std::vector<dagda::heads::RegisterOp> ops, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
@@ -188,6 +194,7 @@ class Directory {
   void named(std::string key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<T>> done) const;
 
   dagda::Context& _context;
+  const dannan::contract::TimeSource& _time;
   const dagda::heads::SpaceId _space;
 };
 
