@@ -34,15 +34,21 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    - fault 5, in `repo/refill.{h,cpp}`, `api/model.cpp`, `openapi.json`,
      `docs/api.md` and `docs/install.md`: each of `missing_objects` has an
      `answer` (`unreachable`, `not_found`, `gone`, `unfinished`).
-   Being written, tests only: `repo_refill_test.cpp` and
-   `repo_pack_store_test.cpp`, `api_model_test.cpp`, the fake
-   `test/fixtures/scripted_control_reads.h` given to `SimRepositories`, and
-   three cases in `repo_maintenance_test.cpp` (lost, gone, out of reach);
-   then the changelog and clang-format.
-   Then: `build/scratch/model-send.sh` again, break stages added to
-   `model1.sh` for founding, index reads and refill, and that run queued by
-   `queued.sh` after trial2; fault 4 once develop is merged in; the other
-   ports.
+   The tests and the fake (`test/fixtures/scripted_control_reads.h`, given to
+   every `SimRepositories`) are written too. `build/scratch/model1.sh` runs
+   red, the whole suite, then the deliberate breaks (`model-break.py`), from
+   copies frozen by `model-send.sh` (run it again after any change); queue it
+   by `queued.sh` once trial2 has ended, then commit each piece by itself.
+   **Upstream headers landed** (LDC, 2026-12-26; declarations only,
+   corrections to LDC): Dannan's contract 2, feature/contract-2 ce92a524,
+   `dannan/build/wt-contract2/dannan/cluster/` (`cluster.h` Operator for D1 and
+   D2, states and member event D3; `list.h` Reach D4, Clock D5; `registers.h`
+   the one-key decided change and lease, G5 and G6); Dagda's v10,
+   feature/cluster-contract 6ed22b571,
+   `dagda/build/wt-contract/dagda/context_v10.h` (G2, G3, G7, G8). Not yet:
+   G1 (Dagda step 6); the class change is served at Dagda step 5.
+   Next while the run waits: read both against our ports; then fault 4 once
+   develop is merged in, and the other ports.
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
    `trial2.log`), waiting in the cores' queue: the whole suite with Lugh, then the build without it. The red
    and named runs passed on 2026-12-25 (27 of 66 red as intended; 65 of 65
@@ -51,7 +57,7 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    Dagda: a never-written space answered finished=1, value=0, generation=1.
 3. Behind those: pack bounds step 3, the index move (likely replaced by an
    object class), pack bounds steps 4 to 6, SSH, the admin's own listener.
-- **Asked of LDC, open:** whether 0.2.0 ships on the new structure in place of
+- **With Tom, through LDC:** whether 0.2.0 ships on the new structure in place of
   Dannan 0.16.0 and Dagda 0.9.0 (recommended: one move, one stop). Until
   answered no 0.9.0 repin is started.
 - The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
