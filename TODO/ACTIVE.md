@@ -90,8 +90,12 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
    quarter". Before the install, LDC wants the design's hash, the proof by test
    that a pair that is behind never gives a wrong answer, and the cost of a clone
    and a fetch measured once. Then node by node, the fourth last, no package.
-   Draft 2 is with LDC (sent 2026-12-26); it is not built or installed before LDC
-   accepts it. Written and committed as 7548861, never compiled: the rule, `due`,
+   LDC accepted draft 2 for building (2026-12-26), on terms: every reader test in
+   it seen red against a stale pair (a deliberate break where today's code is
+   right), then green; the two faults each red then green; the clone and fetch
+   figures to LDC before any install; no install before 0.1.2 is proven on all
+   four. LDC releases the projects' pushes in groups of three, the next only when
+   this session says the last group's maintenance has settled. Written and committed as 7548861, never compiled: the rule, `due`,
    the selection and their tests. Still to write: the tests in the design for
    the push, the ready check, v0's want, and a fetch with a held have outside the
    pair (in the command tests), the settings, the version. The code is in build/wt-due (feature/index-due-live, from
