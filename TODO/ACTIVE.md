@@ -57,8 +57,16 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
    tries parked repositories again, with 4 tests. The daemon does not call it
    until Dannan serves D4. `build/scratch/heard1.sh` runs it, after model1.
-   Next while the runs wait: the lease by term (`repo/maintenance.cpp`, shaped
-   on `registers.h`), then the other ports (open by kind and rule, object put
+   Next while the runs wait: the maintenance lease as a port, in hand in
+   build/wt-model: `repo/work_leases.{h,cpp}` (`WorkLeases::take` answers
+   `held`, `held_elsewhere`, `ask_again` or `unavailable`, with a `HeldLease`
+   that says `standing()` and is given up by `give_up()`), an adapter over
+   Dagda 0.8.6's leases, and `test/fixtures/scripted_work_leases.h`. It takes
+   the place of `dagda::Context&` in `Maintenance`, which uses it for nothing
+   else; callers: `tools/ilmarinend.cpp:358`, `repo_maintenance_test.cpp` (4),
+   `repo_repack_run_test.cpp:186`. The adapter over `registers.h` renews within
+   the term, counted from when the request was sent, and waits for a Dannan
+   that has the header. Then the other ports (open by kind and rule, object put
    and read by class, node and set states, hand-over, the decided change on
    one key).
 2. **In hand: the trial build's owed run** (`build/scratch/trial2.sh`, result
@@ -75,9 +83,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
 - The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
   scripts and sources held only there, and three loose scripts, are in
   `build/scratch/node-copies/`. Not compared: the sibling clones, the
-  rehearsals, the logs, files over 2 MB: those stay. LDC allows the compared
-  trees to be removed, each looked at first; `bounds`, `model` and
-  `dagda-0.8.6` stay, `trial` and `trial-check` until trial2 has ended.
+  rehearsals, the logs, files over 2 MB: those stay. The
+  compared trees were removed that day by LDC's leave, 9 on one node and 6 on
+  the other, each looked at first; `bounds`, `model` and `dagda-0.8.6` stay,
+  and `trial` and `trial-check` go once trial2 has ended.
 - The admin trial is stopped (Tom, 2026-12-26). Our owed run still ends, for
   the commit.
 - Feature branches commit and push freely (Tom, 2026-12-26); a merge to
@@ -754,6 +763,10 @@ AskUserQuestion.
 - **Suspending a user is merged and the administrator role is decided** (ours,
   2026-12-26, told to LDC): a cut-off node must be able to suspend, while the
   role needs one answer in the cluster.
+- **The maintenance lease only saves double work; it guards nothing**
+  (2026-12-26): a commit begun under it may land after it ended, and two nodes
+  may repack at once. Both are safe, by reading: each repack's one commit names
+  a pack holding all it withdraws. So no fence by lease number is asked for.
 - **A node heard again gives parked maintenance all its tries again, and
   shortens no wait** (2026-12-26): a node just heard has not yet given what it
   holds, so one try is too few; and a node that comes and goes must not defeat
