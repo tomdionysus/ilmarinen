@@ -71,7 +71,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   peer to metadata history (2500 ms) be counted in it too.
 
 - **In progress:** `census1` and `next3`, both running on 2 cores through queued.sh,
-  which releases their claims; and the shutdown mend, being written (below).
+  which releases their claims; and `stop1` (the shutdown mend, below), queued for 2.
 - `next2` has ended (g++ Release, 9b9cb73; its claim is released). Green: 155 passed,
   the count corrected in 9b9cb73 included. Tree A: all four new tests red, but
   EqualPushes... only because the planted lookup fault stops the builds themselves,
@@ -93,8 +93,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `join()` may wait out a build, and `next()` starts the next one waiting.
   No repository is closed while the daemon runs, and a run holds its own.
   Tom, through LDC, 21:33Z: "Add it to 0.1.3". On feature/maintenance-stop
-  (build/wt-stop, from 3a8bfea), drafted 2026-12-26, not compiled, its tests not
-  written, neither seen red:
+  (build/wt-stop, 64f02f0 and its five tests fbd7b37, pushed), not compiled, nothing
+  seen red yet. `stop1` (build/scratch/stop1.sh, log stop1.log) runs each test in its
+  own process on two broken trees (stop-break.py: A, the run neither counted nor
+  waited for; B, no bound, no stop between steps, the queue kept), then
+  `Maintenance*` green:
   - `Maintenance::stop()` starts nothing new, drops what waits (each told), and the
     run ends at its next step, releasing its lease; the run counts as work on the
     pool, so `join()` waits for it;
@@ -102,10 +105,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     a silent peer (law 4), and the unit is killed after 90 s;
   - ilmarinend: stop the maintenance, join the pool, stop the store, and only then
     destroy the pool, as the store's stop may still post an answer to it.
-  Tests owed, red first: a stop with a run out on the lease, on a load and on the
-  commit; the queue dropped; a silent peer met within the bound.
   Known and left: a pack store read or write has its own timer on the pool, and may
-  hold `join()` to its own deadline (an hour in a build) when a peer is silent.
+  hold `join()` to its own deadline (an hour in a build) when a peer is silent. By
+  reading only. Asked of LDC: bound it in 0.1.3 if small (recommended), or later.
+  The daemon's order of stopping has no test of its own.
 - `packcost.sh` (build/scratch, never compiled): what a load, a find and a clone
   cost at 1, 1000, 4000 and 8000 packs. Run once, after next3 (the same node
   directory).
@@ -952,7 +955,7 @@ AskUserQuestion.
 ## Decisions
 
 - 2026-12-26 (Tom, through LDC): the shutdown flaw is mended in 0.1.3, "Add it to
-  0.1.3". Decided here, to be told to LDC: the stop's wait for a run is bounded, and
+  0.1.3". Decided here, told to LDC with leave to object: the stop's wait for a run is bounded, and
   the pool is joined before the store stops but destroyed after it, because the
   store's stop ends calls in flight and may answer them on the pool.
 
