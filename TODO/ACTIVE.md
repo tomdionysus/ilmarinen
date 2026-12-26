@@ -100,8 +100,12 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
    tests over a stale index too (never compiled). Its first compile
    and named tests, red by build/scratch/due-break.py then green, are queued as
    `due1` (build/scratch/due1.sh, log due1.log; Tom, through LDC, 2026-12-26:
-   "Ilmarinen has build priority"). 0.1.2's own run, limit1, had its red at
-   20:16Z and is on the whole suite. Still to write: the tests for
+   "Ilmarinen has build priority"). 0.1.2 has passed
+   (2026-12-26, g++ Release, warnings as errors: 1 red as intended, then 543
+   passed): cb05800 and 83f5ad2 on feature/control-limit-live, the setting on
+   feature/control-limit too; binary at build/first-cluster/bin-0.1.2, sha256
+   7e2155563069586b. No node is changed: this session's permission check refused
+   the install, which waits for Tom to allow it here. Still to write: the tests for
    the push, v0's want and a fetch's request for a build,
    the settings, the version. The code is in build/wt-due (feature/index-due-live, from
    22644a2; merges feature/control-limit-live once that is committed), then the
