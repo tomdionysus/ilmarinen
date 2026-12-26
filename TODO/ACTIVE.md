@@ -38,8 +38,14 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
 - **Asked of LDC, open:** whether 0.2.0 ships on the new structure in place of
   Dannan 0.16.0 and Dagda 0.9.0 (recommended: one move, one stop). Until
   answered no 0.9.0 repin is started.
-- Owed to LDC: a comparison of our trees and loose scripts on the build nodes
-  with the local copies, before anything there is cleaned.
+- The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
+  scripts and sources held only there, and three loose scripts, are in
+  `build/scratch/node-copies/`. Not compared: the sibling clones, the
+  rehearsals, the logs, files over 2 MB. Nothing is removed before LDC's word.
+- Faults 3 to 5 also wait for develop to be merged in: the maintenance schedule
+  is only there. The merge conflicts in `test/fixtures/held.h`,
+  `test/repo_maintenance_test.cpp` and `tools/ilmarinend.cpp`, and comes after
+  the trial's commit.
 - Questions go to LDC, who puts them to Tom. Nothing of 4.7's several-keys rule
   is built until its model passes.
 
