@@ -43,7 +43,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The 4096-pack refusal:** the live line cannot load a repository past 4096
   packs. The real counts are read, read only, by `GET /api/v1/repos/{id}/copies`
   (its `pack_index` entries; packs are listed first, so the count stands even where
-  the census stops at its object limit). First read, 2026-12-26 21:00Z, one node:
+  the census stops at its object limit). First read, 2026-12-26 20:57Z, one node:
   1155 packs in the repository with the most index builds. The log's floor of 344
   was far too low. `build/scratch/packs-count.sh` counts all 30 repositories seen in
   the logs on every live node (pc-1.txt to pc-4.txt there). Owed to LDC: those
