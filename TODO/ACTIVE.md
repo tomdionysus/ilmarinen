@@ -13,7 +13,8 @@ The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
 
 **First: the live forge refuses pushes** (found 2026-12-26, since 18:56Z). One
 live node's control store is full, 82 bytes under 4 GiB; two others have under
-4 MB left; the fourth was not looked at (its address asked of LDC). The full node also answers 503 for
+4 MB left; the fourth holds 2.3 GB, runs the same binary, and is reached by its public
+name (its LAN address is another node's too: check the hostname first). The full node also answers 503 for
 repositories whose tree nodes it would have to fetch, as it cannot keep them.
 - **Cause, read in the code:** 4 GiB is `ControlStoreOptions::limit`'s default
   in Dagda, and `store_options` never sets it. It fills because nothing in it is
@@ -75,9 +76,12 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
   (Open items, "Collection") is what ends the growth.
 
 **Standing down** (Tom, 2026-12-26 evening, through LDC): every project but
-Dannan, Dagda and Ilmarinen; the live patch is first. Waiting on LDC and Tom:
-whether the fourth node runs Ilmarinen, 0.1.2 off `main` (no package from it
-meanwhile), and LDC's review of `2026-12-26-index-rewrites.md`, not yet sent.
+Dannan, Dagda and Ilmarinen; the live patch is first. Tom's
+answers, through LDC: the index rewrites' mend and Dagda's collection, "Both,
+ahead of 0.2.0", the design to LDC before building; the fourth node, "Yes,
+include it", after the other three, only `ilmarinend` touched; no package from
+0.1.2. With LDC: `2026-12-26-index-rewrites.md` (draft 1) and two questions on
+it: its defaults, and whether it goes on the live line too (recommended).
 
 **The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
 and integrating with the new Dannan/Dagda structure ... Everything comes
