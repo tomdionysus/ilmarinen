@@ -25,7 +25,11 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    - ports: founding (`node/found_act.h`, `make_cluster`), index reads
      (`repo/control_reads`), objects (`repo/pack_objects`), the maintenance
      lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
-     decided keys (`directory/decided_keys.h`);
+     decided keys (`directory/decided_keys.h`), the wait for a space to open
+     (`node/await_opening`, 6 tests), and the directory's hand-over
+     (`directory/late_records`, 8 tests). The last two came after `model1`'s
+     tree was frozen: they are not in it, and their breaks are
+     `model-break2.py`;
    - names: `directory/name_claims` (9 tests) and `directory/name_keeping` (16):
      each create, rename and delete leaves a `name-owed` entry, and the create,
      change and delete of users and repositories in `NameKeeping` write, settle,
@@ -42,9 +46,10 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    (its result is `build/scratch/model1.log`; the first compile of all the
    above, the whole suite, then the deliberate breaks; `model-send.sh` first
    after any change), then
-   each piece committed by itself; (b) `heard1` the same way; (c) the ports for
-   opening by kind and rule and for the directory's hand-over, the four answers
-   used by push and serve, and marked names.
+   each piece committed by itself; (b) `heard1` the same way; (c) a second
+   run for what `model1` does not hold; (d) the administrator role and
+   suspension told apart, which the hand-over waits on; the four answers used by
+   push and serve; marked names.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
    adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
    names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
@@ -769,6 +774,12 @@ AskUserQuestion.
   shortens no wait** (2026-12-26): a node just heard has not yet given what it
   holds, so one try is too few; and a node that comes and goes must not defeat
   the back-off.
+- **A brought user or repository has its name owed again** (2026-12-26, ours):
+  a name settled in the founding left has no entry to settle it by, so without
+  this it would never be decided in the founding joined.
+- **A space that cannot open yet never ends or holds up the start**
+  (2026-12-26, ours, from draft 4g's 4.1): it is asked for again on a change,
+  and what needs it says why not until then.
 - **A miss under a hand-over is not a loss** (2026-12-26, as Dagda's v10
   header now says): what a returning node brought may still supply the
   object, so our adapter answers "out of reach", and nothing is rebuilt or

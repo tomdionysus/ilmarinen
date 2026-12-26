@@ -145,10 +145,35 @@ maintenance leases and a term's keeping (`repo/work_leases.h`,
 say "out of reach", never "not found" or "gone", so fault 3's mend ships only
 with G3.
 
-To come, each with a fake: open by kind and merge rule; the hand-over, the
-directory's first, since a shard's waits on the gap below; node and set states
-(`not_behind`, `holders_reached`). The adapters are written when Dannan's and
-Dagda's calls exist.
+To come: the hand-over of a shard, which waits on the gap below; node and set
+states (`not_behind`, `holders_reached`). The adapters are written when
+Dannan's and Dagda's calls exist.
+
+### Opening (`node/await_opening.h`; written, not yet compiled)
+
+`AwaitOpening` asks for a space until it opens: again on a change it is told of,
+never on a timer, one ask at a time. An ask whose end was not learnt is repeated
+once at once, then left to the next change. The ask is a function, not an
+interface: the served call is its one implementation. The adapter answers
+`not_yet` for `no_entry`, `no_majority`, `domain_not_decided` and
+`not_founded`, `unsettled` for `not_known_decided`, and `refused` for
+`domain_ended` and `options_differ`. 6 tests.
+
+### The directory's hand-over (`directory/late_records.h`; written, not yet compiled)
+
+`take_over` pages a batch through the port `LateBatch`: a record never seen is
+kept as written, one seen and removed stays removed, one that cannot be told
+leaves the batch unanswered for an operator. The batch is answered only when
+all of it was dealt with, an empty one too. 8 tests.
+
+The name of every user and repository brought is owed a settlement again: it was
+settled in the founding left, so nothing else would have it decided in this one.
+That holds for a record found already held too, or a node stopping between the
+keeping and the owing would leave the name undecided for good.
+
+**Not to be wired before the administrator role is a decided key**: `admin` is
+in the merged user record, so a brought user kept as written could be made an
+administrator, and nothing handed over grants a role (4.9).
 
 ### Names (`directory/name_claims.h`; written, not yet compiled)
 
