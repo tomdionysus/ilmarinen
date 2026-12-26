@@ -96,9 +96,10 @@ repositories whose tree nodes it would have to fetch, as it cannot keep them.
    figures to LDC before any install; no install before 0.1.2 is proven on all
    four. LDC releases the projects' pushes in groups of three, the next only when
    this session says the last group's maintenance has settled. Written and committed as 7548861, never compiled: the rule, `due`,
-   the selection and their tests. Still to write: the tests in the design for
-   the push, the ready check, v0's want, and a fetch with a held have outside the
-   pair (in the command tests), the settings, the version. The code is in build/wt-due (feature/index-due-live, from
+   the selection and their tests. The fetch command's
+   tests over a stale index too (never compiled). Still to write: the tests for
+   the push, v0's want and a fetch's request for a build,
+   the settings, the version. The code is in build/wt-due (feature/index-due-live, from
    22644a2; merges feature/control-limit-live once that is committed), then the
    same on develop. What to write, read out in the live code:
    - repo/snapshot.{h,cpp}: `IndexRule{max_unnamed_packs = 16, growth_divisor = 4}`
