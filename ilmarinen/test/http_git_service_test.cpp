@@ -406,13 +406,14 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     serve_of({passing_names, &time, blocking.get_executor(), std::move(change)});
   }
 
-  // The service, each round of whose directory's and shards' calls is recorded and takes `each`.
-  void serve_recorded(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change) {
+  // The service, each round of whose directory's calls, and of its shards' when
+  // `shards_too`, is recorded and takes `each`.
+  void serve_recorded(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change, bool shards_too = false) {
     recorder.emplace(registers(0), each);
     recorded_shards.emplace(spaces_of(0), *recorder);
     serve_of({std::make_shared<const directory::Directory>(*recorder, recorder->time(), names->space()), &time, blocking.get_executor(), std::move(change)},
              false);
-    git->serve_repositories(repositories_on(0, *recorded_shards), maintenance);
+    git->serve_repositories(shards_too ? repositories_on(0, *recorded_shards) : repositories.at(0), maintenance);
   }
 
   // alice's sign-in and her access to secret, asked for within `lookup`, each
@@ -1257,7 +1258,7 @@ TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
 // batch does, and with the limit used up the next is never begun.
 TEST_F(HttpLfsTest, ABatchsLookUpsHaveOneLimitTogether) {
   std::chrono::seconds lookup(20);
-  ASSERT_NO_FATAL_FAILURE(serve_recorded(std::chrono::seconds(5), [&](GitServiceOptions& options) { options.lookup = lookup; }));
+  ASSERT_NO_FATAL_FAILURE(serve_recorded(std::chrono::seconds(5), [&](GitServiceOptions& options) { options.lookup = lookup; }, true));
   const auto ask = [&](int objects, const std::vector<std::string>& steps) {
     const auto before = recorder->steps().size();
     std::string listed;
