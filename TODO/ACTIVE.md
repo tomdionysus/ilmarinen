@@ -47,12 +47,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      failed before it, in `HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue`.
      It crashes alone too. Traced (gdb): the listener's last handler, run in the store's
      closing drain, lets go of the git service, which holds the maintenance schedule, whose
-     strand is on the test's own io context, destroyed before. The test puts the fault there,
-     but the daemon's stop has the same shape: `blocking.reset()` runs with nothing that says
-     the git service is gone (`tools/ilmarinend.cpp`, on_stop). To settle first: which executor
-     the daemon's schedule is given, and whether a handler can hold the service past it. The
-     mend is to be the lifetime's, in the product if the daemon can meet it. `serve1`'s whole
-     suite, `walk1`'s green half and any suite on this base meet the same crash.
+     strand is on the test's own io context, destroyed before. The daemon's schedule stands on
+     the program's io context, which outlives all, so it cannot meet that crash; it can meet its
+     like (by reading, not forced): on_stop never waits for a request still open after the drain,
+     which holds the service and posts its next step to the blocking pool, by then destroyed.
+     0.1.3 has it too, after its store has stopped. **The mend** (LDC: lifecycle order, in the
+     composition root, the fixture the same; not a test-only change), red test first: after the
+     store's stop, the pool still running, wait until the git and API services' last holder has
+     let go, at most 10 s, then join and destroy the pool, then the store; past the bound, log
+     and end the process, the store being stopped. In the fixture, `asked` and `by_hand` outlive
+     the drain. Then live-fixes' whole suite once, and `walk1`'s green half.
      The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
      to and each needs its own break by hand: `AUsersOwnRepositoriesAreListedInOneLimit`,
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
@@ -87,8 +91,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   build writes the multi-pack index into the control store before it reads the packs, so a
   build that then fails leaves one there that nothing names, until step 7. The live journals,
   read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
-  on 2026-12-27, and every repository that had one has been built since on some node. Whether to write the index only once the packs are read is
-  LDC's to weigh.
+  on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
+  written only once the packs are read, red test first, with the new-line release. Wanted when
+  quiet, read only: how many such indexes lie in the control stores, and their bytes.
 - **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
   `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
   `PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`. That build had the refusal of
@@ -140,6 +145,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 **Rules for the live nodes until then:**
 
+- **Before a 0.1.3 daemon is stopped** (the move, its rehearsal): the node is out of the proxy
+  and no git request is open on it, for the stop order's fault above.
 - A read goes to one node, one request at a time (LDC). The copies route no longer ends a
   0.1.3 daemon, but is still asked of one node at a time.
 - Every node's control limit is 100 GiB; at most 4.7 GB is used. The stores' sizes are read
