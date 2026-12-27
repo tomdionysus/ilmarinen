@@ -16,9 +16,15 @@
 // Init also makes the first user, the administrator (section 5), with one token scoped `admin`
 // whose text it gives back once (Tom, 2026-12-01); run again it finds the administrator and
 // makes no second token; a name held by a user who is not an administrator is refused.
+//
+// The whole of init founds first (cluster model, 4.4), over a scripted act: "already founded" on
+// this node is taken as done, so a run cut off after the act is finished by the next; a founded
+// peer, old stores or no answer end it before the directory is opened; and an argument init
+// refuses is refused before the act is asked.
 
 #include <gtest/gtest.h>
 
+#include <boost/asio/post.hpp>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -30,6 +36,7 @@
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/await_shards.h"
+#include "ilmarinen/node/found_act.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
@@ -45,6 +52,20 @@ using repo::testing::everyone_knows_everyone;
 
 constexpr std::chrono::milliseconds deadline{10000};
 constexpr uint32_t shards = 2;
+
+// Answers as told, and counts the times it was asked.
+class ScriptedFoundAct : public FoundAct {
+ public:
+  explicit ScriptedFoundAct(FoundAnswer answer) : _answer(std::move(answer)) {}
+  void found(std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(FoundAnswer)> done) override {
+    ++asked;
+    boost::asio::post(executor, [answer = _answer, done = std::move(done)] { done(answer); });
+  }
+  int asked = 0;
+
+ private:
+  FoundAnswer _answer;
+};
 
 class NodeInitTest : public ::testing::Test {
  protected:
@@ -65,27 +86,58 @@ class NodeInitTest : public ::testing::Test {
     return call<Initialised>(world, [&](auto executor, auto done) { initialise(names, count, Administrator{admin, 5}, deadline, executor, done); });
   }
 
+  // The whole of init on node 0 over `act`; `opened` counts the times it asked for the directory.
+  std::optional<Initialised> make(FoundAct& act, uint32_t count = shards) {
+    const auto names = directory_on(0);
+    if (!names) return std::nullopt;
+    const OpenNames open = [this, names](auto, auto executor, auto done) {
+      ++opened;
+      boost::asio::post(executor, [names, done] { done(names, ""); });
+    };
+    return call<Initialised>(world, [&](auto executor, auto done) { make_cluster(act, open, count, Administrator{"admin", 5}, deadline, executor, done); });
+  }
+
+  // `answer` ends init before the directory is asked for, and nothing is made: an init run after it
+  // is the first to write the count and to make the administrator.
+  void expect_ended(FoundAnswer answer, const std::string& said) {
+    ScriptedFoundAct act(std::move(answer));
+    const auto made = make(act);
+    ASSERT_TRUE(made);
+    EXPECT_FALSE(made->finished);
+    EXPECT_FALSE(made->token);
+    EXPECT_NE(made->why.find(said), std::string::npos) << made->why;
+    EXPECT_EQ(act.asked, 1);
+    EXPECT_EQ(opened, 0);
+    const auto after = init(0, shards);
+    ASSERT_TRUE(after && after->finished) << (after ? after->why : "never answered");
+    EXPECT_FALSE(after->counted_before) << "the refused init wrote the shard count";
+    EXPECT_FALSE(after->admin_before) << "the refused init made the administrator";
+    EXPECT_TRUE(after->token);
+  }
+
   // Node `i`'s directory, opened once: a space opens once on a node.
   std::shared_ptr<const directory::Directory> directory_on(size_t i) {
     if (auto& held = directories[i]) return held;
     using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
-    const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(i), deadline, executor,
-                                 [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
+    const auto got = call<Opened>(world, [&](auto executor, auto done) {
+      directory::Directory::open(stores.api(i), deadline, executor, [done](std::shared_ptr<const directory::Directory> directory, std::string why) {
+        done({std::move(directory), std::move(why)});
+      });
     });
-    if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s directory did not open: " << (opened ? opened->second : "never answered");
-    directories[i] = opened ? opened->first : nullptr;
+    if (!got || !got->first) ADD_FAILURE() << "node " << i << "'s directory did not open: " << (got ? got->second : "never answered");
+    directories[i] = got ? got->first : nullptr;
     return directories[i];
   }
 
   std::shared_ptr<const repo::Repositories> repositories_on(size_t i, uint32_t count) {
     using Opened = std::pair<std::shared_ptr<const repo::Repositories>, std::string>;
-    const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      repo::Repositories::open(stores.api(i), count, deadline, executor,
-                               [done](std::shared_ptr<const repo::Repositories> got, std::string why) { done({std::move(got), std::move(why)}); });
+    const auto got = call<Opened>(world, [&](auto executor, auto done) {
+      repo::Repositories::open(stores.api(i), count, deadline, executor, [done](std::shared_ptr<const repo::Repositories> repositories, std::string why) {
+        done({std::move(repositories), std::move(why)});
+      });
     });
-    if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s shards did not open: " << (opened ? opened->second : "never answered");
-    return opened ? opened->first : nullptr;
+    if (!got || !got->first) ADD_FAILURE() << "node " << i << "'s shards did not open: " << (got ? got->second : "never answered");
+    return got ? got->first : nullptr;
   }
 
   // Node `i`'s view of the space brought up to its peers': a converged read.
@@ -131,6 +183,7 @@ class NodeInitTest : public ::testing::Test {
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::map<size_t, std::shared_ptr<const directory::Directory>> directories;
+  int opened = 0;
 };
 
 TEST_F(NodeInitTest, InitMakesTheClusterOnceAndEveryNodeReadsIt) {
@@ -234,6 +287,57 @@ TEST_F(NodeInitTest, ANameHeldByAUserWhoIsNotAnAdministratorIsRefused) {
   EXPECT_FALSE(made->finished);
   EXPECT_FALSE(made->token);
   EXPECT_NE(made->why.find("not an administrator"), std::string::npos) << made->why;
+}
+
+TEST_F(NodeInitTest, TheClusterIsFoundedThenCountedThenGivenItsAdministrator) {
+  ScriptedFoundAct act({FoundAnswer::Outcome::founded, "", ""});
+  const auto made = make(act);
+  ASSERT_TRUE(made && made->finished) << (made ? made->why : "never answered");
+  EXPECT_EQ(act.asked, 1);
+  EXPECT_FALSE(made->founded_before);
+  EXPECT_FALSE(made->counted_before);
+  EXPECT_TRUE(made->token);
+  EXPECT_EQ(count_on(0), shards);
+}
+
+TEST_F(NodeInitTest, ARunCutOffAfterTheActIsFinishedByTheNext) {
+  ScriptedFoundAct act({FoundAnswer::Outcome::already_founded, "", ""});
+  const auto made = make(act);
+  ASSERT_TRUE(made && made->finished) << (made ? made->why : "never answered");
+  EXPECT_TRUE(made->founded_before);
+  EXPECT_FALSE(made->counted_before);
+  EXPECT_TRUE(made->token);
+}
+
+TEST_F(NodeInitTest, AFoundedPeerIsNamedAndNothingIsMadeHere) { expect_ended({FoundAnswer::Outcome::already_founded, "node-b", ""}, "node-b"); }
+
+// Else an operator of one node would be made administrator of a cluster that
+// has its own.
+TEST_F(NodeInitTest, ANodeThatJoinedAnothersClusterMakesNothingThere) { expect_ended({FoundAnswer::Outcome::joined, "", ""}, "did not found"); }
+
+TEST_F(NodeInitTest, OldStoresAreRefusedAndNothingIsMade) {
+  expect_ended({FoundAnswer::Outcome::holds_stores, "", "a store of version 8"}, "a store of version 8");
+}
+
+TEST_F(NodeInitTest, AnActThatDoesNotAnswerIsNotTakenAsDone) { expect_ended({FoundAnswer::Outcome::unfinished, "", "no answer in time"}, "no answer in time"); }
+
+TEST_F(NodeInitTest, ADirectoryThatDoesNotOpenIsSaid) {
+  ScriptedFoundAct act({FoundAnswer::Outcome::founded, "", ""});
+  const OpenNames closed = [](auto, auto executor, auto done) { boost::asio::post(executor, [done] { done(nullptr, "the store is shut"); }); };
+  const auto made = call<Initialised>(world, [&](auto executor, auto done) { make_cluster(act, closed, shards, {}, deadline, executor, done); });
+  ASSERT_TRUE(made);
+  EXPECT_FALSE(made->finished);
+  EXPECT_NE(made->why.find("the store is shut"), std::string::npos) << made->why;
+}
+
+TEST_F(NodeInitTest, ABadCountOrNameIsRefusedBeforeTheActIsAsked) {
+  ScriptedFoundAct act({FoundAnswer::Outcome::founded, "", ""});
+  const OpenNames never = [](auto, auto, auto) { ADD_FAILURE() << "the directory was asked for"; };
+  const auto executor = world.io.get_executor();
+  EXPECT_THROW(make_cluster(act, never, 0, {}, deadline, executor, [](Initialised) {}), std::invalid_argument);
+  EXPECT_THROW(make_cluster(act, never, directory::shards_max + 1, {}, deadline, executor, [](Initialised) {}), std::invalid_argument);
+  EXPECT_THROW(make_cluster(act, never, shards, Administrator{"-admin", 0}, deadline, executor, [](Initialised) {}), std::invalid_argument);
+  EXPECT_EQ(act.asked, 0);
 }
 
 }  // namespace

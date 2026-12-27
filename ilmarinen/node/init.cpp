@@ -8,7 +8,9 @@
 #include "ilmarinen/node/init.h"
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "ilmarinen/auth/token.h"
@@ -26,6 +28,29 @@ Initialised failed(uint32_t shards, std::string why) {
   out.shards = shards;
   out.why = std::move(why);
   return out;
+}
+
+void check(uint32_t shards, const Administrator& admin) {
+  if (shards == 0 || shards > directory::shards_max) throw std::invalid_argument("init: a shard count of zero or past the bound");
+  if (!directory::valid_owner_name(admin.name)) throw std::invalid_argument("init: an administrator's name GitHub would refuse");
+}
+
+// Why init goes no further after the act's answer; nothing when it does.
+std::optional<std::string> refusal(const FoundAnswer& answer) {
+  switch (answer.outcome) {
+    case FoundAnswer::Outcome::founded:
+      return std::nullopt;
+    case FoundAnswer::Outcome::already_founded:
+      if (answer.peer.empty()) return std::nullopt;
+      return "the node " + answer.peer + " is in a cluster already; start this node to join it, and do not run init here";
+    case FoundAnswer::Outcome::joined:
+      return "this node has joined a cluster it did not found, or is joining it; nothing was made, and init is not run here";
+    case FoundAnswer::Outcome::holds_stores:
+      return "this node holds stores from before; init makes a new cluster only, and nothing was changed: " + answer.why;
+    case FoundAnswer::Outcome::unfinished:
+      return "the cluster could not be founded: " + answer.why;
+  }
+  return "the act of founding gave an answer init does not know";
 }
 
 // The administrator `admin.name`: made with its token where the name is free,
@@ -75,8 +100,7 @@ void make_admin(Names names, Initialised counted, Administrator admin, Deadline 
 }  // namespace
 
 void initialise(Names names, uint32_t shards, Administrator admin, Deadline deadline, boost::asio::any_io_executor executor, Done done) {
-  if (shards == 0 || shards > directory::shards_max) throw std::invalid_argument("init: a shard count of zero or past the bound");
-  if (!directory::valid_owner_name(admin.name)) throw std::invalid_argument("init: an administrator's name GitHub would refuse");
+  check(shards, admin);
   // The count, written where none is; one already there is taken when it is
   // this run's, and refused otherwise.
   auto held = names;
@@ -100,6 +124,23 @@ void initialise(Names names, uint32_t shards, Administrator admin, Deadline dead
                         counted.counted_before = true;
                         make_admin(std::move(names), std::move(counted), std::move(admin), deadline, executor, std::move(done));
                       });
+      });
+}
+
+void make_cluster(FoundAct& act, OpenNames open, uint32_t shards, Administrator admin, Deadline deadline, boost::asio::any_io_executor executor, Done done) {
+  check(shards, admin);
+  act.found(
+      deadline, executor, [open = std::move(open), shards, admin = std::move(admin), deadline, executor, done = std::move(done)](FoundAnswer answer) mutable {
+        if (auto why = refusal(answer)) return done(failed(shards, std::move(*why)));
+        const bool before = answer.outcome == FoundAnswer::Outcome::already_founded;
+        auto finish = [before, done = std::move(done)](Initialised made) {
+          made.founded_before = before;
+          done(std::move(made));
+        };
+        open(deadline, executor, [shards, admin = std::move(admin), deadline, executor, finish = std::move(finish)](Names names, std::string why) mutable {
+          if (!names) return finish(failed(shards, "the directory did not open: " + why));
+          initialise(std::move(names), shards, std::move(admin), deadline, executor, std::move(finish));
+        });
       });
 }
 
