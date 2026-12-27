@@ -1238,5 +1238,20 @@ TEST_F(DirectoryStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
   expect_each_told_once();
 }
 
+// The daemon's order: the component stopped and gone, then the store, whose
+// answers wait on the callers' executor until after it has been destroyed. Run
+// under ASan, it shows that they touch nothing freed.
+TEST_F(DirectoryStopTest, WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody) {
+  ask_all();
+  at(0).stop();
+  directories.clear();
+  nodes.stop(0);
+  ASSERT_FALSE(stores.up(0));
+  EXPECT_TRUE(told.empty()) << "answered inline";
+  turn();
+  expect_each_told_once();
+  EXPECT_GT(ran, told.size()) << "the store's own answers never came";
+}
+
 }  // namespace
 }  // namespace ilmarinen::directory
