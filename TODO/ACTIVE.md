@@ -80,6 +80,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   so the next fetch tries once more and leaves another. 0.1.3 needs no repair step: with no
   usable pair its rule builds one. Not yet proven on the live store's own packs: a whole
   clone after the first node's install proves it. This goes to LDC with the ASan result.
+- **History rewrite of the public repository** (Tom's order, relayed by LDC, 2026-12-27: machine
+  and node names, private addresses and home paths out of every ref; GitHub now, the forge
+  after 0.1.3). A backup bundle of every ref is made and verified, outside the repository.
+  Nothing is rewritten or pushed: a forced push is asked of Tom directly first. The names
+  are in this plan, COMPLETED, one admin test and a few commit messages, in no product code.
+  Before it: 90 uncommitted files in three worktrees are to be committed locally and
+  replayed. GitHub's two pull request refs keep old commits, which only GitHub removes.
+- **`whole013` runs or waits** (`build/scratch/whole013.sh`, log beside it): 0.1.3's code takes
+  AthenaSIP and Dagda whole, then a rewritten history of each in one forced push; the
+  time, both stores' sizes, and whether an old commit is still served by its id. LDC asked.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
