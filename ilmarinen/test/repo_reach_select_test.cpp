@@ -248,7 +248,7 @@ struct Pushed : Indexed {
     for (const auto& id : haves)
       for (const auto& held : reach(id)) EXPECT_TRUE(selection->client_has(held)) << held.hex();
     for (const auto& item : selection->listed) EXPECT_FALSE(selection->client_has(item.id)) << item.id.hex();
-    return selection;
+    return std::move(*selection);
   }
 
   std::set<ObjectId> read() const {
