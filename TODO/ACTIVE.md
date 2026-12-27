@@ -55,8 +55,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **feature/cluster-model is committed** (2868cab, 46de4ab, 97fd091, a12b597; not pushed), its
   eight failures mended (COMPLETED, `model4`). The whole suite runs again
   on the committed tree before it leaves the branch (LDC).
-- **A push that ends early can end the node** (found by reading, 2026-12-27, tracing
-  `model4`'s signal 11). `serve` answered at the first read that failed or was late with other
+- **A push that ends early could end the node, on a path the daemon does not take today**
+  (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
+  to check a fast-forward for someone who may not force; the daemon starts a push only with
+  write access and passes that as leave to force, so nothing is read. It becomes live with a
+  protected branch or a level that may not force. LDC told. `serve` answered at the first read that failed or was late with other
   reads still out; the push then dropped its new pack's file, and a queued read of it went
   through a null pointer. Law 1. On **feature/live-fixes**, committed, not yet compiled:
   81f07b4 (three `ServeReadsTest` tests), df2ffb0 (the mend: `serve` answers only once every
@@ -69,11 +72,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `arrived`), then that branch's whole suite; they reach limit-warnings and clone-walk by a
   merge of live-fixes.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
-- **The same on live 0.1.3** (LDC's order): there the file is a std::ifstream of the push's
-  own, closed by one thread as another may be reading. Force it on 620282c with one thread held
-  inside the read while the other closes (not by repeated runs), once plainly and once under
-  TSan. A crash, a use after close or a damaged pack makes it a candidate for a patch, which
-  LDC puts to Tom; proven harmless, it goes with the new line. Tell LDC which, with evidence.
+- **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
+  every read on a pool of several threads, closed by one as another may be reading. LDC ordered
+  the race forced on 620282c (one thread held inside the read while the other closes, plainly
+  and under TSan); asked, with the above, whether that is still wanted. No patch is proposed.
   The broken build's own crash: its accepted zero limits call `finish` three times on one
   push, against its contract, so two ends overlap. The site is to be confirmed with gdb
   (on the node, the `model` tree there, whose binary is still the broken one: run
