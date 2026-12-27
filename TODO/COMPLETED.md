@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-27: the cluster model's whole suite, and a lost pack in a repack (`model5`)
+
+feature/cluster-model ac51425, against the trial prefix, g++ Release, warnings as errors:
+1291 passed, 0 failed, 4 disabled. A pack whose index is here and whose bytes are lost ended
+every repack of its repository, unnamed. A run now leaves out, and names in a warning, a pack
+it finds lost, keeps its record, and goes on with the others; a pack only out of reach ends
+the run by name. The four `RepackLostPackTest` all failed on the old `maintenance.cpp`, for
+that reason. Both of LDC's conditions for the branch (the crash traced, the whole suite on the
+committed tree) are met. Today's adapter never answers "lost"; the new line's can.
+
 ## 2026-12-27: a serving answers once its reads are back (`serve1`), and the limit warnings (`warn1`)
 
 Both g++ 14.2.0 Release, on branches not yet merged; named tests only, no whole suite.

@@ -75,8 +75,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
   through develop; `tools/ci.sh check` passed, first compiled by `index1`), its
-  eight failures mended (COMPLETED, `model4`). The whole suite runs again
-  on the committed tree before it leaves the branch (LDC).
+  eight failures mended (COMPLETED, `model4`), its whole suite green on ac51425 (`model5`).
+  `index1` runs it once more on the tip.
 - **A push that ends early could end the node, on a path the daemon does not take today**
   (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
   to check a fast-forward for someone who may not force; the daemon starts a push only with
@@ -90,7 +90,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
   test that a push by one who may force reads nothing of its pack back. Next, in order:
   (a) proven red and green on live-fixes (`serve1`, COMPLETED); its whole suite is `stop1`'s;
-  (b) `model5` (running, on ac51425): cluster-model's whole suite on its committed tree.
+  (b) `model5` is done: cluster-model's whole suite passes on ac51425 (COMPLETED).
   live-fixes is merged into limit-warnings and clone-walk, checked, not compiled since.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
@@ -104,28 +104,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
   on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
   written only once the packs are read, red test first, with the new-line release. Written on
-  feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed, not compiled:
-  `index1` runs it once `model5` has ended, red on the old `maintenance.cpp` (the first of the
+  feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed:
+  `index1` (queued) compiles it, red on the old `maintenance.cpp` (the first of the
   two tests must fail there; the size refusal holds on both), then the whole suite. Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
-- **Owed on feature/cluster-model, found by reading (2026-12-27): maintenance and a lost
-  pack.** A snapshot sets aside a pack whose *index* is lost. A pack whose index is here and
-  whose *bytes* are lost is still a source of a repack: `read_header` and `copy`
-  (`repo/maintenance.cpp`) end the run at the failed read, with no word of which pack, so by
-  reading that repository's repack fails at every run while the pack is lost. (Today's
-  adapter never answers "lost", so only the new line's can.) Written on the branch, tests
-  1659d47 and mend ac51425; `model5` runs the whole suite on it, then the four new tests
-  on the old `maintenance.cpp`, where they must fail. What it holds:
-  - `SimRepositories` gives each node's pack store a `ScriptedPackObjects`, as
-    `repo_pack_store_test` does;
-  - tests in `repo_repack_run_test`: a source's piece `gone`, then `not_found`, at its first
-    piece and at a later one: the others are rolled, the lost pack stays named, a warning
-    names it, no spool is left; a piece `unreachable`: the run fails, naming the pack, and
-    nothing is left out;
-  - `RepackRun`: a set of the packs found lost in this run; at such a read the copy is
-    dropped and the choice made again without them (not counted to `auto_packs` either);
-    fewer than two sources goes on as no repack. Each retry removes a pack, so it ends.
-
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
   committed, tests first (a1312ba; 86d29bc with live-fixes' compile mend); `tools/ci.sh check` passed there:
