@@ -48,7 +48,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   5dc7867 (23402f9), 9b9cb73, 5b03c76, b897aad, 72c03bb. Skipped as already there: dc92525
   (develop's 9380994), c594893 (in b26eeae), 3a8bfea (in 23402f9: the fetch test drives a
   `MaintenanceSchedule` on a context of its own, and ends what runs there first). Next is
-  64f02f0, maintenance's bounded stop, which meets develop's own `stop` and `drain`; then
+  64f02f0, maintenance's bounded stop, fitted to develop's own `stop` and `drain` (Decisions);
+  its tests, fbd7b37 and 0545a21, are to be fitted the same way; then
   fbd7b37, d7bf46c, 0545a21, 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d, 7baa166, 95f5cb2,
   7ca8ecf (the Dannan pin develop has), 65f1f48, 555998c, 46e7976, 66c412e, bf5da51,
   5fa84d8, 6698b7a, 1fa6e90, 620282c.
@@ -897,6 +898,12 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **On develop a stopped run calls the store no more** (ours, 2026-12-27): 64f02f0 on the
+  live line released the lease after a stop. develop drains first, with the store running,
+  so the lease is released by `drain` or lapses, and `stop` only ends. Taken from the live
+  line: one stop source instead of a flag, a run counted as work on its pool, the 10 s bound
+  on what the store still owes (law 4), late answers dropped, the step hook for tests.
 
 - **The history rewrite moves only what holds a hit** (2026-12-27). Tom, asked directly:
   "Yes, those 23 branches", GitHub only; 22 had one, the 23rd was a miscount. Clean tags,
