@@ -55,7 +55,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   ordinary running. The mend, ours: `Directory` and `Repositories` get a stop as the pack
   store has, ending what is out through its own completion, a cut commit answered as not
   known, never as failed; Dagda's late answer reaches only state the call owns. The next
-  commit on develop after live-fixes merges, and a condition of the new-line release (LDC).
+  commit on develop after live-fixes merges (begun on feature/stop-calls,
+  build/wt-calls, from e648b39), and a condition of the new-line release (LDC).
   Red first: a head read and a commit held by a silent peer, the service gone within the
   wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
   freed.
@@ -66,7 +67,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
   through develop; `tools/ci.sh check` passed, first compiled by `index1`), its
   eight failures mended (COMPLETED, `model4`), its whole suite green on ac51425 (`model5`).
-  `index1` runs it once more on the tip.
+  `index1` (running) runs it once more, on 12b4158.
 - **A push that ends early could end the node, on a path the daemon does not take today**
   (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
   to check a fast-forward for someone who may not force; the daemon starts a push only with
@@ -78,11 +79,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   three `ServeReadsTest` tests and the mend (`serve` answers only once every read it asked for
   is back; each read of the new pack holds the file itself), a push-level test on an executor
   held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
-  test that a push by one who may force reads nothing of its pack back. Next, in order:
-  (a) proven red and green on live-fixes (`serve1`, COMPLETED); its whole suite is `stop1`'s;
-  (b) `model5` is done: cluster-model's whole suite passes on ac51425 (COMPLETED).
+  test that a push by one who may force reads nothing of its pack back. Proven red and green
+  (`serve1`), with both branches' whole suites since (`stop1`, `model5`; COMPLETED).
   live-fixes is merged into limit-warnings and clone-walk, checked, not compiled since.
-  live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
   every read on a pool of several threads. LDC's condition for no 0.1.4 is met (Decisions,
   COMPLETED). The tests of both hazards must exist before any level that may not force, or any
@@ -95,7 +94,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
   written only once the packs are read, red test first, with the new-line release. Written on
   feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed:
-  `index1` (queued) compiles it, red on the old `maintenance.cpp` (the first of the
+  `index1` (running) compiles it, red on the old `maintenance.cpp` (the first of the
   two tests must fail there; the size refusal holds on both), then the whole suite. Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
