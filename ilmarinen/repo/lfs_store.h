@@ -43,6 +43,7 @@
 
 #include "dannan/identity/crypto.h"
 #include "dannan/sched/work.h"
+#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
 
@@ -85,11 +86,8 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
   LfsUpload& operator=(const LfsUpload&) = delete;
 
  private:
-  using Clock = std::chrono::steady_clock;
-
   void end(LfsStored out);
   void commit(LfsValue bytes);
-  std::optional<std::chrono::milliseconds> left() const;
 
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
@@ -107,7 +105,8 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The finish's, on its executor.
   boost::asio::any_io_executor _executor;
-  Clock::time_point _deadline{};
+  // The whole finish's, by the pack store's time source.
+  std::optional<limit::CallLimit> _whole;
   Finished _done;
 };
 

@@ -8,7 +8,10 @@
 #include "ilmarinen/access/access.h"
 
 #include <algorithm>
+#include <boost/asio/post.hpp>
 #include <utility>
+
+#include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::access {
 
@@ -45,7 +48,7 @@ struct Resolving {
   std::shared_ptr<const directory::Directory> directory;
   std::optional<directory::User> user;
   std::optional<AccessLevel> scope;
-  std::chrono::milliseconds deadline;
+  limit::CallLimit ends;
   boost::asio::any_io_executor executor;
   std::function<void(Resolved)> done;
   Resolved out;
@@ -70,14 +73,18 @@ void from_repo(const std::shared_ptr<Resolving>& state, directory::Found<directo
   state->out.repo = std::move(found.value);
   if (!state->user) return state->decide(std::nullopt);
   const auto& record = state->out.repo->record;
-  state->directory->access(record.id, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Access> given) {
+  const auto left = state->ends.left();
+  if (!left) return state->fail("the repository's access could not be read: past its deadline");
+  state->directory->access(record.id, state->user->id, *left, state->executor, [state](directory::Found<directory::Access> given) {
     if (!given.finished) return state->fail("the repository's access could not be read: " + given.why);
     state->grant = given.value;
     const auto& held = state->out.repo->record;
     if (held.owner.kind != directory::OwnerKind::org) return state->decide(std::nullopt);
     directory::OrgId org;
     org.bytes = held.owner.id;
-    state->directory->member(org, state->user->id, state->deadline, state->executor, [state](directory::Found<directory::Member> member) {
+    const auto rest = state->ends.left();
+    if (!rest) return state->fail("the organisation's membership could not be read: past its deadline");
+    state->directory->member(org, state->user->id, *rest, state->executor, [state](directory::Found<directory::Member> member) {
       if (!member.finished) return state->fail("the organisation's membership could not be read: " + member.why);
       state->decide(member.value);
     });
@@ -88,15 +95,21 @@ void from_repo(const std::shared_ptr<Resolving>& state, directory::Found<directo
 
 void resolve(std::shared_ptr<const directory::Directory> directory, std::string owner, std::string name, std::optional<directory::User> user,
              std::optional<AccessLevel> scope, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Resolved)> done) {
-  auto state = std::make_shared<Resolving>(Resolving{directory, std::move(user), scope, deadline, executor, std::move(done), {}, {}});
-  directory->repo_at_path(owner, name, deadline, executor,
+  auto state = std::make_shared<Resolving>(
+      Resolving{directory, std::move(user), scope, limit::CallLimit(directory->time(), deadline), executor, std::move(done), {}, {}});
+  const auto left = state->ends.left();
+  if (!left) return boost::asio::post(executor, [state] { state->fail("the repository could not be read: past its deadline"); });
+  directory->repo_at_path(owner, name, *left, executor,
                           [state](directory::Found<directory::Entry<directory::Repo>> found) { from_repo(state, std::move(found)); });
 }
 
 void resolve(std::shared_ptr<const directory::Directory> directory, const directory::RepoId& repo, std::optional<directory::User> user,
              std::optional<AccessLevel> scope, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Resolved)> done) {
-  auto state = std::make_shared<Resolving>(Resolving{directory, std::move(user), scope, deadline, executor, std::move(done), {}, {}});
-  directory->repo(repo, deadline, executor, [state](directory::Found<directory::Entry<directory::Repo>> found) { from_repo(state, std::move(found)); });
+  auto state = std::make_shared<Resolving>(
+      Resolving{directory, std::move(user), scope, limit::CallLimit(directory->time(), deadline), executor, std::move(done), {}, {}});
+  const auto left = state->ends.left();
+  if (!left) return boost::asio::post(executor, [state] { state->fail("the repository could not be read: past its deadline"); });
+  directory->repo(repo, *left, executor, [state](directory::Found<directory::Entry<directory::Repo>> found) { from_repo(state, std::move(found)); });
 }
 
 }  // namespace ilmarinen::access

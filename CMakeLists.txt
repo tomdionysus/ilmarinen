@@ -63,9 +63,11 @@ set(ILMARINEN_DAGDA_REPOSITORY "${CMAKE_CURRENT_SOURCE_DIR}/../dagda" CACHE STRI
 # Dannan 0.14.1: its zlib and SHA-1 with collision detection, which packs need, its HTTP server,
 # and data-lane reassembly that pauses a reader the memory ledger cannot hold rather than dropping
 # the control session; on the stack's Boost 1.92.0. 0.14.1: an exchange released late no longer
-# answers the next request on its connection.
-set(ILMARINEN_DANNAN_TAG "0.14.1")
-set(ILMARINEN_DANNAN_VERSION "0.14.1")
+# answers the next request on its connection. 0.14.2: an exchange
+# that ends badly gives back its place among those in flight, which filled until every git
+# request was answered 503.
+set(ILMARINEN_DANNAN_TAG "0.14.2")
+set(ILMARINEN_DANNAN_VERSION "0.14.2")
 # Dagda 0.7.0: the caught-up signal, owed copies with the copy count (contract 7), and the stalled
 # heal fixed.
 set(ILMARINEN_DAGDA_TAG "0.7.0")

@@ -10,6 +10,7 @@ add_executable(ilmarinen_tests
   api_model_test.cpp
   api_service_test.cpp
   auth_token_test.cpp
+  call_limits_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp

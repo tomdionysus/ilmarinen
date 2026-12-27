@@ -55,6 +55,7 @@ inline constexpr std::string_view code_forbidden = "forbidden";                 
 inline constexpr std::string_view code_not_found = "not_found";                 // 404
 inline constexpr std::string_view code_conflict = "conflict";                   // 409: a name is taken
 inline constexpr std::string_view code_unsupported = "unsupported_media_type";  // 415
+inline constexpr std::string_view code_timeout = "request_timeout";             // 408: the body did not arrive in time
 inline constexpr std::string_view code_unavailable = "unavailable";             // 503
 
 // POST /api/v1/users.

@@ -7,6 +7,8 @@
 
 #include "ilmarinen/node/await_shards.h"
 
+#include <boost/asio/post.hpp>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -78,14 +80,17 @@ void AwaitShards::read(bool converge) {
     _again = false;
     _again_converge = false;
   }
-  if (!converge) return count();
+  // One limit over the peers' heads and the count.
+  const limit::CallLimit limit(_directory->time(), _deadline);
+  const auto left = converge ? limit.left() : std::nullopt;
+  if (!left) return count(limit);
   // The peers' heads taken first; whatever it found, the count is read after.
-  _context.heads().read(_directory->space(), dagda::HeadRead::converged, _deadline, _executor,
-                        [self = shared_from_this()](dagda::HeadReadEvidence) { self->count(); });
+  _context.heads().read(_directory->space(), dagda::HeadRead::converged, *left, _executor,
+                        [self = shared_from_this(), limit](dagda::HeadReadEvidence) { self->count(limit); });
 }
 
-void AwaitShards::count() {
-  _directory->shards(_deadline, _executor, [self = shared_from_this()](directory::Found<directory::Shards> got) {
+void AwaitShards::count(limit::CallLimit limit) {
+  auto counted = [self = shared_from_this()](directory::Found<directory::Shards> got) {
     bool again = false;
     bool again_converge = false;
     {
@@ -103,7 +108,12 @@ void AwaitShards::count() {
     if (got.finished && got.value) return self->_found(got.value->count);
     self->_waiting(got.finished ? "the cluster is not initialised: run `ilmarinend init` on one node" : "the shard count could not be read: " + got.why);
     if (again) self->read(again_converge);
-  });
+  };
+  const auto left = limit.left();
+  if (left) return _directory->shards(*left, _executor, std::move(counted));
+  directory::Found<directory::Shards> late;
+  late.why = "past its deadline";
+  boost::asio::post(_executor, [counted = std::move(counted), late = std::move(late)]() mutable { counted(std::move(late)); });
 }
 
 }  // namespace ilmarinen::node

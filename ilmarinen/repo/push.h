@@ -74,7 +74,9 @@ struct PushOptions {
 
 struct Pushed {
   bool finished = false;
-  // What the client reads: report-status, empty when it asked for none.
+  // What the client reads: report-status, empty when it asked for none. An
+  // unfinished push has one too, naming `why` for the pack and every ref: every
+  // failure comes before the commit, so it claims no more than is known.
   std::string report;
   // What came of the commit, none when there was none.
   std::optional<Committed> committed;
@@ -105,6 +107,9 @@ class Push {
   // The body's next bytes; `done` with nothing once they are taken, or why
   // the protocol refuses them.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, std::function<void(std::optional<std::string>)> done);
+  // Whether the client reads its report in side band 64k; known once the
+  // commands are in, and asked between calls, as every call is.
+  bool side_band() const;
   // The body has ended: the push is checked, stored, committed and reported.
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
