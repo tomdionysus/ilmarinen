@@ -948,8 +948,9 @@ AskUserQuestion.
 ## Decisions
 
 - **No 0.1.4 for the push's reads** (LDC, 2026-12-27): on 0.1.3 no push reads its pack back,
-  as whoever may push may force, so the shared-file race goes with the new-line release. Held
-  by a run, not only by reading: the may-force test passes on 0.1.3's code too (`live013`).
+  as whoever may push may force, so the shared-file race goes with the new-line release. On
+  one condition, not met yet: the may-force test passes on 0.1.3's code too (`live013`,
+  running).
   The changelog leaves the mend out (ours), as no user can meet the fault.
 - **A pack known lost is left out of one run's repack, not of the repository** (ours,
   2026-12-27): its record stays, so pushing its objects again or a copy coming back mends it,
