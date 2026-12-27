@@ -1156,11 +1156,11 @@ TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
   serve();
   const auto content = lfs_content(5000);  // five pieces of the fixture's 1000
   const auto oid = lfs_oid(content);
-  const auto asked = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
-  ASSERT_EQ(asked.status, 200u) << asked.body;
-  EXPECT_EQ(asked.header("Content-Type"), "application/vnd.git-lfs+json");
-  auto object = object_in(asked);
-  ASSERT_TRUE(object.contains("actions")) << asked.body;
+  const auto offered = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(offered.status, 200u) << offered.body;
+  EXPECT_EQ(offered.header("Content-Type"), "application/vnd.git-lfs+json");
+  auto object = object_in(offered);
+  ASSERT_TRUE(object.contains("actions")) << offered.body;
   const auto& upload = object.at("actions").as_object().at("upload").as_object();
   EXPECT_EQ(text(upload.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
   EXPECT_EQ(text(upload.at("header").as_object().at("Authorization")), alice_token);
