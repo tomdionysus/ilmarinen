@@ -325,8 +325,8 @@ int main(int argc, char** argv) {
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
     // serves, and maintenance stopped (its runs in flight call the store no more: Dagda's parts
-    // are valid only while it runs, and each ends within its own bound), and the pack store,
-    // which ends what is out; so nothing new reaches the store; then the requests that were cut
+    // are valid only while it runs, and each ends within its own bound), and the shard spaces, the
+    // directory and the pack store, each of which ends what is out; so nothing new reaches the store; then the requests that were cut
     // waited for until none holds a service, which needs the store and the pool (a bound, not an
     // expectation: node/last_holder.h); then the store stopped, which
     // answers every call still in flight on the executor that call named, the blocking pool's
@@ -369,9 +369,11 @@ int main(int argc, char** argv) {
         dannan::contract::Lock lock(serving.mutex);
         serving.gate_heads.reset();
         serving.refill.reset();
+        if (serving.repositories) serving.repositories->stop();
         serving.repositories.reset();
       }
       opening.reset();
+      if (directory) directory->stop();
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();

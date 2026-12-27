@@ -21,7 +21,8 @@
 // a cut, never inline, and lets go of `done` and of `executor`. An answer that
 // comes after that touches only the wrapper's own state, which the store's
 // copy of it keeps alive: nothing of the caller, the component, or the
-// executor's context. A call made once stopped is answered as cut at once.
+// executor's context. A call made once stopped is answered as cut at once;
+// call() makes one without reaching the store at all then.
 //
 // Thread-safe. stop() does not wait: what it ended is posted, not run.
 
@@ -43,6 +44,17 @@ class CallsOut {
     auto call = std::make_shared<Call<T>>(std::move(executor), std::move(done), std::move(cut));
     call->arm(_stopping.get_token());
     return [call = std::move(call)](T answer) { call->answered(std::move(answer)); };
+  }
+
+  // Gives `start` the function to hand to the store, or once stopped, answers
+  // `done` as cut and starts nothing.
+  template <class T, class Start>
+  void call(boost::asio::any_io_executor executor, std::function<void(T)> done, T cut, Start start) const {
+    if (_stopping.stop_requested()) {
+      boost::asio::post(executor, [done = std::move(done), cut = std::move(cut)]() mutable { done(std::move(cut)); });
+      return;
+    }
+    start(out<T>(std::move(executor), std::move(done), std::move(cut)));
   }
 
   // Ends every call out, and every later one. A second does nothing.
