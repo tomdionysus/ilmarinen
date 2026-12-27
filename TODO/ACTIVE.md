@@ -89,15 +89,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   tests red on code broken by hand, then green, then the whole suite. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
-- **Finding, by reading, not yet shown by a test: a reader of a pack piece can fail by another
-  reader's limit.** `PackStore::piece` loads a piece once for all who want it, and gives the
-  store the first reader's remaining time. When that read ends for want of time, every reader
-  waiting on it is told so, whatever it has left itself: a clone with hours to go can end
-  because a request beside it had a second. On develop (repo/pack_store.cpp:428) and on
-  feature/cluster-model (:399). The index loads take no caller's deadline and are free of it.
-  No test covers it. The proposed mend: a load ended unfinished answers the reader it was made
-  for, and is made again for the others with the longest time left among them. Test first: two
-  readers of one piece, the first with little time.
+- **A reader of a pack piece could fail by another reader's limit** (found by reading; on
+  develop, on feature/cluster-model and in 0.1.3). One load served every reader of a piece,
+  was given the first reader's time, and its end was everyone's. Mended on
+  feature/cluster-model (0efefca; tests 6532b70; `tools/ci.sh check` passed), **not compiled
+  yet**: `piece1` is queued, the three `SharedPieceTest` tests red on 6532b70, each alone,
+  then green, then the whole suite, which is also the one owed on that branch. It ships with
+  the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
+  say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. Owed to
+  the coordinator, not urgent: whether those 47 fall inside known peer losses or restarts.
+- **`calls1` so far:** green 15 of 15; the whole suite is running. Its red half ended by
+  signal 11 after eight tests were seen red, so `calls2` runs the rest, one process each, and
+  the signal is to be traced: the old code's late answer, or something new.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
@@ -992,6 +995,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-27, the coordinator: each reader's limit ends only that reader's wait for a shared
+  piece. The load goes on while anyone waits, is cancelled when no one does, and one that ran
+  out of time is made again with the longest time left among those waiting. Ours, agreed: only
+  for readers whose limit is later than the ended load's, so there is an end to it; an answer
+  of "unavailable" or "not found" ends every reader at once.
 - **The shard's port is made on develop's line, the pack store's recorder on
   feature/cluster-model** (2026-12-27): `PackObjects` is already the pack store's port there,
   and a second one written on develop would only conflict with it at the merge.
