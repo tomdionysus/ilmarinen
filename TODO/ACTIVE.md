@@ -85,6 +85,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   a zero limit taken out, so the test finished one push three times, and the end of an earlier
   finish reset the file a later one's check was reading. The mended push refuses a second
   `finish`, so no second end can begin. The `model` tree on that node may be built in again.
+- **Owed on feature/cluster-model, found by reading (2026-12-27): maintenance and a lost
+  pack.** A snapshot sets aside a pack whose *index* is lost. A pack whose index is here and
+  whose *bytes* are lost is still a source of a repack: `read_header` and `copy`
+  (`repo/maintenance.cpp`) end the run at the failed read, with no word of which pack, so by
+  reading that repository's repack fails at every run while the pack is lost. Wanted, tests
+  first: the pack named in the reason, and a pack known lost (`is_lost`, never one only out of
+  reach) left out of the sources, its record kept, the others repacked. To be done before the
+  branch leaves for develop.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
