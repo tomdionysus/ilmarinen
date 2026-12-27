@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-27: a full repack before the forced push mends the slow clone
+
+`clone015`, once, on the same node and core count as `clone014` below; every ref right.
+
+| Dagda, rewritten | `git gc` (`clone014`) | `git repack -a -d -f` (`clone015`) |
+|---|---|---|
+| pack to push (old history: 21498090 bytes) | 116668871 bytes | 8447123 bytes |
+| data store growth | 90900330 bytes | 6562260 bytes |
+| full clone, index ready | 15953 ms (2470 ms daemon CPU) | 6908 ms (970 ms) |
+| old history's clone, same run | 6346 ms | 6313 ms |
+
+git alone, no daemon: old history 6340 ms, rewritten and repacked 4823 ms. The poor pack
+caused the growth and nearly all the extra time. Not measured: why the forge takes about
+2.1 s more than git alone on the repacked history.
+
 ## 2026-12-27: a plain gc does not shrink a rewritten repository
 
 `clone014`, once, one core of a build node, 0.1.3's code, Dagda. `git gc` reuses the deltas

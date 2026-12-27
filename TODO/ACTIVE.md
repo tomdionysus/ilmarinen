@@ -90,17 +90,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   removes. Commit ids quoted in these files from before the rewrite may name old commits.
 - **A clone just after a large push is slow until the index build ends** (`clone013`, in
   COMPLETED; the cause of `whole013`'s 39 s). It does not hold the forge's forced pushes:
-  one repository at a time, `git gc` in the rewritten copy first, and our word that its index
-  build has ended before the next push or any mass clone (adopted by LDC). The walk
+  one repository at a time, `git repack -a -d -f` in the rewritten copy first and its pack size
+  compared with the old one's (a plain `git gc` does nothing here: COMPLETED), and our word
+  that its index build has ended before the next push or any mass clone. LDC adopted these
+  with `gc`; the change, with `clone015`'s figures, is sent. The walk
   itself is mended with the clone-walk work on the new line.
-- **`clone015` runs or waits for one core** (LDC's ask). `clone014` showed that a plain
-  `git gc` does not shrink a rewritten copy (COMPLETED), so the condition above needs
-  `git repack -a -d -f` instead; told to LDC. `clone015` does that, then force-pushes: the
-  store's growth and the clone with the index ready, beside git's own clone of both copies.
-  If the forge's clone stays well above the old history's in the same run, there is a second
-  cause to find before the forge's forced pushes.
 - **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
   whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.
+- **To look at: an idle daemon took about 15 s to stop** in `clone013`, `clone014` and
+  `clone015`. Not traced. It is inside the unit's 90 s; allow for it in each restart.
 - **An old commit is still served by its id after a forced push** (`whole013`, both
   repositories). LDC takes it to Tom as a gap until Dagda's step 7 collects.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
