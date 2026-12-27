@@ -2,6 +2,24 @@
 
 The record, newest first.
 
+## 2026-12-27: why a clone after a forced rewrite is slow
+
+`clone013`, once, on one throwaway node, 0.1.3's code, Dagda's 206 refs (20648 objects,
+8397 of them new in the rewrite). Every clone had every ref right.
+
+| Full clone | wall | daemon CPU |
+|---|---|---|
+| old history, index ready | 4157 ms | 460 ms |
+| at once after the forced push, no index for it yet | 33111 ms | 46390 ms, the build's included |
+| rewritten history, index ready | 11093 ms | 2770 ms |
+
+The rewrite is outside the index until its build ends, so the clone walks history, and
+shares the processor with that build. In `whole013` the clone began 6 s before the build
+ended. Peak memory 509 MB, clone and build together. The data store grew by 88 MB for the
+rewrite against 21 MB for the old history: the test's rewrite came from fast-import and was
+never repacked, which is the likely reason the last row is slower than the first (not
+measured apart).
+
 ## 2026-12-27: this repository's history rewritten on GitHub
 
 Machine and node names, private addresses and home paths are out of every branch and

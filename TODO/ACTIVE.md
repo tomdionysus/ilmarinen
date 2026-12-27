@@ -87,10 +87,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   again. Still to do: node trees cloned afresh; the forge's copy, after 0.1.3 is installed.
   GitHub's refs for pull requests 1 and 2 (both merged) keep old commits, which only GitHub
   removes. Commit ids quoted in these files from before the rewrite may name old commits.
-- **Next: why Dagda's full clone took 39 s after its forced rewrite** (32 s of it the daemon's
-  CPU; `whole013`), and whether that should hold the forced pushes to the forge (LDC asked).
-  The clone before the rewrite was not measured, so it may have been as slow. To do: each
-  measured once on a throwaway node, and whether the clone walks history or uses the bitmaps.
+- **A clone just after a large push is slow until the index build ends** (`clone013`, in
+  COMPLETED; the cause of `whole013`'s 39 s). It does not hold the forge's forced pushes:
+  one repository at a time, repacked first, its index build ended before the next. The walk
+  itself is mended with the clone-walk work on the new line.
 - **An old commit is still served by its id after a forced push** (`whole013`, both
   repositories). LDC takes it to Tom as a gap until Dagda's step 7 collects.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
