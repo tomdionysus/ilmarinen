@@ -15,15 +15,25 @@
 // read; a range past the pack is refused before anything starts. The caches
 // keep at least the newest value whole, dropping the least recent past their
 // bound (discipline 5).
+//
+// A stop (law 4) ends every operation out, long before its deadline, and lets
+// the executor it was to complete on be joined; work still waiting for a
+// blocking thread then writes nothing and asks no peer. Every call after the
+// stop ends unfinished, saying the node is stopping.
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <boost/asio/post.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ilmarinen/repo/byte_cache.h"
@@ -211,6 +221,74 @@ TEST_F(PackStoreTest, CachedPiecesAreChargedAtTheirSizeAndShedForForeground) {
   ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
   EXPECT_EQ(again->bytes, std::vector<uint8_t>(bytes.begin() + 900, bytes.begin() + 1100));
   EXPECT_EQ(held(1, piece_cache_owner), 2000u);
+}
+
+TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
+  // One blocking thread, held: every call below waits for it.
+  boost::asio::thread_pool one(1);
+  std::promise<void> let_go;
+  boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
+  const auto store = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  // Held by node 1 alone: node 0 has it only if it asks for it.
+  const auto elsewhere = pack_bytes(300);
+  const auto there = dagda::store::object_id(elsewhere);
+  ASSERT_TRUE(stores.api(1).control().put(there, elsewhere));
+  const auto fresh = pack_bytes(400);
+  {
+    std::ofstream(spool, std::ios::binary) << "a pack";
+  }
+
+  boost::asio::thread_pool asking(1);
+  std::mutex mutex;
+  std::vector<std::string> whys;
+  const auto answered = [&](auto out) {
+    std::lock_guard lock(mutex);
+    whys.push_back(out.finished ? "finished" : out.why);
+  };
+  store->write_index(fresh, deadline, asking.get_executor(), answered);
+  store->index(there, deadline, asking.get_executor(), answered);
+  store->reach(there, {}, deadline, asking.get_executor(), answered);
+  store->write_pieces(spool, 6, deadline, asking.get_executor(), answered);
+
+  const auto joined_in = [&](boost::asio::thread_pool& pool) {
+    const auto from = time.now();
+    std::atomic<bool> joined{false};
+    std::thread joiner([&] {
+      pool.join();
+      joined = true;
+    });
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return joined.load(); })) << "never joined";
+    const auto took = time.now() - from;
+    joiner.join();
+    return took;
+  };
+  store->stop();
+  EXPECT_LT(joined_in(asking), deadline / 2) << "a deadline's timer held the executor";
+  EXPECT_EQ(whys, std::vector<std::string>(4, "the node is stopping"));
+
+  let_go.set_value();
+  joined_in(one);
+  EXPECT_FALSE(stores.api(0).control().get(dagda::store::object_id(fresh))) << "an index was written after the stop";
+  EXPECT_FALSE(stores.api(0).control().get(there)) << "a peer was asked after the stop";
+}
+
+// Should a stop let queued work go on to Dagda, this hangs, no assertion
+// failed. The likely cause is Dagda 0.7.0's ensure_local, which takes no
+// deadline (the gap the release notes record): read from the source, not
+// traced.
+TEST_F(PackStoreTest, EveryCallAfterAStopIsAnsweredThatTheNodeIsStopping) {
+  const auto written = write(0, pack_bytes(2500));
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  const auto why = [](const auto& got) { return !got ? std::string("never answered") : got->finished ? std::string("finished") : got->why; };
+  const std::string stopping = "the node is stopping";
+  packs.at(0)->stop();
+  packs.at(0)->stop();
+  EXPECT_EQ(why(read(0, written->bytes, 0, 2500)), stopping);
+  EXPECT_EQ(why(write(0, pack_bytes(1200))), stopping);
+  const PackId id = dagda::store::object_id(pack_bytes(300));
+  EXPECT_EQ(why(index(0, id)), stopping);
+  EXPECT_EQ(why(call<ReachRead>(world, [&](auto executor, auto done) { packs.at(0)->reach(id, {}, deadline, executor, done); })), stopping);
+  EXPECT_EQ(why(call<IndexWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_index(pack_bytes(300), deadline, executor, done); })), stopping);
 }
 
 TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {

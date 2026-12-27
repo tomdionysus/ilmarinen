@@ -35,7 +35,9 @@
 // it ended short. The pool is not joined before the run on it has ended,
 // whether the lease, a load or the commit is out; the run then takes no step
 // but to release its lease. A store that does not answer, its peers silent,
-// holds the stop no longer than its bound.
+// holds the stop no longer than its bound. The answer that comes after it, the
+// store and then the pool closed in the daemon's order, touches nothing that
+// has gone (run under ASan).
 
 #include <gtest/gtest.h>
 
@@ -48,6 +50,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "ilmarinen/repo/maintenance.h"
@@ -174,8 +177,8 @@ class MaintenanceTest : public testing::SimRepositories {
   std::vector<std::shared_ptr<Maintenance>> maintenance;
 };
 
-// Node 0's maintenance on a pool of its own, as the daemon runs it, held at
-// one step just before the call to the store goes out.
+// Node 0's maintenance and pack store on a pool of their own, as the daemon
+// runs them, held at one step just before the call to the store goes out.
 class MaintenanceStopTest : public MaintenanceTest {
  protected:
   void SetUp() override { held = let_go.get_future().share(); }
@@ -194,7 +197,10 @@ class MaintenanceStopTest : public MaintenanceTest {
       if (step != at || reached.exchange(true)) return;
       held.wait();
     };
-    stopped = Maintenance::make(stores.api(0), packs.at(0), pool.get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+    PackStoreOptions pieces;
+    pieces.piece_bytes = piece_bytes;
+    stored_in = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, pool->get_executor(), pieces);
+    stopped = Maintenance::make(stores.api(0), stored_in, pool->get_executor(), dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
   }
 
   // Asks for a run of a_repo() and brings it to the held step.
@@ -209,11 +215,12 @@ class MaintenanceStopTest : public MaintenanceTest {
   std::optional<std::chrono::milliseconds> stop_and_join() {
     const auto from = time.now();
     stopped->stop();
+    stored_in->stop();
     let_go.set_value();
     std::atomic<bool> joined{false};
     bool ended_by_then = false;
     std::thread joiner([&] {
-      pool.join();
+      pool->join();
       ended_by_then = ended.has_value();
       joined = true;
     });
@@ -237,7 +244,8 @@ class MaintenanceStopTest : public MaintenanceTest {
   std::shared_future<void> held;
   // Written on the pool, read once it is joined.
   std::optional<Maintained> ended;
-  boost::asio::thread_pool pool{2};
+  std::optional<boost::asio::thread_pool> pool{std::in_place, 2};
+  std::shared_ptr<PackStore> stored_in;
   std::shared_ptr<Maintenance> stopped;
 };
 
@@ -288,6 +296,38 @@ TEST_F(MaintenanceStopTest, SilentPeersHoldAStopNoLongerThanItsBound) {
   EXPECT_TRUE(dagda::test::run_paced(world, [&] { return time.now() - out_since > each * 5 / 4; }));
   ASSERT_TRUE(took);
   EXPECT_LT(*took, each / 2);
+  ASSERT_TRUE(ended);
+  EXPECT_FALSE(ended->finished);
+}
+
+TEST_F(MaintenanceStopTest, AnAnswerAfterTheBoundTouchesNothingThatHasGone) {
+  make();
+  constexpr std::chrono::milliseconds each{8000};
+  hold_at(MaintenanceStep::commit, each, each / 4);
+  ASSERT_TRUE(brought_there());
+  nodes.network().partition({{0}, {1, 2}});
+  const auto out_since = time.now();
+  const auto took = stop_and_join();
+  ASSERT_TRUE(took);
+  ASSERT_LT(*took, each / 2) << "the run was not let go, so no answer is late";
+
+  // The daemon's order (tools/ilmarinend.cpp, on_stop): the store stops, the
+  // pool goes, then the store. A stop waits on the world, so it has a thread.
+  stopped.reset();
+  stored_in.reset();
+  maintenance.at(0).reset();
+  packs.at(0).reset();
+  repositories.at(0).reset();
+  std::atomic<bool> closed{false};
+  std::thread closer([&] {
+    stores.node(0).stop();
+    closed = true;
+  });
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return closed.load(); }));
+  closer.join();
+  pool.reset();
+  nodes.stop(0);
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return time.now() - out_since > each * 5 / 4; }));
   ASSERT_TRUE(ended);
   EXPECT_FALSE(ended->finished);
 }
