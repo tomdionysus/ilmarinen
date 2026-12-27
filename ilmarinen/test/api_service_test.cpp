@@ -211,8 +211,11 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   // 503 when they have a little less between them, each well inside it. What
   // they take is measured, 1 s at every look, so no count of steps is kept
   // here; a step's own limit starts a look after what it was given was read,
-  // so the last may end so much late: 3 s allows for the deepest.
-  void expect_one_limit(unsigned status, const std::function<Answer()>& ask) {
+  // so the last may end so much late: 3 looks allow for the deepest. Where the
+  // last step takes no more looks than that, the steps before it would meet
+  // the shorter limit whatever the last was given: such a test asks for fewer
+  // `short_by`, so that only the last can be late.
+  void expect_one_limit(unsigned status, const std::function<Answer()>& ask, int short_by = 3) {
     const std::chrono::milliseconds look = std::chrono::seconds(1);
     stop_serving();
     serve_with(passing(look), limits(std::chrono::hours(1), std::chrono::hours(1)));
@@ -230,7 +233,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     EXPECT_EQ(inside.status, status) << inside.body;
 
     stop_serving();
-    serve_with(passing(look), limits(taken - 3 * look, std::chrono::hours(1)));
+    serve_with(passing(look), limits(taken - short_by * look, std::chrono::hours(1)));
     const auto late = ask();
     EXPECT_EQ(late.status, 503u) << "of " << taken.count() << " ms: " << late.body;
   }
@@ -1629,7 +1632,7 @@ TEST_F(ApiServiceTest, EveryRepositoryAndItsOwnerIsListedInOneLimit) {
 
 TEST_F(ApiServiceTest, AUsersOwnRepositoriesAreListedInOneLimit) {
   make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
-  expect_one_limit(200, [&] { return get("/api/v1/user/repos", root_write); });
+  expect_one_limit(200, [&] { return get("/api/v1/user/repos", root_write); }, 2);
 }
 
 // The owner, its name, two readings of its list, and a grant read for each
@@ -1650,7 +1653,7 @@ TEST_F(ApiServiceTest, AnOwnersRepositoriesAreListedInOneLimit) {
 
 TEST_F(ApiServiceTest, ARepositoryIsReadByItsNameInOneLimit) {
   make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
-  expect_one_limit(200, [&] { return get("/api/v1/repos/root/engine", root_write); });
+  expect_one_limit(200, [&] { return get("/api/v1/repos/root/engine", root_write); }, 2);
 }
 
 // No commit, so no README: what comes before one is read is the request's limit, the search has its own.
