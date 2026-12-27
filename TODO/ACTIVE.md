@@ -99,11 +99,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
   maintenance's reachability index builds, none beside a restart, and no line of a lost peer
   was found; slow-answer warnings stood beside the eight looked at. **Cause open**, kept
-  beside the slow-answer finding (LDC). The small node's count of cancelled memory waits
-  (over two million on 2026-12-26) does not explain it alone: it climbs again since 18Z on
-  2026-12-27 with no failed read, in steps of about 11950 by hourly samples, and the node
-  with most failures counted 222 at most. Dagda is asked what "unavailable" and that counter
-  mean, and what would tell the causes apart; its answer goes to LDC.
+  beside the slow-answer finding (LDC). The small node's count of cancelled memory waits is
+  a second finding, Dagda's: it rises one per 25 ms for 300 s at a time, nine times on
+  2026-12-27 from 17:50Z, at irregular gaps. That is `DistributedStore::read_memory` of Dagda
+  0.7.0 (distributed_store.cpp:2488): a read with no deadline waits `call_no_progress` in
+  25 ms slices. By the counter's fields they are speculative reads, so not our pack reads.
+  Refused, such a read can end "unavailable". Nine of that node's 14 failures fall inside such
+  a wait, about four by chance; no cause is proved by it. **Asked of Dagda:** whether the small
+  node's speculative share can ever hold one extent (if not, each such read waits in vain),
+  and what is left undone when it is refused, a repair or an owed copy perhaps.
 - **`calls1` so far:** green 15 of 15; the whole suite is running. Its red half ended by
   signal 11 after eight tests were seen red, so `calls2` runs the rest, one process each, and
   the signal is to be traced: the old code's late answer, or something new.
