@@ -79,10 +79,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   no 0.1.4. The tests of both hazards must exist before any level that may not force, or any
   protected branch. The run is `build/scratch/live013.sh` (with a control: one who may not
   force does read it), ready, on the node that holds 0.1.3's build.
-  The broken build's own crash: its accepted zero limits call `finish` three times on one
-  push, against its contract, so two ends overlap. The site is to be confirmed with gdb
-  (on the node, the `model` tree there, whose binary is still the broken one: run
-  that before anything is built there) under a claim of one core.
+- **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
+  `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
+  `PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`. That build had the refusal of
+  a zero limit taken out, so the test finished one push three times, and the end of an earlier
+  finish reset the file a later one's check was reading. The mended push refuses a second
+  `finish`, so no second end can begin. The `model` tree on that node may be built in again.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
