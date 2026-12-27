@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-27: the rewritten histories are on the forge
+
+All four repositories, one at a time by LDC's order, each pusher's pack repacked first and
+the next push held until our word that the index build had ended. The last was dagda's: 188
+refs in one atomic push, 9.68 MiB, 16:34:48Z to 16:35:01Z; one index build 20 s after it, on
+one node; all four nodes active and idle at 16:38Z; two slow-answer warnings, no error. The
+control stores grew by about 3.0 MB each over dagda's push.
+
 ## 2026-12-27: the cluster model's branch, built and committed
 
 feature/cluster-model a12b597, against the trial prefix, g++ Release, warnings as errors.

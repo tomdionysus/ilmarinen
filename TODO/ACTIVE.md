@@ -32,16 +32,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **(a) is done:** 0.1.3 is on all four live nodes and tagged on 620282c, main untouched
   (COMPLETED). LDC holds the notice for Lir, whose session is not running.
-- **The rewritten histories go to the forge**, one repository at a time, by LDC's order:
-  lir-develop-cluster, ilmarinen and dannan are there (dannan 16:16Z 2026-12-27, no index
-  build running after it, word given); dagda is next. We push nothing to the forge in between.
-  For each: `git repack -a -d -f`, the pack size compared, a leased push, then our word that
-  its index build ended (a "builds of its indexes" line in one node's log) before the next.
-  This repository may push to the forge again (LDC), fast-forward only, and never between
-  dagda's push and our word on its index build. After the step: node trees
-  cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
-  old commits, which only GitHub removes. An old commit still served by id on the forge is
-  a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
+- **The rewritten histories are on the forge**, all four repositories (COMPLETED); no push
+  is held back any more, fast-forward only. Left: node trees cloned afresh before the next
+  build that fetches from their `.git`, and the untouched mirror let go when LDC agrees.
+  GitHub's refs for pull requests 1 and 2 keep old commits, which only GitHub removes. An
+  old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
+  from before the rewrite may name old commits.
 - **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), on
   develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
   feature/control-limit's commit for the storage setting; the three version commits are left
@@ -67,9 +63,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   is back; each read of the new pack holds the file itself), a push-level test on an executor
   held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
   test that a push by one who may force reads nothing of its pack back. Next, in order:
-  (a) `serve1` (queued): red on the old `serve.cpp` and `push.cpp`, green on the tip, then
+  (a) `serve1` (running): red on the old `serve.cpp` and `push.cpp`, green on the tip, then
   live-fixes' whole suite;
-  (b) `model5`: cluster-model's whole suite on its committed tree;
+  (b) `model5` (queued): cluster-model's whole suite on its committed tree;
   (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
@@ -78,7 +74,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   push by one who may force reads nothing of its pack; it then goes with the new-line release,
   no 0.1.4. The tests of both hazards must exist before any level that may not force, or any
   protected branch. The run is `build/scratch/live013.sh` (with a control: one who may not
-  force does read it), ready, on the node that holds 0.1.3's build.
+  force does read it), running on a node that holds 0.1.3's build.
 - **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
   `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
   `PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`. That build had the refusal of
@@ -89,10 +85,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   pack.** A snapshot sets aside a pack whose *index* is lost. A pack whose index is here and
   whose *bytes* are lost is still a source of a repack: `read_header` and `copy`
   (`repo/maintenance.cpp`) end the run at the failed read, with no word of which pack, so by
-  reading that repository's repack fails at every run while the pack is lost. Wanted, tests
-  first: the pack named in the reason, and a pack known lost (`is_lost`, never one only out of
-  reach) left out of the sources, its record kept, the others repacked. To be done before the
-  branch leaves for develop.
+  reading that repository's repack fails at every run while the pack is lost. (Today's
+  adapter never answers "lost", so only the new line's can.) To do, tests first, before the
+  branch leaves for develop:
+  - `SimRepositories` gives each node's pack store a `ScriptedPackObjects`, as
+    `repo_pack_store_test` does;
+  - tests in `repo_repack_run_test`: a source's piece `gone`, then `not_found`, at its first
+    piece and at a later one: the others are rolled, the lost pack stays named, a warning
+    names it, no spool is left; a piece `unreachable`: the run fails, naming the pack, and
+    nothing is left out;
+  - `RepackRun`: a set of the packs found lost in this run; at such a read the copy is
+    dropped and the choice made again without them (not counted to `auto_packs` either);
+    fewer than two sources goes on as no repack. Each retry removes a pack, so it ends.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
