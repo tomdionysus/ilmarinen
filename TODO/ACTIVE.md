@@ -77,7 +77,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
   idle limit (120 s). The installed release does the same. Dannan's develop counts every
   read as progress but still fills the piece, so at (d) our own wait in `feed_object`
-  must go, the route's idle limit doing its work. In 0.1.3's known gaps.
+  must go, the route's idle limit doing its work, a test of a slow upload that keeps
+  moving red first (LDC, 2026-12-27, who accepted it as a known gap of 0.1.3).
 - **Found by reading, 2026-12-26, told to LDC, not tested: the server's idle
   limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
   connection, with no answer, when no byte has moved for that long, and a handler at work
