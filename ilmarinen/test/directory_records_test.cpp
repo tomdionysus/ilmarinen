@@ -102,6 +102,25 @@ TEST(DirectoryRecords, EachRoundTrips) {
   EXPECT_EQ(decode_deleted_repo(encode(gone)), gone);
 }
 
+TEST(DirectoryRecords, AClaimOnANameKeepsWhoAsksAndTheVersionThatAsked) {
+  // Cluster design, 3.7: a claim carries the version of the record that asked.
+  NameClaim claim{encode(OwnerName{Owner::of(UserId::random())}), {0x0102030405060708, {}}};
+  claim.asked.node.bytes.fill(0xcd);
+  const auto bytes = encode(claim);
+  EXPECT_EQ(decode_name_claim(bytes), claim);
+  EXPECT_THROW(decode_name_claim(claim.claimant), MalformedRecord) << "a claimant alone was read as a claim";
+  EXPECT_THROW(decode_name_claim(std::span(bytes).first(bytes.size() - 1)), MalformedRecord);
+  EXPECT_THROW((void)encode(NameClaim{}), std::invalid_argument);
+  EXPECT_THROW((void)encode(NameClaim{Bytes(claimant_max + 1, 1), {}}), std::invalid_argument);
+}
+
+TEST(DirectoryRecords, AnOwedNameSaysWhetherItsThingIsRemoved) {
+  for (const bool removed : {false, true}) {
+    const OwedName owed{{}, {1, 2}, OwedId::random(), removed};
+    EXPECT_EQ(decode_owed_name(encode(owed)), owed);
+  }
+}
+
 TEST(DirectoryRecords, TheShardCountIsBounded) {
   // Design 4.2: K is at least one, and bounded so a count read from a peer
   // cannot make a node open more spaces than it can hold.
@@ -248,6 +267,15 @@ TEST(DirectoryRecords, KeysNameIds) {
   EXPECT_EQ(user_ssh_key_key(user, a_key().fingerprint).rfind(user_ssh_key_prefix(user), 0), 0u);
   EXPECT_EQ(token_key(TokenId{org.bytes}).rfind(token_prefix(), 0), 0u);
   EXPECT_EQ(ssh_key_key(a_key().fingerprint).rfind(ssh_key_prefix(), 0), 0u);
+  EXPECT_EQ(owner_repo_key(Owner::of(org), repo), "owner-repo/ffeeddccbbaa99887766554433221100/00112233445566778899aabbccddeeff");
+  EXPECT_EQ(owner_repo_key(Owner::of(org), repo).rfind(owner_repo_prefix(Owner::of(org)), 0), 0u);
+}
+
+// Cluster design, 3.7: the loser stands under a marked name. The mark is twelve
+// digits of its identity, and no name anyone may take can hold it.
+TEST(DirectoryRecords, AMarkedNameIsTheNameAndTwelveDigitsOfTheIdentity) {
+  const auto user = *UserId::parse("00112233445566778899aabbccddeeff");
+  EXPECT_EQ(marked_name("Ada", user.bytes), "Ada~001122334455");
 }
 
 // The key says whose and which: the register holds only that it is one.
@@ -259,6 +287,26 @@ TEST(DirectoryRecords, AnIndexEntryIsOnlyItsKind) {
   EXPECT_THROW((void)decode_owned_entry(longer), MalformedRecord);
   EXPECT_THROW((void)decode_owned_entry(encode(Shards{16})), MalformedRecord);
   EXPECT_THROW((void)decode_owned_entry({}), MalformedRecord);
+}
+
+// One grant of the role to one user: its key says whose and which, its value
+// only whether it stands.
+TEST(DirectoryRecords, AGrantStandsOrIsEnded) {
+  for (const bool stands : {true, false}) {
+    const auto bytes = encode(AdministratorGrant{stands});
+    EXPECT_EQ(decode_administrator_grant(bytes), AdministratorGrant{stands});
+    auto longer = bytes;
+    longer.push_back(0);
+    EXPECT_THROW((void)decode_administrator_grant(longer), MalformedRecord);
+  }
+  auto neither = encode(AdministratorGrant{true});
+  neither.back() = 2;
+  EXPECT_THROW((void)decode_administrator_grant(neither), MalformedRecord);
+  EXPECT_THROW((void)decode_administrator_grant(encode(Access{AccessLevel::read})), MalformedRecord);
+  const auto user = *UserId::parse("00112233445566778899aabbccddeeff");
+  const auto grant = *GrantId::parse("ffeeddccbbaa99887766554433221100");
+  EXPECT_EQ(administrator_key(user, grant), "administrator/00112233445566778899aabbccddeeff/ffeeddccbbaa99887766554433221100");
+  EXPECT_EQ(administrator_prefix(user), "administrator/00112233445566778899aabbccddeeff/");
 }
 
 }  // namespace

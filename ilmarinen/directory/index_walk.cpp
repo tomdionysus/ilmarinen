@@ -36,7 +36,8 @@ void IndexWalk::stepped(Indexed page) {
   }
   if (!page.finished) {
     _pause = _pause.count() == 0 ? _options.first : std::min(_pause * 2, _options.most);
-    _log.warn("the index of users' keys and tokens is not whole yet: " + page.why + "; trying again in " + std::to_string(_pause.count()) + " ms");
+    _log.warn("the index of owners' keys, tokens and repositories is not whole yet: " + page.why + "; trying again in " + std::to_string(_pause.count()) +
+              " ms");
     return _later(_pause, [weak = weak_from_this()] {
       if (const auto held = weak.lock()) held->_barrier.run([&] { held->start(); });
     });
@@ -45,11 +46,11 @@ void IndexWalk::stepped(Indexed page) {
   _written += page.written;
   if (!page.complete) {
     _after = std::move(page.next);
-  } else if (_what == Owned::ssh_key) {
-    _what = Owned::token;
+  } else if (_what != Owned::repo) {
+    _what = _what == Owned::ssh_key ? Owned::token : Owned::repo;
     _after.reset();
   } else {
-    _log.info("users' keys and tokens are indexed; " + std::to_string(_written) + " had no entry");
+    _log.info("owners' keys, tokens and repositories are indexed; " + std::to_string(_written) + " had no entry");
     _done = true;
     return;
   }

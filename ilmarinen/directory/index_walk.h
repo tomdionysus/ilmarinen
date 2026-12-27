@@ -7,9 +7,10 @@
 
 #pragma once
 
-// The walk that indexes every user's SSH keys and tokens
+// The walk that indexes every owner's SSH keys, tokens and repositories
 // (Directory::index_owned), page by page, once in this node's life. A build
-// before 0.1.2 wrote keys and tokens with no index entry, so until the walk
+// before 0.1.2 wrote keys and tokens with no index entry, and one before 0.2.0
+// repositories, so until the walk
 // is done this node cannot say that a user's list is whole, and done() is
 // what the lists wait for.
 //
@@ -76,7 +77,7 @@ class IndexWalk : public std::enable_shared_from_this<IndexWalk> {
   }
   // Whether stop() is waiting for a body now: a test's seam.
   bool stop_waits() const { return _barrier.waiting(); }
-  // Whether every key and token has been walked.
+  // Whether every key, token and repository has been walked.
   bool done() const noexcept { return _done; }
 
  private:

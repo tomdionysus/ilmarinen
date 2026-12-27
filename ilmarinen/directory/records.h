@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dagda/heads/register_map.h"
 #include "dannan/identity/password.h"
 #include "dannan/identity/random_id.h"
 #include "ilmarinen/git/object_id.h"
@@ -40,10 +41,14 @@ struct UserTag {};
 struct OrgTag {};
 struct RepoTag {};
 struct TokenTag {};
+struct OwedTag {};
+struct GrantTag {};
 using UserId = dannan::identity::RandomId<UserTag>;
 using OrgId = dannan::identity::RandomId<OrgTag>;
 using RepoId = dannan::identity::RandomId<RepoTag>;
 using TokenId = dannan::identity::RandomId<TokenTag>;
+using OwedId = dannan::identity::RandomId<OwedTag>;
+using GrantId = dannan::identity::RandomId<GrantTag>;
 
 // A register whose bytes are not a record of the kind its key names.
 class MalformedRecord : public std::runtime_error {
@@ -63,6 +68,7 @@ inline constexpr size_t key_blob_max = 16 * 1024;
 inline constexpr size_t algorithm_max = 64;
 inline constexpr size_t scopes_max = 32;
 inline constexpr size_t scope_max = 64;
+inline constexpr size_t claimant_max = 64;
 
 // An owner's name as GitHub's: 1 to 39 ASCII letters, digits and hyphens,
 // no hyphen first, last or twice running.
@@ -73,6 +79,11 @@ bool valid_repo_name(std::string_view name) noexcept;
 // A branch name a repository may default to: "refs/heads/<name>" is a valid
 // ref name, at most branch_max bytes.
 bool valid_branch_name(std::string_view name) noexcept;
+// What a user or repository that lost its name to another is shown as: the
+// name, '~', and the first 12 hex digits of its id. No owner or repository may
+// be named so, and it is worked out wherever it is shown, never stored.
+inline constexpr char name_mark = '~';
+std::string marked_name(std::string_view name, std::span<const uint8_t, 16> id);
 // A name folded as it is held: ASCII upper case to lower.
 std::string fold_name(std::string_view name);
 
@@ -190,12 +201,46 @@ struct DeletedRepo {
   bool operator==(const DeletedRepo&) const = default;
 };
 
-// `user-token/<user id>/<token id>` and `user-key/<user id>/<fingerprint>`:
-// the index of what a user owns, written beside each token and key. The key
-// says it all; the token's or key's own record is the truth, and an entry
-// without one, or whose record is another user's, stands for nothing.
+// `user-token/<user id>/<token id>`, `user-key/<user id>/<fingerprint>` and
+// `owner-repo/<owner id>/<repo id>`: the index of what an owner has, written
+// beside each token, key and repository. The key says it all; the thing's own
+// record is the truth, and an entry without one, or whose record is another's,
+// stands for nothing.
 struct OwnedEntry {
   bool operator==(const OwnedEntry&) const = default;
+};
+
+// `name-owed/<name's key>/<claimant in hex>`: a name whose decided key is to be
+// brought into line with the claimant's record: claimed if the record has that
+// name, let go if not. Written in the commit that made, renamed or deleted the
+// thing, and removed once the key is settled (name_keeping.h). `removed` is
+// written by the delete, for every name still owed for the thing: a thing with no
+// record here may be one not heard of yet, and only this says that it is gone.
+struct OwedName {
+  std::string name;  // the name's key, from the register's own; not in its bytes
+  Bytes claimant;    // the OwnerName or RepoName record of the thing
+  OwedId write;      // new on each write, so that one made again is seen as made again
+  bool removed = false;
+  bool operator==(const OwedName&) const = default;
+};
+
+// What a name's decided key holds: who claims it, and the version of the
+// claimant's record that asked for it. A node whose copy of that record is older
+// cannot say that the name is not asked for (name_claims.h).
+struct NameClaim {
+  Bytes claimant;  // the OwnerName or RepoName record of the thing
+  dagda::heads::RegisterVersion asked;
+  bool operator==(const NameClaim&) const = default;
+};
+
+// `administrator/<user id>/<grant id>`: the administrator role given to a user
+// once. A user is an administrator while any grant of theirs stands. A grant is
+// written as standing once and after that only as ended, so no later write brings
+// it back; ended is kept as a value, since the mark a removal leaves in the store
+// does not last.
+struct AdministratorGrant {
+  bool stands = false;
+  bool operator==(const AdministratorGrant&) const = default;
 };
 
 // `settings/shards`: the count of the repositories' shard spaces, chosen at
@@ -227,9 +272,15 @@ std::string user_token_prefix(const UserId& user);
 std::string owner_name_key(std::string_view name);
 std::string repo_name_key(const Owner& owner, std::string_view name);
 std::string repo_name_prefix(const Owner& owner);
+std::string owner_repo_key(const Owner& owner, const RepoId& repo);
+std::string owner_repo_prefix(const Owner& owner);
+std::string administrator_key(const UserId& user, const GrantId& grant);
+std::string administrator_prefix(const UserId& user);
 std::string shards_key();
 std::string deleted_repo_key(const RepoId& id);
 std::string deleted_repo_prefix();
+std::string owed_name_key(std::string_view name_key, std::span<const uint8_t> claimant);
+std::string owed_name_prefix();
 
 // Each record to its register's bytes, and back. encode throws
 // std::invalid_argument for a record outside its bounds, before anything is
@@ -247,6 +298,9 @@ Bytes encode(const RepoName& record);
 Bytes encode(const Shards& record);
 Bytes encode(const DeletedRepo& record);
 Bytes encode(const OwnedEntry& record);
+Bytes encode(const OwedName& record);
+Bytes encode(const NameClaim& record);
+Bytes encode(const AdministratorGrant& record);
 User decode_user(std::span<const uint8_t> bytes);
 Org decode_org(std::span<const uint8_t> bytes);
 Member decode_member(std::span<const uint8_t> bytes);
@@ -259,5 +313,8 @@ RepoName decode_repo_name(std::span<const uint8_t> bytes);
 Shards decode_shards(std::span<const uint8_t> bytes);
 DeletedRepo decode_deleted_repo(std::span<const uint8_t> bytes);
 OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes);
+OwedName decode_owed_name(std::span<const uint8_t> bytes);
+NameClaim decode_name_claim(std::span<const uint8_t> bytes);
+AdministratorGrant decode_administrator_grant(std::span<const uint8_t> bytes);
 
 }  // namespace ilmarinen::directory

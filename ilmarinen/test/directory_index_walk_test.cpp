@@ -5,8 +5,8 @@
 // Licensed under the GNU GPLv3 - see <https://www.gnu.org/licenses/gpl-3.0.html>
 //
 
-// The walk that indexes users' keys and tokens (directory/index_walk.h): every
-// page of both, in order; a page that fails tried again from where it was,
+// The walk that indexes keys, tokens and repositories by whose they are
+// (directory/index_walk.h): every page of each, in order; a page that fails tried again from where it was,
 // after a wait that doubles to its most; done only at the end; nothing begun
 // once stopped, and a stop that is a barrier: what the walk was given may be
 // destroyed after it.
@@ -83,14 +83,18 @@ class IndexWalkTest : public ::testing::Test {
   std::function<void()> on_wait = [] {};
 };
 
-TEST_F(IndexWalkTest, EveryPageOfKeysThenOfTokensIsWalked) {
-  answers = {more("b"), more("d"), end(), more("c")};
+TEST_F(IndexWalkTest, EveryPageOfKeysThenOfTokensThenOfRepositoriesIsWalked) {
+  answers = {more("b"), more("d"), end(), more("c"), end()};
   const auto walk = make();
   walk->start();
   EXPECT_TRUE(asked.empty());
   run();
-  EXPECT_EQ(asked, (std::vector<Asked>{
-                       {Owned::ssh_key, std::nullopt}, {Owned::ssh_key, "b"}, {Owned::ssh_key, "d"}, {Owned::token, std::nullopt}, {Owned::token, "c"}}));
+  EXPECT_EQ(asked, (std::vector<Asked>{{Owned::ssh_key, std::nullopt},
+                                       {Owned::ssh_key, "b"},
+                                       {Owned::ssh_key, "d"},
+                                       {Owned::token, std::nullopt},
+                                       {Owned::token, "c"},
+                                       {Owned::repo, std::nullopt}}));
   EXPECT_FALSE(walk->done());
   held(end());
   EXPECT_TRUE(walk->done());
@@ -98,7 +102,7 @@ TEST_F(IndexWalkTest, EveryPageOfKeysThenOfTokensIsWalked) {
 }
 
 TEST_F(IndexWalkTest, APageThatFailsIsTriedAgainFromWhereItWas) {
-  answers = {more("b"), failed(), failed(), failed(), failed(), end(), failed(), end()};
+  answers = {more("b"), failed(), failed(), failed(), failed(), end(), failed(), end(), end()};
   const auto walk = make();
   walk->start();
   run();
@@ -110,13 +114,15 @@ TEST_F(IndexWalkTest, APageThatFailsIsTriedAgainFromWhereItWas) {
   EXPECT_EQ(asked.back(), (Asked{Owned::token, std::nullopt}));
   for (size_t i = 1; i < 6; ++i) EXPECT_EQ(asked[i], (Asked{Owned::ssh_key, "b"})) << i;
   due();
+  ASSERT_EQ(asked.size(), 9u);
+  EXPECT_EQ(asked.back(), (Asked{Owned::repo, std::nullopt}));
   EXPECT_TRUE(walk->done());
   // Doubling to the most, and from the first again after a page that passed.
   EXPECT_EQ(waits, (std::vector<milliseconds>{milliseconds(10), milliseconds(20), milliseconds(40), milliseconds(40), milliseconds(10)}));
 }
 
 TEST_F(IndexWalkTest, APageWithNoWayOnIsAFailure) {
-  answers = {more("b"), more("b"), {true, 0, false, std::nullopt, {}}, end(), end()};
+  answers = {more("b"), more("b"), {true, 0, false, std::nullopt, {}}, end(), end(), end()};
   const auto walk = make();
   walk->start();
   run();

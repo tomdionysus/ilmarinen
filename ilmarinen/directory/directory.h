@@ -91,8 +91,8 @@ struct Listed {
   std::string why;
 };
 
-// What users own that is found through an index of theirs.
-enum class Owned : uint8_t { ssh_key, token };
+// What an owner has that is found through an index of theirs.
+enum class Owned : uint8_t { ssh_key, token, repo };
 
 // A page of the walk that writes the index: how many entries it wrote, and as
 // a listing, whether it reached the end and where to go on from.
@@ -147,7 +147,7 @@ class Directory {
   // Removes the user, its name if it held it, and every token and key its
   // index names, in one commit, on condition that each is as it was read: the
   // index must be whole (index_owned). A conflict naming a repository's name
-  // register when the user owns one. `deadline` bounds each page read and the
+  // register when the user owns one, whether or not it holds that name. `deadline` bounds each page read and the
   // commit. What is made for the user on another node meanwhile outlives it
   // and signs no one in; its memberships and access records name an id no one
   // has again.
@@ -207,13 +207,15 @@ class Directory {
   void repo_at_path(std::string_view owner, std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     Read<Entry<Repo>> done) const;
 
-  // Every repository in id order (`next` an id's text), and an owner's in
-  // order of folded name (`next` a folded name). A name whose repository is
-  // gone is not listed.
+  // Every repository in id order (`next` an id's text), whether or not each
+  // still holds its name. An owner's: those that hold their names in order of
+  // folded name (`next` a folded name), then in id order those that do not
+  // (`next` name_mark, with an id's text after it once one page has been read).
+  // A name whose repository is gone is not listed.
   void repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-             Page<Entry<Repo>> done) const;
+             Page<Named<Repo>> done) const;
   void repos_of(const Owner& owner, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                Page<Entry<Repo>> done) const;
+                Page<Named<Repo>> done) const;
 
   // Access a user is given to a repository.
   void set_access(const RepoId& repo, const UserId& user, Access access, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
@@ -228,6 +230,22 @@ class Directory {
                 Page<std::pair<UserId, Access>> done) const;
   void remove_accesses(const RepoId& repo, const std::vector<UserId>& users, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                        Wrote done) const;
+
+  // The administrator role (records.h, AdministratorGrant). Giving it writes a
+  // new grant: a conflict when that grant was written before, standing or ended.
+  // Taking it away ends every standing grant this node holds, in one commit, and
+  // is done with nothing to write when none stands; a grant made meanwhile, or
+  // on another node and not heard of here, stands. `deadline` bounds each page
+  // read and the commit. Neither asks for a majority.
+  void give_administrator(const UserId& user, const GrantId& grant, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                          Wrote done) const;
+  void end_administrator(const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Whether any grant of the user's stands, as this node knows: always a value
+  // when finished. One not finished makes nobody an administrator.
+  void is_administrator(const UserId& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<bool> done) const;
+  // The user's grants, ended ones too, in id order (`next` an id's text).
+  void grants_of(const UserId& user, std::optional<GrantId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 Page<std::pair<GrantId, AdministratorGrant>> done) const;
 
   // SSH keys, each held once: adding a key another user holds is a conflict,
   // and so is removing one that is not as it was read. A user's, in
@@ -247,13 +265,31 @@ class Directory {
   void tokens_of(const UserId& user, std::optional<TokenId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                  Page<Entry<Token>> done) const;
 
-  // The index keys_of and tokens_of read is written with each key and token,
-  // but not by a build before 0.1.2. This reads a page of every user's and
+  // The index that keys_of, tokens_of and the end of repos_of read is written
+  // with each key, token and repository, but not by a build before 0.1.2, nor
+  // for repositories by one before 0.2.0. This reads a page of every owner's and
   // writes each entry that is missing; what is there is not written again.
   // Until a walk of every page, those lists may leave out what such a build
-  // wrote. An entry whose key or token is gone stands for nothing.
+  // wrote. An entry whose record is gone stands for nothing.
   void index_owned(Owned what, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                    std::function<void(Indexed)> done) const;
+
+  // Names owed a settlement of their decided keys (records.h, OwedName): every
+  // write above that makes, renames or deletes a named thing leaves one for
+  // each name it touches, and a delete one marked `removed` for every name still
+  // owed for the thing besides. In key order (`next` a key's part after the prefix);
+  // one as it stands, none when it is settled; and one's removal, on condition
+  // that it is as it was read.
+  void owed_names(std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                  Page<Entry<OwedName>> done) const;
+  void owed_name(const std::string& name_key, const Bytes& claimant, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                 Read<Entry<OwedName>> done) const;
+  void settled_name(const Entry<OwedName>& read, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // The key of the name the claimant's record has, with that record's version,
+  // the claimant being what the name under `name_key` is held by: none when there
+  // is no such record here.
+  void present_name(const std::string& name_key, const Bytes& claimant, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                    Read<Entry<std::string>> done) const;
 
   // The cluster's shard count, written once: a conflict on shards_key()
   // when it was already set, whatever to.
@@ -270,6 +306,9 @@ class Directory {
   void commit(std::vector<dagda::heads::RegisterOp> ops, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   template <class T>
   void named(std::string key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<T>> done) const;
+  // The owner's repositories that do not hold their names, after the id `after`.
+  void nameless_repos_of(const Owner& owner, const std::string& after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                         Page<Named<Repo>> done) const;
 
   dagda::Context& _context;
   const dagda::heads::SpaceId _space;

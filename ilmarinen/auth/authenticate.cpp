@@ -114,7 +114,11 @@ void authenticate_token(std::shared_ptr<const directory::Directory> directory, s
                                        if (!user.value) return done(refused("the token's user is gone"));
                                        if (user.value->entry.record.state != directory::UserState::active)
                                          return done(refused("the token's user is suspended"));
-                                       if (!user.value->holds_name) return done(refused("the token's user must be renamed before signing in"));
+                                       if (!user.value->holds_name) {
+                                         const auto& lost = user.value->entry.record;
+                                         return done(refused("the name " + lost.name + " is another user's: the token's user, now " +
+                                                             directory::marked_name(lost.name, lost.id.bytes) + ", must be renamed before signing in"));
+                                       }
                                        Authenticated out;
                                        out.result = Authenticated::Result::user;
                                        out.user = user.value->entry.record;

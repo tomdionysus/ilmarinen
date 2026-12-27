@@ -37,7 +37,10 @@ enum class Kind : uint8_t {
   repo_name = 9,
   shards = 10,
   deleted_repo = 11,
-  owned_entry = 12
+  owned_entry = 12,
+  owed_name = 13,
+  administrator_grant = 14,
+  name_claim = 15
 };
 
 bool alnum(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
@@ -99,6 +102,9 @@ class RecordReader {
   }
   uint32_t u32() {
     return call([&] { return _reader.u32(); });
+  }
+  uint64_t u64() {
+    return call([&] { return _reader.u64(); });
   }
   int64_t i64() {
     return call([&] { return _reader.i64(); });
@@ -189,6 +195,8 @@ bool valid_branch_name(std::string_view name) noexcept {
   return !name.empty() && name.size() <= branch_max && git::valid_ref_name("refs/heads/" + std::string(name));
 }
 
+std::string marked_name(std::string_view name, std::span<const uint8_t, 16> id) { return std::string(name) + name_mark + dannan::encoding::hex(id.first(6)); }
+
 std::string fold_name(std::string_view name) {
   std::string out(name);
   std::transform(out.begin(), out.end(), out.begin(), [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; });
@@ -215,9 +223,17 @@ std::string user_token_prefix(const UserId& user) { return ids_key("user-token",
 std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_name(name); }
 std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
 std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
+std::string owner_repo_key(const Owner& owner, const RepoId& repo) { return ids_key("owner-repo", owner.id, repo.bytes); }
+std::string owner_repo_prefix(const Owner& owner) { return ids_key("owner-repo", owner.id) + "/"; }
+std::string administrator_key(const UserId& user, const GrantId& grant) { return ids_key("administrator", user.bytes, grant.bytes); }
+std::string administrator_prefix(const UserId& user) { return ids_key("administrator", user.bytes) + "/"; }
 std::string shards_key() { return "settings/shards"; }
 std::string deleted_repo_key(const RepoId& id) { return ids_key("deleted-repo", id.bytes); }
 std::string deleted_repo_prefix() { return "deleted-repo/"; }
+std::string owed_name_key(std::string_view name_key, std::span<const uint8_t> claimant) {
+  return owed_name_prefix() + std::string(name_key) + "/" + dannan::encoding::hex(claimant);
+}
+std::string owed_name_prefix() { return "name-owed/"; }
 
 Bytes encode(const User& record) {
   require(valid_owner_name(record.name), "a user name GitHub would refuse");
@@ -491,6 +507,60 @@ OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes) {
   RecordReader reader(bytes, Kind::owned_entry);
   reader.finish();
   return {};
+}
+
+Bytes encode(const OwedName& record) {
+  require(!record.claimant.empty() && record.claimant.size() <= claimant_max, "a claimant out of bounds");
+  auto writer = start(Kind::owed_name);
+  writer.bytes(record.claimant);
+  write_id(writer, record.write);
+  writer.u8(record.removed ? 1 : 0);
+  return writer.take();
+}
+
+OwedName decode_owed_name(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::owed_name);
+  OwedName out;
+  out.claimant = reader.bytes(claimant_max);
+  if (out.claimant.empty()) RecordReader::fail("no claimant");
+  out.write = reader.id<OwedId>();
+  out.removed = reader.flag();
+  reader.finish();
+  return out;
+}
+
+Bytes encode(const NameClaim& record) {
+  require(!record.claimant.empty() && record.claimant.size() <= claimant_max, "a claimant out of bounds");
+  auto writer = start(Kind::name_claim);
+  writer.bytes(record.claimant);
+  writer.u64(record.asked.stamp);
+  writer.fixed(record.asked.node.bytes);
+  return writer.take();
+}
+
+NameClaim decode_name_claim(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::name_claim);
+  NameClaim out;
+  out.claimant = reader.bytes(claimant_max);
+  if (out.claimant.empty()) RecordReader::fail("no claimant");
+  out.asked.stamp = reader.u64();
+  out.asked.node = reader.id<dagda::heads::NodeId>();
+  reader.finish();
+  return out;
+}
+
+Bytes encode(const AdministratorGrant& record) {
+  auto writer = start(Kind::administrator_grant);
+  writer.u8(record.stands ? 1 : 0);
+  return writer.take();
+}
+
+AdministratorGrant decode_administrator_grant(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::administrator_grant);
+  AdministratorGrant out;
+  out.stands = reader.flag();
+  reader.finish();
+  return out;
 }
 
 }  // namespace ilmarinen::directory
