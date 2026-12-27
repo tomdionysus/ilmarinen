@@ -95,7 +95,9 @@ deletions; and a repack that every node takes part in.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
 - A stop with a request still open past the drain no longer destroys the store
   under it: the request is cut and waited for, up to 10 seconds, before the
-  store stops.
+  store stops. What it had asked of the store is ended with it, so a node that
+  does not answer does not hold the stop; a commit ended so is reported to the
+  client as not confirmed, never as refused.
 
 ### Tests
 

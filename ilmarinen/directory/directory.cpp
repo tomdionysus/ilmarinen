@@ -12,8 +12,59 @@
 #include <stdexcept>
 
 #include "ilmarinen/limit/call_limit.h"
+#include "ilmarinen/limit/calls_out.h"
 
 namespace ilmarinen::directory {
+
+// The register space, each call of it one that stop() ends.
+class Registers {
+ public:
+  using Executor = boost::asio::any_io_executor;
+  using Deadline = std::chrono::milliseconds;
+
+  Registers(DirectoryRegisters& store, dagda::heads::SpaceId space) : _store(store), _space(space) {}
+
+  void get(std::string key, Deadline deadline, Executor executor, std::function<void(dagda::RegisterRead)> done) const {
+    dagda::RegisterRead cut;
+    cut.why = stopping;
+    _calls.call<dagda::RegisterRead>(executor, std::move(done), std::move(cut),
+                                     [&](auto told) { _store.get(_space, std::move(key), deadline, executor, std::move(told)); });
+  }
+
+  void get_at(const dagda::heads::HeadIdentity& at, std::string key, Deadline deadline, Executor executor,
+              std::function<void(dagda::RegisterRead)> done) const {
+    dagda::RegisterRead cut;
+    cut.why = stopping;
+    _calls.call<dagda::RegisterRead>(executor, std::move(done), std::move(cut),
+                                     [&](auto told) { _store.get_at(_space, at, std::move(key), deadline, executor, std::move(told)); });
+  }
+
+  void list(std::string prefix, std::optional<std::string> from, size_t most, Deadline deadline, Executor executor,
+            std::function<void(dagda::RegisterList)> done) const {
+    dagda::RegisterList cut;
+    cut.why = stopping;
+    _calls.call<dagda::RegisterList>(executor, std::move(done), std::move(cut),
+                                     [&](auto told) { _store.list(_space, std::move(prefix), std::move(from), most, deadline, executor, std::move(told)); });
+  }
+
+  void commit(std::vector<dagda::heads::RegisterOp> ops, Deadline deadline, Executor executor, std::function<void(dagda::RegisterEvidence)> done) const {
+    dagda::RegisterEvidence cut;
+    cut.mutation.why = std::string(stopping) + ": whether the write was made is not known";
+    _calls.call<dagda::RegisterEvidence>(executor, std::move(done), std::move(cut),
+                                         [&](auto told) { _store.commit(_space, std::move(ops), deadline, executor, std::move(told)); });
+  }
+
+  void stop() { _calls.stop(); }
+  const dagda::heads::SpaceId& space() const noexcept { return _space; }
+
+ private:
+  static constexpr const char* stopping = "the node is stopping";
+
+  DirectoryRegisters& _store;
+  const dagda::heads::SpaceId _space;
+  limit::CallsOut _calls;
+};
+
 namespace {
 
 using dagda::RegisterEvidence;
@@ -75,9 +126,8 @@ std::string late(std::string_view what) { return std::string(what) + ": " + std:
 
 // A single register, decoded.
 template <class T, class Decode>
-void read_one(DirectoryRegisters& registers, const dagda::heads::SpaceId& space, std::string key, Decode decode, Deadline deadline, Executor executor,
-              std::function<void(Found<T>)> done) {
-  registers.get(space, key, deadline, executor, [key, decode, done = std::move(done)](RegisterRead read) {
+void read_one(const Registers& registers, std::string key, Decode decode, Deadline deadline, Executor executor, std::function<void(Found<T>)> done) {
+  registers.get(key, deadline, executor, [key, decode, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<T>(read.why));
     if (!read.value) return done(found<T>(std::nullopt));
     std::optional<T> value;
@@ -148,9 +198,8 @@ Listed<T> settled(Listed<T> page, std::string why) {
 // answers why the read cannot stand, empty if it can; then `done`, once, the
 // first such reason or empty. The reads are one step of the call `limit` bounds.
 // Called on `executor`, where everything completes.
-void read_each(DirectoryRegisters& registers, const dagda::heads::SpaceId& space, const dagda::heads::HeadIdentity& at, const std::vector<std::string>& keys,
-               const limit::CallLimit& limit, const Executor& executor, std::function<std::string(size_t, const RegisterRead&)> each,
-               std::function<void(std::string)> done) {
+void read_each(const Registers& registers, const dagda::heads::HeadIdentity& at, const std::vector<std::string>& keys, const limit::CallLimit& limit,
+               const Executor& executor, std::function<std::string(size_t, const RegisterRead&)> each, std::function<void(std::string)> done) {
   if (keys.empty()) return done({});
   const auto within = limit.left();
   if (!within) return done(late(keys.front()));
@@ -164,7 +213,7 @@ void read_each(DirectoryRegisters& registers, const dagda::heads::SpaceId& space
   const Executor strand = boost::asio::make_strand(executor);
   auto reads = std::make_shared<Reads>(Reads{keys.size(), {}, std::move(each), std::move(done)});
   for (size_t i = 0; i < keys.size(); ++i) {
-    registers.get_at(space, at, keys[i], *within, strand, [reads, i, key = keys[i]](RegisterRead read) {
+    registers.get_at(at, keys[i], *within, strand, [reads, i, key = keys[i]](RegisterRead read) {
       if (reads->why.empty()) {
         if (read.finished)
           reads->why = reads->each(i, read);
@@ -178,29 +227,28 @@ void read_each(DirectoryRegisters& registers, const dagda::heads::SpaceId& space
 
 // The registers under `prefix` after `from`, at most `most`, as the first step
 // of the call `limit` bounds.
-void list_first(DirectoryRegisters& registers, const dagda::heads::SpaceId& space, const std::string& prefix, std::optional<std::string> from, size_t most,
-                const limit::CallLimit& limit, const Executor& executor, std::function<void(dagda::RegisterList)> done) {
+void list_first(const Registers& registers, const std::string& prefix, std::optional<std::string> from, size_t most, const limit::CallLimit& limit,
+                const Executor& executor, std::function<void(dagda::RegisterList)> done) {
   const auto within = limit.left();
   if (!within) {
     dagda::RegisterList none;
     none.why = late(prefix);
     return boost::asio::post(executor, [none = std::move(none), done = std::move(done)]() mutable { done(std::move(none)); });
   }
-  registers.list(space, prefix, std::move(from), most, *within, executor, std::move(done));
+  registers.list(prefix, std::move(from), most, *within, executor, std::move(done));
 }
 
 // A page of what `user` owns by its index under `index`: each record, under
 // `records`, at the head the page was read at, passing over an entry whose
 // record is gone or another user's.
 template <class T, class Decode>
-void owned_by(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, const dagda::heads::SpaceId& space, const UserId& user,
-              std::string index, std::string records, Decode decode, std::optional<std::string> after, size_t most, Deadline deadline, Executor executor,
-              std::function<void(Listed<Entry<T>>)> done) {
+void owned_by(const std::shared_ptr<Registers>& registers, const dannan::contract::TimeSource& time, const UserId& user, std::string index, std::string records,
+              Decode decode, std::optional<std::string> after, size_t most, Deadline deadline, Executor executor, std::function<void(Listed<Entry<T>>)> done) {
   const limit::CallLimit limit(time, deadline);
   std::optional<std::string> from;
   if (after) from = index + *after;
-  list_first(registers, space, index, std::move(from), most, limit, executor,
-             [&registers, space, user, index, records, decode, limit, executor, done = std::move(done)](dagda::RegisterList list) {
+  list_first(*registers, index, std::move(from), most, limit, executor,
+             [registers, user, index, records, decode, limit, executor, done = std::move(done)](dagda::RegisterList list) {
                auto out = std::make_shared<Listed<Entry<T>>>(page_of<Entry<T>>(list, index));
                if (!list.finished) return done(std::move(*out));
                std::vector<std::string> keys;
@@ -211,7 +259,7 @@ void owned_by(DirectoryRegisters& registers, const dannan::contract::TimeSource&
                }
                auto rows = std::make_shared<std::vector<std::optional<Entry<T>>>>(keys.size());
                read_each(
-                   registers, space, list.at, keys, limit, executor,
+                   *registers, list.at, keys, limit, executor,
                    [rows, keys, user, decode](size_t i, const RegisterRead& read) -> std::string {
                      std::string why;
                      std::optional<T> record;
@@ -263,8 +311,15 @@ void Directory::open(DirectoryRegisters& registers, const dannan::contract::Time
   });
 }
 
+Directory::Directory(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space)
+    : _registers(std::make_shared<Registers>(registers, space)), _time(time) {}
+
+void Directory::stop() const { _registers->stop(); }
+
+const dagda::heads::SpaceId& Directory::space() const noexcept { return _registers->space(); }
+
 void Directory::commit(std::vector<RegisterOp> ops, Deadline deadline, Executor executor, Wrote done) const {
-  _registers.commit(_space, std::move(ops), deadline, executor, [done = std::move(done)](RegisterEvidence evidence) {
+  _registers->commit(std::move(ops), deadline, executor, [done = std::move(done)](RegisterEvidence evidence) {
     Written out;
     if (evidence.conflict) {
       out.outcome = Written::Outcome::conflict;
@@ -281,12 +336,10 @@ void Directory::commit(std::vector<RegisterOp> ops, Deadline deadline, Executor 
 
 template <class T>
 void Directory::named(std::string key, Deadline deadline, Executor executor, Read<Named<T>> done) const {
-  auto* registers = &_registers;
-  const auto space = _space;
   const limit::CallLimit limit(_time, deadline);
   const auto first = limit.left();
   if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Named<T>>(late(key))); });
-  _registers.get(space, key, *first, executor, [registers, space, key, limit, executor, done = std::move(done)](RegisterRead read) {
+  _registers->get(key, *first, executor, [registers = _registers, key, limit, executor, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<Named<T>>(read.why));
     if (!read.value) return done(found<Named<T>>(std::nullopt));
     std::optional<T> record;
@@ -297,7 +350,7 @@ void Directory::named(std::string key, Deadline deadline, Executor executor, Rea
     const auto name_key = owner_name_key(named.entry.record.name);
     const auto left = limit.left();
     if (!left) return done(failed<Named<T>>(late(name_key)));
-    registers->get_at(space, read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
+    registers->get_at(read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
       if (!name.finished) return done(failed<Named<T>>(name.why));
       if (name.value) {
         std::string name_why;
@@ -413,14 +466,13 @@ void Directory::delete_user(const Named<User>& read, Deadline deadline, Executor
 }
 
 void Directory::owner(std::string_view name, Deadline deadline, Executor executor, Read<Owner> done) const {
-  read_one<OwnerName>(_registers, _space, owner_name_key(name), decode_owner_name, deadline, std::move(executor),
-                      [done = std::move(done)](Found<OwnerName> holder) {
-                        Found<Owner> out;
-                        out.finished = holder.finished;
-                        out.why = std::move(holder.why);
-                        if (holder.value) out.value = holder.value->owner;
-                        done(std::move(out));
-                      });
+  read_one<OwnerName>(*_registers, owner_name_key(name), decode_owner_name, deadline, std::move(executor), [done = std::move(done)](Found<OwnerName> holder) {
+    Found<Owner> out;
+    out.finished = holder.finished;
+    out.why = std::move(holder.why);
+    if (holder.value) out.value = holder.value->owner;
+    done(std::move(out));
+  });
 }
 
 void Directory::create_org(const Org& org, const UserId& creator, Deadline deadline, Executor executor, Wrote done) const {
@@ -443,13 +495,13 @@ void Directory::remove_member(const OrgId& org, const UserId& user, Deadline dea
 }
 
 void Directory::member(const OrgId& org, const UserId& user, Deadline deadline, Executor executor, Read<Member> done) const {
-  read_one<Member>(_registers, _space, member_key(org, user), decode_member, deadline, std::move(executor), std::move(done));
+  read_one<Member>(*_registers, member_key(org, user), decode_member, deadline, std::move(executor), std::move(done));
 }
 
 void Directory::members(const OrgId& org, std::optional<std::string> from, size_t limit, Deadline deadline, Executor executor,
                         Page<std::pair<UserId, Member>> done) const {
   const auto prefix = member_prefix(org);
-  _registers.list(_space, prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+  _registers->list(prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
     Listed<std::pair<UserId, Member>> out;
     if (!list.finished) {
       out.why = list.why;
@@ -481,12 +533,10 @@ void Directory::create_repo(const Repo& repo, Deadline deadline, Executor execut
 
 void Directory::named_repo(const RepoId& id, Deadline deadline, Executor executor, Read<Named<Repo>> done) const {
   const auto key = repo_key(id);
-  auto* registers = &_registers;
-  const auto space = _space;
   const limit::CallLimit limit(_time, deadline);
   const auto first = limit.left();
   if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Named<Repo>>(late(key))); });
-  _registers.get(space, key, *first, executor, [registers, space, key, limit, executor, done = std::move(done)](RegisterRead read) {
+  _registers->get(key, *first, executor, [registers = _registers, key, limit, executor, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<Named<Repo>>(read.why));
     if (!read.value) return done(found<Named<Repo>>(std::nullopt));
     std::optional<Repo> repo;
@@ -497,7 +547,7 @@ void Directory::named_repo(const RepoId& id, Deadline deadline, Executor executo
     const auto name_key = repo_name_key(named.entry.record.owner, named.entry.record.name);
     const auto left = limit.left();
     if (!left) return done(failed<Named<Repo>>(late(name_key)));
-    registers->get_at(space, read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
+    registers->get_at(read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
       if (!name.finished) return done(failed<Named<Repo>>(name.why));
       if (name.value) {
         std::optional<RepoName> holder;
@@ -542,7 +592,7 @@ void Directory::deleted_repos(std::optional<RepoId> after, size_t limit, Deadlin
   const auto prefix = deleted_repo_prefix();
   std::optional<std::string> from;
   if (after) from = deleted_repo_key(*after);
-  _registers.list(_space, prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+  _registers->list(prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
     auto out = page_of<Entry<DeletedRepo>>(list, prefix);
     if (!list.finished) return done(std::move(out));
     for (const auto& [key, held] : list.page.items) {
@@ -556,7 +606,7 @@ void Directory::deleted_repos(std::optional<RepoId> after, size_t limit, Deadlin
 
 void Directory::deleted_repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<DeletedRepo>> done) const {
   const auto key = deleted_repo_key(id);
-  _registers.get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
+  _registers->get(key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<Entry<DeletedRepo>>(read.why));
     if (!read.value) return done(found<Entry<DeletedRepo>>(std::nullopt));
     std::optional<DeletedRepo> marker;
@@ -572,17 +622,15 @@ void Directory::forget_deleted_repo(const Entry<DeletedRepo>& read, Deadline dea
 
 void Directory::repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   const auto key = repo_key(id);
-  _registers.get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) { repo_from(key, read, done); });
+  _registers->get(key, deadline, executor, [key, done = std::move(done)](RegisterRead read) { repo_from(key, read, done); });
 }
 
 void Directory::repo_at_path(std::string_view owner_name, std::string_view name, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   // Three registers, read at the head the first was read at: the owner's
   // name, the repository's name under that owner, then the repository.
-  auto* registers = &_registers;
-  const auto space = _space;
   const auto owner_key = owner_name_key(owner_name);
   const limit::CallLimit limit(_time, deadline);
-  auto by_name = [registers, space, limit, executor, done](dagda::heads::HeadIdentity at, std::string name_key, RegisterRead read) {
+  auto by_name = [registers = _registers, limit, executor, done](dagda::heads::HeadIdentity at, std::string name_key, RegisterRead read) {
     if (!read.finished) return done(failed<Entry<Repo>>(read.why));
     if (!read.value) return done(found<Entry<Repo>>(std::nullopt));
     std::optional<RepoName> named;
@@ -591,24 +639,23 @@ void Directory::repo_at_path(std::string_view owner_name, std::string_view name,
     const auto key = repo_key(named->repo);
     const auto left = limit.left();
     if (!left) return done(failed<Entry<Repo>>(late(key)));
-    registers->get_at(space, at, key, *left, executor, [key, done](RegisterRead repo_read) { repo_from(key, repo_read, done); });
+    registers->get_at(at, key, *left, executor, [key, done](RegisterRead repo_read) { repo_from(key, repo_read, done); });
   };
   const auto first = limit.left();
   if (!first) return boost::asio::post(executor, [owner_key, done] { done(failed<Entry<Repo>>(late(owner_key))); });
-  _registers.get(space, owner_key, *first, executor,
-                 [registers, space, owner_key, name = std::string(name), limit, executor, done, by_name](RegisterRead read) {
-                   if (!read.finished) return done(failed<Entry<Repo>>(read.why));
-                   if (!read.value) return done(found<Entry<Repo>>(std::nullopt));
-                   std::optional<OwnerName> holder;
-                   std::string why;
-                   if (!decoded<OwnerName>(owner_key, *read.value, decode_owner_name, holder, why)) return done(failed<Entry<Repo>>(why));
-                   const auto at = read.at;
-                   auto name_key = repo_name_key(holder->owner, name);
-                   const auto left = limit.left();
-                   if (!left) return done(failed<Entry<Repo>>(late(name_key)));
-                   registers->get_at(space, at, name_key, *left, executor,
-                                     [at, name_key, by_name](RegisterRead name_read) { by_name(at, name_key, std::move(name_read)); });
-                 });
+  _registers->get(
+      owner_key, *first, executor, [registers = _registers, owner_key, name = std::string(name), limit, executor, done, by_name](RegisterRead read) {
+        if (!read.finished) return done(failed<Entry<Repo>>(read.why));
+        if (!read.value) return done(found<Entry<Repo>>(std::nullopt));
+        std::optional<OwnerName> holder;
+        std::string why;
+        if (!decoded<OwnerName>(owner_key, *read.value, decode_owner_name, holder, why)) return done(failed<Entry<Repo>>(why));
+        const auto at = read.at;
+        auto name_key = repo_name_key(holder->owner, name);
+        const auto left = limit.left();
+        if (!left) return done(failed<Entry<Repo>>(late(name_key)));
+        registers->get_at(at, name_key, *left, executor, [at, name_key, by_name](RegisterRead name_read) { by_name(at, name_key, std::move(name_read)); });
+      });
 }
 
 void Directory::users(std::optional<UserId> after, size_t most, Deadline deadline, Executor executor, Page<Named<User>> done) const {
@@ -616,10 +663,8 @@ void Directory::users(std::optional<UserId> after, size_t most, Deadline deadlin
   const auto prefix = user_prefix();
   std::optional<std::string> from;
   if (after) from = user_key(*after);
-  auto* registers = &_registers;
-  const auto space = _space;
-  list_first(_registers, space, prefix, std::move(from), most, limit, executor,
-             [registers, space, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
+  list_first(*_registers, prefix, std::move(from), most, limit, executor,
+             [registers = _registers, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
                auto out = std::make_shared<Listed<Named<User>>>(page_of<Named<User>>(list, prefix));
                if (!list.finished) return done(std::move(*out));
                // Each name's register, at the head the page was read at.
@@ -631,7 +676,7 @@ void Directory::users(std::optional<UserId> after, size_t most, Deadline deadlin
                  out->items.push_back({{std::move(*user), held.version()}, false, std::nullopt});
                }
                read_each(
-                   *registers, space, list.at, names, limit, executor,
+                   *registers, list.at, names, limit, executor,
                    [out, names](size_t i, const RegisterRead& name) -> std::string {
                      std::string why;
                      if (name.value) (void)holder_of(names[i], *name.value, out->items[i], why);
@@ -645,7 +690,7 @@ void Directory::repos(std::optional<RepoId> after, size_t limit, Deadline deadli
   const auto prefix = repo_prefix();
   std::optional<std::string> from;
   if (after) from = repo_key(*after);
-  _registers.list(_space, prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+  _registers->list(prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
     auto out = page_of<Entry<Repo>>(list, prefix);
     if (!list.finished) return done(std::move(out));
     for (const auto& [key, held] : list.page.items) {
@@ -663,10 +708,8 @@ void Directory::repos_of(const Owner& owner, std::optional<std::string> after, s
   const auto prefix = repo_name_prefix(owner);
   std::optional<std::string> from;
   if (after) from = repo_name_key(owner, *after);
-  auto* registers = &_registers;
-  const auto space = _space;
-  list_first(_registers, space, prefix, std::move(from), most, limit, executor,
-             [registers, space, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
+  list_first(*_registers, prefix, std::move(from), most, limit, executor,
+             [registers = _registers, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
                auto out = std::make_shared<Listed<Entry<Repo>>>(page_of<Entry<Repo>>(list, prefix));
                if (!list.finished) return done(std::move(*out));
                // Each repository, at the head its name was read at.
@@ -678,7 +721,7 @@ void Directory::repos_of(const Owner& owner, std::optional<std::string> after, s
                }
                auto rows = std::make_shared<std::vector<std::optional<Entry<Repo>>>>(keys.size());
                read_each(
-                   *registers, space, list.at, keys, limit, executor,
+                   *registers, list.at, keys, limit, executor,
                    [rows, keys](size_t i, const RegisterRead& read) -> std::string {
                      std::string why;
                      std::optional<Repo> repo;
@@ -703,7 +746,7 @@ void Directory::remove_access(const RepoId& repo, const UserId& user, Deadline d
 }
 
 void Directory::access(const RepoId& repo, const UserId& user, Deadline deadline, Executor executor, Read<Access> done) const {
-  read_one<Access>(_registers, _space, access_key(repo, user), decode_access, deadline, std::move(executor), std::move(done));
+  read_one<Access>(*_registers, access_key(repo, user), decode_access, deadline, std::move(executor), std::move(done));
 }
 
 void Directory::accesses(const RepoId& repo, std::optional<UserId> after, size_t limit, Deadline deadline, Executor executor,
@@ -711,7 +754,7 @@ void Directory::accesses(const RepoId& repo, std::optional<UserId> after, size_t
   const auto prefix = access_prefix(repo);
   std::optional<std::string> from;
   if (after) from = access_key(repo, *after);
-  _registers.list(_space, prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+  _registers->list(prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
     auto out = page_of<std::pair<UserId, Access>>(list, prefix);
     if (!list.finished) return done(std::move(out));
     for (const auto& [key, held] : list.page.items) {
@@ -744,7 +787,7 @@ void Directory::add_key(const SshKey& key, Deadline deadline, Executor executor,
 
 void Directory::key(const std::array<uint8_t, 32>& fingerprint, Deadline deadline, Executor executor, Read<Entry<SshKey>> done) const {
   const auto key = ssh_key_key(fingerprint);
-  _registers.get(_space, key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
+  _registers->get(key, deadline, executor, [key, done = std::move(done)](RegisterRead read) {
     if (!read.finished) return done(failed<Entry<SshKey>>(read.why));
     if (!read.value) return done(found<Entry<SshKey>>(std::nullopt));
     std::optional<SshKey> record;
@@ -762,8 +805,8 @@ void Directory::remove_key(const Entry<SshKey>& read, Deadline deadline, Executo
 
 void Directory::keys_of(const UserId& user, std::optional<std::string> after, size_t limit, Deadline deadline, Executor executor,
                         Page<Entry<SshKey>> done) const {
-  owned_by<SshKey>(_registers, _time, _space, user, user_ssh_key_prefix(user), ssh_key_prefix(), decode_ssh_key, std::move(after), limit, deadline,
-                   std::move(executor), std::move(done));
+  owned_by<SshKey>(_registers, _time, user, user_ssh_key_prefix(user), ssh_key_prefix(), decode_ssh_key, std::move(after), limit, deadline, std::move(executor),
+                   std::move(done));
 }
 
 void Directory::add_token(const Token& token, Deadline deadline, Executor executor, Wrote done) const {
@@ -773,7 +816,7 @@ void Directory::add_token(const Token& token, Deadline deadline, Executor execut
 }
 
 void Directory::token(const TokenId& id, Deadline deadline, Executor executor, Read<Token> done) const {
-  read_one<Token>(_registers, _space, token_key(id), decode_token, deadline, std::move(executor), std::move(done));
+  read_one<Token>(*_registers, token_key(id), decode_token, deadline, std::move(executor), std::move(done));
 }
 
 void Directory::remove_token(const Token& token, Deadline deadline, Executor executor, Wrote done) const {
@@ -783,7 +826,7 @@ void Directory::remove_token(const Token& token, Deadline deadline, Executor exe
 void Directory::tokens_of(const UserId& user, std::optional<TokenId> after, size_t limit, Deadline deadline, Executor executor, Page<Entry<Token>> done) const {
   std::optional<std::string> from;
   if (after) from = dannan::identity::to_string(*after);
-  owned_by<Token>(_registers, _time, _space, user, user_token_prefix(user), token_prefix(), decode_token, std::move(from), limit, deadline, std::move(executor),
+  owned_by<Token>(_registers, _time, user, user_token_prefix(user), token_prefix(), decode_token, std::move(from), limit, deadline, std::move(executor),
                   std::move(done));
 }
 
@@ -794,7 +837,7 @@ void Directory::index_owned(Owned what, std::optional<std::string> after, size_t
   std::optional<std::string> from;
   if (after) from = prefix + *after;
   // A copy, so the Directory need not outlive its work.
-  list_first(_registers, _space, prefix, std::move(from), most, limit, executor,
+  list_first(*_registers, prefix, std::move(from), most, limit, executor,
              [self = *this, what, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
                auto page = page_of<std::string>(list, prefix);
                auto out = std::make_shared<Indexed>(Indexed{page.finished, 0, page.complete, std::move(page.next), std::move(page.why)});
@@ -815,7 +858,7 @@ void Directory::index_owned(Owned what, std::optional<std::string> after, size_t
                }
                auto missing = std::make_shared<std::vector<RegisterOp>>();
                read_each(
-                   self._registers, self._space, list.at, entries, limit, executor,
+                   *self._registers, list.at, entries, limit, executor,
                    [missing, entries](size_t i, const RegisterRead& read) -> std::string {
                      if (!read.value) missing->push_back(RegisterOp::put(entries[i], encode(OwnedEntry{})));
                      return {};
@@ -839,7 +882,7 @@ void Directory::set_shards(const Shards& shards, Deadline deadline, Executor exe
 }
 
 void Directory::shards(Deadline deadline, Executor executor, Read<Shards> done) const {
-  read_one<Shards>(_registers, _space, shards_key(), decode_shards, deadline, std::move(executor), std::move(done));
+  read_one<Shards>(*_registers, shards_key(), decode_shards, deadline, std::move(executor), std::move(done));
 }
 
 }  // namespace ilmarinen::directory

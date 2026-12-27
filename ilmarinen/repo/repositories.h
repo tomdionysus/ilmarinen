@@ -32,7 +32,14 @@
 // the read, naming the key. Operations past the bounds, or of more than one
 // repository, throw std::invalid_argument before anything starts.
 //
-// Thread-safe: immutable once opened, and kept alive by each call it starts.
+// A stop ends every call out, each answered on its own executor as one that
+// could not happen, and every later one, which reaches the store no more; a
+// commit cut so is answered `failed`, with no outcomes, its `why` saying that
+// whether it was made is not known. What the store answers later reaches
+// nothing of the caller's.
+//
+// Thread-safe: immutable once opened, but for its stop, and kept alive by each
+// call it starts.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -47,6 +54,7 @@
 #include "dagda/context.h"
 #include "dannan/sched/walk.h"
 #include "dannan/sched/work.h"
+#include "ilmarinen/limit/calls_out.h"
 #include "ilmarinen/repo/shard.h"
 
 namespace ilmarinen::repo {
@@ -157,6 +165,9 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // space with no head yet.
   void converge(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<bool> done) const;
 
+  // Ends what is out. Does not wait.
+  void stop() const { _calls.stop(); }
+
   Repositories(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::shared_ptr<const ShardOwner> owner)
       : _context(context), _spaces(std::move(spaces)), _owner(std::move(owner)) {}
 
@@ -168,6 +179,8 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   dagda::Context& _context;
   const std::vector<dagda::heads::SpaceId> _spaces;
   const std::shared_ptr<const ShardOwner> _owner;
+  // Thread-safe itself; the stop is the one thing that changes.
+  mutable limit::CallsOut _calls;
 };
 
 }  // namespace ilmarinen::repo
