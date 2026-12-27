@@ -2,6 +2,15 @@
 
 The record, newest first.
 
+## 2026-12-27: a serving answers once its reads are back (`serve1`), and the limit warnings (`warn1`)
+
+Both g++ 14.2.0 Release, on branches not yet merged; named tests only, no whole suite.
+`serve1`, feature/live-fixes 6c391db: on the old `serve.cpp` and `push.cpp` the three
+`ServeReadsTest` and two `PushTest` failed (the second `finish` then crashed), and the test of
+one who may force passed, as expected; on the tip 6 passed. Its whole suite was stopped by
+hand, as it would have met the known crash of the stop's order. `warn1`, feature/limit-warnings
+cc74f6d: 45 passed; with the code that never warns 24 failed, 21 passed.
+
 ## 2026-12-27: a push by one who may force reads nothing back, on 0.1.3's code (`live013`)
 
 On 620282c, g++ Release, develop's pins of that line: 8 passed, 0 failed. `PushReadsBackTest`'s

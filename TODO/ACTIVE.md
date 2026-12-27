@@ -59,10 +59,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      still holds on, stop the store all the same (it answers what is in flight), look once more,
      and end the process only if something is held still; that is a bug to see, not a path.
      Red first for both: a request held open across the stop, and the fixture's order, where
-     `asked` and `by_hand` also outlive the drain. To be written on feature/live-fixes
-     (build/wt-fixes): a part in `ilmarinen/node/` that makes a service and tells when its last
-     holder has gone, beside `node/stop_barrier.h`; its test; `on_stop` in
-     `tools/ilmarinend.cpp`. Then live-fixes' whole suite once, and `walk1`'s green half.
+     `asked` and `by_hand` also outlive the drain. Written on feature/live-fixes (a70c31d the
+     part, `node/last_holder.h`: each service keeps a token told when it goes; e648b39 the
+     daemon, both services, both fixtures, a push held across the stop); `tools/ci.sh check`
+     passed. `stop1` runs: red with the store stopped first and the git service's token
+     dropped, then green, then the whole suite. Then `walk1`'s green half.
      The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
      to and each needs its own break by hand: `AUsersOwnRepositoriesAreListedInOneLimit`,
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
@@ -78,13 +79,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   protected branch or a level that may not force. LDC told. `serve` answered at the first
   read that failed or was late with other reads still out; the push then dropped its new
   pack's file, and a queued read of it went through a null pointer. Law 1. On
-  **feature/live-fixes** and, the same commits, **feature/cluster-model**, not yet compiled:
+  **feature/live-fixes** and, the same commits, **feature/cluster-model**:
   three `ServeReadsTest` tests and the mend (`serve` answers only once every read it asked for
   is back; each read of the new pack holds the file itself), a push-level test on an executor
   held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
   test that a push by one who may force reads nothing of its pack back. Next, in order:
-  (a) `serve1` (running): red on the old `serve.cpp` and `push.cpp`, green on the tip, then
-  live-fixes' whole suite;
+  (a) proven red and green on live-fixes (`serve1`, COMPLETED); its whole suite is `stop1`'s;
   (b) `model5` (running, on ac51425): cluster-model's whole suite on its committed tree;
   (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
@@ -136,10 +136,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   The named tests ran: 44 passed, 1 failed, a test's own fault (it asked a node about a
   shard nobody had written, which rightly answers that it cannot say). The code that never
   warns failed as it must, then crashed in a test that read the last of an empty list. Both
-  tests are mended (cc74f6d) and the job runs again (`build/scratch/warn1.sh`, log
-  `warn1.log`; exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
-  small control stores filled by pushes. Next: the whole suite, then the merge, after
-  feature/live-fixes.
+  tests are mended (cc74f6d) and `warn1` ran again: 45 passed; red, 24 failed and 21 passed
+  with no crash (COMPLETED). Two of the 21 are to be judged or broken by hand:
+  `NodeFigures.EachFigureIsTheOnePublishedUnderItsKey` and
+  `NodeFigures.AFigureNotPublishedIsAbsentAndAZeroIsAZero`. The design's test 5 is
+  `NodeStoreLimit` (node_store_limit_test.cpp):
+  small control stores filled by pushes. Next: live-fixes merged in, the whole suite, then the
+  merge, after feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
   (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip c131c09). `walk1` ran: on
@@ -975,6 +978,9 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A service tells its own end by a token it holds as its first member** (2026-12-27), not by a
+  deleter: whoever holds the service last, a request included, is then counted. The pack store
+  stops before the wait, since what the requests wait for must end; the store after it.
 - **The daemon's stop ends its requests before its store** (LDC, 2026-12-27): requests depend on
   the git service, which depends on the store, so each goes in the reverse order of making, and
   the wait for the services' last holder is bounded. Ours: past the bound the store is still
