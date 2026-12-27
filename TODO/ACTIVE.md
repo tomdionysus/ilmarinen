@@ -59,13 +59,29 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
   1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
   these are the four with the most index builds. LDC has them. The other counts wait for the mended route.
-- **(g), found so far:** `/health` carries readiness only, and
-  `node/counters.{h,cpp}` writes a line a minute from sources wired in
-  `tools/ilmarinend.cpp:189`: the control store's bytes against its limit and a
-  repository's packs belong there, with a warning before the limit. Dagda
-  0.7.0 already publishes `dagda.control.used` and `dagda.control.limit` in the
-  node's status, so nothing is needed from it. LDC asks that the slow answers of a
-  peer to metadata history (2500 ms) be counted in it too.
+- **(g), read on 2026-12-27, nothing written yet.** To be built on the live line after
+  0.1.3 (from feature/index-due-settings). What is there:
+  - Dannan's `context.readiness().set(check, Health::degraded, reason)` is the seam. A
+    degraded node still serves and is still placed, and `/health` answers 200 with the
+    checks that are not ready named (read in Dannan's current tree; check it in 0.14.2's
+    `http/server.h`). No Dannan work is needed.
+  - `node/counters.{h,cpp}` runs once a minute on injected time, wired at
+    `tools/ilmarinend.cpp:194`: the place to look at the figures.
+  - Dagda's status gives `dagda.control.used`/`.limit` and `dagda.storage.used`/`.limit`.
+    Dagda's current tree also sets a check `dagda.control`, but only once a put has been
+    refused, which is too late. Whether 0.7.0 has that check is not read.
+  - 0.1.3 has no limit on a repository's packs, so what matters is the packs outside its
+    indexes. Maintenance holds the loaded snapshot when a run ends
+    (`repo/maintenance.h`), so it can tell the count with no extra read.
+  Proposed, to be written as a short design for LDC, then tests red first:
+  - each store: degraded and a WARN at 75 percent of its limit, ready again below 70, an
+    ERROR line at 90; the percentages are settings;
+  - packs: degraded and a WARN naming the repository when a build ended short and more
+    than four times the index rule's packs are outside; cleared by a run that finishes;
+    the repositories remembered are bounded as maintenance's own set is;
+  - the counters line gains both stores' figures;
+  - slow answers to metadata history (2500 ms, Dagda's `heads/exchange`): find whether
+    0.7.0 counts them anywhere we can read; if not, it is asked of Dagda.
 
 - **In progress, 0.1.3:** its five branches are merged into feature/index-due-settings
   (1fa6e90, pushed); the check step and the whole suite are green (COMPLETED).
