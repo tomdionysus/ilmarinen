@@ -55,8 +55,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   then its four broken trees. After it, each piece is committed separately and the counts go
   to LDC.
 
-**Then, in order:** (g)'s tests and code (`2026-12-27-limit-warnings.md`, accepted) and the
-clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
+- **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), begun on
+  feature/limit-warnings (build/wt-warn, from feature/live-fixes): the code around it is
+  read, nothing is written. The order: `test/node_fill_watch_test.cpp` red, then
+  `node/fill_watch.{h,cpp}`; the two settings in `node/settings.cpp` with their test beside
+  `HowFarTheIndexesMayFallBehindIsBounded`; the stores' figures through
+  `CountersLog::Sources` and `counters_line`; the wiring at `tools/ilmarinend.cpp:392`, on
+  `context.readiness()` and the status surface; then the packs outside the indexes. To
+  prove first: that Dagda 0.8.6 publishes `dagda.control.used` and `.limit`, which the
+  design read in 0.7.0 (a search of Dagda for the whole names finds only `dagda.storage.*`,
+  in its `test/node_test.cpp:434`).
+
+**Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
 
 **Rules for the live nodes until then:**
 
@@ -900,6 +910,9 @@ AskUserQuestion.
   them are in one `write` limit, as a founding's are. Already in, with 95f5cb2:
   the route's `total` counts the longest of write, census, peers, claims, refill and README, or a 240 s claims walk would be cut.
   A push that ends on a fault or on damage after its keepalive is told so on the side band.
+  Its tests measure what a request takes and then allow 3 s less, so they count no steps.
+  A change that wrote its record but ran out before HEAD or the name's read answers 503;
+  the same change sent again finishes it.
 
 - **`AwaitShards` is given its time source** (ours, 2026-12-27): on the live line it takes the
   directory's; on develop it knows only a port over the heads and a count to call, so the
