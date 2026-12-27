@@ -46,14 +46,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   **Nothing on the branch has been compiled or run.** Left, in order:
-  1. The REST API's handlers only develop has, tests first: each takes one `CallLimit` over
-     its steps (Decisions, "The REST API's limits"). The directory's are written, tests in the
-     commit before the code, neither compiled: `named_repo`, `users`, `repos_of`, `keys_of`,
-     `tokens_of`, `index_owned` and `delete_user`.
-  2. The changelog and the docs touched; one build and suite on a claimed node, from trees
-     cloned afresh; the merge to develop; the push to both remotes.
-- **feature/cluster-model's whole suite** (`model3`) is running again: two earlier runs ended at
-  the compile (mended), the third with its connection, before a test ran. The whole suite,
+  1. The changelog and the docs touched.
+  2. One build and suite on a claimed node, from trees cloned afresh, the commits of tests
+     alone seen red there (the directory's and the REST API's one limit for each call). No
+     test covers the limit of a branch looked for through many pages of refs.
+  3. The merge to develop; the push to both remotes.
+- **feature/cluster-model's whole suite** (`model3`) is running again: three earlier runs ended at
+  the compile (mended), one with its connection, before a test ran. The whole suite,
   then its four broken trees. After it, each piece is committed separately and the counts go
   to LDC.
 
