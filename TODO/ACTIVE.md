@@ -70,7 +70,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   small control stores filled by pushes. Next: the whole suite, then the merge, after
   feature/live-fixes.
 
-**Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
+**Then, in order:** the clone-walk mend (`2026-12-27-clone-walk.md`, draft 1; its three
+checks in the code come first, then its tests), in the release that moves to the new line, with (b), (c) and (d).
 
 **Rules for the live nodes until then:**
 
