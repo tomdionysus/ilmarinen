@@ -93,9 +93,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   one repository at a time, `git gc` in the rewritten copy first, and our word that its index
   build has ended before the next push or any mass clone (adopted by LDC). The walk
   itself is mended with the clone-walk work on the new line.
-- **`clone014` runs or waits for one core** (LDC's ask). The rewritten Dagda gc'd, then
-  force-pushed: the store's growth, and the clone with the index ready. If that stays well
-  above 4.2 s, there is a second cause to find before the forge's forced pushes.
+- **`clone015` runs or waits for one core** (LDC's ask). `clone014` showed that a plain
+  `git gc` does not shrink a rewritten copy (COMPLETED), so the condition above needs
+  `git repack -a -d -f` instead; told to LDC. `clone015` does that, then force-pushes: the
+  store's growth and the clone with the index ready, beside git's own clone of both copies.
+  If the forge's clone stays well above the old history's in the same run, there is a second
+  cause to find before the forge's forced pushes.
 - **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
   whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.
 - **An old commit is still served by its id after a forced push** (`whole013`, both

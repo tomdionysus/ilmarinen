@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-27: a plain gc does not shrink a rewritten repository
+
+`clone014`, once, one core of a build node, 0.1.3's code, Dagda. `git gc` reuses the deltas
+already in a pack, and the rewrite's, from fast-import, are poor: 116671966 bytes before it,
+116668871 after, 21498090 for the old history. The forced push grew the data store from
+21497491 to 112397821 bytes. Clones with the index ready, every ref right: old history
+6346 ms (470 ms daemon CPU), rewritten 15953 ms (2470 ms). This node was slower than
+`clone013`'s, so the two runs' times are not compared. This repository's own rewrite shows
+the same: 3.5 MB of packs before, 10 MB after. Whether a real repack mends the clone is
+`clone015`'s question.
+
 ## 2026-12-27: 0.1.3's whole suite, release and sanitized
 
 620282c, on a build node, g++. Each run: 588 tests from 91 suites, 587 passed, 0 failed, 1
