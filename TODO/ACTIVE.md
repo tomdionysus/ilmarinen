@@ -67,21 +67,17 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress, 0.1.3:** the whole-request limits (feature/whole-deadlines,
-  build/wt-deadlines) are built and proven but for one test (COMPLETED). `deadline3` runs
-  that one, the LFS upload that stops, green then red; the branch is pushed after it.
-  Next, in order: the five branches merged in the order given below (tried in memory, no
-  conflict); the version; the whole suite once; the clone and fetch figures to LDC. The
-  release notes are drafted in `2026-12-26-release-0.1.3.md`. The index tests, the census
-  mend and both stops are done (COMPLETED).
+- **In progress, 0.1.3:** its five branches are merged into feature/index-due-settings
+  (1fa6e90, the check step green, pushed). Running: `suite013`, the whole suite once,
+  through queued.sh, which releases its claim. The number is still 0.1.2: the change to
+  0.1.3 waits for Tom's own yes, asked through LDC, and goes in as its own commit. The
+  release notes are drafted in `2026-12-26-release-0.1.3.md`.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
   idle limit (120 s). The installed release does the same. Dannan's develop counts every
   read as progress but still fills the piece, so at (d) our own wait in `feed_object`
-  must go, the route's idle limit doing its work. In 0.1.3's known gaps. The test
-  (AnUploadWhoseBodyStopsIsToldAfterTheIdleLimit) sent less than a piece and is mended to
-  send whole ones; it is still to be seen red and green.
+  must go, the route's idle limit doing its work. In 0.1.3's known gaps.
 - **Found by reading, 2026-12-26, told to LDC, not tested: the server's idle
   limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
   connection, with no answer, when no byte has moved for that long, and a handler at work
@@ -196,11 +192,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. the chained deadlines, each site red then green on a stepped clock; then, once
-     `deadline2` is read too, feature/index-due-tests (3a8bfea),
-     feature/census-late-answer, feature/maintenance-stop, feature/pack-store-stop and
-     feature/whole-deadlines merged into feature/index-due-settings;
-  2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
+  1. `suite013` read, its findings mended;
+  2. the version, on Tom's yes; then the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
      pair to the first commits inside it, then their bitmaps;

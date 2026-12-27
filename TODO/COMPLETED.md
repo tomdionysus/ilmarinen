@@ -10,8 +10,10 @@ LFS batch and download, and a push's and an LFS upload's slow finish. g++ Releas
 warnings as errors, each new test in its own process. The whole suite is owed by 0.1.3.
 
 - Mended code: every test of the files touched, 145 passed, 1 failed. The one, the LFS
-  upload that stops, sent less than one 64 KiB piece: the test's fault, mended, and run again by `deadline3`.
-- Over the old code, red each on its own fault: 15 (8 in `deadline1`, 7 in `deadline2`).
+  upload that stops, sent less than one 64 KiB piece: the test's fault. It sends whole pieces
+  now: green, and red over the old code (cut off, not told 408) in `deadline3`.
+- Over the old code, red each on its own fault: 16 (8 in `deadline1`, 7 in `deadline2`, 1 in
+  `deadline3`).
   Three pass there as they should: the two in-time cases and the value's own test.
 - A repository made is answered made when its owner cannot be read: red over a planted 503
   (503, wanted 201), as the old code's own limits never let that read run out.
