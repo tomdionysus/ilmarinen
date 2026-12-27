@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "ilmarinen/directory/registers.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/node/caught_up_gate.h"
@@ -89,6 +90,11 @@ class SimRepositories : public ::testing::Test {
 
   // How many nodes node `i`'s agreed roster holds.
   size_t members(size_t i) { return nodes.node(i).context().nodes().members().size(); }
+
+  // The port a directory reaches node `i`'s store by, as the node now runs.
+  directory::DirectoryRegisters& registers(size_t i) {
+    return *directory_registers.emplace_back(std::make_unique<directory::DagdaDirectoryRegisters>(stores.api(i)));
+  }
 
   Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
     const auto done = call<Committed>(world, [&](auto executor, auto finish) { repositories.at(i)->commit(operations, atomic, deadline, executor, finish); });
@@ -235,6 +241,8 @@ class SimRepositories : public ::testing::Test {
   mutable dannan::contract::Mutex _entropy_mutex;
   std::mt19937_64 _seeded DANNAN_GUARDED_BY(_entropy_mutex){23};
   size_t _draws DANNAN_GUARDED_BY(_entropy_mutex) = 0;
+  // Declared before the stores: a directory's call that their drain ends goes on by one of these.
+  std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
