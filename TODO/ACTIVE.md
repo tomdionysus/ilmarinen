@@ -57,7 +57,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
-  committed, tests first (0a1837b), not yet compiled; `tools/ci.sh check` passed there:
+  committed, tests first (a1312ba), not yet compiled; `tools/ci.sh check` passed there:
   - the stores (`node/fill_watch`, `storage.warn_percent`, `storage.alarm_percent`, the
     figures in the counters line);
   - the packs outside the indexes (`node/index_watch`, `Snapshot::packs_indexed`, told by
@@ -65,9 +65,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
 
   The build, the named tests and one red are queued (`build/scratch/warn1.sh`, which takes
-  0a1837b from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
-  exit 9 = build failed). Next: the design's test 5 (a simulated node's small control limit
-  filled by pushes), then the whole suite, then the merge, after feature/live-fixes.
+  a1312ba from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
+  exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
+  small control stores filled by pushes. Next: the whole suite, then the merge, after
+  feature/live-fixes.
 
 **Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
 
