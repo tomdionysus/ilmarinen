@@ -54,7 +54,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      written does not count** and is replaced. To do, in order, on feature/live-fixes:
      - a port for the directory's register calls (`get`, `get_at`, `list`, `commit`), Dagda's
        adapter behind it, made in the composition root; `Directory` takes the port. No
-       behaviour changes. No branch has one yet;
+       behaviour changes. LDC accepted it and the scope (every test on the budget helper and
+       those of CallLimitsTest, names kept, each seen red; the IoC check still passing).
+       `directory/registers.{h,cpp}` (`DirectoryRegisters`, `DagdaDirectoryRegisters`) and
+       `Directory` on it are written; the callers follow;
      - a recorder in front of the real adapter for tests: each step's key, start and deadline,
        on a `SteppedTime` moved on by a fixed amount as each step is answered;
      - the limit tests rewritten on it: every step's start plus its deadline is the call's start
