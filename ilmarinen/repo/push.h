@@ -125,6 +125,7 @@ class Push {
   // while it waits for the report. Between calls only.
   bool whole() const;
   // The body has ended: the push is checked, stored, committed and reported.
+  // Once: a second call throws std::logic_error and changes nothing.
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
   ~Push();

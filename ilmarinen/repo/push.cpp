@@ -92,6 +92,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   Presence present_before;
   Presence present_after;
   std::shared_ptr<PushCommand> command;
+  bool finishing = false;
   bool ended = false;
   // A base the pack names outside itself is not held.
   bool base_absent = false;
@@ -585,6 +586,8 @@ bool Push::whole() const {
 
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
+  if (_state->finishing) throw std::logic_error("push: finished a second time");
+  _state->finishing = true;
   _state->executor = std::move(executor);
   _state->done = std::move(done);
   _state->until = _state->packs->time().now() + deadline;
