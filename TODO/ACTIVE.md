@@ -45,12 +45,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
-  **Nothing on the branch has been compiled or run.** Left, in order:
-  1. The changelog and the docs touched.
-  2. One build and suite on a claimed node, from trees cloned afresh, the commits of tests
-     alone seen red there (the directory's and the REST API's one limit for each call). No
+  The changelog and docs are written. Left, in order:
+  1. One build and suite (`fixes1`, running), then the same build with the old directory and
+     REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
-  3. The merge to develop; the push to both remotes.
+  2. The merge to develop; the push to both remotes.
 - **feature/cluster-model's whole suite** (`model3`) is running again: three earlier runs ended at
   the compile (mended), one with its connection, before a test ran. The whole suite,
   then its four broken trees. After it, each piece is committed separately and the counts go
