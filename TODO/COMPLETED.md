@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-27: the README's one limit, red and green (`readme1`)
+
+feature/step-deadlines eb7ed05, g++ Release. Red, with a limit that gives every step the whole:
+`ApiServiceTest.AReadmesRepositoryIsReadInOneLimit` fails at the meta's look-up, given 600000 ms
+where 599200 were left. Green: 14 passed, 0 failed. It had failed on good code by the test's own
+fault: a load's limit runs on the pack store's clock, which was not the recorder's. The daemon has
+one clock. The whole suite was not run again since `shards1`; only tests and their fixtures changed.
+
 ## 2026-12-27: each reader of a pack piece has its own limit, on feature/cluster-model
 
 `piece1`, g++ Release: the three `SharedPieceTest` tests red on 6532b70, one process each; on
@@ -32,7 +40,9 @@ three 44126, on two 47, on one 1077.
 - forge3 out of its own proxy and the others' backup lists, no request open, restarted once at
   22:19Z on the same 0.1.3, healthy 23 s after, a push and a fetch proven straight to it and by its
   public address, then put back (Tom's yes in the console). Before: 179419 cancelled speculative
-  waits, 443904 kB resident, 88288 kB in swap. After: 0, 139904 kB, 0.
+  waits, 443904 kB resident, 88288 kB in swap. After: 0, 139904 kB, 0. An hour on (23:20Z), read
+  once: 0 cancelled, no class waiting, 240832 kB resident, 656 kB in swap, 27675902 bytes of the
+  ledger not reclaimable, up from 18551463 at 22:29Z.
 - The six CONTROL ids forge2 could not fetch on 2026-12-06 and 2026-12-10: the record headers of
   every control store pack read on each node, read only (Tom allowed it, through LDC). Each id has
   one put record on forge1, forge2 and forge3 and no removal; forge4 has none. Every pack read to its

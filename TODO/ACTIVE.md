@@ -81,17 +81,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
   list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
   shard commit and the directory's after it, the README's first read of its shard.
-  `tools/ci.sh check` passed. `shards1` (COMPLETED): the
-  three tests red on code broken by hand, each at the step given a fresh limit; on the good code
-  17 passed and **one failed, `AReadmesRepositoryIsReadInOneLimit`, by a fault of the test**: a
-  load asks whether it is caught up for 5 s at most, on purpose (`repo/snapshot.cpp:67`), and
-  the test wanted the request's whole remainder there. The test now holds that question
-  to the shorter of the two and the step after it, the meta's look-up, to the request's end
-  (240f0c4). `readme1`: red by that step on the broken code, but **red on the good code too, by a
-  second fault of the test**: a load's limit runs on the pack store's clock, which was the
-  fixture's and not the recorder's, so the caught-up round's time was not seen (599288 ms given
-  where 599200 were left). The daemon has one clock. Mended (eb7ed05): the service is given a pack
-  store on the recorder's clock. `readme1` is queued: that test red and green once more. Left after it: the
+  `tools/ci.sh check` passed. All three tests are seen red and green (`shards1`, `readme1`;
+  COMPLETED); the branch lands on develop after stop-calls. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
@@ -117,7 +108,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   the pool to Dannan, for 0.16.0. The small node (forge3) was drained and restarted once at
   22:19Z on 2026-12-27 (Tom's yes), same 0.1.3: 179419 cancelled waits and 443904 kB resident
   before, 0 and 139904 kB after, a push and a fetch proven through it. That resets the pool and
-  mends nothing; the counter is read again an hour later.
+  mends nothing. An hour later (23:20Z) still 0, with 26 MiB not reclaimable, half of what the
+  waits need (COMPLETED).
   Dagda's and LDC's other questions are answered (Decisions); 0.1.3 publishes no Dagda status,
   so whether that node is short of copies, and the size of each space's clock, are not known.
 - On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
@@ -826,9 +818,12 @@ necessary, interactive questions when one is needed.
   the 147. No route of 0.1.3 gives it, and the files are sealed under the cluster's key, so it
   takes a new reader run by hand on a live node, one node at a time: it opens files only, asks no
   peer, writes ids only, and walks our values' index ids too (the multi-pack and reachability
-  indexes), which Dagda does not see. **The live run waits on Tom's yes, through LDC.** Next: the
-  reader written on Dagda 0.7.0's own tree code and proven on a throwaway 0.1.3 cluster. Then the
-  way to a second copy, which LDC puts to Tom.
+  indexes), which Dagda does not see. **The live run waits on Tom's yes, through LDC.** The
+  reader is written on Dagda 0.7.0's own tree code and compiled against 0.1.3. Its proof is half
+  done: on head files made by Dagda's own `Replica` it named exactly the ids expected for a
+  proposal never accepted, two accepted heads and a truncated history (624, 938, 312). Left: two
+  throwaway 0.1.3 daemons, for the state directory unchanged byte for byte and a removed tree node
+  named as missing (`walkproof`, queued). Then the way to a second copy, which LDC puts to Tom.
   forge4 does not count as a full copy until it is closed. The bytes themselves are checked at the
   0.9.0 move with every node stopped (Dagda writes the compare tool); the six forge2 could not
   fetch are held on three nodes.
