@@ -2,6 +2,25 @@
 
 The record, newest first.
 
+## 2026-12-27: the CONTROL ids of every live node counted
+
+Read only, one node at a time, 22:32Z (LDC's order): the record headers of every control store
+pack to its end, and the loose files' names. Every header good, no pack moved, no remove record on
+any node. Held means recorded; no contents were opened. 92706 ids in all: on four nodes 47456, on
+three 44126, on two 47, on one 1077.
+
+| Node | Held | Missing | Held here only |
+|---|---|---|---|
+| forge1 | 92367 | 339 | 890 |
+| forge2 | 91682 | 1024 | 77 |
+| forge3 | 91719 | 987 | 110 |
+| forge4 | 47605 | 45101 | 0 |
+
+- forge4: 44388 of its missing ids were first put before its own first put (2026-12-19 19:01Z). Of
+  the 713 later ones 4 are on all three others and 698 on one node.
+- forge1 lacks 147 the others all hold, all first put 2026-12-26 between 18:00Z and 20:00Z.
+- The single-holder ids run from 2026-12-02 to the day itself, the largest 20 kB.
+
 ## 2026-12-27: the small node restarted, drained; the six control objects found
 
 - forge3 out of its own proxy and the others' backup lists, no request open, restarted once at

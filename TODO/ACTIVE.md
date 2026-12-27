@@ -87,7 +87,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   load asks whether it is caught up for 5 s at most, on purpose (`repo/snapshot.cpp:67`), and
   the test wanted the request's whole remainder there. The test now holds that question
   to the shorter of the two and the step after it, the meta's look-up, to the request's end
-  (240f0c4, not compiled). Next: `readme1`, that test red again and then green. Left after it: the
+  (240f0c4). `readme1`: red by that step on the broken code, but **red on the good code too, by a
+  second fault of the test**: a load's limit runs on the pack store's clock, which was the
+  fixture's and not the recorder's, so the caught-up round's time was not seen (599288 ms given
+  where 599200 were left). The daemon has one clock. Next: the service given a pack store on the
+  recorder's clock, and that test red and green once more. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
@@ -810,12 +814,17 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
-- **The six control objects forge2 could not fetch are held** (COMPLETED, 2026-12-27), each on
-  forge1, forge2 and forge3; closed by LDC. Left: whether their bytes are good (headers
-  only were read), for the count at the 0.9.0 move with every node stopped, which covers CONTROL
-  too (Tom's choice of when, through LDC; Dagda writes the compare tool); and whether forge4,
-  which has none of them and 32 control packs against about 62 elsewhere, should have
-  (LDC and we asked Dagda; if it needs the CONTROL object counts on each node, we read them).
+- **CONTROL objects are short of copies on the live nodes** (COMPLETED, 2026-12-27; Dagda, by
+  0.7.0's code: every node is meant to hold every one, but a commit offers its objects once, and
+  a node away or failing then is not offered them again). Of 92706 ids forge4 lacks 45101 (2.0 GB,
+  nearly all older than its joining), forge1 lacks 147 the other three hold, and **1077 are on one
+  node only**. Not known: whether any of the 1077 is live. Nothing is changed on a live node.
+  Waits on Dagda, first of its work: whether a commit that loses or is retried leaves objects on its
+  own node alone, whether an id can be told reachable on 0.7.0, whether a joining node is ever
+  given older objects, and the cheapest safe way to a second copy. Then LDC puts it to Tom.
+  forge4 does not count as a full copy until it is closed. The bytes themselves are checked at the
+  0.9.0 move with every node stopped (Dagda writes the compare tool); the six forge2 could not
+  fetch are held on three nodes.
 - **Law 2's new text is not yet met: three gaps**, each designed first and
   each test red first (LDC, 2026-12-25; found by reading, nothing measured).
   The first goes in 0.2.0, the others in the minor that moves to Dannan
@@ -1017,6 +1026,8 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-27: a test that records a request's shard calls serves it a pack store on the recorder's
+  clock, since a repository's load is limited by the pack store's: one clock, as the daemon has.
 - 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
   reads its "kept by claim" answer. The one claim path is develop's walk, which adds and asks
   (`retain`, `retained`), under dots of the space's own head. Nothing may copy a claim's origin
