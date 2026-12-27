@@ -2,6 +2,13 @@
 
 The record, newest first.
 
+## 2026-12-27: 0.1.3 tagged
+
+Annotated tag 0.1.3 (dc59109) on 620282c, the commit installed, pushed to GitHub. It is not
+on main: the live line and main parted before 0.1.0, and a trial merge had 64 conflicts. Tom
+chose the tag alone, as for 0.1.2. The breach lines were read again first: pack_store.cpp
+272, 317 and 375 are ours, heads/control_node_store.cpp:33 is Dagda's own file.
+
 ## 2026-12-27: 0.1.3 installed on the four live nodes
 
 13:44Z to 13:52Z, one node at a time, binary and Dannan 0.14.2's library together, a
