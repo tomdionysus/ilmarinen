@@ -67,22 +67,17 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Red first: a head read and a commit held by a silent peer, the service gone within the
   wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
   freed.
-  Begun on feature/stop-calls: `limit/calls_out.h` (`CallsOut::out(executor, done, cut)`,
-  `stop()`; the first of the store's answer and the stop has the completion) and its four
-  tests, committed, not compiled. Left, in order:
-  - Tests first, on the caller's own io_context with the simulated world not moved, which is
-    a store that says nothing: every kind of read and a commit of `Directory` and of
-    `Repositories`, answered once by the stop; then the component dropped and the world moved,
-    so the store answers late; the same after the store's own stop, under ASan; and at the
-    service, a fetch and a push held in a directory or shard call, `services_gone()` within
-    the wait. Red with a `stop()` that does nothing.
-  - `Directory`: every call through one shared object holding the context, the space and the
-    calls out, wrapped step by step, so no later step reaches the store after the stop (the
-    class is copied by `index_owned`, so the object is shared).
-  - `Repositories`: wrapped at its own result, never at Dagda's evidence, since a cut commit
-    must not read the outcomes an attempt may still be writing. Its answer is
-    `Committed::Result::failed`, which a push reports as `push_reason::unconfirmed`.
-  - `tools/ilmarinend.cpp`: both stopped where the pack store is, before the wait.
+  Written on feature/stop-calls (tests, then code), `tools/ci.sh check` passed, **not
+  compiled yet**: `limit::CallsOut` (`call`, `out`, `stop`); `Directory` keeps one shared
+  `Registers`, each step of a call ended by the stop and none begun after it;
+  `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
+  with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
+  store. Left, in order:
+  - `calls1` (script ready, after `breaks2`, in its tree): the new tests red with a stop that
+    does nothing, green, then the whole suite.
+  - The late answer after the store's own stop, under ASan, touching nothing freed (LDC): the
+    test is not written.
+  - The merge after live-fixes; then into feature/cluster-model.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   to be compiled and its two tests run after `index1`.
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
@@ -980,6 +975,12 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A test of a stop sets it before the callers' executor is run** (2026-12-27), not on a world
+  held still: Dagda's own threads answer in real time whatever the simulated world does, but no
+  answer reaches a caller until its executor runs, so the stop is always first.
+- **A call the stop ends is ended by us, step by step** (2026-12-27): Dagda's calls have a deadline
+  and no cancel, and a completion wrapped only at the outside would let a later step reach the
+  store after the stop.
 - **An index build reads the packs, then writes both indexes** (2026-12-27). The reachability
   index names the multi-pack index by its hash, known before it is written. One too large is
   refused before the read, which may take hours. A write that fails between the two still leaves
