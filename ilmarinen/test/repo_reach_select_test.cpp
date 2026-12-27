@@ -11,17 +11,22 @@
 // order; a have without a bitmap is walked back over the commit-graph to
 // the bitmapped commits it reaches, the trees of the commits passed read
 // for what no bitmap covers, so nothing the client holds is sent; a tree
-// that cannot be read errs on the side of sending; a have the index lacks
-// leaves the fetch to the walk, which follows it down to what the client holds;
-// blob:none leaves out the blobs; a want without a bitmap, a shallow fetch
-// or another filter is left to the walk; the client holds what its haves
-// reach; and the selection is bounded as the walk is.
+// that cannot be read errs on the side of sending; blob:none leaves out the
+// blobs; a shallow fetch or another filter is left to the walk; the client
+// holds what its haves reach; and the selection is bounded as the walk is.
+//
+// What a push left outside the index (TODO/2026-12-27-clone-walk.md) is read
+// down to the first objects inside, and the bitmaps give the rest, as git's
+// pack-bitmap.c does: a fetch reads what is outside, never the history. A
+// want missing, or missing below one, fails the fetch; a have missing is
+// passed over.
 
 #include <gtest/gtest.h>
 
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ilmarinen/repo/reach_builder.h"
@@ -37,6 +42,7 @@ using git::ObjectId;
 using git::ObjectType;
 using testing::History;
 using testing::midx_name;
+using testing::Store;
 
 protocol::Filter filter_of(protocol::Filter::Kind kind, uint64_t value = 0) {
   protocol::Filter filter;
@@ -153,12 +159,16 @@ TEST(ReachSelectTest, ATreeThatCannotBeReadErrsOnTheSideOfSending) {
   }
 }
 
-TEST(ReachSelectTest, AHaveTheIndexLacksIsLeftToTheWalk) {
+TEST(ReachSelectTest, AHaveTheRepositoryLacksIsPassedOver) {
   const Indexed indexed;
   const auto& line = indexed.history.line;
-  EXPECT_FALSE(indexed.select({line[249]}, {absent}));
-  EXPECT_FALSE(indexed.select({line[249]}, {absent, line[199]}));
-  EXPECT_TRUE(indexed.select({line[249]}, {line[199]}));
+  const auto clone = indexed.select({line[249]}, {absent});
+  ASSERT_TRUE(clone);
+  EXPECT_EQ(ids_of(clone->listed), indexed.reach(line[249]));
+  EXPECT_FALSE(clone->client_has(absent));
+  const auto fetch = indexed.select({line[249]}, {absent, line[199]});
+  ASSERT_TRUE(fetch);
+  EXPECT_EQ(ids_of(fetch->listed), less(indexed.reach(line[249]), indexed.reach(line[199])));
 }
 
 TEST(ReachSelectTest, TheClientHoldsWhatItsHavesReachAndNothingElse) {
@@ -190,12 +200,9 @@ TEST(ReachSelectTest, BlobNoneLeavesOutEveryBlob) {
   }
 }
 
-TEST(ReachSelectTest, AWantWithoutABitmapAShallowFetchOrAnotherFilterIsLeftToTheWalk) {
+TEST(ReachSelectTest, AShallowFetchOrAnotherFilterIsLeftToTheWalk) {
   const Indexed indexed;
   const auto& line = indexed.history.line;
-  // Commit 200 is in the index without a bitmap; `absent` is not in it.
-  EXPECT_FALSE(indexed.select({line[249], line[200]}, {}));
-  EXPECT_FALSE(indexed.select({absent}, {}));
   EXPECT_FALSE(indexed.select({line[249]}, {}, {filter_of(protocol::Filter::Kind::blob_limit, 10)}));
   EXPECT_FALSE(indexed.select({line[249]}, {}, {filter_of(protocol::Filter::Kind::tree_depth, 1)}));
   EXPECT_FALSE(indexed.select({line[249]}, {}, {filter_of(protocol::Filter::Kind::blob_none), filter_of(protocol::Filter::Kind::tree_depth, 1)}));
@@ -211,6 +218,147 @@ TEST(ReachSelectTest, AWantWithoutABitmapAShallowFetchOrAnotherFilterIsLeftToThe
   Deepen not_tips;
   not_tips.not_tips = {line[50]};
   EXPECT_FALSE(indexed.select({line[249]}, {}, {}, not_tips));
+}
+
+// The indexed history with pushes after the index was built: `next` changes
+// one file on line 249; `merged` joins it to a commit on line 150, which has
+// no bitmap; `tag` is an annotated tag of `merged`.
+struct Pushed : Indexed {
+  ObjectId blob = history.store.blob("pushed");
+  ObjectId sub = history.store.tree({{"s", history.store.blob("shared")}});
+  ObjectId tree = history.store.tree({{"f", blob}, {"sub", sub}});
+  ObjectId next = history.store.commit(tree, {history.line[249]}, 2000);
+  ObjectId other_blob = history.store.blob("other");
+  ObjectId other_tree = history.store.tree({{"f", other_blob}, {"sub", sub}});
+  ObjectId other = history.store.commit(other_tree, {history.line[150]}, 2001);
+  ObjectId merged = history.store.commit(tree, {next, other}, 2002);
+  ObjectId tag = history.store.tag(merged, "v1");
+
+  // Selects, and expects each object the client lacks sent once, with its type.
+  ReachSelection expect_sent(const std::vector<ObjectId>& wants, const std::vector<ObjectId>& haves) const {
+    std::set<ObjectId> expected;
+    for (const auto& id : wants) expected.merge(reach(id));
+    for (const auto& id : haves) expected = less(std::move(expected), reach(id));
+    auto selection = select(wants, haves);
+    EXPECT_TRUE(selection) << "left to the walk";
+    if (!selection) return {};
+    EXPECT_EQ(ids_of(selection->listed), expected);
+    EXPECT_EQ(selection->listed.size(), expected.size()) << "an object is sent twice";
+    for (const auto& item : selection->listed) EXPECT_EQ(item.type, history.store.type(item.id)) << item.id.hex();
+    for (const auto& id : haves)
+      for (const auto& held : reach(id)) EXPECT_TRUE(selection->client_has(held)) << held.hex();
+    for (const auto& item : selection->listed) EXPECT_FALSE(selection->client_has(item.id)) << item.id.hex();
+    return selection;
+  }
+
+  std::set<ObjectId> read() const {
+    std::set<ObjectId> out;
+    for (const auto& [id, count] : history.store.reads) {
+      EXPECT_EQ(count, 1) << id.hex();
+      out.insert(id);
+    }
+    return out;
+  }
+};
+
+TEST(ReachSelectTest, ACloneOfACommitPushedAfterTheIndexReadsOnlyWhatIsOutside) {
+  const Pushed pushed;
+  const auto clone = pushed.expect_sent({pushed.next}, {});
+  EXPECT_EQ(pushed.read(), (std::set<ObjectId>{pushed.next, pushed.tree, pushed.blob}));
+  // The newest first, then what the packs store in their order.
+  ASSERT_FALSE(clone.listed.empty());
+  EXPECT_EQ(clone.listed.front().id, pushed.next);
+}
+
+TEST(ReachSelectTest, AHaveOutsideTheIndexGivesAllItReaches) {
+  const Pushed pushed;
+  const auto& line = pushed.history.line;
+  pushed.expect_sent({pushed.merged}, {pushed.next});
+  pushed.expect_sent({pushed.next}, {pushed.other});
+  pushed.expect_sent({pushed.merged}, {line[199]});
+  pushed.expect_sent({pushed.merged}, {pushed.other, line[199]});
+  pushed.expect_sent({line[249]}, {pushed.other});
+  // The client is up to date: nothing is sent, and what it has is read once.
+  EXPECT_TRUE(pushed.expect_sent({pushed.merged}, {pushed.merged}).listed.empty());
+}
+
+TEST(ReachSelectTest, AMergeOutsideOfLinesInsideAndATagOfItAreSentWhole) {
+  const Pushed pushed;
+  pushed.expect_sent({pushed.tag}, {});
+  // Line 150 is below line 249, whose bitmap gives it: none of the line is read.
+  for (const auto& id : pushed.read()) EXPECT_FALSE(pushed.view->position(id)) << id.hex();
+  const auto inside = pushed.history.store.tag(pushed.history.line[249], "late");
+  pushed.expect_sent({inside}, {});
+  EXPECT_EQ(pushed.read(), std::set<ObjectId>{inside});
+}
+
+TEST(ReachSelectTest, AWantInsideWithoutABitmapIsWalkedToTheBitmappedOnes) {
+  const Pushed pushed;
+  const auto& line = pushed.history.line;
+  pushed.expect_sent({line[150]}, {});
+  const auto covered = pushed.reach(line[99]);
+  for (const auto& id : pushed.read()) {
+    EXPECT_EQ(pushed.history.store.type(id), ObjectType::tree) << id.hex();
+    EXPECT_FALSE(covered.contains(id)) << id.hex();
+  }
+  pushed.expect_sent({line[150]}, {line[120]});
+  pushed.expect_sent({line[249], line[200]}, {});
+}
+
+TEST(ReachSelectTest, BlobNoneLeavesOutTheBlobsOutsideButNotOneWanted) {
+  const Pushed pushed;
+  const auto none = std::vector<protocol::Filter>{filter_of(protocol::Filter::Kind::blob_none)};
+  std::set<ObjectId> expected;
+  for (const auto& id : pushed.reach(pushed.merged))
+    if (pushed.history.store.type(id) != ObjectType::blob) expected.insert(id);
+  const auto clone = pushed.select({pushed.merged}, {}, none);
+  ASSERT_TRUE(clone);
+  EXPECT_EQ(ids_of(clone->listed), expected);
+  expected.insert(pushed.blob);
+  const auto wanted = pushed.select({pushed.merged, pushed.blob}, {}, none);
+  ASSERT_TRUE(wanted);
+  EXPECT_EQ(ids_of(wanted->listed), expected);
+}
+
+TEST(ReachSelectTest, AnObjectLostAtOrBelowAWantFailsTheFetchNamingIt) {
+  const auto refused = [](const Pushed& pushed, const std::vector<ObjectId>& wants, const ObjectId& named) {
+    try {
+      pushed.select(wants, {});
+      ADD_FAILURE() << "sent without " << named.hex();
+    } catch (const WalkError& e) {
+      EXPECT_NE(std::string(e.what()).find(named.hex()), std::string::npos) << e.what();
+    }
+  };
+  refused(Pushed(), {absent}, absent);
+  for (const auto lost : {&Pushed::next, &Pushed::tree, &Pushed::blob}) {
+    Pushed pushed;
+    pushed.history.store.lose(pushed.*lost);
+    refused(pushed, {pushed.next}, pushed.*lost);
+  }
+}
+
+// An index over packs that lack a commit, or a tree's blob, that its own
+// objects name: nothing the client lacks is left out.
+TEST(ReachSelectTest, AnIndexedObjectThatNamesOneOutsideLeavesNothingOut) {
+  Store store;
+  const auto first_blob = store.blob("first");
+  const auto first = store.commit(store.tree({{"f", first_blob}}), {}, 1000);
+  const auto second_blob = store.blob("second");
+  const auto second = store.commit(store.tree({{"f", second_blob}, {"g", first_blob}}), {first}, 1001);
+  const auto third = store.commit(store.tree({{"f", store.blob("third")}}), {second}, 1002);
+  const auto everything = store.reach(third);
+  Store indexed = store;
+  for (const auto& id : {first, second_blob}) indexed.forget(id);
+  auto midx = std::make_shared<const git::PackIndex>(indexed.midx());
+  ReachBuilder builder(midx.get(), midx_name, {third});
+  indexed.run(builder);
+  ASSERT_TRUE(builder.finished());
+  const auto view = std::make_shared<const ReachView>(builder.index(), midx, midx_name);
+  ReachSelect selecting(view, {third}, {}, {}, {});
+  ASSERT_TRUE(selecting.answers());
+  store.run(selecting);
+  ASSERT_TRUE(selecting.finished());
+  EXPECT_EQ(ids_of(selecting.take().listed), everything);
 }
 
 TEST(ReachSelectTest, ASelectionPastTheWalksBoundIsRefusedAsTheWalkRefusesIt) {

@@ -67,6 +67,8 @@ class Store {
   // Later objects go in a newer pack.
   void next_pack() { --_pack; }
   void forget(const ObjectId& id) { _forgotten.insert(id); }
+  // No read finds the object from now on.
+  void lose(const ObjectId& id) { _lost.insert(id); }
 
   git::PackIndex midx() const {
     std::vector<git::IndexEntry> entries;
@@ -77,7 +79,8 @@ class Store {
     return git::PackIndex::parse(git::encode_multi_pack_index(ObjectFormat::sha1, packs, entries));
   }
 
-  // Answers every request of a builder or a selection; counts reads by id.
+  // Answers every request of a builder or a selection, with nothing for an
+  // object lost or never stored; counts reads by id.
   template <class Reading>
   void run(Reading& builder, bool answer = true) {
     for (int round = 0; round < 100000; ++round) {
@@ -85,7 +88,7 @@ class Store {
       if (ids.empty()) break;
       for (const auto& id : ids) {
         ++reads[id];
-        if (answer) {
+        if (answer && _objects.contains(id) && !_lost.contains(id)) {
           builder.supply(id, _objects.at(id).looked);
         } else {
           builder.supply(id, std::nullopt);
@@ -138,6 +141,7 @@ class Store {
 
   std::map<ObjectId, Stored> _objects;
   std::set<ObjectId> _forgotten;
+  std::set<ObjectId> _lost;
   uint32_t _pack = 100;
   uint64_t _next = 0;
 };
