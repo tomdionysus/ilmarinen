@@ -82,6 +82,7 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
+#include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/recorded_registers.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -225,7 +226,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   }
 
   // `ask`, by a service whose directory's rounds take `each` of the request's
-  // limit: it makes `rounds`, and every call in them ends where the request does.
+  // limit: it makes `rounds`, and every call in them ends where the request does,
+  // but for the shard's caught-up question, which a load bounds shorter.
   Answer ask_within(std::chrono::milliseconds limit, std::chrono::milliseconds each, const Rounds& rounds, const std::function<Answer()>& ask,
                     bool into_shard = false) {
     stop_serving();
@@ -236,24 +238,29 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     const auto ends = recorder.time().now() + limit;
     const auto answer = ask();
     auto steps = recorder.steps();
-    // The shard's reads after its first are inside the limit that one was given.
-    const auto first = std::find_if(steps.begin(), steps.end(), [](const auto& step) { return step.what == "caught up"; });
-    if (first != steps.end()) steps.erase(first + 1, steps.end());
+    // The shard's reads after its meta's are inside the limit that one was given.
+    const auto meta = std::find_if(steps.begin(), steps.end(), [](const auto& step) { return step.what == "lookup meta"; });
+    if (meta != steps.end()) steps.erase(meta + 1, steps.end());
     EXPECT_EQ(recorder.rounds_of(steps), rounds);
-    for (const auto& step : steps)
-      EXPECT_EQ(step.ends(), ends) << step.what << " was given " << step.given.count() << " ms, "
-                                   << std::chrono::duration_cast<std::chrono::milliseconds>(ends - step.began).count() << " ms before the limit";
+    for (const auto& step : steps) {
+      const auto until = step.what == "caught up" ? std::min(ends, step.began + repo::SnapshotLimits{}.catch_up) : ends;
+      EXPECT_EQ(step.ends(), until) << step.what << " was given " << step.given.count() << " ms, "
+                                    << std::chrono::duration_cast<std::chrono::milliseconds>(ends - step.began).count() << " ms before the limit";
+    }
     return answer;
   }
 
   // `ask`, once signed in, makes `then`, and is answered `status` with time for
   // it all; with the limit used up as its last step would begin, it is answered
   // 503 and that step is never begun. The last step is the last of `then`, or
-  // when it goes `into_shard` the first call made of the shard.
+  // when it goes `into_shard` the look-up of the repository's meta there.
   void expect_one_limit(unsigned status, const Rounds& then, const std::function<Answer()>& ask, bool into_shard = false) {
     const std::chrono::milliseconds limit = std::chrono::minutes(10);
     auto rounds = signed_in(then);
-    if (into_shard) rounds.push_back({"caught up"});
+    if (into_shard) {
+      rounds.push_back({"caught up"});
+      rounds.push_back({"lookup meta"});
+    }
     const auto whole = ask_within(limit, std::chrono::milliseconds(100), rounds, ask, into_shard);
     EXPECT_EQ(whole.status, status) << whole.body;
     rounds.pop_back();
@@ -1694,7 +1701,7 @@ TEST_F(ApiServiceTest, ARepositoryIsReadByItsNameInOneLimit) {
 }
 
 // No commit, so no README: what comes before one is read is the request's limit, the search has its own.
-// The last step reads the refs in the shard.
+// The last step reads the repository's meta in the shard.
 TEST_F(ApiServiceTest, AReadmesRepositoryIsReadInOneLimit) {
   serve();
   api_repo(root_write, "root", "engine");
