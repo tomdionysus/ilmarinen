@@ -1041,7 +1041,8 @@ AskUserQuestion.
   a commit stored and never accepted names the accepted head as its parent and hides it
   (Dagda, by reading). That names too much and never too little, so "no entry names it" is
   the strong answer; it is still no proof of garbage until the claims are checked too. A tree
-  node missing on a node makes its walk incomplete, and all four nodes are walked.
+  node missing on a node makes its walk incomplete, and all four nodes are walked and joined
+  by tree node: one missing here is whole wherever it was read, one read nowhere is a loss.
 - 2026-12-27: a test that records a request's shard calls serves it a pack store on the recorder's
   clock, since a repository's load is limited by the pack store's: one clock, as the daemon has.
 - 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
