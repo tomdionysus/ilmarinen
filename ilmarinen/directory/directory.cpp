@@ -22,13 +22,13 @@ class Registers {
   using Executor = boost::asio::any_io_executor;
   using Deadline = std::chrono::milliseconds;
 
-  Registers(dagda::Context& context, dagda::heads::SpaceId space) : _context(context), _space(space) {}
+  Registers(DirectoryRegisters& store, dagda::heads::SpaceId space) : _store(store), _space(space) {}
 
   void get(std::string key, Deadline deadline, Executor executor, std::function<void(dagda::RegisterRead)> done) const {
     dagda::RegisterRead cut;
     cut.why = stopping;
     _calls.call<dagda::RegisterRead>(executor, std::move(done), std::move(cut),
-                                     [&](auto told) { _registers->get(std::move(key), deadline, executor, std::move(told)); });
+                                     [&](auto told) { _store.get(_space, std::move(key), deadline, executor, std::move(told)); });
   }
 
   void get_at(const dagda::heads::HeadIdentity& at, std::string key, Deadline deadline, Executor executor,
@@ -36,23 +36,22 @@ class Registers {
     dagda::RegisterRead cut;
     cut.why = stopping;
     _calls.call<dagda::RegisterRead>(executor, std::move(done), std::move(cut),
-                                     [&](auto told) { _context.registers().get_at(_space, at, std::move(key), deadline, executor, std::move(told)); });
+                                     [&](auto told) { _store.get_at(_space, at, std::move(key), deadline, executor, std::move(told)); });
   }
 
   void list(std::string prefix, std::optional<std::string> from, size_t most, Deadline deadline, Executor executor,
             std::function<void(dagda::RegisterList)> done) const {
     dagda::RegisterList cut;
     cut.why = stopping;
-    _calls.call<dagda::RegisterList>(executor, std::move(done), std::move(cut), [&](auto told) {
-      _context.registers().list(_space, std::move(prefix), {std::move(from)}, most, deadline, executor, std::move(told));
-    });
+    _calls.call<dagda::RegisterList>(executor, std::move(done), std::move(cut),
+                                     [&](auto told) { _store.list(_space, std::move(prefix), std::move(from), most, deadline, executor, std::move(told)); });
   }
 
   void commit(std::vector<dagda::heads::RegisterOp> ops, Deadline deadline, Executor executor, std::function<void(dagda::RegisterEvidence)> done) const {
     dagda::RegisterEvidence cut;
     cut.mutation.why = std::string(stopping) + ": whether the write was made is not known";
     _calls.call<dagda::RegisterEvidence>(executor, std::move(done), std::move(cut),
-                                         [&](auto told) { _context.registers().commit(_space, std::move(ops), deadline, executor, std::move(told)); });
+                                         [&](auto told) { _store.commit(_space, std::move(ops), deadline, executor, std::move(told)); });
   }
 
   void stop() { _calls.stop(); }
@@ -61,7 +60,7 @@ class Registers {
  private:
   static constexpr const char* stopping = "the node is stopping";
 
-  dagda::Context& _context;
+  DirectoryRegisters& _store;
   const dagda::heads::SpaceId _space;
   limit::CallsOut _calls;
 };
@@ -305,16 +304,15 @@ constexpr size_t through_page = 256;
 
 }  // namespace
 
-void Directory::open(dagda::Context& context, const dannan::contract::TimeSource& time, Deadline deadline, Executor executor, Opened done) {
-  context.registers().open(space_name, dagda::Context::Registers::defaults(), deadline, executor,
-                           [&context, &time, done = std::move(done)](dagda::SpaceOpened opened) {
-                             if (!opened.opened) return done(nullptr, "the directory's space " + std::string(space_name) + " did not open: " + opened.why);
-                             done(std::make_shared<const Directory>(context, time, opened.space), {});
-                           });
+void Directory::open(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, Deadline deadline, Executor executor, Opened done) {
+  registers.open(space_name, deadline, executor, [&registers, &time, done = std::move(done)](dagda::SpaceOpened opened) {
+    if (!opened.opened) return done(nullptr, "the directory's space " + std::string(space_name) + " did not open: " + opened.why);
+    done(std::make_shared<const Directory>(registers, time, opened.space), {});
+  });
 }
 
-Directory::Directory(dagda::Context& context, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space)
-    : _registers(std::make_shared<Registers>(context, space)), _time(time) {}
+Directory::Directory(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space)
+    : _registers(std::make_shared<Registers>(registers, space)), _time(time) {}
 
 void Directory::stop() const { _registers->stop(); }
 

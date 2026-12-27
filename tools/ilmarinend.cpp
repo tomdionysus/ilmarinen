@@ -159,12 +159,12 @@ T wait_for(Start&& start) {
 }
 
 // The directory's space opened on this node, waited for: the host runs on the main thread.
-std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Context& context, const dannan::contract::TimeSource& time,
-                                                                      boost::asio::any_io_executor executor) {
+std::shared_ptr<const ilmarinen::directory::Directory> open_directory(ilmarinen::directory::DirectoryRegisters& registers,
+                                                                      const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor) {
   using Opened = std::pair<std::shared_ptr<const ilmarinen::directory::Directory>, std::string>;
   auto opened = wait_for<Opened>([&](auto done) {
     ilmarinen::directory::Directory::open(
-        context, time, open_deadline, executor,
+        registers, time, open_deadline, executor,
         [done](std::shared_ptr<const ilmarinen::directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
   });
   if (!opened.first) throw std::runtime_error(opened.second);
@@ -304,6 +304,8 @@ int main(int argc, char** argv) {
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
+  // The directory's port onto the store; it outlives every call of the directory's.
+  std::unique_ptr<ilmarinen::directory::DagdaDirectoryRegisters> directory_registers;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
   // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
   std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
@@ -424,7 +426,8 @@ int main(int argc, char** argv) {
     counters->start();
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
-    directory = open_directory(store->context(), steady_time, program.io().get_executor());
+    directory_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
+    directory = open_directory(*directory_registers, steady_time, program.io().get_executor());
     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
 
     // Smart HTTP, answering 503 until the shard spaces are open.
@@ -612,6 +615,8 @@ int main(int argc, char** argv) {
     for (auto& word : words) args.push_back(word.data());
     args.push_back(nullptr);
 
+    // It outlives every call made while the cluster is made.
+    std::unique_ptr<ilmarinen::directory::DagdaDirectoryRegisters> init_registers;
     auto init_spec = spec;
     init_spec.commands.clear();
     return dannan::supervise::run_node_program(static_cast<int>(words.size()), args.data(), init_spec, [&](dannan::supervise::Program& program) {
@@ -622,7 +627,8 @@ int main(int argc, char** argv) {
       });
       store->context().require_version(dagda::context_version);
       log.info("making the cluster with " + std::to_string(settings.init_shards) + " shards");
-      const auto names = open_directory(store->context(), steady_time, program.io().get_executor());
+      init_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
+      const auto names = open_directory(*init_registers, steady_time, program.io().get_executor());
       const node::Administrator admin{settings.init_admin, static_cast<int64_t>(dannan::contract::system_wall_clock().unix_ms()) * 1'000'000};
       const auto made = wait_for<node::Initialised>(
           [&](auto done) { node::initialise(names, settings.init_shards, admin, init_deadline, program.io().get_executor(), done); });

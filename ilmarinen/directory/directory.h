@@ -9,7 +9,7 @@
 
 // The directory (design, section 5): users, organisations and membership,
 // repositories' settings, access, SSH keys and tokens, in one register space
-// of Dagda's, `ilmarinen.directory`, opened through Context::registers(), on
+// of Dagda's, `ilmarinen.directory`, reached through DirectoryRegisters, on
 // every node. Ilmarinen keeps no copy: every read is the space's, at one
 // head, and every write is one register commit, all or nothing.
 //
@@ -49,11 +49,11 @@
 #include <utility>
 #include <vector>
 
-#include "dagda/context.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/walk.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/directory/registers.h"
 
 namespace ilmarinen::directory {
 
@@ -139,9 +139,10 @@ class Directory {
   using Page = std::function<void(Listed<T>)>;
 
   // Opens or joins the directory's space on this node; `done` is given the
-  // directory, or none and why not. `context` and `time` outlive the directory.
-  static void open(dagda::Context& context, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                   Opened done);
+  // directory, or none and why not. `registers` and `time` outlive the directory
+  // and every call of it still out.
+  static void open(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+                   boost::asio::any_io_executor executor, Opened done);
 
   // Users. create_user writes the user and claims its name.
   void create_user(const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
@@ -282,7 +283,7 @@ class Directory {
   const dannan::contract::TimeSource& time() const noexcept { return _time; }
 
   // Use open().
-  Directory(dagda::Context& context, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space);
+  Directory(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space);
 
  private:
   void commit(std::vector<dagda::heads::RegisterOp> ops, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
