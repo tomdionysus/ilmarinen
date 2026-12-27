@@ -11,6 +11,7 @@ add_executable(ilmarinen_tests
   api_service_test.cpp
   auth_token_test.cpp
   call_limits_test.cpp
+  calls_out_test.cpp
   cli_api_test.cpp
   cli_auth_test.cpp
   cli_command_test.cpp

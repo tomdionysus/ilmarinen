@@ -9,7 +9,7 @@
 
 // The directory (design, section 5): users, organisations and membership,
 // repositories' settings, access, SSH keys and tokens, in one register space
-// of Dagda's, `ilmarinen.directory`, opened through Context::registers(), on
+// of Dagda's, `ilmarinen.directory`, reached through DirectoryRegisters, on
 // every node. Ilmarinen keeps no copy: every read is the space's, at one
 // head, and every write is one register commit, all or nothing.
 //
@@ -32,7 +32,13 @@
 // write whose record is outside its bounds throws std::invalid_argument
 // before anything starts.
 //
-// Thread-safe: a Directory is immutable once opened.
+// A stop ends every call out, each answered on its own executor as one that
+// could not happen, and every later one, which reaches the store no more; a
+// write cut so is answered `failed`, its `why` saying that whether it was made
+// is not known. What the store answers later reaches nothing of the caller's
+// or the Directory's.
+//
+// Thread-safe: a Directory is immutable once opened, but for its stop.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -43,11 +49,11 @@
 #include <utility>
 #include <vector>
 
-#include "dagda/context.h"
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/walk.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/directory/registers.h"
 
 namespace ilmarinen::directory {
 
@@ -118,6 +124,9 @@ struct Written {
   bool done() const noexcept { return outcome == Outcome::done; }
 };
 
+// Its calls of the store's register space (directory.cpp).
+class Registers;
+
 class Directory {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
@@ -130,9 +139,10 @@ class Directory {
   using Page = std::function<void(Listed<T>)>;
 
   // Opens or joins the directory's space on this node; `done` is given the
-  // directory, or none and why not. `context` and `time` outlive the directory.
-  static void open(dagda::Context& context, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                   Opened done);
+  // directory, or none and why not. `registers` and `time` outlive the directory
+  // and every call of it still out.
+  static void open(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+                   boost::asio::any_io_executor executor, Opened done);
 
   // Users. create_user writes the user and claims its name.
   void create_user(const User& user, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
@@ -263,23 +273,26 @@ class Directory {
   // The shard count: none before `ilmarinend init` set it.
   void shards(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Shards> done) const;
 
-  const dagda::heads::SpaceId& space() const noexcept { return _space; }
+  // Ends what is out, a copy's calls included. Does not wait.
+  void stop() const;
+
+  const dagda::heads::SpaceId& space() const noexcept;
 
   // What its calls' limits are measured by; a caller that chains several
   // measures its own by it too.
   const dannan::contract::TimeSource& time() const noexcept { return _time; }
 
   // Use open().
-  Directory(dagda::Context& context, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space) : _context(context), _time(time), _space(space) {}
+  Directory(DirectoryRegisters& registers, const dannan::contract::TimeSource& time, dagda::heads::SpaceId space);
 
  private:
   void commit(std::vector<dagda::heads::RegisterOp> ops, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   template <class T>
   void named(std::string key, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<T>> done) const;
 
-  dagda::Context& _context;
+  // Shared with the later steps of a call, which need not keep the Directory.
+  std::shared_ptr<Registers> _registers;
   const dannan::contract::TimeSource& _time;
-  const dagda::heads::SpaceId _space;
 };
 
 }  // namespace ilmarinen::directory

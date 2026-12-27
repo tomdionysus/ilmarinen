@@ -50,6 +50,7 @@ add_library(ilmarinen STATIC
   cli/timefmt.cpp
   directory/directory.cpp
   directory/index_walk.cpp
+  directory/registers.cpp
   directory/records.cpp
   git/commit.cpp
   git/delta.cpp
