@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-27: what is out in Dagda ends at the stop, merged to develop
+
+feature/stop-calls 3f33e23 merged as a41c371; its tree differs from the one tested only by the CI
+workflow and CONTRIBUTING.md; `tools/ci.sh check` passed. `limit::CallsOut` ends each call of
+`Directory` and `Repositories` at the stop and begins none after it; a commit cut so is answered as
+not known, which a push reports as unconfirmed; the daemon stops both before the pack store.
+Whole suite 1255 passed, 0 failed, 4 disabled (g++ Release); the 15 stop tests under ASan and
+UBSan without a report. Every one was seen red.
+
+The last, `DirectoryStopTest.WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, had ended
+by signal 11 on the stop that does nothing. Under ASan (`stopasan`) that is a use after free: the
+store's late answer runs the directory's next step, which reads Dagda's `Context` after
+`Node::stop()` has freed it. It is the fault the stop mends, not another.
+
 ## 2026-12-27: the README's one limit, red and green (`readme1`)
 
 feature/step-deadlines eb7ed05, g++ Release. Red, with a limit that gives every step the whole:

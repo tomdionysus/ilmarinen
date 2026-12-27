@@ -38,40 +38,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   GitHub's refs for pull requests 1 and 2 keep old commits, which only GitHub removes. An
   old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
   from before the rewrite may name old commits.
-- **The 0.1.3 fixes are on develop** (af73d17, both remotes; `limits1`, COMPLETED), the limit
-  tests in the form LDC ruled. Its hosted runs passed: check, release,
-  clang, coverage, admin and CodeQL. **No sanitizer runs there**: the hosted CI has no ASan or
-  TSan job, though the gates count on it for them, so develop has had neither on af73d17. LDC
-  (its call): stop-calls lands on its own whole suite and that green hosted run; the whole suite
-  under ASan on develop straight after, on a build node, and a report there stops the next
-  landing; TSan waits for the Dagda repin.
-- Hosted CI has an ASan and UBSan job (3ca0de1, COMPLETED); each push to develop has its run
-  read once and told to LDC, and a red there stops the next landing.
+- **The 0.1.3 fixes are on develop** (af73d17), hosted CI has an ASan and UBSan job (3ca0de1,
+  its hosted run green in all six jobs), and **the stop of the directory's and shards' calls is
+  merged** (a41c371, both remotes; COMPLETED). LDC wants the whole suite under ASan on develop
+  straight after that merge: a41c371's hosted run does it (Decisions). It is read once when ended
+  and told to LDC; a red there stops the next landing. TSan waits for the Dagda repin.
 - No test covers the limit of a branch looked for through many pages of refs.
-- **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
-  in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
-  to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
-  ordinary running. The mend, ours: `Directory` and `Repositories` get a stop as the pack
-  store has, ending what is out through its own completion, a cut commit answered as not
-  known, never as failed; Dagda's late answer reaches only state the call owns. The next
-  commit on develop after live-fixes merges (begun on feature/stop-calls,
-  build/wt-calls, from e648b39), and a condition of the new-line release (LDC).
-  Red first: a head read and a commit held by a silent peer, the service gone within the
-  wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
-  freed.
-  Written on feature/stop-calls (tests, then code), `tools/ci.sh check` passed, compiled
-  under ASan: `limit::CallsOut` (`call`, `out`, `stop`); `Directory` keeps one shared
-  `Registers`, each step of a call ended by the stop and none begun after it;
-  `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
-  with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
-  store. Left, in order:
-  - Every stop test has been seen red (`calls1`, `calls2`; COMPLETED) but one, which ends by
-    signal 11 on one build node and by its assertions on another. `stopasan` (its build being
-    finished): that
-    test on the stop that does nothing, under ASan, to say whether it is the old code's known
-    late answer or something new. LDC wants that answer before the merge.
-  - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
-  - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
+- stop-calls goes next into feature/cluster-model, with step-deadlines.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
   stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
   is the same fault. A recorder in front of each, their real adapters wired in the composition
@@ -82,7 +55,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
   shard commit and the directory's after it, the README's first read of its shard.
   `tools/ci.sh check` passed. All three tests are seen red and green (`shards1`, `readme1`;
-  COMPLETED); the branch lands on develop after stop-calls. Left after it: the
+  COMPLETED); the branch lands on develop once a41c371's hosted run is green. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
@@ -164,7 +137,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   rightly pass without it. The design's test 5 is
   `NodeStoreLimit` (node_store_limit_test.cpp):
   small control stores filled by pushes. Live-fixes is merged in with the stop order's mend
-  (e8bc9c2, `tools/ci.sh check` passed). Next: the whole suite, then the merge, after
+  (e8bc9c2), and develop with stop-calls (0dafd2d, `tools/ci.sh check` passed). Next: the whole suite, then the merge, after
   feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
@@ -1028,6 +1001,9 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-27: the whole suite under ASan on develop is the hosted job's, no second run on a build
+  node: the order for a local run was given when no hosted job ran a sanitizer, and both run the
+  same `tools/ci.sh asan`.
 - 2026-12-27: the live heads are read on the node that holds them, never elsewhere: the files are
   sealed under the cluster's key, and the key does not leave the live nodes.
   The walk reader opens a sealed copy of the heads files in /dev/shm there, never the live
