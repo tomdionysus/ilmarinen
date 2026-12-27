@@ -73,9 +73,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
-  every read on a pool of several threads, closed by one as another may be reading. LDC ordered
-  the race forced on 620282c (one thread held inside the read while the other closes, plainly
-  and under TSan); asked, with the above, whether that is still wanted. No patch is proposed.
+  every read on a pool of several threads, closed by one as another may be reading. **LDC's
+  ruling (2026-12-27):** the race need not be forced on 620282c if a run there shows that a
+  push by one who may force reads nothing of its pack; it then goes with the new-line release,
+  no 0.1.4. The tests of both hazards must exist before any level that may not force, or any
+  protected branch. The run is `build/scratch/live013.sh` (with a control: one who may not
+  force does read it), ready, on the node that holds 0.1.3's build.
   The broken build's own crash: its accepted zero limits call `finish` three times on one
   push, against its contract, so two ends overlap. The site is to be confirmed with gdb
   (on the node, the `model` tree there, whose binary is still the broken one: run
