@@ -10,6 +10,7 @@ add_executable(ilmarinen_tests
   api_model_test.cpp
   api_service_test.cpp
   auth_token_test.cpp
+  call_limits_test.cpp
   cli_api_test.cpp
   cli_auth_test.cpp
   cli_command_test.cpp
@@ -54,6 +55,7 @@ add_executable(ilmarinen_tests
   node_figures_test.cpp
   node_init_test.cpp
   node_ioc_check_test.cpp
+  node_last_holder_test.cpp
   node_peer_check_test.cpp
   node_refusals_log_test.cpp
   node_service_drain_test.cpp

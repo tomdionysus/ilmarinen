@@ -7,24 +7,27 @@
 
 #include "ilmarinen/node/await_shards.h"
 
+#include <boost/asio/post.hpp>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace ilmarinen::node {
 
-AwaitShards::AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                         Waiting waiting, Found found)
+AwaitShards::AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, const dannan::contract::TimeSource& time,
+                         std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Waiting waiting, Found found)
     : _heads(heads),
       _space(space),
       _count(std::move(count)),
+      _time(time),
       _deadline(deadline),
       _executor(std::move(executor)),
       _waiting(std::move(waiting)),
       _found(std::move(found)) {}
 
-std::shared_ptr<AwaitShards> AwaitShards::start(GateHeads& heads, dagda::heads::SpaceId space, Count count, std::chrono::milliseconds deadline,
-                                                boost::asio::any_io_executor executor, Waiting waiting, Found found) {
-  auto self = std::make_shared<AwaitShards>(heads, space, std::move(count), deadline, std::move(executor), std::move(waiting), std::move(found));
+std::shared_ptr<AwaitShards> AwaitShards::start(GateHeads& heads, dagda::heads::SpaceId space, Count count, const dannan::contract::TimeSource& time,
+                                                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Waiting waiting, Found found) {
+  auto self = std::make_shared<AwaitShards>(heads, space, std::move(count), time, deadline, std::move(executor), std::move(waiting), std::move(found));
   // The notices hold the wait weakly: once stopped and dropped, a notice
   // still posted finds nothing.
   const std::weak_ptr<AwaitShards> weak = self;
@@ -98,14 +101,21 @@ void AwaitShards::read(bool converge) {
     _again = false;
     _again_converge = false;
   }
-  if (!converge) return count();
+  // One limit over the peers' heads and the count.
+  const limit::CallLimit limit(_time, _deadline);
+  const auto left = converge ? limit.left() : std::nullopt;
+  if (!left) return count(limit);
   // The peers' heads taken first; whatever it found, the count is read after.
-  _heads.read(_space, dagda::HeadRead::converged, _deadline, _executor,
-              [self = shared_from_this()](dagda::HeadReadEvidence) { self->_barrier.run([&] { self->count(); }); });
+  _heads.read(_space, dagda::HeadRead::converged, *left, _executor,
+              [self = shared_from_this(), limit](dagda::HeadReadEvidence) { self->_barrier.run([&] { self->count(limit); }); });
 }
 
-void AwaitShards::count() {
-  _count(_deadline, _executor, [self = shared_from_this()](directory::Found<directory::Shards> got) { self->_barrier.run([&] { self->counted(got); }); });
+void AwaitShards::count(limit::CallLimit limit) {
+  auto counted = [self = shared_from_this()](directory::Found<directory::Shards> got) { self->_barrier.run([&] { self->counted(got); }); };
+  if (const auto left = limit.left()) return _count(*left, _executor, std::move(counted));
+  directory::Found<directory::Shards> late;
+  late.why = "past its deadline";
+  boost::asio::post(_executor, [counted = std::move(counted), late = std::move(late)]() mutable { counted(std::move(late)); });
 }
 
 void AwaitShards::counted(const directory::Found<directory::Shards>& got) {

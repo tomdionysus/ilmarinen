@@ -44,6 +44,8 @@ constexpr int64_t drain_default_ms = 30000;
 constexpr int64_t lfs_object_most = int64_t{1} << 36;
 constexpr int64_t gate_backoff_least = 1000;
 constexpr int64_t gate_backoff_most = 3600000;
+constexpr int64_t unnamed_packs_most = int64_t{1} << 20;
+constexpr int64_t growth_divisor_most = int64_t{1} << 20;
 
 }  // namespace
 
@@ -83,6 +85,7 @@ void add_settings(config::Reader& reader) {
            setting("storage.data.path", Kind::value, "the store's DATA directory, where packs' bytes live"),
            setting("storage.data.limit", Kind::value, "the most bytes the DATA directory holds"),
            setting("storage.data.reserve_free", Kind::value, "free bytes the DATA directory's filesystem keeps"),
+           setting("storage.control.limit", Kind::value, "the most bytes of control objects the store holds; default storage.data.limit"),
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
@@ -97,6 +100,11 @@ void add_settings(config::Reader& reader) {
                    "the ref-prefixes one ls-refs may name before it is answered with every ref, as git does, 1 to 1048576; default 65536"),
            setting("gate.backoff_most_ms", Kind::value,
                    "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
+           setting("maintenance.index.max_unnamed_packs", Kind::value,
+                   "packs a repository's indexes may leave out before they are built again, 0 to 1048576; default 16"),
+           setting(
+               "maintenance.index.growth_divisor", Kind::value,
+               "they are also built again once the packs left out hold more than one part in this many of the objects, 0 (uncounted) to 1048576; default 4"),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
@@ -140,6 +148,9 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (const auto most = settings.number("ls_refs.max_prefixes", 1, 1 << 20)) out.ls_refs_max_prefixes = static_cast<size_t>(*most);
   if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
     out.gate_backoff_most = std::chrono::milliseconds(*most);
+  if (const auto packs = settings.number("maintenance.index.max_unnamed_packs", 0, unnamed_packs_most))
+    out.index.max_unnamed_packs = static_cast<size_t>(*packs);
+  if (const auto part = settings.number("maintenance.index.growth_divisor", 0, growth_divisor_most)) out.index.growth_divisor = static_cast<uint32_t>(*part);
   return out;
 }
 
@@ -156,6 +167,8 @@ dagda::NodeOptions store_options(const config::Settings& settings, const dannan:
   if (!path) throw config::ConfigError("storage.data.path is required: packs' bytes live in the store's DATA directory");
   if (!limit) throw config::ConfigError("storage.data.limit is required with storage.data.path");
   out.pool.backends.push_back({*path, static_cast<uint64_t>(*limit), static_cast<uint64_t>(reserve.value_or(0))});
+  // Never the store's own default of 4 GiB: a node that reaches its limit takes no more pushes.
+  out.control.limit = static_cast<uint64_t>(settings.number("storage.control.limit", 1, most).value_or(*limit));
   return out;
 }
 

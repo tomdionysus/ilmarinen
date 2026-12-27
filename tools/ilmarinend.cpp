@@ -41,6 +41,7 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -70,6 +71,7 @@
 #include "ilmarinen/node/counters.h"
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/init.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/node/refusals_log.h"
 #include "ilmarinen/node/service_drain.h"
@@ -104,6 +106,16 @@ constexpr const char* readiness_check = "ilmarinen.repos";
 constexpr std::chrono::milliseconds counters_period{60000};
 // What the HTTP server refuses by itself is logged at most once in this (node/refusals_log.h).
 constexpr std::chrono::milliseconds refusals_period{60000};
+
+// How long a stop waits for the requests it has cut to let go of the services, before the store's
+// stop and again after it.
+constexpr std::chrono::milliseconds requests_end{10000};
+
+std::string joined(const std::vector<std::string>& names) {
+  std::string out;
+  for (const auto& name : names) out += (out.empty() ? "" : ", ") + name;
+  return out;
+}
 
 // What the node serves from, once the shard spaces are open: written once, from the io context.
 struct Serving {
@@ -147,11 +159,12 @@ T wait_for(Start&& start) {
 }
 
 // The directory's space opened on this node, waited for: the host runs on the main thread.
-std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Context& context, boost::asio::any_io_executor executor) {
+std::shared_ptr<const ilmarinen::directory::Directory> open_directory(ilmarinen::directory::DirectoryRegisters& registers,
+                                                                      const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor) {
   using Opened = std::pair<std::shared_ptr<const ilmarinen::directory::Directory>, std::string>;
   auto opened = wait_for<Opened>([&](auto done) {
     ilmarinen::directory::Directory::open(
-        context, open_deadline, executor,
+        registers, time, open_deadline, executor,
         [done](std::shared_ptr<const ilmarinen::directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
   });
   if (!opened.first) throw std::runtime_error(opened.second);
@@ -291,12 +304,16 @@ int main(int argc, char** argv) {
   std::unique_ptr<boost::asio::thread_pool> blocking;
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
+  // The directory's port onto the store; it outlives every call of the directory's.
+  std::unique_ptr<ilmarinen::directory::DagdaDirectoryRegisters> directory_registers;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
   // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
   std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
   Serving serving;
   std::shared_ptr<node::ShardOpening> opening;
+  // Told when the last request open on a service has let it go.
+  node::LastHolder services;
   std::shared_ptr<http::GitService> git;
   std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
@@ -310,12 +327,16 @@ int main(int argc, char** argv) {
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
     // serves, and maintenance stopped (its runs in flight call the store no more: Dagda's parts
-    // are valid only while it runs), so nothing new reaches the store; then the store stopped, which answers every call
-    // still in flight on the executor that call named, the blocking pool's among them, so that
-    // pool is still alive; then the pool joined, its threads ending on those answers rather than
-    // waiting on a store that answers only once stopped (law 4); then the store gone.
+    // are valid only while it runs, and each ends within its own bound), and the pack store,
+    // which ends what is out; so nothing new reaches the store; then the requests that were cut
+    // waited for until none holds a service, which needs the store and the pool (a bound, not an
+    // expectation: node/last_holder.h); then the store stopped, which
+    // answers every call still in flight on the executor that call named, the blocking pool's
+    // among them, so that pool is still alive; then the pool joined, its threads ending on those
+    // answers rather than waiting on a store that answers only once stopped (law 4); then the
+    // store gone.
     // First of all the shard spaces' opening, whose answer reaches what is reset here.
-    program.on_stop([&] {
+    program.on_stop([&, log] {
       if (opening) opening->stop();
       counters.reset();
       serving.stop_refill();
@@ -356,8 +377,19 @@ int main(int argc, char** argv) {
       directory.reset();
       if (maintenance) maintenance->stop();
       maintenance.reset();
+      if (packs) packs->stop();
       packs.reset();
-      if (store) store->stop();
+      const auto held = node::end_services(
+          services, requests_end, requests_end,
+          [&] {
+            if (store) store->stop();
+          },
+          [&](const std::vector<std::string>& names) { log.error("stopping the store with requests still open on: " + joined(names)); });
+      if (!held.empty()) {
+        // What they stand on cannot be destroyed under them. The store is stopped, so nothing is lost.
+        log.error("requests still open once the store has stopped, on: " + joined(held) + "; ending the process");
+        std::_Exit(EXIT_FAILURE);
+      }
       if (blocking) blocking->join();
       blocking.reset();
       store.reset();
@@ -379,6 +411,7 @@ int main(int argc, char** argv) {
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
     repo::MaintenanceOptions maintenance_options;
+    maintenance_options.index = settings.index;
     maintenance_options.repack.spool = settings.spool;
     maintenance = repo::Maintenance::make(
         store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
@@ -391,7 +424,8 @@ int main(int argc, char** argv) {
     counters->start();
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
-    directory = open_directory(store->context(), program.io().get_executor());
+    directory_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
+    directory = open_directory(*directory_registers, steady_time, program.io().get_executor());
     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
 
     // Smart HTTP, answering 503 until the shard spaces are open.
@@ -399,16 +433,19 @@ int main(int argc, char** argv) {
     git_options.agent = std::string("ilmarinen/") + kVersion;
     git_options.spool = settings.spool;
     git_options.idle = settings.https.idle;
+    git_options.index = settings.index;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
     git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
     if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
       throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
                                         std::to_string(pack_options.piece_bytes) + " bytes, hold");
+    git_options.held = services.hold("the git service");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
                                  damage, spool, entropy, &dannan::contract::system_wall_clock());
     api::ApiOptions api_options;
     api_options.public_url = settings.https.public_url;
+    api_options.held = services.hold("the REST API");
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage,
                                         &dannan::contract::system_wall_clock());
     dannan::http::Router router;
@@ -553,7 +590,7 @@ int main(int argc, char** argv) {
                     std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
           directory->shards(deadline, std::move(executor), std::move(done));
         },
-        open_deadline, program.io().get_executor(),
+        steady_time, open_deadline, program.io().get_executor(),
         [&context, log](std::string why) {
           log.warn(why);
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
@@ -576,6 +613,8 @@ int main(int argc, char** argv) {
     for (auto& word : words) args.push_back(word.data());
     args.push_back(nullptr);
 
+    // It outlives every call made while the cluster is made.
+    std::unique_ptr<ilmarinen::directory::DagdaDirectoryRegisters> init_registers;
     auto init_spec = spec;
     init_spec.commands.clear();
     return dannan::supervise::run_node_program(static_cast<int>(words.size()), args.data(), init_spec, [&](dannan::supervise::Program& program) {
@@ -586,7 +625,8 @@ int main(int argc, char** argv) {
       });
       store->context().require_version(dagda::context_version);
       log.info("making the cluster with " + std::to_string(settings.init_shards) + " shards");
-      const auto names = open_directory(store->context(), program.io().get_executor());
+      init_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
+      const auto names = open_directory(*init_registers, steady_time, program.io().get_executor());
       const node::Administrator admin{settings.init_admin, static_cast<int64_t>(dannan::contract::system_wall_clock().unix_ms()) * 1'000'000};
       const auto made = wait_for<node::Initialised>(
           [&](auto done) { node::initialise(names, settings.init_shards, admin, init_deadline, program.io().get_executor(), done); });

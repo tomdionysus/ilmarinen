@@ -124,7 +124,7 @@ class MaintenanceSchedule : public std::enable_shared_from_this<MaintenanceSched
   void start();
   // A push to `repo` was committed.
   void after_push(const RepoId& repo);
-  // A fetch found `repo`'s indexes behind its packs.
+  // A fetch found a build of `repo`'s indexes due.
   void after_fetch(const RepoId& repo);
   // Before Maintenance is drained or stopped, so that a run it ends is not
   // taken for one that failed. A barrier (node/stop_barrier.h): nothing more is

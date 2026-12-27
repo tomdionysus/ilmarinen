@@ -70,7 +70,8 @@ class NodeInitTest : public ::testing::Test {
     if (auto& held = directories[i]) return held;
     using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
     const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(i), deadline, executor,
+      directory::Directory::open(*directory_registers.emplace_back(std::make_unique<directory::DagdaDirectoryRegisters>(stores.api(i))), time, deadline,
+                                 executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s directory did not open: " << (opened ? opened->second : "never answered");
@@ -128,6 +129,9 @@ class NodeInitTest : public ::testing::Test {
   }
 
   World world;
+  dannan::test::sim::Time time{world};
+  // Declared before the stores: a call that their drain ends goes on by one of these.
+  std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::map<size_t, std::shared_ptr<const directory::Directory>> directories;
@@ -164,7 +168,7 @@ TEST_F(NodeInitTest, ANodeStartedBeforeInitWaitsAndFindsTheCountOnceItRuns) {
   auto waits = std::make_shared<std::vector<std::string>>();
   DagdaGateHeads heads(stores.api(2));
   const auto awaiting = AwaitShards::start(
-      heads, directory->space(), [directory](auto within, auto executor, auto done) { directory->shards(within, std::move(executor), std::move(done)); },
+      heads, directory->space(), [directory](auto within, auto executor, auto done) { directory->shards(within, std::move(executor), std::move(done)); }, time,
       deadline, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); }, [found](uint32_t count) { *found = count; });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits->empty(); })) << "the waiting node never said why it waits";
   EXPECT_FALSE(found->has_value());

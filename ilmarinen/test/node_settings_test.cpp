@@ -65,6 +65,17 @@ TEST(NodeSettings, TheStoresDataDirectoryIsRequired) {
   ASSERT_TRUE(options.key);
 }
 
+TEST(NodeSettings, TheControlObjectsMayHoldWhatTheDataDirectoryMayUnlessSet) {
+  const auto options = [](std::vector<std::string> more) {
+    more.insert(more.end(), {"--storage-data-path", "/srv/data", "--storage-data-limit", "107374182400"});
+    return store_options(read(with(std::move(more))), a_node());
+  };
+  EXPECT_EQ(options({}).control.limit, uint64_t{107374182400});
+  EXPECT_EQ(options({"--storage-control-limit", "8589934592"}).control.limit, uint64_t{8589934592});
+  EXPECT_GT(options({}).control.reserve_free, 0u);
+  for (const char* bad : {"0", "-1", "big"}) EXPECT_THROW((void)options({"--storage-control-limit", bad}), config::ConfigError) << bad;
+}
+
 TEST(NodeSettings, ANodeNeedsItsStateAndTheClusterKey) {
   EXPECT_THROW(require_node(read({}), a_node()), config::ConfigError);
   EXPECT_THROW(require_node(read(keyed), dannan::NodeConfig{}), config::ConfigError);
@@ -130,6 +141,22 @@ TEST(NodeSettings, TheGatesBackOffIsBounded) {
   EXPECT_EQ(node_settings(read({"--gate-backoff-most-ms", "3600000"}), a_node()).gate_backoff_most, std::chrono::milliseconds(3600000));
   for (const char* bad : {"999", "3600001", "-1", "soon"})
     EXPECT_THROW((void)node_settings(read({"--gate-backoff-most-ms", bad}), a_node()), config::ConfigError) << bad;
+}
+
+TEST(NodeSettings, HowFarTheIndexesMayFallBehindIsBounded) {
+  const auto defaults = node_settings(read({}), a_node()).index;
+  EXPECT_EQ(defaults.max_unnamed_packs, 16u);
+  EXPECT_EQ(defaults.growth_divisor, 4u);
+  const auto set = node_settings(read({"--maintenance-index-max-unnamed-packs", "1048576", "--maintenance-index-growth-divisor", "9"}), a_node()).index;
+  EXPECT_EQ(set.max_unnamed_packs, 1048576u);
+  EXPECT_EQ(set.growth_divisor, 9u);
+  const auto every = node_settings(read({"--maintenance-index-max-unnamed-packs", "0", "--maintenance-index-growth-divisor", "0"}), a_node()).index;
+  EXPECT_EQ(every.max_unnamed_packs, 0u);
+  EXPECT_EQ(every.growth_divisor, 0u);
+  for (const char* bad : {"1048577", "-1", "few"})
+    EXPECT_THROW((void)node_settings(read({"--maintenance-index-max-unnamed-packs", bad}), a_node()), config::ConfigError) << bad;
+  for (const char* bad : {"1048577", "-1", "half"})
+    EXPECT_THROW((void)node_settings(read({"--maintenance-index-growth-divisor", bad}), a_node()), config::ConfigError) << bad;
 }
 
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {

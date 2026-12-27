@@ -64,7 +64,14 @@
 // answer (repo/maintenance.h).
 //
 // Each git route has its body limit and no-progress deadline (`idle`), with
-// no total, so a slow transfer still moving is not cut off. Until the shard
+// no total, so a slow transfer still moving is not cut off. Two waits of ours
+// may outlast `idle` with no byte moving, and neither is cut off by it. A
+// push's finish: a client that asked for side band 64k is sent an empty side
+// band packet every `push_keepalive`, as git's receive-pack sends it, the
+// first after one whole interval; the status is then 200, and a push that
+// fails later is told in its report-status, so git exits non-zero. An LFS
+// object's storing: its route waits `lfs_store` more, and each read of the
+// body has `idle` to itself (408). Until the shard
 // spaces are open (serve_repositories), every git route answers 503.
 //
 // Thread-safe. Every handler runs on the exchange's strand and continues on
@@ -105,15 +112,21 @@ struct GitServiceOptions {
   std::string agent;
   // Where a push's pack is spooled.
   std::filesystem::path spool;
-  // A git route's no-progress deadline (https.idle_ms).
+  // A git route's no-progress deadline (https.idle_ms). Of a request's body,
+  // progress is a whole `body_piece` read.
   std::chrono::milliseconds idle{120000};
-  // Authenticating, the access decision and loading a snapshot, each.
+  // Signing in and the access decision together; loading a snapshot; an LFS
+  // batch's lookups, all of them together.
   std::chrono::milliseconds lookup{20000};
-  // A fetch's serving, from its snapshot to its last byte; a push's from the
+  // A fetch's serving, from its snapshot to its last byte; an LFS download's,
+  // from its lookups to its last read; a push's from the
   // end of its body to its report. Bounds, not expectations: a transfer that
   // stops moving ends at `idle` first.
   std::chrono::milliseconds fetch{std::chrono::hours(6)};
   std::chrono::milliseconds push{std::chrono::hours(1)};
+  // Between the packets that keep a push's connection moving while it is
+  // finished (git's receive.keepAlive, 5 s).
+  std::chrono::milliseconds push_keepalive{5000};
   // An upload-pack request's bytes, as sent and as inflated: a v2 request's
   // own bound (protocol::RequestLimits::max_bytes) and its framing.
   uint64_t upload_request_bytes = uint64_t{32} << 20;
@@ -131,6 +144,10 @@ struct GitServiceOptions {
   protocol::FetchLimits fetch_limits;
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
+  // When a fetch asks for a build of the indexes: the rule the maintenance
+  // builds by (repo::MaintenanceOptions::index), or it asks for runs that
+  // build nothing.
+  repo::IndexRule index;
   repo::PushOptions push_options;
   // What an LFS action's URL begins with (https.public_url); none: the
   // request's own host.
@@ -142,6 +159,8 @@ struct GitServiceOptions {
   uint64_t lfs_read_bytes = uint64_t{1} << 20;
   // An LFS upload's storing, from the end of its body to its answer.
   std::chrono::milliseconds lfs_store{std::chrono::minutes(30)};
+  // Kept until the service has gone, whoever held it last (node/last_holder.h).
+  std::shared_ptr<void> held;
 };
 
 // The protocol version a Git-Protocol field asks for: its "version=<n>",
@@ -169,7 +188,7 @@ class GitService : public std::enable_shared_from_this<GitService> {
 
   // The shard spaces, once open: until then every git route answers 503.
   // `maintenance`, when given, is told of every push committed and of every
-  // fetch that finds the repository's indexes behind its packs.
+  // fetch that finds a build of the repository's indexes due.
   void serve_repositories(std::shared_ptr<const repo::Repositories> repositories, std::shared_ptr<repo::MaintenanceSchedule> maintenance = nullptr);
   // Adds the git routes to `router`, each through guard().
   void route(dannan::http::Router& router);
@@ -189,6 +208,8 @@ class GitService : public std::enable_shared_from_this<GitService> {
   std::shared_ptr<repo::MaintenanceSchedule> maintenance() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
+  // First, so that it goes after everything else here.
+  const std::shared_ptr<void> _held;
   const std::shared_ptr<const directory::Directory> _directory;
   const std::shared_ptr<repo::PackStore> _packs;
   const boost::asio::any_io_executor _executor;

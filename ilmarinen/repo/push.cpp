@@ -13,7 +13,9 @@
 #include <stdexcept>
 #include <utility>
 
+#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/serve.h"
 
 namespace ilmarinen::repo {
@@ -78,7 +80,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   uint64_t spooled = 0;
 
   // The end.
-  dannan::contract::TimePoint until;
+  // The whole finish's, set as it starts, by the pack store's time source.
+  std::optional<limit::CallLimit> whole;
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
   std::shared_ptr<SpoolInput> spool_in;
@@ -92,6 +95,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   Presence present_before;
   Presence present_after;
   std::shared_ptr<PushCommand> command;
+  bool finishing = false;
   bool ended = false;
 
   State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
@@ -126,11 +130,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return out;
   }
 
-  std::optional<std::chrono::milliseconds> left() const {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(until - packs->time().now());
-    if (rest.count() <= 0) return std::nullopt;
-    return rest;
-  }
+  std::optional<std::chrono::milliseconds> left() const { return whole->left(); }
 
   void end(Pushed out) {
     if (ended) return;  // answered once, even when a fault follows the answer
@@ -145,6 +145,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void fail(std::string why) {
     Pushed out;
     out.why = std::move(why);
+    out.report = failure_report(out.why);
     end(std::move(out));
   }
   // What a step threw: a defect, never the client's bytes, which every
@@ -182,6 +183,23 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     };
   }
 
+  // What tells git's client that nothing of the push was done.
+  std::string failure_report(const std::string& why) const {
+    if (!request) return {};
+    const bool v2 = request->uses("report-status-v2");
+    if (!v2 && !request->uses("report-status")) return {};
+    std::vector<protocol::RefResult> results;
+    for (const auto& asked : request->commands) {
+      protocol::RefResult result;
+      result.ref = asked.ref;
+      result.error = why;
+      results.push_back(std::move(result));
+    }
+    const auto inner = protocol::encode_report_status(why, results, v2);
+    if (!request->uses("side-band-64k")) return inner;
+    return protocol::encode_sideband(protocol::Band::data, std::span(reinterpret_cast<const uint8_t*>(inner.data()), inner.size())) + protocol::encode_flush();
+  }
+
   // Runs `work` on the blocking executor, then `next` on the caller's; what
   // `work` throws fails the push, an UnpackError the pack alone.
   template <class Work, class Next>
@@ -206,20 +224,21 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return [this](uint64_t offset, size_t length) { return spool_in->read(offset, length); };
   }
 
-  // The new pack's ranges from its local file, the rest from the store.
+  // The new pack's ranges from its local file, which each read holds until it
+  // is done, the rest from the store.
   RangeSource sources() {
     auto stored = stored_ranges(packs, snapshot);
     if (!add_pack) return stored;
     const auto name = name_of(add_pack->pack);
-    return [self = shared_from_this(), stored, name](const Range& range, std::chrono::milliseconds deadline, boost::asio::any_io_executor on,
-                                                     std::function<void(RangeRead)> finish) {
+    return [self = shared_from_this(), file = stored_in, stored, name](const Range& range, std::chrono::milliseconds deadline, boost::asio::any_io_executor on,
+                                                                       std::function<void(RangeRead)> finish) {
       if (range.pack != name) return stored(range, deadline, std::move(on), std::move(finish));
       if (range.offset > self->new_index->pack_bytes().length || range.length > self->new_index->pack_bytes().length - range.offset)
         throw std::invalid_argument("a range past the new pack");
-      boost::asio::post(self->blocking, [self, range, on = std::move(on), finish = std::move(finish)]() mutable {
+      boost::asio::post(self->blocking, [file, range, on = std::move(on), finish = std::move(finish)]() mutable {
         RangeRead out;
         try {
-          out.bytes = self->stored_in->read(range.offset, static_cast<size_t>(range.length));
+          out.bytes = file->read(range.offset, static_cast<size_t>(range.length));
           out.finished = true;
         } catch (const std::exception& error) {
           out.why = error.what();
@@ -547,11 +566,15 @@ bool Push::whole() const {
   return s.request->commands.empty() || !s.request->expects_pack() || s.received.checksummed();
 }
 
+bool Push::side_band() const { return _state->request && _state->request->uses("side-band-64k"); }
+
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
+  if (_state->finishing) throw std::logic_error("push: finished a second time");
+  _state->finishing = true;
   _state->executor = std::move(executor);
   _state->done = std::move(done);
-  _state->until = _state->packs->time().now() + deadline;
+  _state->whole.emplace(_state->packs->time(), deadline);
   _state->guarded([state = _state.get()] { state->start_end(); })();
 }
 

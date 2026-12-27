@@ -393,7 +393,7 @@ TEST_F(RefillTest, TheDirectorysTreeIsFetchedThoughItIsNoShard) {
   std::vector<std::shared_ptr<const directory::Directory>> directories;
   for (size_t i = 0; i < 2; ++i) {
     auto opened = std::make_shared<std::optional<std::shared_ptr<const directory::Directory>>>();
-    directory::Directory::open(stores.api(i), deadline, world.io.get_executor(),
+    directory::Directory::open(registers(i), time, deadline, world.io.get_executor(),
                                [opened](std::shared_ptr<const directory::Directory> got, std::string) { *opened = std::move(got); });
     ASSERT_TRUE(dagda::test::run_paced(world, [&] { return opened->has_value(); }));
     ASSERT_TRUE(**opened);

@@ -17,15 +17,16 @@
 // work to the holder; a claim lost to a record this node had not yet heard
 // is read by what stands: another's claim is held elsewhere, a release is
 // asked for again. Holding it, it loads the repository fresh (the bounded
-// caught-up question, as a fetch does) and, unless a multi-pack index already
-// names every present pack beside a reachability index, writes a multi-pack
+// caught-up question, as a fetch does) and, when a build is due
+// (`Snapshot::build_due`: none is usable, or the packs it leaves out are more
+// than `IndexRule` allows), writes a multi-pack
 // index over them, builds the reachability index from every ref's tip by
 // reading the stored packs (repo/reach_command.h), writes it, and, if the
 // lease still stands, commits both. Each index it writes, a rolled pack's
 // too, is held by a majority of the agreed roster before a commit names it:
 // a node cut off from the others names nothing and loses nothing, and the
 // next push or fetch asks again. It loads again after its commit and
-// builds again while a pack arrived meanwhile, at most `rounds` builds, and
+// builds again while one is due, at most `rounds` builds, and
 // takes the lease at most `rounds` times. It
 // then releases the lease and loads once more: a pack whose push found the
 // lease held while this node held it is built for here, by taking the lease
@@ -51,14 +52,20 @@
 // runs on a strand of `blocking`, never the io threads the clients are
 // served on. When a repository is maintained, and again after a run that
 // ended short, is repo/maintenance_schedule.h's: owed() says from the
-// repository's own records whether anything is. Until the index is built a
+// repository's own records whether anything is, by the rule a run builds by; a
+// fetch asks by it too (`http::GitServiceOptions::index`). Until the index is built a
 // fetch walks without it; the index only speeds the walk.
 //
 // Contract. maintain() and owed() complete on the caller's executor exactly
 // once, never inline; each step they take has its deadline (`lease`, `load`,
 // `build`). Thread-safe; kept alive by the work it starts.
+//
+// A run counts as work on `blocking` until it has ended, so a pool joined
+// after stop() is joined with no run left on it. After stop() a run waits for
+// what the store still owes it at most `stop`, for a stop never waits out a
+// peer (law 4), and ends short. An answer later than that starts nothing, but
+// is still posted: the pool must outlive the store's own stop.
 
-#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
@@ -68,6 +75,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -115,6 +123,8 @@ struct RepackOptions {
 // The nodes a run needs to hold each index it writes: a majority of the
 // `members` of the agreed roster, or `asked` where that is more.
 size_t repack_index_holders(size_t members, std::optional<size_t> asked);
+// The calls to the store a run waits on, each named as it goes out.
+enum class MaintenanceStep : uint8_t { acquire, load, build, commit, release };
 
 struct MaintenanceOptions {
   // Acquiring and releasing the lease, each.
@@ -124,8 +134,14 @@ struct MaintenanceOptions {
   // Each step of a build: writing either index, reading the packs, the
   // commit. A bound, not an expectation.
   std::chrono::milliseconds build{std::chrono::hours(1)};
+  // How long a run may outlast stop(), by the pack store's time source.
+  std::chrono::milliseconds stop{10000};
+  // Told each step as it goes out, on `blocking`; empty tells nobody.
+  std::function<void(MaintenanceStep)> stepped;
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
+  // What a build may leave out before the next is due.
+  IndexRule index;
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
   RepackOptions repack;
@@ -155,8 +171,8 @@ struct Maintained {
   std::string why;
 };
 
-// Whether a repository's records say that maintenance is owed: its indexes are
-// behind its packs, or a repack is due.
+// Whether a repository's records say that maintenance is owed: a build of its
+// indexes is due, or a repack is.
 struct MaintenanceOwed {
   bool finished = false;
   bool owed = false;
@@ -217,10 +233,11 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   const boost::asio::any_io_executor _blocking;
   const dannan::status::ScopedLogger _log;
   const MaintenanceOptions _options;
-  // Set by stop(); read by every run at each step.
-  const std::shared_ptr<std::atomic<bool>> _stopped = std::make_shared<std::atomic<bool>>(false);
   // The runs started, for drain(); those ended are pruned as each starts.
   std::vector<std::weak_ptr<MaintenanceRun>> _runs DANNAN_GUARDED_BY(_mutex);
+
+  // Asked once, by stop(); every run holds its token.
+  std::stop_source _stopping;
 
   mutable dannan::contract::Mutex _mutex;
   bool _swept DANNAN_GUARDED_BY(_mutex) = false;

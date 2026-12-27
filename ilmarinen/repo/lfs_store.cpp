@@ -79,7 +79,7 @@ void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor ex
 
 void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done) {
   _executor = std::move(executor);
-  _deadline = _packs->time().now() + deadline;
+  _whole.emplace(_packs->time(), deadline);
   _done = std::move(done);
   boost::asio::post(_blocking, [self = shared_from_this()] {
     LfsStored refused;
@@ -107,7 +107,7 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
     if (!refused.why.empty()) return boost::asio::post(self->_executor, [self, refused = std::move(refused)]() mutable { self->end(std::move(refused)); });
     boost::asio::post(self->_executor, [self] {
       if (self->_size == 0) return self->commit(LfsValue{});
-      const auto rest = self->left();
+      const auto rest = self->_whole->left();
       if (!rest) {
         LfsStored late;
         late.why = "the upload: past its deadline";
@@ -126,7 +126,7 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
 }
 
 void LfsUpload::commit(LfsValue bytes) {
-  const auto rest = left();
+  const auto rest = _whole->left();
   if (!rest) {
     LfsStored late;
     late.why = "the upload: past its deadline";
@@ -165,12 +165,6 @@ void LfsUpload::end(LfsStored out) {
   _files.remove(_spool_path);
   auto done = std::move(_done);
   done(std::move(out));
-}
-
-std::optional<std::chrono::milliseconds> LfsUpload::left() const {
-  const auto now = _packs->time().now();
-  if (now >= _deadline) return std::nullopt;
-  return std::chrono::ceil<std::chrono::milliseconds>(_deadline - now);
 }
 
 std::optional<LfsValue> served_bytes(const LfsSlot& slot) {

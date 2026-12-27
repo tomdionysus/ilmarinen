@@ -75,7 +75,9 @@ struct PushOptions {
 
 struct Pushed {
   bool finished = false;
-  // What the client reads: report-status, empty when it asked for none.
+  // What the client reads: report-status, empty when it asked for none. An
+  // unfinished push has one too, naming `why` for the pack and every ref: every
+  // failure comes before the commit, so it claims no more than is known.
   std::string report;
   // What came of the commit, none when there was none.
   std::optional<Committed> committed;
@@ -120,7 +122,11 @@ class Push {
   // (SSH) calls finish() then, since git's send-pack may keep its side open
   // while it waits for the report. Between calls only.
   bool whole() const;
+  // Whether the client reads its report in side band 64k; known once the
+  // commands are in, and asked between calls, as every call is.
+  bool side_band() const;
   // The body has ended: the push is checked, stored, committed and reported.
+  // Once: a second call throws std::logic_error and changes nothing.
   void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
   ~Push();

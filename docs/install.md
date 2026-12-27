@@ -58,6 +58,9 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      where packs' bytes live, on the node's SSD. A path outside
      `/var/lib/ilmarinen` is also named in a systemd drop-in
      (`ReadWritePaths=`), since the service may write nowhere else.
+   - `storage.control.limit`: the most bytes of control objects (packs'
+     indexes, repositories' trees) the store keeps under `cluster.state`;
+     unset, `storage.data.limit`. A node that reaches it refuses pushes.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
    - `https.public_url`: the cluster's URL as clients call it; the REST
@@ -71,6 +74,10 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read
      is logged with its count in a row, as a warning from the third.
+   - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
+     repository's indexes are built again once they leave out more than 16
+     packs, or packs holding more than a quarter (one part in 4) of the
+     objects they name. The defaults suit most clusters.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):
@@ -216,9 +223,10 @@ A push past one of these is refused, and nothing of it is kept:
 | A Git LFS object | `lfs.max_object_bytes`, 2 GiB unless set, 64 GiB at most |
 
 They are fixed, all but the last. A file past 256 MiB goes in Git LFS. A
-transfer that stops moving is closed after `https.idle_ms`; one that keeps
-moving has 6 hours for a fetch, and a push has an hour from the end of its
-upload to its answer. The REST API's own limits are in `docs/api.md`.
+transfer that stops moving is closed after `https.idle_ms`, and so is an upload
+that sends less than 64 KiB in that time. One that keeps moving has 6 hours for
+a fetch, and a push has an hour from the end of its upload to its answer. The
+REST API's own limits are in `docs/api.md`.
 
 Deleting a repository or a Git LFS file does not give its disk space back:
 this version frees none of it, on any node. Size the disks for all that is
@@ -235,7 +243,13 @@ ever pushed.
 - `systemctl reload ilmarinen` reloads the TLS certificate; a pair that does
   not load leaves the old one serving.
 - `systemctl stop ilmarinen` drains: the node leaves the load balancer's
-  rotation, the transfers in flight end, then it stops.
+  rotation, the transfers in flight end, then it stops. A build of a
+  repository's indexes is not finished: it is waited for up to 10 seconds, and
+  the next push to that repository, or fetch from it, asks for it again.
+  A transfer still open once the drain has ended is cut, and waited for up to
+  10 seconds before the store stops and as long after it. If one is held even
+  then, the daemon logs an error naming the service and exits with a failure;
+  the store has been stopped by then.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.

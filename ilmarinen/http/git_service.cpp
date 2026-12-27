@@ -17,6 +17,7 @@
 #include <variant>
 #include <vector>
 
+#include "dannan/contract/time_wait.h"
 #include "dannan/encoding/base.h"
 #include "ilmarinen/access/access.h"
 #include "ilmarinen/auth/authenticate.h"
@@ -24,6 +25,7 @@
 #include "ilmarinen/http/outbox.h"
 #include "ilmarinen/http/route_guard.h"
 #include "ilmarinen/lfs/batch.h"
+#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/receive_pack.h"
 #include "ilmarinen/protocol/response.h"
@@ -46,6 +48,8 @@ namespace {
 constexpr std::string_view upload_pack = "git-upload-pack";
 constexpr std::string_view receive_pack = "git-receive-pack";
 constexpr std::string_view lfs_kind = "lfs";
+// An empty packet on side band 1, which git's client drops.
+constexpr std::string_view keepalive_packet = "0005\x01";
 constexpr std::string_view lfs_media = "application/vnd.git-lfs+json";
 
 std::optional<std::string_view> field(const dannan::http::Request& head, std::string_view name) {
@@ -212,8 +216,12 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     if (!repositories) return unavailable("the shard spaces are not open yet");
     const auto authorization = field(exchange->head(), "Authorization");
     const auto now_ns = static_cast<int64_t>(service->_wall->unix_ms()) * 1'000'000;
-    auth::authenticate(service->_directory, authorization, now_ns, options().lookup, strand,
-                       guard([self = shared_from_this(), needed, then = std::move(then)](auth::Authenticated who) mutable {
+    // One limit over the sign-in and the access.
+    const limit::CallLimit ends(service->_directory->time(), options().lookup);
+    const auto first = ends.left();
+    if (!first) return unavailable("the sign-in was not begun: past its deadline");
+    auth::authenticate(service->_directory, authorization, now_ns, *first, strand,
+                       guard([self = shared_from_this(), needed, ends, then = std::move(then)](auth::Authenticated who) mutable {
                          using Result = auth::Authenticated::Result;
                          if (who.result == Result::failed) return self->unavailable(who.why);
                          if (who.result == Result::refused) {
@@ -222,9 +230,11 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                          }
                          if (who.result == Result::anonymous && needed >= AccessLevel::write) return self->challenge();
                          self->user = std::move(who.user);
+                         const auto left = ends.left();
+                         if (!left) return self->unavailable("the repository's access could not be read: past its deadline");
                          const auto& params = self->exchange->parameters();
-                         access::resolve(self->service->_directory, params.at("owner"), repo_name_of(params.at("repo")), self->user, who.scope,
-                                         self->options().lookup, self->strand, self->guard([self, needed, then = std::move(then)](access::Resolved resolved) {
+                         access::resolve(self->service->_directory, params.at("owner"), repo_name_of(params.at("repo")), self->user, who.scope, *left,
+                                         self->strand, self->guard([self, needed, then = std::move(then)](access::Resolved resolved) {
                                            if (!resolved.finished) return self->unavailable(resolved.why);
                                            if (!resolved.repo || !resolved.level) {
                                              if (!self->user) return self->challenge();
@@ -241,10 +251,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                        }));
   }
 
-  // A fetch that finds the indexes behind the packs asks for their build:
+  // A fetch that finds a build of the indexes due asks for it:
   // speculative work, never waited for (law 2).
   void index_if_behind(const repo::Snapshot& held) {
-    if (!held.indexes_behind()) return;
+    if (!held.build_due(options().index)) return;
     if (const auto maintenance = service->maintenance()) maintenance->after_fetch(target.id);
   }
 
@@ -485,19 +495,94 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     }));
   }
 
+  // The answer of a push being finished, kept alive meanwhile. Touched only
+  // on the strand; one write at a time.
+  struct Finishing {
+    std::shared_ptr<dannan::contract::TimeWait> wait;
+    // The head has gone: the status can only be 200.
+    bool begun = false;
+    bool writing = false;
+    // The client has gone.
+    bool gone = false;
+    // What ends the answer, once the push is finished.
+    std::optional<std::string> last;
+  };
+
+  void keep_alive(std::shared_ptr<Finishing> finishing) {
+    const auto& time = service->_directory->time();
+    finishing->wait =
+        dannan::contract::TimeWait::start(strand, time, time.now() + options().push_keepalive, guard([self = shared_from_this(), finishing] {
+                                            if (finishing->last) return;
+                                            finishing->writing = true;
+                                            if (std::exchange(finishing->begun, true)) return self->write_keepalive(finishing);
+                                            self->exchange->begin(Status::ok, git_headers(result_type(self->kind)), std::nullopt, [self, finishing](bool ok) {
+                                              boost::asio::post(self->strand, self->guard([self, finishing, ok] {
+                                                if (!ok) return self->kept_alive(finishing, false);
+                                                self->write_keepalive(finishing);
+                                              }));
+                                            });
+                                          }));
+  }
+  void write_keepalive(std::shared_ptr<Finishing> finishing) {
+    exchange->write(std::string(keepalive_packet), [self = shared_from_this(), finishing](bool ok) {
+      boost::asio::post(self->strand, self->guard([self, finishing, ok] { self->kept_alive(finishing, ok); }));
+    });
+  }
+  void kept_alive(std::shared_ptr<Finishing> finishing, bool ok) {
+    finishing->writing = false;
+    if (!ok) finishing->gone = true;
+    if (finishing->gone) return;
+    if (finishing->last) return write_last(finishing);
+    keep_alive(finishing);
+  }
+  void write_last(const std::shared_ptr<Finishing>& finishing) {
+    exchange->write(*finishing->last, [self = shared_from_this()](bool ok) {
+      if (!ok) return;
+      boost::asio::post(self->strand, self->guard([self] { self->exchange->end(); }));
+    });
+  }
+  // The push's answer: whole, or the end of one begun by a keepalive.
+  void answer_push(const std::shared_ptr<Finishing>& finishing, std::string report) {
+    // Set either way: a wait already fired begins no answer after this one.
+    finishing->last = std::move(report);
+    if (!finishing->begun) return respond_git(exchange, result_type(kind), *finishing->last);
+    if (!finishing->writing && !finishing->gone) write_last(finishing);
+  }
+
+  // The answer of a push that did not finish: a 500, or once a keepalive has
+  // begun the answer, the report, or for a client that asked for none the
+  // error band.
+  void answer_unfinished(const std::shared_ptr<Finishing>& finishing, repo::Pushed pushed) {
+    if (finishing->begun) {
+      if (pushed.report.empty()) {
+        const auto message = "the push failed: " + pushed.why + "\n";
+        pushed.report =
+            protocol::encode_sideband(protocol::Band::error, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(message.data()), message.size())) +
+            protocol::encode_flush();
+      }
+      return answer_push(finishing, std::move(pushed.report));
+    }
+    // Nothing sent yet: the wait, if it fires now, begins no answer.
+    finishing->last = std::string();
+    respond_text(exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+  }
+
   void finish(std::shared_ptr<repo::Push> push) {
-    push->finish(options().push, strand, guard([self = shared_from_this(), push](repo::Pushed pushed) {
+    auto finishing = std::make_shared<Finishing>();
+    if (push->side_band()) keep_alive(finishing);
+    push->finish(options().push, strand, guard([self = shared_from_this(), push, finishing](repo::Pushed pushed) {
+                   if (finishing->wait) finishing->wait->cancel();
                    if (!pushed.fault.empty()) {
                      self->faulted(pushed.fault);
-                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                     return self->answer_unfinished(finishing, std::move(pushed));
                    }
                    if (!pushed.damage.empty()) {
                      self->damaged(pushed.damage);
-                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                     return self->answer_unfinished(finishing, std::move(pushed));
                    }
                    if (!pushed.finished) {
                      self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
-                     return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
+                     return self->answer_unfinished(finishing, std::move(pushed));
                    }
                    if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
                    if (pushed.committed && !pushed.committed->done())
@@ -506,7 +591,9 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                    // after the client has its answer.
                    if (const auto maintenance = self->service->maintenance(); maintenance && pushed.committed && pushed.committed->done())
                      maintenance->after_push(self->target.id);
-                   respond_git(self->exchange, result_type(self->kind), std::move(pushed.report));
+                   // The side band ends with a flush, a report in it or none.
+                   if (finishing->begun && pushed.report.empty()) pushed.report = protocol::encode_flush();
+                   self->answer_push(finishing, std::move(pushed.report));
                  }));
   }
 
@@ -516,12 +603,18 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   // The head to read LFS objects at, as a snapshot's load chooses it (design
   // 4.5): the caught-up answer's, the peers' heads taken when this node is
-  // behind, or its own view when alone or unheard.
-  void lfs_view(std::function<void(At)> then) {
-    repositories->caught_up(target.id, options().lookup, strand, guard([self = shared_from_this(), then = std::move(then)](dagda::CaughtUp answer) mutable {
+  // behind, or its own view when alone or unheard. `ends` bounds the whole
+  // request's reads; with none of it left the view is this node's own, and the
+  // find that follows says the time is over.
+  void lfs_view(limit::CallLimit ends, std::function<void(At)> then) {
+    const auto first = ends.left();
+    if (!first) return then(std::nullopt);
+    repositories->caught_up(target.id, *first, strand, guard([self = shared_from_this(), ends, then = std::move(then)](dagda::CaughtUp answer) mutable {
                               if (answer.finished && answer.caught_up) return then(answer.at);
                               if (!answer.finished || answer.behind.empty()) return then(std::nullopt);
-                              self->repositories->converge(self->target.id, self->options().lookup, self->strand,
+                              const auto left = ends.left();
+                              if (!left) return then(std::nullopt);
+                              self->repositories->converge(self->target.id, *left, self->strand,
                                                            self->guard([then = std::move(then)](repo::Found<bool> converged) {
                                                              if (converged.finished && converged.value) return then(converged.at);
                                                              then(std::nullopt);
@@ -530,9 +623,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   // Where the object's bytes are: none for an object not held whole.
-  void lfs_find(const repo::LfsOid& oid, At at, std::function<void(std::optional<repo::LfsValue>)> then) {
-    repositories->lfs(target.id, oid, at, options().lookup, strand,
-                      guard([self = shared_from_this(), then = std::move(then)](repo::Found<repo::LfsSlot> found) {
+  void lfs_find(const repo::LfsOid& oid, At at, limit::CallLimit ends, std::function<void(std::optional<repo::LfsValue>)> then) {
+    const auto left = ends.left();
+    if (!left) return unavailable("the object could not be looked up: past the request's deadline");
+    repositories->lfs(target.id, oid, at, *left, strand, guard([self = shared_from_this(), then = std::move(then)](repo::Found<repo::LfsSlot> found) {
                         if (!found.finished) return self->unavailable(found.why);
                         if (!found.value) return then(std::nullopt);
                         then(repo::served_bytes(*found.value));
@@ -559,12 +653,15 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     auto request = std::make_shared<const lfs::BatchRequest>(std::move(std::get<lfs::BatchRequest>(read)));
     const auto needed = request->operation == lfs::Operation::upload ? AccessLevel::write : AccessLevel::read;
     admit(needed, [self = shared_from_this(), request] {
-      self->lfs_view([self, request](At at) { self->answer_objects(request, 0, at, std::make_shared<std::vector<lfs::ObjectAnswer>>()); });
+      const limit::CallLimit ends(self->service->_directory->time(), self->options().lookup);
+      self->lfs_view(ends, [self, request, ends](At at) { self->answer_objects(request, 0, at, ends, std::make_shared<std::vector<lfs::ObjectAnswer>>()); });
     });
   }
 
-  // Answers the batch's objects from the `i`th, one lookup at a time.
-  void answer_objects(std::shared_ptr<const lfs::BatchRequest> request, size_t i, At at, std::shared_ptr<std::vector<lfs::ObjectAnswer>> answers) {
+  // Answers the batch's objects from the `i`th, one lookup at a time, all
+  // of them in the one limit.
+  void answer_objects(std::shared_ptr<const lfs::BatchRequest> request, size_t i, At at, limit::CallLimit ends,
+                      std::shared_ptr<std::vector<lfs::ObjectAnswer>> answers) {
     const bool upload = request->operation == lfs::Operation::upload;
     while (i < request->objects.size() && request->objects[i].size > options().lfs_max_object_bytes) {
       answers->push_back({request->objects[i].oid, request->objects[i].size, lfs::Answer::too_large});
@@ -579,13 +676,13 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
       return respond_lfs(exchange, Status::ok, lfs::encode_batch_response(context, *answers));
     }
     const auto& object = request->objects[i];
-    lfs_find(*lfs_oid_of(object.oid), at, [self = shared_from_this(), request, i, at, answers, upload](std::optional<repo::LfsValue> held) {
+    lfs_find(*lfs_oid_of(object.oid), at, ends, [self = shared_from_this(), request, i, at, ends, answers, upload](std::optional<repo::LfsValue> held) {
       const auto& asked = request->objects[i];
       if (upload)
         answers->push_back({asked.oid, asked.size, held && held->length == asked.size ? lfs::Answer::held : lfs::Answer::upload});
       else
         answers->push_back({asked.oid, held ? held->length : asked.size, held ? lfs::Answer::download : lfs::Answer::missing});
-      self->answer_objects(request, i + 1, at, answers);
+      self->answer_objects(request, i + 1, at, ends, answers);
     });
   }
 
@@ -594,8 +691,9 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     if (const auto* problem = std::get_if<lfs::BatchProblem>(&read))
       return respond_lfs(exchange, static_cast<Status>(problem->status), lfs::encode_batch_error(problem->message));
     const auto spec = std::get<lfs::ObjectSpec>(read);
-    lfs_view([self = shared_from_this(), spec](At at) {
-      self->lfs_find(*lfs_oid_of(spec.oid), at, [self, spec](std::optional<repo::LfsValue> held) {
+    const limit::CallLimit ends(service->_directory->time(), options().lookup);
+    lfs_view(ends, [self = shared_from_this(), spec, ends](At at) {
+      self->lfs_find(*lfs_oid_of(spec.oid), at, ends, [self, spec](std::optional<repo::LfsValue> held) {
         if (!held || held->length != spec.size) return respond_lfs(self->exchange, Status::not_found, lfs::encode_batch_error("object not found"));
         respond_lfs(self->exchange, Status::ok, "{}");
       });
@@ -608,8 +706,21 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     feed_object(std::make_shared<BodyReader>(exchange, false, length, options().body_piece, strand), std::move(upload));
   }
 
+  // The route's own idle limit waits out the store, so each read of the body
+  // has `idle` here, and a client that stops sending is told 408. Dannan 0.14
+  // answers a read once its piece is full or the body is over, so what must
+  // come within `idle` is a whole piece (64 KiB), not a byte.
   void feed_object(std::shared_ptr<BodyReader> reader, std::shared_ptr<repo::LfsUpload> upload) {
-    reader->next(guard([self = shared_from_this(), reader, upload](BodyPiece piece) {
+    const auto& time = service->_directory->time();
+    auto over = std::make_shared<bool>(false);
+    auto wait = dannan::contract::TimeWait::start(strand, time, time.now() + options().idle, guard([self = shared_from_this(), over] {
+                                                    if (std::exchange(*over, true)) return;
+                                                    respond_lfs(self->exchange, Status::request_timeout,
+                                                                lfs::encode_batch_error("the object stopped, or came too slowly"));
+                                                  }));
+    reader->next(guard([self = shared_from_this(), reader, upload, over, wait](BodyPiece piece) {
+      if (std::exchange(*over, true)) return;
+      wait->cancel();
       if (!piece.bytes) {
         if (piece.too_large)
           return respond_lfs(self->exchange, Status::unprocessable_entity, lfs::encode_batch_error("the object is longer than its Content-Length"));
@@ -640,8 +751,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void download_object(const repo::LfsOid& oid) {
-    lfs_view([self = shared_from_this(), oid](At at) {
-      self->lfs_find(oid, at, [self](std::optional<repo::LfsValue> held) {
+    // One limit over the lookups and every read of the object.
+    const limit::CallLimit ends(service->_directory->time(), options().fetch);
+    lfs_view(ends, [self = shared_from_this(), oid, ends](At at) {
+      self->lfs_find(oid, at, ends, [self, ends](std::optional<repo::LfsValue> held) {
         if (!held) return respond_lfs(self->exchange, Status::not_found, lfs::encode_batch_error("object not found"));
         if (held->length == 0) {
           dannan::http::Response response;
@@ -650,12 +763,13 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
         }
         auto where = std::make_shared<const repo::LfsValue>(std::move(*held));
         // The first read before the head, so an object that cannot be read is a 503.
-        self->read_object(where, 0, [self, where](std::vector<uint8_t> bytes) {
+        self->read_object(where, 0, ends, [self, where, ends](std::vector<uint8_t> bytes) {
           Headers headers;
           headers.set(bhttp::field::content_type, "application/octet-stream");
-          self->exchange->begin(Status::ok, std::move(headers), where->length, self->guard([self, where, bytes = std::move(bytes)](bool ok) mutable {
+          self->exchange->begin(Status::ok, std::move(headers), where->length, self->guard([self, where, ends, bytes = std::move(bytes)](bool ok) mutable {
             if (!ok) return;
-            boost::asio::post(self->strand, self->guard([self, where, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, std::move(bytes)); }));
+            boost::asio::post(self->strand,
+                              self->guard([self, where, ends, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, ends, std::move(bytes)); }));
           }));
         });
       });
@@ -664,14 +778,16 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   // The read from `offset`; a failure before the head is a 503, after it
   // drops the exchange, which closes the connection.
-  void read_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::function<void(std::vector<uint8_t>)> then) {
+  void read_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, limit::CallLimit ends, std::function<void(std::vector<uint8_t>)> then) {
     const auto length = std::min(options().lfs_read_bytes, where->length - offset);
     const auto failed = [self = shared_from_this(), offset](const std::string& why) {
       if (offset == 0) return self->unavailable(why);
       self->log().warn("an LFS download from /" + self->path() + " stopped: " + why);
     };
+    const auto left = ends.left();
+    if (!left) return failed("past the download's deadline");
     try {
-      service->_packs->read(*where, offset, length, options().fetch, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
+      service->_packs->read(*where, offset, length, *left, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
         if (!got.finished) return failed(got.why);
         then(std::move(got.bytes));
       }));
@@ -680,13 +796,14 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     }
   }
 
-  void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::vector<uint8_t> bytes) {
+  void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, limit::CallLimit ends, std::vector<uint8_t> bytes) {
     const uint64_t next = offset + bytes.size();
-    exchange->write(std::string(bytes.begin(), bytes.end()), guard([self = shared_from_this(), where, next](bool ok) {
+    exchange->write(std::string(bytes.begin(), bytes.end()), guard([self = shared_from_this(), where, ends, next](bool ok) {
                       if (!ok) return;
-                      boost::asio::post(self->strand, self->guard([self, where, next] {
+                      boost::asio::post(self->strand, self->guard([self, where, ends, next] {
                         if (next >= where->length) return self->exchange->end();
-                        self->read_object(where, next, [self, where, next](std::vector<uint8_t> piece) { self->send_object(where, next, std::move(piece)); });
+                        self->read_object(where, next, ends,
+                                          [self, where, ends, next](std::vector<uint8_t> piece) { self->send_object(where, next, ends, std::move(piece)); });
                       }));
                     }));
   }
@@ -703,7 +820,8 @@ std::shared_ptr<GitService> GitService::make(std::shared_ptr<const directory::Di
 GitService::GitService(std::shared_ptr<const directory::Directory> directory, std::shared_ptr<repo::PackStore> packs, boost::asio::any_io_executor executor,
                        boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
                        std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall)
-    : _directory(std::move(directory)),
+    : _held(options.held),
+      _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
       _blocking(std::move(blocking)),
@@ -832,7 +950,9 @@ void GitService::route(dannan::http::Router& router) {
              lfs_json);
 
   dannan::http::RouteOptions lfs_upload;
-  lfs_upload.idle = _options.idle;
+  // No byte moves while the object is stored; each read of the body is
+  // bounded by `idle` itself (feed_object).
+  lfs_upload.idle = _options.lfs_store + _options.idle;
   lfs_upload.body_limit = _options.lfs_max_object_bytes;
   router.add(dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}",
              guard([call_for, most = _options.lfs_max_object_bytes](std::shared_ptr<Exchange> exchange) {

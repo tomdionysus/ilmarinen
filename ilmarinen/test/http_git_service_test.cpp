@@ -27,6 +27,8 @@
 //   401;
 // - smart HTTP only (no service is 403); the wrong content type is 415;
 // - until the shard spaces are open, 503 with Retry-After;
+// - a fetch asks for the repository's indexes to be built when a build is due,
+//   and otherwise asks for nothing;
 // - Git LFS (design 6.5; git-lfs's docs/api): a batch names, per object, its
 //   upload or download action at the repository's info/lfs/objects, with the
 //   batch's Authorization; an upload PUT is stored once its SHA-256 and
@@ -36,16 +38,29 @@
 //   object past the bound is 413, in the batch and at the PUT; the wrong
 //   content type is 415, a body that is no batch 422; the locks API is not
 //   served;
+// - a request's limits are over all of its waits (law 2, discipline 2): sign-in
+//   and access together, a batch's look-ups together, a download's reads
+//   together;
+// - a push whose finish is slower than the server's no-progress limit still
+//   gets its answer, kept alive as git's receive-pack keeps it
+//   (receive.keepAlive: an empty side-band-1 packet each 5 s), and one that
+//   fails after the first of them is told in report-status, nothing written;
+// - an LFS object slower to store than that limit is answered; a body that
+//   stops is 408;
 // - law 1: a request whose work throws (damaged stored state: a multi-pack
 //   index whose entry for a thin push's base is not an entry, or names
 //   another object; an LFS commit refused) ends alone, answered 500, logged
 //   as an error and counted, and the node serves on; a push a client retries,
-//   resending a pack the repository holds, is taken as git takes it.
+//   resending a pack the repository holds, is taken as git takes it;
+// - a request cut with its work still queued holds the service until that work
+//   has run, and a stop can tell (node/last_holder.h).
 
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <memory>
@@ -53,6 +68,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "dannan/encoding/base.h"
@@ -64,15 +80,21 @@
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/recording_sink.h"
 #include "dannan/test/fixtures/sim/world.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/git/delta.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/maintenance.h"
+#include "ilmarinen/repo/maintenance_schedule.h"
 #include "ilmarinen/repo/push_command.h"
 #include "ilmarinen/repo/shard.h"
+#include "ilmarinen/test/fixtures/passing_time.h"
+#include "ilmarinen/test/fixtures/recorded_registers.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -89,6 +111,16 @@ const git::ObjectId null = git::ObjectId::null(sha1);
 class FixedWall final : public dannan::contract::WallClock {
  public:
   uint64_t unix_ms() const noexcept override { return 1'800'000'000'000; }
+};
+
+// Counts the builds a MaintenanceSchedule logs.
+class BuildsLogged final : public dannan::status::LogSink {
+ public:
+  bool enabled(dannan::status::LogLevel) const noexcept override { return true; }
+  void write(dannan::status::LogLevel, std::string_view, std::string_view message) override {
+    if (message.find("builds of its indexes") != std::string_view::npos) ++builds;
+  }
+  std::atomic<int> builds{0};
 };
 
 struct Answer {
@@ -137,18 +169,37 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
 
 std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 
-class HttpGitServiceTest : public repo::testing::SimRepositories {
+// The times a test moves itself, and the contexts it turns. The fixture's first
+// base, so they outlive the stores' drain, where a timer a connection armed by
+// one may still fire, and a strand on the other still end.
+struct OwnTimes {
+  std::optional<ilmarinen::testing::PassingTime> passing;
+  std::optional<ilmarinen::testing::RecordedRegisters> recorder;
+  dannan::test::SteppedTime stepped;
+  boost::asio::io_context by_hand;
+  // What a schedule's work runs on when only its test turns it.
+  boost::asio::io_context asked;
+  // Told when a service's last holder has let it go.
+  node::LastHolder services;
+};
+
+class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
  protected:
-  HttpGitServiceTest() {
+  HttpGitServiceTest() { names = directory_on(time); }
+
+  // The directory of node 0, its calls' limits by `clock`. A node opens the
+  // directory's space once, so each after the first reads through that one.
+  std::shared_ptr<const directory::Directory> directory_on(const dannan::contract::TimeSource& clock) {
+    if (names) return std::make_shared<const directory::Directory>(registers(0), clock, names->space());
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), deadline, executor,
+      directory::Directory::open(registers(0), clock, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) {
       ADD_FAILURE() << "the directory did not open: " << (opened ? opened->second : "never answered");
-      return;
+      return nullptr;
     }
-    names = opened->first;
+    return opened->first;
   }
 
   void SetUp() override {
@@ -170,11 +221,29 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     if (server) {
       bool stopped = false;
       server->stop([&] { stopped = true; });
-      dagda::test::run_paced(world, [&] { return stopped; }, std::chrono::seconds(10));
+      const auto ended = [&] {
+        turn();
+        return stopped;
+      };
+      dagda::test::run_paced(world, ended, std::chrono::seconds(10));
     }
     if (listener) listener->stop();
     server.reset();
     listener.reset();
+    // As the daemon stops: what serves is gone before what it stands on.
+    git.reset();
+    maintenance.reset();
+    EXPECT_TRUE(services_gone()) << "a request still holds the service";
+  }
+
+  // Whether the service has gone, all that was asked of either context run.
+  bool services_gone() {
+    return dagda::test::run_paced(world, [&] {
+      turn();
+      asked.restart();
+      asked.poll();
+      return services.wait(std::chrono::milliseconds(0)).empty();
+    });
   }
 
   template <class Start>
@@ -239,9 +308,21 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     return record.id;
   }
 
+  // What the service is made of, where a test says otherwise.
+  struct Parts {
+    std::shared_ptr<const directory::Directory> directory;
+    const dannan::contract::TimeSource* time = nullptr;
+    boost::asio::any_io_executor blocking;
+    std::function<void(GitServiceOptions&)> change;
+  };
+
   // The service on node 0, its shard spaces open unless told, beside any
   // routes `more` adds.
   void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
+    serve_of({names, &time, blocking.get_executor(), {}}, open, std::move(more));
+  }
+
+  void serve_of(Parts parts, bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
     GitServiceOptions options;
     options.agent = "ilmarinen/test";
     options.spool = spool;
@@ -249,19 +330,22 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.fetch = std::chrono::milliseconds(60000);
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
-    git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
+    options.index = index_rule;
+    options.held = services.hold("git");
+    if (parts.change) parts.change(options);
+    git = GitService::make(parts.directory, packs.at(0), world.io.get_executor(), parts.blocking, options, dannan::status::ScopedLogger(log_sink, "http"),
                            faults, damaged, files, entropy, &wall);
-    if (open) git->serve_repositories(repositories.at(0));
+    if (open) git->serve_repositories(repositories.at(0), maintenance);
     dannan::http::Router router;
     git->route(router);
     if (more) more(router);
     dannan::http::ServerOptions server_options;
-    server_options.time = &time;
+    server_options.time = parts.time;
     server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
     dannan::listen::ListenerConfig config;
     config.name = "https";
     config.host = "127.0.0.1";
-    listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, &time);
+    listener = std::make_unique<dannan::listen::StreamListener>(world.io, config, parts.time);
     server->serve(*listener);
   }
 
@@ -312,6 +396,70 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     EXPECT_EQ(ls_refs("public").size(), 4u);
   }
 
+  // The service with every step of a directory's call, and of a request,
+  // taking `each`.
+  void serve_passing(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change) {
+    passing.emplace(each);
+    const auto passing_names = directory_on(*passing);
+    ASSERT_TRUE(passing_names);
+    serve_of({passing_names, &time, blocking.get_executor(), std::move(change)});
+  }
+
+  // The service, each round of whose directory's calls is recorded and takes `each`.
+  void serve_recorded(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change) {
+    recorder.emplace(registers(0), each);
+    serve_of({std::make_shared<const directory::Directory>(*recorder, recorder->time(), names->space()), &time, blocking.get_executor(), std::move(change)});
+  }
+
+  // alice's sign-in and her access to secret, asked for within `lookup`, each
+  // round taking `each`: `rounds` are made, each call in them ending where the request does.
+  Answer signed_in_to_secret(std::chrono::milliseconds lookup, std::chrono::milliseconds each, const std::vector<std::set<std::string>>& rounds) {
+    serve_recorded(each, [lookup](GitServiceOptions& options) { options.lookup = lookup; });
+    const auto ends = recorder->time().now() + lookup;
+    auto answer = info_refs("secret", "git-receive-pack", {{"Authorization", alice_token}});
+    EXPECT_EQ(recorder->rounds(), rounds);
+    for (const auto& step : recorder->steps()) EXPECT_EQ(step.ends(), ends) << step.what << " was given " << step.given.count() << " ms";
+    return answer;
+  }
+
+  // The service and its server on a time that stands until the test moves it,
+  // the service's blocking jobs run only when the test turns them.
+  void serve_by_hand(std::function<void(GitServiceOptions&)> change = {}) {
+    const auto stepped_names = directory_on(stepped);
+    ASSERT_TRUE(stepped_names);
+    serve_of({stepped_names, &stepped, by_hand.get_executor(), std::move(change)});
+  }
+
+  // Runs the blocking jobs that wait; how many.
+  size_t turn() {
+    by_hand.restart();
+    return by_hand.poll();
+  }
+
+  // Runs one blocking job, once there is one.
+  bool turn_one() {
+    return dagda::test::run_paced(world, [&] {
+      by_hand.restart();
+      return by_hand.poll_one() == 1;
+    });
+  }
+
+  // Everything the service and its server can do without a blocking job.
+  void settle() {
+    world.io.restart();
+    while (world.io.poll_one() > 0) {
+    }
+  }
+
+  // The stepped time moved on by `by`, a second at a time, all it lets happen
+  // done after each.
+  void pass(std::chrono::seconds by) {
+    for (auto passed = std::chrono::seconds(0); passed < by; ++passed) {
+      stepped.advance(std::chrono::seconds(1));
+      settle();
+    }
+  }
+
   // A client's connection, kept alive between its requests as git's is.
   struct Connection {
     std::shared_ptr<dannan::listen::Carrier> client;
@@ -328,36 +476,64 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   // The next exchange on `connection`.
   Answer exchange_on(Connection& connection, bhttp::verb method, const std::string& target, std::vector<std::pair<std::string, std::string>> fields = {},
                      std::string body = {}) {
-    auto client = connection.client;
-    auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
-    request->set(bhttp::field::host, "git.example.org");
-    for (const auto& [name, value] : fields) request->set(name, value);
-    request->body() = std::move(body);
-    request->prepare_payload();
-    auto buffer = connection.buffer;
-    auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
-    parser->body_limit(std::uint64_t{1} << 26);
-    auto done = std::make_shared<std::optional<std::string>>();
-    bhttp::async_write(*client, *request, [client, request, buffer, parser, done](boost::system::error_code error, size_t) {
-      if (error) {
-        *done = "write: " + error.message();
-        return;
-      }
-      bhttp::async_read(*client, *buffer, *parser, [client, buffer, parser, done](boost::system::error_code failed, size_t) {
-        *done = failed ? "read: " + failed.message() : std::string();
-      });
-    });
-    if (!dagda::test::run_paced(world, [&] { return done->has_value(); })) {
+    const auto sent = send_on(connection, method, target, std::move(fields), std::move(body));
+    if (!answered(sent)) {
       ADD_FAILURE() << method << " " << target << " never answered";
       return {};
     }
-    if (!done->value().empty()) ADD_FAILURE() << method << " " << target << ": " << done->value();
-    Answer out;
-    const auto& response = parser->get();
-    out.status = response.result_int();
-    for (const auto& field : response) out.headers[std::string(field.name_string())] = std::string(field.value());
-    out.body = response.body();
-    return out;
+    if (!sent->done->empty()) ADD_FAILURE() << method << " " << target << ": " << *sent->done;
+    return sent->answer();
+  }
+
+  // A request under way, and as much of its answer as has come.
+  struct Sent {
+    bhttp::request<bhttp::string_body> request;
+    bhttp::response_parser<bhttp::string_body> parser;
+    // Once it is over: empty, or why it was cut.
+    std::optional<std::string> done;
+
+    Answer answer() const {
+      Answer out;
+      const auto& response = parser.get();
+      out.status = response.result_int();
+      for (const auto& field : response) out.headers[std::string(field.name_string())] = std::string(field.value());
+      out.body = response.body();
+      return out;
+    }
+  };
+
+  std::shared_ptr<Sent> send_on(Connection& connection, bhttp::verb method, const std::string& target,
+                                std::vector<std::pair<std::string, std::string>> fields = {}, std::string body = {}) {
+    auto sent = std::make_shared<Sent>();
+    sent->request = bhttp::request<bhttp::string_body>(method, target, 11);
+    sent->request.set(bhttp::field::host, "git.example.org");
+    for (const auto& [name, value] : fields) sent->request.set(name, value);
+    sent->request.body() = std::move(body);
+    sent->request.prepare_payload();
+    bhttp::async_write(*connection.client, sent->request, [this, connection, sent](boost::system::error_code error, size_t) mutable {
+      if (error) {
+        sent->done = "write: " + error.message();
+        return;
+      }
+      receive(connection, sent);
+    });
+    return sent;
+  }
+
+  void receive(Connection connection, std::shared_ptr<Sent> sent) {
+    sent->parser.body_limit(std::uint64_t{1} << 26);
+    auto& client = *connection.client;
+    auto& buffer = *connection.buffer;
+    bhttp::async_read(client, buffer, sent->parser,
+                      [connection, sent](boost::system::error_code failed, size_t) { sent->done = failed ? "read: " + failed.message() : std::string(); });
+  }
+
+  // Whether `sent` is over, the blocking jobs of a service by hand run as they come.
+  bool answered(const std::shared_ptr<Sent>& sent) {
+    return dagda::test::run_paced(world, [&] {
+      turn();
+      return sent->done.has_value();
+    });
   }
 
   Answer info_refs(const std::string& repo, const std::string& service, std::vector<std::pair<std::string, std::string>> fields = {}) {
@@ -388,10 +564,13 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
   uint64_t lfs_max = uint64_t{2} << 30;
+  repo::IndexRule index_rule;
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
   std::atomic<uint64_t> damaged{0};
+  // Told of pushes and fetches when a test makes one before serve().
+  std::shared_ptr<repo::MaintenanceSchedule> maintenance;
   std::shared_ptr<GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
@@ -437,6 +616,96 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(lines[0], "packfile");
   EXPECT_EQ(lines.back(), "<flush>");
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// Maintenance runs on an io context only this test turns, so what a fetch
+// asked for is there to be counted when the fetch has its answer.
+TEST_F(HttpGitServiceTest, AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue) {
+  const auto logged = std::make_shared<BuildsLogged>();
+  repo::MaintenanceOptions options;
+  options.index = {.max_unnamed_packs = 2, .growth_divisor = 0};
+  index_rule = options.index;
+  const auto runs = repo::Maintenance::make(
+      stores.api(0), [this] { return members(0); }, packs.at(0), files, asked.get_executor(),
+      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  const auto running = std::make_shared<int>(0);
+  // Never started, so nothing is walked: only what a fetch asks for is run.
+  maintenance = std::make_shared<repo::MaintenanceSchedule>(
+      [this, runs, running](const repo::RepoId& repo, boost::asio::any_io_executor executor, std::function<void(repo::Maintained)> done) {
+        ++*running;
+        runs->maintain(repositories.at(0), repo, std::move(executor), [running, done = std::move(done)](repo::Maintained got) {
+          --*running;
+          done(std::move(got));
+        });
+      },
+      [this, runs](const repo::RepoId& repo, boost::asio::any_io_executor executor, std::function<void(repo::MaintenanceOwed)> done) {
+        runs->owed(repositories.at(0), repo, std::move(executor), std::move(done));
+      },
+      [](std::optional<repo::RepoId>, boost::asio::any_io_executor executor, std::function<void(repo::RepoPage)> done) {
+        boost::asio::post(executor, [done = std::move(done)] { done(repo::RepoPage{true, {}, true, std::nullopt, {}}); });
+      },
+      [](std::chrono::milliseconds, std::function<void()>) {}, repo::RepoId{}, asked.get_executor(), dannan::status::ScopedLogger(logged, "maint"));
+  serve();
+  const auto turn = [&] {
+    asked.restart();
+    return asked.poll();
+  };
+  // However the test ends, a build under way ends before the context it runs on.
+  struct AtEnd {
+    std::function<void()> run;
+    ~AtEnd() { run(); }
+  } const drained{[&] {
+    maintenance->stop();
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+      turn();
+      return *running == 0;
+    })) << "maintenance never ended";
+  }};
+  const auto fetch = [&](const git::ObjectId& want) {
+    const auto got =
+        post("public", "git-upload-pack",
+             pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + want.hex() + "\n") + pkt("done\n") + protocol::encode_flush(), {v2});
+    EXPECT_EQ(got.status, 200u) << got.body;
+  };
+  const auto built = [&](int builds) {
+    return dagda::test::run_paced(world, [&] {
+      turn();
+      return logged->builds == builds;
+    });
+  };
+  auto tip = r.c3;
+  const auto push_one = [&](int64_t when) {
+    const auto content = StoredRepository::commit(r.t3, tip, when);
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+    std::vector<uint8_t> pack;
+    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    writer.add_object(git::ObjectType::commit, bytes);
+    writer.finish();
+    const auto now = git::object_id(sha1, git::ObjectType::commit, bytes);
+    const auto added = store_pack(0, open_repo, pack);
+    ASSERT_TRUE(added);
+    ASSERT_TRUE(commit(0, {*added, repo::UpdateRef{open_repo, "refs/heads/main", tip, now}}, true).done());
+    tip = now;
+  };
+
+  // No indexes yet: one build.
+  fetch(tip);
+  ASSERT_TRUE(built(1));
+
+  // One pack and then two the indexes leave out: within the rule.
+  for (const int64_t when : {1700000600, 1700000700}) {
+    push_one(when);
+    fetch(tip);
+    EXPECT_EQ(turn(), 0u) << "a fetch asked for a build that is not due";
+  }
+
+  // The third is past it: one build, and the next fetch asks for none.
+  push_one(1700000800);
+  fetch(tip);
+  ASSERT_TRUE(built(2));
+  fetch(tip);
+  EXPECT_EQ(turn(), 0u);
+  EXPECT_EQ(logged->builds, 2);
 }
 
 // git keeps its connection alive through a clone: info/refs, ls-refs and
@@ -722,6 +991,129 @@ TEST_F(HttpGitServiceTest, UntilTheShardSpacesAreOpenEveryGitRouteIs503) {
   EXPECT_EQ(post("public", "git-upload-pack", ls_refs_request(), {v2}).status, 503u);
 }
 
+// The token, its user and that user's name, then the path's owner, name and
+// repository, and what the user holds there: that last is not begun when the
+// six before it have used up the limit.
+TEST_F(HttpGitServiceTest, SignInAndAccessHaveOneLimitTogether) {
+  const auto answer = signed_in_to_secret(std::chrono::seconds(60), std::chrono::seconds(10),
+                                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}});
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+}
+
+TEST_F(HttpGitServiceTest, SignInAndAccessInsideTheirLimitAreAnswered) {
+  const auto answer =
+      signed_in_to_secret(std::chrono::seconds(60), std::chrono::milliseconds(100),
+                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}});
+  EXPECT_EQ(answer.status, 200u) << answer.body;
+}
+
+// A push whose finish the test holds: one blocking job takes the pack as it
+// comes, the next is the finish's first.
+class SlowPushTest : public HttpGitServiceTest {
+ protected:
+  // alice's push of c4 on c3 (c3's tree, so its pack is one commit), up to
+  // its finish.
+  std::shared_ptr<Sent> push_to_finish() {
+    const auto content = StoredRepository::commit(r.t3, r.c3, 1700000600);
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+    c4 = git::object_id(sha1, git::ObjectType::commit, bytes);
+    std::string pack;
+    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.append(reinterpret_cast<const char*>(b.data()), b.size()); });
+    writer.add_object(git::ObjectType::commit, bytes);
+    writer.finish();
+    connection = connect();
+    const auto sent =
+        send_on(*connection, bhttp::verb::post, "/alice/public/git-receive-pack",
+                {{"Authorization", alice_token}, {"Content-Type", "application/x-git-receive-pack-request"}},
+                pkt(r.c3.hex() + " " + c4.hex() + " refs/heads/main" + std::string(1, '\0') + "report-status side-band-64k") + protocol::encode_flush() + pack);
+    EXPECT_TRUE(turn_one()) << "the pack was never taken";
+    settle();
+    EXPECT_FALSE(sent->done) << "answered before its finish ran: " << sent->answer().status;
+    return sent;
+  }
+
+  // The keepalives `body` begins with.
+  static size_t keepalives(const std::string& body) {
+    const std::string one = "0005\x01";
+    size_t count = 0;
+    while (body.compare(count * one.size(), one.size(), one) == 0) ++count;
+    return count;
+  }
+
+  // The report the side band carries.
+  static std::vector<std::string> report_in(const std::string& body) {
+    std::vector<uint8_t> inner;
+    EXPECT_EQ(lines_of(body, &inner, 0), (std::vector<std::string>{"<flush>"}));
+    return lines_of(std::string(inner.begin(), inner.end()));
+  }
+
+  std::optional<Connection> connection;
+  git::ObjectId c4 = null;
+};
+
+// The daemon's stop, with a push open whose finish is still queued.
+TEST_F(SlowPushTest, ARequestCutAtTheStopHoldsTheServiceUntilItsWorkHasRun) {
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  const auto sent = push_to_finish();
+  server->stop([] {});
+  listener->stop();
+  server.reset();
+  listener.reset();
+  git.reset();
+  settle();
+  EXPECT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{"git"});
+  EXPECT_TRUE(services_gone());
+}
+
+TEST_F(SlowPushTest, AFinishSlowerThanTheIdleLimitStillGetsItsAnswer) {
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  const auto sent = push_to_finish();
+  // None before a whole interval has gone.
+  pass(std::chrono::seconds(4));
+  EXPECT_EQ(sent->answer().body, "");
+  pass(std::chrono::seconds(1));
+  EXPECT_EQ(sent->answer().body, "0005\x01");
+  // Past the 120 s without progress at which the server closes.
+  pass(std::chrono::seconds(125));
+  EXPECT_FALSE(sent->done) << *sent->done;
+  ASSERT_TRUE(answered(sent));
+  ASSERT_EQ(*sent->done, "");
+  const auto answer = sent->answer();
+  EXPECT_EQ(answer.status, 200u);
+  EXPECT_EQ(answer.header("Content-Type"), "application/x-git-receive-pack-result");
+  EXPECT_EQ(keepalives(answer.body), 26u);
+  EXPECT_EQ(report_in(answer.body), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  const auto after = ls_refs("public");
+  ASSERT_GE(after.size(), 2u);
+  EXPECT_EQ(after[1], c4.hex() + " refs/heads/main");
+}
+
+// The push's own limit is met while its finish is held, so the finish fails
+// with the 200 already sent: git reads the report and exits non-zero.
+TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
+  const std::chrono::milliseconds limit(1);
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));
+  const auto sent = push_to_finish();
+  const auto held = std::chrono::steady_clock::now();
+  pass(std::chrono::seconds(6));
+  EXPECT_EQ(keepalives(sent->answer().body), 1u);
+  while (std::chrono::steady_clock::now() - held <= limit) std::this_thread::yield();
+  ASSERT_TRUE(answered(sent));
+  ASSERT_EQ(*sent->done, "");
+  const auto answer = sent->answer();
+  EXPECT_EQ(answer.status, 200u);
+  const auto report = report_in(answer.body);
+  ASSERT_EQ(report.size(), 3u) << answer.body;
+  EXPECT_EQ(report[0].substr(0, 7), "unpack ");
+  EXPECT_NE(report[0], "unpack ok");
+  EXPECT_EQ(report[1].substr(0, 19), "ng refs/heads/main ");
+  EXPECT_EQ(report[2], "<flush>");
+  const auto after = ls_refs("public");
+  ASSERT_GE(after.size(), 2u);
+  EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
+}
+
 // --- Git LFS ----------------------------------------------------------------------------------------
 
 const std::pair<std::string, std::string> lfs_type{"Content-Type", "application/vnd.git-lfs+json"};
@@ -801,11 +1193,11 @@ TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
   serve();
   const auto content = lfs_content(5000);  // five pieces of the fixture's 1000
   const auto oid = lfs_oid(content);
-  const auto asked = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
-  ASSERT_EQ(asked.status, 200u) << asked.body;
-  EXPECT_EQ(asked.header("Content-Type"), "application/vnd.git-lfs+json");
-  auto object = object_in(asked);
-  ASSERT_TRUE(object.contains("actions")) << asked.body;
+  const auto offered = batch("public", "upload", oid, content.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(offered.status, 200u) << offered.body;
+  EXPECT_EQ(offered.header("Content-Type"), "application/vnd.git-lfs+json");
+  auto object = object_in(offered);
+  ASSERT_TRUE(object.contains("actions")) << offered.body;
   const auto& upload = object.at("actions").as_object().at("upload").as_object();
   EXPECT_EQ(text(upload.at("href")), "https://git.example.org/alice/public.git/info/lfs/objects/" + oid);
   EXPECT_EQ(text(upload.at("header").as_object().at("Authorization")), alice_token);
@@ -832,6 +1224,87 @@ TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
   ASSERT_EQ(got.status, 200u) << got.body;
   EXPECT_EQ(got.header("Content-Type"), "application/octet-stream");
   EXPECT_EQ(got.body, content);
+}
+
+// Each look-up of a batch takes a second: one object's is inside the limit of
+// 20 s, thirty objects' are past it together.
+TEST_F(HttpLfsTest, ABatchsLookUpsHaveOneLimitTogether) {
+  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(1), [](GitServiceOptions& options) { options.lookup = std::chrono::seconds(20); }));
+  EXPECT_EQ(batch("public", "download", lfs_oid("one"), 3).status, 200u);
+  std::string objects;
+  for (int i = 0; i < 30; ++i) objects += (i ? "," : "") + (R"({"oid":")" + lfs_oid(std::to_string(i))) + R"(","size":3})";
+  const auto many = exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {lfs_type, {"Accept", "application/vnd.git-lfs+json"}},
+                             R"({"operation":"download","transfers":["basic"],"objects":[)" + objects + "]}");
+  EXPECT_EQ(many.status, 503u) << many.body;
+  EXPECT_EQ(many.header("Retry-After"), "1");
+}
+
+// Five reads of 15 s each, a limit of 60 s: the download is cut, never sent
+// short as if it were whole.
+TEST_F(HttpLfsTest, ADownloadsReadsHaveOneLimitTogether) {
+  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(15), [](GitServiceOptions& options) {
+    options.lookup = std::chrono::hours(1);
+    options.fetch = std::chrono::seconds(60);
+    options.lfs_read_bytes = 1000;
+  }));
+  const auto content = lfs_content(5000);
+  const auto oid = lfs_oid(content);
+  ASSERT_EQ(put("public", oid, content, {{"Authorization", alice_token}}).status, 200u);
+  auto connection = connect();
+  const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + oid);
+  ASSERT_TRUE(answered(sent));
+  EXPECT_NE(*sent->done, "") << "the whole object was sent, past the download's limit";
+  EXPECT_EQ(sent->answer().status, 200u);
+  EXPECT_LT(sent->answer().body.size(), content.size());
+}
+
+// The first blocking job takes the body, the next is the store's: held past
+// the 120 s without progress that end a git exchange.
+TEST_F(HttpLfsTest, AnUploadSlowerToStoreThanTheIdleLimitIsAnswered) {
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  const auto content = lfs_content(1500);
+  const auto oid = lfs_oid(content);
+  auto connection = connect();
+  const auto sent = send_on(connection, bhttp::verb::put, "/alice/public.git/info/lfs/objects/" + oid,
+                            {{"Authorization", alice_token}, {"Content-Type", "application/octet-stream"}}, content);
+  ASSERT_TRUE(turn_one()) << "the body was never taken";
+  settle();
+  pass(std::chrono::seconds(130));
+  EXPECT_FALSE(sent->done) << *sent->done;
+  ASSERT_TRUE(answered(sent));
+  ASSERT_EQ(*sent->done, "");
+  EXPECT_EQ(sent->answer().status, 200u) << sent->answer().body;
+  EXPECT_EQ(get("public", oid).body, content);
+}
+
+// Taken for as long as a whole piece (GitServiceOptions::body_piece) comes in
+// each 120 s; stopped for that long is told so, and nothing is held. A piece
+// is known to be full by the bytes after it, so each send is past its end.
+TEST_F(HttpLfsTest, AnUploadWhoseBodyStopsIsToldAfterTheIdleLimit) {
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  const size_t piece = GitServiceOptions{}.body_piece;
+  const auto content = lfs_content(3 * piece);
+  const auto oid = lfs_oid(content);
+  auto connection = connect();
+  const auto send = [&](std::string bytes) {
+    auto held = std::make_shared<std::string>(std::move(bytes));
+    boost::asio::async_write(*connection.client, boost::asio::buffer(*held), [held](boost::system::error_code error, size_t) { EXPECT_FALSE(error); });
+    EXPECT_TRUE(turn_one()) << "the bytes were never taken";
+    settle();
+  };
+  const auto sent = std::make_shared<Sent>();
+  receive(connection, sent);
+  send("PUT /alice/public.git/info/lfs/objects/" + oid + " HTTP/1.1\r\nHost: git.example.org\r\nAuthorization: " + alice_token +
+       "\r\nContent-Type: application/octet-stream\r\nContent-Length: " + std::to_string(content.size()) + "\r\n\r\n" + content.substr(0, piece + 100));
+  pass(std::chrono::seconds(100));
+  send(content.substr(piece + 100, piece));
+  pass(std::chrono::seconds(100));
+  EXPECT_FALSE(sent->done) << "cut while it still moved: " << *sent->done;
+  pass(std::chrono::seconds(25));
+  ASSERT_TRUE(answered(sent));
+  EXPECT_EQ(*sent->done, "") << "cut off, not told";
+  EXPECT_EQ(sent->answer().status, 408u);
+  EXPECT_EQ(get("public", oid).status, 404u);
 }
 
 TEST_F(HttpLfsTest, AnUploadThatIsNotItsOidIsRefusedAndNotHeld) {

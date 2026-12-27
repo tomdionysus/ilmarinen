@@ -45,12 +45,18 @@
 //   here after it; what no node holds is named and the answer is 200, not complete;
 // - law 1: a request whose handler throws ends alone, answered 500, logged as an error with its
 //   method and path and counted; the next request is served.
+// - every wait of a request has its limit (Tom, 2026-12-26: "All calls are bounded as per the
+//   laws"): the reads up to the body share one, a handler's writes and the read after them another,
+//   and the body, however it is sent, has 30 s (408). A repository named when the limit is met was
+//   made, and is answered so, by its owner's name as the request gave it; no field is null for it.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <boost/asio/buffer.hpp>
+#include <boost/asio/write.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <map>
@@ -70,9 +76,14 @@
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
+#include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
+#include "ilmarinen/test/fixtures/passing_time.h"
+#include "ilmarinen/test/fixtures/recorded_registers.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -108,11 +119,20 @@ struct Answer {
   }
 };
 
-class ApiServiceTest : public repo::testing::SimRepositories {
+// The times a test makes. The fixture's first base, so they outlive the stores'
+// drain, where a call they bound may still end.
+struct OwnTimes {
+  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
+  std::vector<std::unique_ptr<ilmarinen::testing::RecordedRegisters>> recorders;
+  // Told when a service's last holder has let it go.
+  node::LastHolder services;
+};
+
+class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
  protected:
   ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), deadline, executor,
+      directory::Directory::open(registers(0), time, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) {
@@ -129,7 +149,15 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     root_write = token_for(root, {"repo:write"});
   }
 
+  // As the daemon stops: what serves is gone before what it stands on.
   void TearDown() override {
+    stop_serving();
+    api.reset();
+    git.reset();
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0)).empty(); })) << "a request still holds a service";
+  }
+
+  void stop_serving() {
     if (server) {
       bool stopped = false;
       server->stop([&] { stopped = true; });
@@ -164,15 +192,71 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     return "Bearer " + std::string(reinterpret_cast<const char*>(text.data()), text.size());
   }
 
-  // The service on node 0, its shard spaces open unless told, beside any
-  // routes `more` adds.
-  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) {
+  ApiOptions limits(std::chrono::milliseconds lookup, std::chrono::milliseconds write) const {
     ApiOptions options;
-    options.lookup = deadline;
-    options.write = deadline;
+    options.lookup = lookup;
+    options.write = write;
+    // No test by a passing time has its body meet its limit first.
+    if (lookup > std::chrono::minutes(1)) options.body = lookup;
     options.public_url = "https://git.example.org";
     options.readme_content = readme_content;
-    api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
+    return options;
+  }
+
+  // The same directory, each round of whose calls is recorded and takes `each`.
+  std::shared_ptr<const directory::Directory> recorded(std::chrono::milliseconds each) {
+    recorders.push_back(std::make_unique<ilmarinen::testing::RecordedRegisters>(registers(0), each));
+    return std::make_shared<const directory::Directory>(*recorders.back(), recorders.back()->time(), names->space());
+  }
+
+  // The calls a round of a request made to the directory, by kind; its rounds, in order.
+  using Rounds = std::vector<std::set<std::string>>;
+  // Who asks is read first: the token, its user, and that user's name.
+  static Rounds signed_in(const Rounds& then) {
+    Rounds out{{"get token/"}, {"get user/"}, {"get owner-name/"}};
+    out.insert(out.end(), then.begin(), then.end());
+    return out;
+  }
+
+  // `ask`, by a service whose directory's rounds take `each` of the request's
+  // limit: it makes `rounds`, and every call in them ends where the request does.
+  Answer ask_within(std::chrono::milliseconds limit, std::chrono::milliseconds each, const Rounds& rounds, const std::function<Answer()>& ask) {
+    stop_serving();
+    serve_with(recorded(each), limits(limit, limit));
+    const auto& recorder = *recorders.back();
+    const auto ends = recorder.time().now() + limit;
+    const auto answer = ask();
+    EXPECT_EQ(recorder.rounds(), rounds);
+    for (const auto& step : recorder.steps())
+      EXPECT_EQ(step.ends(), ends) << step.what << " was given " << step.given.count() << " ms, "
+                                   << std::chrono::duration_cast<std::chrono::milliseconds>(ends - step.began).count() << " ms before the limit";
+    return answer;
+  }
+
+  // `ask`, once signed in, makes `then`, and is answered `status` with time for
+  // it all; with the limit used up as its last step would begin, it is answered
+  // 503 and that step is never begun. The last step is the last of `then`, or
+  // one `beyond` the directory, which no recorder sees.
+  void expect_one_limit(unsigned status, const Rounds& then, const std::function<Answer()>& ask, bool beyond = false) {
+    const std::chrono::milliseconds limit = std::chrono::minutes(10);
+    auto rounds = signed_in(then);
+    const auto whole = ask_within(limit, std::chrono::milliseconds(100), rounds, ask);
+    EXPECT_EQ(whole.status, status) << whole.body;
+    if (!beyond) rounds.pop_back();
+    const auto before = static_cast<int64_t>(rounds.size());
+    const auto late = ask_within(limit, std::chrono::milliseconds((limit.count() + before - 1) / before), rounds, ask);
+    EXPECT_EQ(late.status, 503u) << late.body;
+    EXPECT_EQ(late.header("Retry-After"), "1");
+  }
+
+  // The service on node 0, its shard spaces open unless told, beside any
+  // routes `more` adds.
+  void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) { serve_with(names, limits(deadline, deadline), open, std::move(more)); }
+
+  void serve_with(std::shared_ptr<const directory::Directory> directory, ApiOptions options, bool open = true,
+                  std::function<void(dannan::http::Router&)> more = {}) {
+    options.held = services.hold("api");
+    api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
       api->serve_repositories(repositories.at(0), packs.at(0),
@@ -187,6 +271,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     dannan::http::Router router;
     api->route(router);
     if (more) more(router);
+    if (git) git->route(router);
     dannan::http::ServerOptions server_options;
     server_options.time = &time;
     server = std::make_unique<dannan::http::Server>(world.io.get_executor(), std::move(server_options), std::move(router));
@@ -228,6 +313,18 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     api->serve_node(
         std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; }, [this] { return figures; },
                                                       [this] { return maintenance; }, std::move(claims), std::move(refill), time}));
+  }
+
+  // Git's routes too, beside the API's as the daemon has them, once served.
+  void with_git() {
+    http::GitServiceOptions options;
+    options.agent = "ilmarinen/test";
+    options.spool = spool;
+    options.lookup = deadline;
+    options.held = services.hold("git");
+    git = http::GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
+                                 faults, damage, files, entropy, &wall);
+    git->serve_repositories(repositories.at(0));
   }
 
   // One exchange over a connection of its own.
@@ -377,6 +474,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
   node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
+  std::shared_ptr<http::GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
   directory::User root;
@@ -1510,6 +1608,208 @@ TEST_F(ApiServiceTest, AListsQueryIsRefusedAsItIsWrong) {
       EXPECT_EQ(refused.code(), "invalid") << target << query;
     }
   }
+}
+
+TEST_F(ApiServiceTest, TheReadsOfARequestHaveOneLimitTogether) {
+  expect_one_limit(200, {{"get user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/users/" + dannan::identity::to_string(root.id), root_admin); });
+}
+
+TEST_F(ApiServiceTest, TheReadsOfARequestInsideTheirLimitAreAnswered) {
+  // The last of the five begins with a fifth of the limit left.
+  const auto answer = ask_within(std::chrono::minutes(10), std::chrono::minutes(2), signed_in({{"get user/"}, {"get owner-name/"}}),
+                                 [&] { return get("/api/v1/users/" + dannan::identity::to_string(root.id), root_admin); });
+  EXPECT_EQ(answer.status, 200u) << answer.body;
+}
+
+TEST_F(ApiServiceTest, AUsersTokensAreListedInOneLimit) {
+  expect_one_limit(200, {{"get user/"}, {"get owner-name/"}, {"list user-token/"}, {"get token/"}},
+                   [&] { return get("/api/v1/users/" + dannan::identity::to_string(root.id) + "/tokens", root_admin); });
+}
+
+TEST_F(ApiServiceTest, UsersAreListedInOneLimit) {
+  make_user("ada");
+  expect_one_limit(200, {{"list user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/users", root_admin); });
+}
+
+TEST_F(ApiServiceTest, TheUserOfANameIsFoundInOneLimit) {
+  expect_one_limit(200, {{"get owner-name/"}, {"get user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/users?name=root", root_admin); });
+}
+
+TEST_F(ApiServiceTest, EveryRepositoryAndItsOwnerIsListedInOneLimit) {
+  make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
+  expect_one_limit(200, {{"list repo/"}, {"get user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/repositories", root_admin); });
+}
+
+TEST_F(ApiServiceTest, AUsersOwnRepositoriesAreListedInOneLimit) {
+  make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
+  expect_one_limit(200, {{"list repo-name/"}, {"get repo/"}}, [&] { return get("/api/v1/user/repos", root_write); });
+}
+
+// The owner, its name, two readings of its list, and a grant read for each
+// repository the asker may not see.
+TEST_F(ApiServiceTest, AnOwnersRepositoriesAreListedInOneLimit) {
+  const auto ada = make_user("ada");
+  for (const auto* hidden : {"a", "b", "c"}) make_repo(directory::Owner::of(ada.id), hidden, directory::Visibility::private_);
+  make_repo(directory::Owner::of(ada.id), "d", directory::Visibility::public_);
+  const auto asks = token_for(make_user("bob"), {"repo:read"});
+  expect_one_limit(200,
+                   {{"get owner-name/"},
+                    {"get user/"},
+                    {"get owner-name/"},
+                    {"list repo-name/"},
+                    {"get repo/"},
+                    {"get access/"},
+                    {"list repo-name/"},
+                    {"get repo/"},
+                    {"get access/"}},
+                   [&] {
+                     const auto answer = get("/api/v1/users/ada/repos?per_page=1", asks);
+                     if (answer.status == 200) {
+                       EXPECT_EQ(answer.value().as_array().size(), 1u) << answer.body;
+                     }
+                     return answer;
+                   });
+}
+
+TEST_F(ApiServiceTest, ARepositoryIsReadByItsNameInOneLimit) {
+  make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
+  expect_one_limit(200, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}, {"get user/"}, {"get owner-name/"}},
+                   [&] { return get("/api/v1/repos/root/engine", root_write); });
+}
+
+// No commit, so no README: what comes before one is read is the request's limit, the search has its own.
+// The last step reads the refs in the shard.
+TEST_F(ApiServiceTest, AReadmesRepositoryIsReadInOneLimit) {
+  serve();
+  api_repo(root_write, "root", "engine");
+  expect_one_limit(
+      404, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}}, [&] { return get("/api/v1/repos/root/engine/readme", root_write); },
+      true);
+}
+
+// A body of another type is refused once the asker is known to administer
+// what the path names, and before anything more is read.
+TEST_F(ApiServiceTest, WhoAdministersIsReadInOneLimit) {
+  make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
+  const auto ada = make_user("ada");
+  // What the token may see, what its user holds, then the record to change.
+  expect_one_limit(415,
+                   {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}, {"get repo/"}, {"get access/"}, {"get repo/"}, {"get repo-name/"}},
+                   [&] { return exchange(bhttp::verb::patch, "/api/v1/repos/root/engine", root_write, "{}", "text/plain"); });
+  expect_one_limit(415, {{"get user/"}, {"get owner-name/"}},
+                   [&] { return exchange(bhttp::verb::patch, "/api/v1/users/" + dannan::identity::to_string(ada.id), root_admin, "{}", "text/plain"); });
+}
+
+// The directory's record, HEAD in the shard, and the owner's name to show, by
+// its two reads: each of the directory's takes 20 s.
+TEST_F(ApiServiceTest, ARepositorysChangeHasOneLimit) {
+  serve();
+  const auto id = api_repo(root_write, "root", "engine");
+  const auto change = [&](std::chrono::seconds write, const std::string& name, const std::vector<std::string>& writes) {
+    stop_serving();
+    serve_with(recorded(std::chrono::seconds(20)), limits(std::chrono::hours(1), write));
+    const auto answer = patch(path_of(id), root_write, R"({"name":")" + name + R"(","default_branch":"trunk"})");
+    // From the first write on, every step ends where the first does.
+    std::vector<std::string> made;
+    std::optional<dannan::contract::TimePoint> ends;
+    for (const auto& step : recorders.back()->steps()) {
+      if (!ends && step.what != "commit") continue;
+      if (!ends) ends = step.began + write;
+      made.push_back(step.what);
+      EXPECT_EQ(step.ends(), *ends) << step.what << " was given " << step.given.count() << " ms";
+    }
+    EXPECT_EQ(made, writes);
+    return answer;
+  };
+  const auto headless = change(std::chrono::seconds(20), "motor", {"commit"});
+  EXPECT_EQ(headless.status, 503u) << headless.body;
+  EXPECT_NE(head_of(id), "refs/heads/trunk");
+  const auto unshown = change(std::chrono::seconds(40), "turbine", {"commit", "get user/"});
+  EXPECT_EQ(unshown.status, 503u) << unshown.body;
+  EXPECT_EQ(head_of(id), "refs/heads/trunk");
+  const auto whole = change(std::chrono::seconds(150), "rotor", {"commit", "get user/", "get owner-name/"});
+  EXPECT_EQ(whole.status, 200u) << whole.body;
+}
+
+// Each look at the time takes 20 s: the shard's commit has 10 s left of 30, and
+// the directory's, with none, is never begun.
+TEST_F(ApiServiceTest, TheWritesOfARequestHaveOneLimitTogether) {
+  times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(std::chrono::seconds(20)));
+  recorders.push_back(std::make_unique<ilmarinen::testing::RecordedRegisters>(registers(0), std::chrono::milliseconds(0)));
+  const auto& recorder = *recorders.back();
+  serve_with(std::make_shared<const directory::Directory>(*recorders.back(), *times.back(), names->space()),
+             limits(std::chrono::hours(1), std::chrono::seconds(30)));
+  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  for (const auto& step : recorder.steps()) EXPECT_NE(step.what, "commit") << "the directory's write was begun past the limit";
+}
+
+// Both writes are made, the directory's using up their limit: nothing is left to read the owner's name.
+// The owner is asked for in another case than its own: the clone URL made of it is fetched from.
+TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRead) {
+  with_git();
+  serve_with(recorded(std::chrono::seconds(20)), limits(std::chrono::hours(1), std::chrono::seconds(20)));
+  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"ROOT","name":"engine","visibility":"public"})");
+  ASSERT_EQ(answer.status, 201u) << answer.body;
+  const auto steps = recorders.back()->steps();
+  ASSERT_FALSE(steps.empty());
+  EXPECT_EQ(steps.back().what, "commit") << "a read was begun past the limit";
+  EXPECT_EQ(steps.back().given, std::chrono::seconds(20));
+  const auto made = answer.value();
+  EXPECT_EQ(answer.header("Location"), "/api/v1/repos/" + std::string(made.at("id").as_string()));
+  EXPECT_EQ(made.at("name").as_string(), "engine");
+  // From the name the request gave: no field a client reads as text is null.
+  EXPECT_EQ(made.at("owner").at("name").as_string(), "ROOT");
+  EXPECT_EQ(made.at("full_name").as_string(), "ROOT/engine");
+  ASSERT_TRUE(made.at("clone_url").is_string()) << answer.body;
+  const std::string url(made.at("clone_url").as_string());
+  ASSERT_EQ(url, "https://git.example.org/ROOT/engine.git");
+
+  const auto id = directory::RepoId::parse(std::string(made.at("id").as_string()));
+  ASSERT_TRUE(id);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *id, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*id, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  const auto path = url.substr(std::string("https://git.example.org").size());
+  const auto refs = get(path + "/info/refs?service=git-upload-pack");
+  ASSERT_EQ(refs.status, 200u) << refs.body;
+  EXPECT_NE(refs.body.find(r.c3.hex() + " refs/heads/main"), std::string::npos) << refs.body;
+  const auto fetched = exchange(bhttp::verb::post, path + "/git-upload-pack", std::nullopt,
+                                protocol::encode_data("want " + r.c3.hex() + "\n") + protocol::encode_flush() + protocol::encode_data("done\n"),
+                                "application/x-git-upload-pack-request");
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  EXPECT_TRUE(fetched.body.starts_with("0008NAK\nPACK")) << fetched.body.substr(0, 80);
+  const auto held = call<directory::Found<directory::Entry<directory::Repo>>>(
+      world, [&](auto executor, auto done) { names->repo_at_path("root", "engine", deadline, executor, done); });
+  ASSERT_TRUE(held && held->value);
+  EXPECT_EQ(dannan::identity::to_string(held->value->record.id), std::string(made.at("id").as_string()));
+}
+
+// A byte every 8 s is progress to the server's idle limit, and would hold its place for ever.
+TEST_F(ApiServiceTest, ABodySentAByteAtATimeIsRefusedAfterItsLimit) {
+  serve();
+  auto client = std::shared_ptr<dannan::listen::Carrier>(listener->inject(world.io.get_executor()).client);
+  const auto send = [&](std::string bytes) {
+    auto held = std::make_shared<std::string>(std::move(bytes));
+    boost::asio::async_write(*client, boost::asio::buffer(*held), [client, held](boost::system::error_code, size_t) {});
+  };
+  auto buffer = std::make_shared<boost::beast::flat_buffer>();
+  auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
+  auto ended = std::make_shared<std::optional<std::string>>();
+  send("POST /api/v1/users HTTP/1.1\r\nHost: git.example.org\r\nAuthorization: " + root_admin +
+       "\r\nContent-Type: application/json\r\nContent-Length: 64\r\n\r\n{");
+  bhttp::async_read(*client, *buffer, *parser,
+                    [client, buffer, parser, ended](boost::system::error_code error, size_t) { *ended = error ? error.message() : std::string(); });
+  for (int sent = 0; sent < 6 && !ended->has_value(); ++sent) {
+    const auto next = time.now() + std::chrono::seconds(8);
+    dagda::test::run_paced(world, [&] { return ended->has_value() || time.now() >= next; });
+    if (!ended->has_value()) send(" ");
+  }
+  ASSERT_TRUE(ended->has_value()) << "still waiting for the body after 48 s";
+  EXPECT_EQ(**ended, "");
+  EXPECT_EQ(parser->get().result_int(), 408u);
 }
 
 }  // namespace

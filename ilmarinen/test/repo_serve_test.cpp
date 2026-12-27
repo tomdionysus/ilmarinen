@@ -18,7 +18,9 @@
 // more than 4096 loads and is cloned (capability principle). Serving's
 // deadline is measured by the time it is handed, never the machine's
 // clock: a read that returns after that time has passed the deadline ends
-// it.
+// it. However a serving ends, it is answered only once every read it asked
+// for is back, the first end being the one told: whoever asked then lets go
+// of what the reads use.
 
 #include <gtest/gtest.h>
 
@@ -329,6 +331,103 @@ TEST(ServeDeadlineTest, AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheSe
   EXPECT_FALSE(served->finished);
   EXPECT_EQ(served->why, "serving the repository: past its deadline");
   EXPECT_EQ(asked, 1u);
+}
+
+// No cluster: a command that asks for `count` ranges at once, over a source
+// that holds each read until the test answers it.
+struct HeldReads {
+  explicit HeldReads(size_t count, std::optional<uint64_t> refused = std::nullopt) : wanted(count), refused_offset(refused) {}
+
+  void start() {
+    const RangeSource source = [this](const Range& range, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+      asked.push_back(range.offset);
+      if (range.offset == refused_offset) throw std::invalid_argument("a range past the pack");
+      held.push_back(std::move(done));
+    };
+    Commanded command{[this]() -> std::vector<Range> {
+                        std::vector<Range> out;
+                        for (; next < wanted; ++next) {
+                          Range range{};
+                          range.offset = next;
+                          range.length = 10;
+                          out.push_back(range);
+                        }
+                        return out;
+                      },
+                      [this](const Range&, std::span<const uint8_t>) { ++supplied; }, [this] { return supplied == wanted; }};
+    serve(source, std::move(command), time, std::chrono::milliseconds(1000), io.get_executor(), [this](Served got) {
+      ++answers;
+      served = std::move(got);
+    });
+    run();
+  }
+  void run() {
+    io.restart();
+    io.run();
+  }
+  void answer(size_t i, bool finished, std::string why = {}) {
+    RangeRead read;
+    read.finished = finished;
+    read.why = std::move(why);
+    if (finished) read.bytes.assign(10, 0);
+    auto done = std::move(held.at(i));
+    done(std::move(read));
+    run();
+  }
+
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  const size_t wanted;
+  const std::optional<uint64_t> refused_offset;
+  size_t next = 0;
+  size_t supplied = 0;
+  std::vector<uint64_t> asked;
+  std::vector<std::function<void(RangeRead)>> held;
+  size_t answers = 0;
+  std::optional<Served> served;
+};
+
+// Whoever asked for the serving lets go of what its reads use once it is
+// answered (a push, its spool file), so no read may be out then.
+TEST(ServeReadsTest, AServingThatFailsIsAnsweredOnlyOnceEveryReadIsBack) {
+  HeldReads reads(3);
+  reads.start();
+  ASSERT_EQ(reads.held.size(), 3u);
+  reads.answer(1, false, "the disk is gone");
+  EXPECT_FALSE(reads.served) << "answered with two reads out";
+  reads.answer(0, true);
+  EXPECT_FALSE(reads.served) << "answered with one read out";
+  reads.answer(2, false, "another reason");
+  ASSERT_TRUE(reads.served) << "never answered";
+  EXPECT_EQ(reads.answers, 1u);
+  EXPECT_FALSE(reads.served->finished);
+  EXPECT_EQ(reads.served->why, "the disk is gone") << "the first failure is the one told";
+  EXPECT_EQ(reads.supplied, 0u) << "a serving that ended was still supplied";
+}
+
+TEST(ServeReadsTest, AServingPastItsDeadlineIsAnsweredOnlyOnceEveryReadIsBack) {
+  HeldReads reads(2);
+  reads.start();
+  ASSERT_EQ(reads.held.size(), 2u);
+  reads.time.advance(std::chrono::milliseconds(2000));
+  reads.answer(0, true);
+  EXPECT_FALSE(reads.served) << "answered with one read out";
+  reads.answer(1, true);
+  ASSERT_TRUE(reads.served) << "never answered";
+  EXPECT_EQ(reads.answers, 1u);
+  EXPECT_EQ(reads.served->why, "serving the repository: past its deadline");
+}
+
+TEST(ServeReadsTest, ARangeTheSourceRefusesStopsTheAskingAndWaitsForTheReadsOut) {
+  HeldReads reads(4, 1);
+  reads.start();
+  EXPECT_EQ(reads.asked, (std::vector<uint64_t>{0, 1})) << "ranges were asked for after the serving had ended";
+  EXPECT_FALSE(reads.served) << "answered with a read out";
+  for (size_t i = 0; i < reads.held.size(); ++i) reads.answer(i, true);
+  ASSERT_TRUE(reads.served) << "never answered";
+  EXPECT_EQ(reads.answers, 1u);
+  EXPECT_FALSE(reads.served->finished);
+  EXPECT_EQ(reads.served->why, "a range past the pack");
 }
 
 }  // namespace
