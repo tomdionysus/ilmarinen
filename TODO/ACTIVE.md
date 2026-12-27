@@ -43,11 +43,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. **`breaks`** (queued): three tests of a call's one limit passed on the old code too, so
-     each is run on code broken by hand, a step given the whole limit and not what is left:
-     `AUsersOwnRepositoriesAreListedInOneLimit`, `ARepositoryIsReadByItsNameInOneLimit`,
-     `AUserAndItsNameAreReadInOneLimit`. The whole suite passes on e648b39 (`stop1`,
-     COMPLETED). No test covers the limit of a branch looked for through many pages of refs.
+  1. Three tests of a call's one limit passed on the old code too, so `breaks` ran each on
+     code broken by hand, its last step given the whole limit and not what is left.
+     `AUserAndItsNameAreReadInOneLimit` failed as it must.
+     `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
+     **passed, so they did not hold what they say**. The reason supposed, not yet shown: their
+     limit is cut short by three looks at the clock, which the steps before the last overrun
+     by themselves. 016081a cuts it by two for those two tests. **`breaks2`** (queued) runs
+     them on the broken code, where both must fail, then with the other limit tests on the
+     right code, where all must pass. If either still passes broken, count the looks before
+     changing the number again.
+     The whole suite passes on e648b39 (`stop1`, COMPLETED), the code since unchanged. No test
+     covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop once those three are seen red (LDC); the push to both remotes.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
@@ -110,8 +117,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
   written only once the packs are read, red test first, with the new-line release. Written on
   feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed:
-  `index1` (running) compiles it, red on the old `maintenance.cpp` (the first of the
-  two tests must fail there; the size refusal holds on both), then the whole suite. Wanted when
+  `index1`: on the old `maintenance.cpp` `ABuildThatCannotReadItsPacksWritesNoIndex` failed on
+  all three nodes, an index held that nothing names; its whole suite is running. Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
@@ -135,7 +142,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
-  (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip c131c09). `walk1` ran: on
+  (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip 26209fd). `walk1` ran on c131c09: on
   the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed
   have every want bitmapped and nothing outside the index, which the old one answered too:
   they hold what the mend must keep. On the mended one 18 passed, none failed, then the crash above, which is
