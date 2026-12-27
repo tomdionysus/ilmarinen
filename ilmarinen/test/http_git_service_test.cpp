@@ -48,6 +48,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <set>
@@ -247,7 +248,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.spool = spool;
     options.lookup = deadline;
     options.fetch = std::chrono::milliseconds(60000);
-    options.push = std::chrono::milliseconds(60000);
+    options.push = push_deadline;
     options.lfs_max_object_bytes = lfs_max;
     git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
                            faults, damaged, files, entropy, &wall);
@@ -389,6 +390,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
   uint64_t lfs_max = uint64_t{2} << 30;
+  std::chrono::milliseconds push_deadline{60000};
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
@@ -438,6 +440,59 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(lines[0], "packfile");
   EXPECT_EQ(lines.back(), "<flush>");
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// A repository of two packs, the first lost: what the second holds is fetched,
+// and a fetch that needs the first ends naming it, which is no damage and no
+// fault of the node's.
+TEST_F(HttpGitServiceTest, AFetchThatNeedsALostPackEndsNamingItAndTheOthersAreServed) {
+  const auto as_bytes = [](const std::string& text) { return std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()); };
+  const std::string blob = "in the second pack";
+  const auto blob_id = git::object_id(sha1, git::ObjectType::blob, as_bytes(blob));
+  const auto tree = StoredRepository::entry("100644", "d", blob_id);
+  const auto tree_id = git::object_id(sha1, git::ObjectType::tree, as_bytes(tree));
+  const auto dev = StoredRepository::commit(tree_id, std::nullopt, 1700000800);
+  const auto dev_id = git::object_id(sha1, git::ObjectType::commit, as_bytes(dev));
+  std::vector<uint8_t> second;
+  git::PackWriter writer(sha1, 3, [&](std::span<const uint8_t> b) { second.insert(second.end(), b.begin(), b.end()); });
+  writer.add_object(git::ObjectType::commit, as_bytes(dev));
+  writer.add_object(git::ObjectType::tree, as_bytes(tree));
+  writer.add_object(git::ObjectType::blob, as_bytes(blob));
+  writer.finish();
+  const auto added = store_pack(0, open_repo, second);
+  ASSERT_TRUE(added);
+  ASSERT_TRUE(commit(0, {*added, repo::UpdateRef{open_repo, "refs/heads/dev", null, dev_id}}, true).done());
+
+  // Read on node 1, so node 0's store has yet to ask for either index.
+  converge(1, open_repo);
+  const auto seen = call<repo::SnapshotLoaded>(
+      world, [&](auto executor, auto done) { repo::load_snapshot(repositories.at(1), packs.at(1), open_repo, true, deadline, executor, done); });
+  ASSERT_TRUE(seen && seen->snapshot) << (seen ? seen->why : "never answered");
+  ASSERT_EQ(seen->snapshot->packs.size(), 2u);
+  const auto placed = seen->snapshot->locator().find(r.c3);
+  ASSERT_TRUE(placed);
+  const auto lost = repo::object_of(placed->pack);
+  control_reads.at(0)->answer(lost, repo::ObjectAnswer::gone);
+
+  serve();
+  const auto fetch = [&](const git::ObjectId& want) {
+    return post(
+        "public", "git-upload-pack",
+        pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + want.hex() + "\n") + pkt("ofs-delta\n") + pkt("done\n") + protocol::encode_flush(),
+        {v2});
+  };
+  const auto whole = fetch(dev_id);
+  ASSERT_EQ(whole.status, 200u) << whole.body;
+  std::vector<uint8_t> pack;
+  (void)lines_of(whole.body, &pack);
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{blob_id, tree_id, dev_id}));
+
+  const auto named = "the repository has lost pack " + dagda::store::to_string(lost);
+  const auto short_of = fetch(r.c3);
+  EXPECT_NE(short_of.body.find(named), std::string::npos) << short_of.body;
+  EXPECT_NE(log_sink->text().find(named), std::string::npos) << log_sink->text();
+  EXPECT_EQ(damaged.load(), 0u) << log_sink->text();
+  EXPECT_EQ(faults.load(), 0u) << log_sink->text();
 }
 
 // git keeps its connection alive through a clone: info/refs, ls-refs and
@@ -668,6 +723,25 @@ TEST_F(HttpGitServiceTest, APushOnAStoredIndexGivingAnotherSizeEndsAloneAsDamage
   });
   serve();
   expect_one_damage(thin_push("damaged"), "damaged", id, true);
+}
+
+// The cluster model's rule for what is only out of reach (2026-12-26,
+// "Reading an object"): the client is told to try again, 503 with
+// Retry-After, never that the server is at fault. A push out of time before it
+// read its base commits nothing, and is neither a fault nor damage. Its time
+// passes as its spool closes, after its limit is set and before the base is read.
+TEST_F(HttpGitServiceTest, APushThatRunsOutOfTimeIs503WithRetryAfterAndCommitsNothing) {
+  packs.at(0) = pack_store(0, late);
+  files.on_close([this](const std::filesystem::path&) { late.jump(push_deadline); });
+  serve();
+  const auto answer = thin_push("public");
+  EXPECT_EQ(answer.status, 503u) << answer.body;
+  EXPECT_EQ(answer.header("Retry-After"), "1");
+  EXPECT_EQ(faults.load(), 0u);
+  EXPECT_EQ(damaged.load(), 0u);
+  const auto after = ls_refs("public");
+  ASSERT_GE(after.size(), 2u);
+  EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
 }
 
 // A client retrying a push resends the pack it sent: one the repository

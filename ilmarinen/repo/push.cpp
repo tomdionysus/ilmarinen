@@ -93,6 +93,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   Presence present_after;
   std::shared_ptr<PushCommand> command;
   bool ended = false;
+  // A base the pack names outside itself is not held.
+  bool base_absent = false;
 
   State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
         std::shared_ptr<const Snapshot> snapshot_, std::filesystem::path spool, Spool& files_, const Entropy& entropy, bool may_force_, PushOptions options_)
@@ -145,6 +147,14 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void fail(std::string why) {
     Pushed out;
     out.why = std::move(why);
+    end(std::move(out));
+  }
+  // Nothing is wrong with the push or the repository: the time or the store
+  // was not there. The client may send it again.
+  void unavailable(std::string why) {
+    Pushed out;
+    out.why = std::move(why);
+    out.unavailable = true;
     end(std::move(out));
   }
   // What a step threw: a defect, never the client's bytes, which every
@@ -311,18 +321,27 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   void read_bases() {
     if (unpack_error) return run_command();
     auto wanted = received.outside_candidates();
-    if (wanted.empty() || snapshot->packs.empty()) return check();
+    if (wanted.empty()) return check();
+    if (snapshot->packs.empty()) {
+      base_absent = true;
+      return check();
+    }
     const auto rest = left();
-    if (!rest) return fail("the push: past its deadline");
+    if (!rest) return unavailable("the push: past its deadline");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
     read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
-                   if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
+                   if (!read.finished) return self->unavailable("the repository's objects could not be read: " + read.why);
                    try {
-                     for (auto& [id, looked] : read.objects)
-                       if (looked) self->received.base(id, git::OutsideObject{looked->type, std::move(looked->content)});
+                     for (auto& [id, looked] : read.objects) {
+                       if (looked) {
+                         self->received.base(id, git::OutsideObject{looked->type, std::move(looked->content)});
+                       } else {
+                         self->base_absent = true;
+                       }
+                     }
                    } catch (const UnpackError& error) {
                      self->unpack_error = error.what();
                      return self->run_command();
@@ -332,7 +351,23 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   void check() {
-    off_thread([this] { received.check(spool_reader(), present_before); }, [this] { read_gitmodules(); });
+    off_thread(
+        [this] {
+          bool absent = base_absent;
+          const Presence present = [&](const git::ObjectId& id) {
+            const auto type = present_before(id);
+            if (!type) absent = true;
+            return type;
+          };
+          try {
+            received.check(spool_reader(), present);
+          } catch (const UnpackError& error) {
+            // What the pack leans on may be in a lost pack: the client is told.
+            if (!absent || snapshot->lost.empty()) throw;
+            throw UnpackError(std::string(error.what()) + "; " + snapshot->lost_text());
+          }
+        },
+        [this] { read_gitmodules(); });
   }
 
   void read_gitmodules() {
@@ -340,13 +375,13 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     const auto& wanted = received.outside_gitmodules();
     if (wanted.empty()) return write();
     const auto rest = left();
-    if (!rest) return fail("the push: past its deadline");
+    if (!rest) return unavailable("the push: past its deadline");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
     read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
-                   if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
+                   if (!read.finished) return self->unavailable("the repository's objects could not be read: " + read.why);
                    try {
                      for (const auto& [id, looked] : read.objects) {
                        if (!looked) throw UnpackError(id.hex() + ": a .gitmodules blob the repository was found to hold is not there");
@@ -379,7 +414,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
 
   void store(uint64_t length) {
     const auto rest = left();
-    if (!rest) return fail("the push: past its deadline");
+    if (!rest) return unavailable("the push: past its deadline");
     // Its index is one object every node must be able to take: past that, only
     // this node could ever serve the push.
     const uint64_t objects = received.object_count();
@@ -403,7 +438,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                             return self->fail(std::string("the new pack's index: ") + error.what());
                           }
                           const auto left_now = self->left();
-                          if (!left_now) return self->fail("the push: past its deadline");
+                          if (!left_now) return self->unavailable("the push: past its deadline");
                           self->packs->write_index(index, *left_now, self->executor, self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
                             if (!written.finished) {
                               self->unpack_error = unstored;
@@ -449,7 +484,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
         return std::nullopt;
       };
       command = std::make_shared<PushCommand>(format, snapshot->repo, snapshot->meta.head, *request, unpack_error, add_pack, may_force, present_after,
-                                              options.command);
+                                              options.command, snapshot->lost_text());
     } catch (const std::exception& error) {
       return fail(std::string("the push's commands: ") + error.what());
     }
@@ -471,9 +506,9 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                         },
                         [pushing] { return pushing->idle(); }};
     const auto rest = left();
-    if (!rest) return fail("the push: past its deadline");
+    if (!rest) return unavailable("the push: past its deadline");
     serve(sources(), std::move(commanded), packs->time(), *rest, executor, guarded([self = shared_from_this()](Served served) {
-            if (!served.finished) return self->fail("the push's checks could not be made: " + served.why);
+            if (!served.finished) return self->unavailable("the push's checks could not be made: " + served.why);
             self->commit();
           }));
   }
@@ -498,7 +533,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       return end(std::move(out));
     }
     const auto rest = left();
-    if (!rest) return fail("the push: past its deadline");
+    if (!rest) return unavailable("the push: past its deadline");
     repositories->commit(std::move(operations), command->atomic(), *rest, executor, guarded([self = shared_from_this()](Committed committed) {
                            Pushed out;
                            out.finished = true;

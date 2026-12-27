@@ -40,6 +40,8 @@
 //   logging the repository, the bytes needed and the bytes free, with
 //   nothing written; a repack spool left behind is removed when the node's
 //   maintenance first runs, and no other spool file is.
+// A run whose lease ended while it copied (repo/work_leases.h) withdraws
+// nothing: every source stays named, and the next run rolls them.
 
 #include <gtest/gtest.h>
 #include <sys/wait.h>
@@ -76,6 +78,8 @@
 #include "ilmarinen/repo/object_reader.h"
 #include "ilmarinen/repo/serve.h"
 #include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/repo/work_leases.h"
+#include "ilmarinen/test/fixtures/scripted_work_leases.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -184,7 +188,8 @@ class RepackRunTest : public testing::SimRepositories {
   std::shared_ptr<Maintenance> make_maintenance(size_t i, const MaintenanceOptions& options) { return make_maintenance(i, options, world.io.get_executor()); }
   std::shared_ptr<Maintenance> make_maintenance(size_t i, const MaintenanceOptions& options, boost::asio::any_io_executor on) {
     return Maintenance::make(
-        stores.api(i), [this, i] { return members(i); }, packs.at(i), files, on, dannan::status::ScopedLogger(sink, "maint" + std::to_string(i)), options);
+        std::make_shared<DagdaWorkLeases>(stores.api(i), maintenance_scope), [this, i] { return members(i); }, packs.at(i), files, on,
+        dannan::status::ScopedLogger(sink, "maint" + std::to_string(i)), options);
   }
 
   void create() { ASSERT_TRUE(commit(0, {CreateRepo{a_repo(), {sha1, "refs/heads/main"}}}).done()); }
@@ -378,6 +383,30 @@ TEST_F(RepackRunTest, PacksOutOfProgressionAreRolledUpAndEveryObjectReadsBack) {
   const auto [checked, checked_said] = run_git(clone, "fsck --full --strict --no-dangling");
   EXPECT_EQ(checked, 0) << "git fsck: " << checked_said;
   EXPECT_EQ(checked_said, "") << "git fsck says something of the clone";
+}
+
+TEST_F(RepackRunTest, ARunWhoseLeaseEndedWhileItCopiedWithdrawsNothing) {
+  const auto ids = four_packs();
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  leases->answer({{.stands_for = 0}});
+  const auto ended = Maintenance::make(
+      leases, [this] { return members(0); }, packs.at(0), files, world.io.get_executor(), dannan::status::ScopedLogger(sink, "ended"), run_options());
+
+  const auto ran = maintain(0, ended);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished);
+  EXPECT_EQ(ran->repacked, 0u);
+  EXPECT_NE(ran->why.find("no longer stands: its term ended"), std::string::npos) << ran->why;
+  EXPECT_EQ(*leases->given_up, 0u) << "a lease already lost was given up";
+  EXPECT_TRUE(files.files().empty()) << "the spool is removed";
+  const auto kept = loaded(0);
+  ASSERT_TRUE(kept);
+  EXPECT_EQ(kept->packs.size(), 4u);
+
+  const auto next = maintain(0);
+  ASSERT_TRUE(next && next->finished) << (next ? next->why : "never answered");
+  EXPECT_EQ(next->repacked, 1u);
+  for (const auto& [id, looked] : read_back(0, ids)) EXPECT_TRUE(looked) << id.hex();
 }
 
 TEST_F(RepackRunTest, AnOfsDeltaMovedByTheCopyReadsBack) {
@@ -1025,7 +1054,8 @@ TEST_F(RepackRunTest, ARollUpWhoseIndexNoPeerWouldTakeIsMadeOfFewerPacks) {
   PackStoreOptions limited;
   limited.piece_bytes = piece_bytes;
   limited.max_index_bytes = 1400;
-  packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), limited);
+  packs.at(0) = std::make_shared<PackStore>(std::make_shared<DagdaPackObjects>(stores.api(0)), std::make_shared<DagdaControlReads>(stores.api(0)),
+                                            nodes.node(0).memory(), time, blocking.get_executor(), limited);
   std::mt19937_64 seeded(11);
   std::vector<git::ObjectId> ids;
   for (int n = 0; n < 4; ++n) {

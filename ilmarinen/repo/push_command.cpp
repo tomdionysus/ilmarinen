@@ -62,6 +62,8 @@ struct PushCommand::State {
     std::map<git::ObjectId, size_t> in_queue;
     uint64_t order = 0;
     size_t nonstale = 0;
+    // A parent on the way was not held.
+    bool cut_short = false;
     bool finished = false;
   };
 
@@ -74,6 +76,7 @@ struct PushCommand::State {
   bool may_force;
   const Presence& present;
   PushCommandLimits limits;
+  std::string lost;
 
   // Per command: its refusal, if any, before the commit.
   std::vector<std::optional<std::string>> errors;
@@ -85,7 +88,7 @@ struct PushCommand::State {
   size_t visits = 0;
 
   State(git::ObjectFormat f, RepoId r, std::string h, protocol::PushRequest q, std::optional<std::string> u, std::optional<AddPack> p, bool force,
-        const Presence& pr, PushCommandLimits l)
+        const Presence& pr, PushCommandLimits l, std::string lost_)
       : format(f),
         repo(r),
         head(std::move(h)),
@@ -95,6 +98,7 @@ struct PushCommand::State {
         may_force(force),
         present(pr),
         limits(l),
+        lost(std::move(lost_)),
         errors(request.commands.size()) {}
 
   // Whether `id` has been read; asks for it if not yet asked.
@@ -108,6 +112,10 @@ struct PushCommand::State {
     const auto found = reads.find(id);
     return found != reads.end() && found->second;
   }
+
+  // A refusal for want of an object: git's words, or `ours` and the lost packs
+  // while there are any.
+  std::string wanting(const char* gits, const char* ours) const { return lost.empty() ? std::string(gits) : std::string(ours) + ": " + lost; }
 
   void check_commands() {
     for (size_t i = 0; i < request.commands.size(); ++i) {
@@ -126,7 +134,7 @@ struct PushCommand::State {
         continue;
       }
       if (!c.is_delete() && !present(c.new_id)) {
-        errors[i] = push_reason::missing_objects;
+        errors[i] = wanting(push_reason::missing_objects, push_reason::missing_objects);
         continue;
       }
       if (c.is_delete() && c.ref == head) {
@@ -170,7 +178,8 @@ struct PushCommand::State {
       const bool old_done = reads.count(paint.old_tip) != 0;
       const bool new_done = reads.count(paint.new_tip) != 0;
       if (!old_done || !new_done) return;
-      if (!old_read || !new_read || !old_read->commit || !new_read->commit) return end(paint, push_reason::bad_ref);
+      if (!old_read || !new_read) return end(paint, wanting(push_reason::bad_ref, push_reason::history_not_held));
+      if (!old_read->commit || !new_read->commit) return end(paint, push_reason::bad_ref);
       if (paint.old_tip == paint.new_tip) return end(paint, std::nullopt);
       paint.started = true;
       queue(paint, paint.old_tip, *old_read, parent1);
@@ -200,12 +209,14 @@ struct PushCommand::State {
         const auto& parent = reads.at(p);
         // A parent the repository lacks: history cut short, which cannot
         // show the old tip below the new one.
+        if (!parent) paint.cut_short = true;
         if (!parent || !parent->commit) continue;
         if ((paint.flags[p] & flags) == flags) continue;
         queue(paint, p, *parent, flags);
       }
     }
-    end(paint, (paint.flags[paint.old_tip] & parent2) != 0 ? std::nullopt : std::optional<std::string>(push_reason::non_fast_forward));
+    if ((paint.flags[paint.old_tip] & parent2) != 0) return end(paint, std::nullopt);
+    end(paint, paint.cut_short ? wanting(push_reason::non_fast_forward, push_reason::history_not_held) : std::string(push_reason::non_fast_forward));
   }
 
   void advance_all() {
@@ -221,8 +232,9 @@ struct PushCommand::State {
 };
 
 PushCommand::PushCommand(git::ObjectFormat format, RepoId repo, std::string head, protocol::PushRequest request, std::optional<std::string> unpack_error,
-                         std::optional<AddPack> pack, bool may_force, const Presence& present, PushCommandLimits limits)
-    : _state(std::make_unique<State>(format, repo, std::move(head), std::move(request), std::move(unpack_error), std::move(pack), may_force, present, limits)) {
+                         std::optional<AddPack> pack, bool may_force, const Presence& present, PushCommandLimits limits, std::string lost)
+    : _state(std::make_unique<State>(format, repo, std::move(head), std::move(request), std::move(unpack_error), std::move(pack), may_force, present, limits,
+                                     std::move(lost))) {
   _state->check_commands();
   _state->advance_all();
 }

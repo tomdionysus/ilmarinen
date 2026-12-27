@@ -18,7 +18,9 @@
 // as a stream transport needs (design 6.3); a push of a pack and as
 // many commands as receive-pack takes is committed whole; and a spool read
 // failing while the pieces are written ends the push with the spool's path,
-// nothing committed.
+// nothing committed. While the repository has a lost pack (repo/snapshot.h), a
+// push that needs what may be in it is refused with the pack's name, never as
+// a fault of the push's; and a push that brings the lost pack again is taken.
 
 #include <gtest/gtest.h>
 
@@ -130,12 +132,28 @@ class PushTest : public testing::SimRepositories {
     return nullptr;
   }
 
+  // The stored repository pushed through node 0, its one pack then lost to
+  // node 1, which has never read it.
+  PackId lose_first_pack() {
+    const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+    EXPECT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
+    const auto seen = served(2, [&](const Snapshot& s) { return s.resolve("refs/heads/main") == r.c3; });
+    if (!seen || seen->packs.size() != 1) {
+      ADD_FAILURE() << "node 2 never served the push";
+      return {};
+    }
+    const auto lost = object_of(seen->packs.front().name);
+    control_reads.at(1)->answer(lost, ObjectAnswer::gone);
+    return lost;
+  }
+
   // Node 0's pack store with `most` bytes the largest index it puts.
   void largest_index(uint64_t most) {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
     options.max_index_bytes = most;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+    packs.at(0) = std::make_shared<PackStore>(std::make_shared<DagdaPackObjects>(stores.api(0)), std::make_shared<DagdaControlReads>(stores.api(0)),
+                                              nodes.node(0).memory(), time, blocking.get_executor(), options);
   }
 
   // The index of `r.pack` in bytes, by the format (git/pack_index.h): its
@@ -208,6 +226,50 @@ TEST_F(PushTest, ANonFastForwardIsRefusedWithNothingCommitted) {
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ng refs/heads/main non-fast-forward", "<flush>"}));
   EXPECT_FALSE(pushed->committed);
   EXPECT_TRUE(pushed->pack_refused.empty());
+}
+
+TEST_F(PushTest, APackLeaningOnALostPackIsRefusedNamingIt) {
+  const auto lost = lose_first_pack();
+  const auto content = testing::StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto c4 = git::object_id(sha1, git::ObjectType::commit, bytes_of(content));
+  const auto pushed = push(1, body({{r.c3, c4, "refs/heads/main"}}, pack_of({{git::ObjectType::commit, content}})));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), 3u);
+  EXPECT_TRUE(lines[0].starts_with("unpack ")) << lines[0];
+  EXPECT_TRUE(lines[0].ends_with("; the repository has lost pack " + dagda::store::to_string(lost))) << lines[0];
+  EXPECT_EQ(lines[1], "ng refs/heads/main unpacker error");
+  EXPECT_FALSE(pushed->committed);
+}
+
+TEST_F(PushTest, RefsMovedOverALostPackAreRefusedNamingIt) {
+  const auto named = "the repository has lost pack " + dagda::store::to_string(lose_first_pack());
+  const auto pushed = push(1, body({{r.c3, r.c2, "refs/heads/main"}, {null, r.c2, "refs/heads/dev"}}, pack_of({})));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  const auto lines = lines_of(pushed->report);
+  ASSERT_EQ(lines.size(), 4u);
+  EXPECT_EQ(lines[0], "unpack ok");
+  EXPECT_TRUE(lines[1].starts_with("ng refs/heads/main ")) << lines[1];
+  EXPECT_TRUE(lines[1].ends_with(": " + named)) << lines[1];
+  EXPECT_EQ(lines[2], "ng refs/heads/dev missing necessary objects: " + named);
+  EXPECT_FALSE(pushed->committed);
+}
+
+// Its record is there already: the shard takes it again, and the repository is
+// whole once the pack's index reads.
+TEST_F(PushTest, APushThatBringsALostPackAgainIsTaken) {
+  const auto lost = lose_first_pack();
+  const auto pushed = push(1, body({{null, r.c2, "refs/heads/again"}}, r.pack));
+  ASSERT_TRUE(pushed && pushed->finished) << (pushed ? pushed->why : "never answered");
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/again", "<flush>"}));
+  ASSERT_TRUE(pushed->committed && pushed->committed->done());
+  control_reads.at(1)->forget(lost);
+  const auto whole = served(1, [&](const Snapshot& s) { return s.resolve("refs/heads/again") == r.c2; });
+  ASSERT_TRUE(whole) << "node 1 never served the push";
+  EXPECT_TRUE(whole->lost.empty());
+  ASSERT_EQ(whole->packs.size(), 1u);
+  EXPECT_EQ(object_of(whole->packs.front().name), lost);
+  EXPECT_TRUE(whole->locator().find(r.c3));
 }
 
 TEST_F(PushTest, APackThatIsNotOneIsAnUnpackerErrorForEveryCommand) {
@@ -304,6 +366,25 @@ TEST_F(PushTest, ABodyTheProtocolRefusesFailsItsFeed) {
   const auto finished = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); });
   ASSERT_TRUE(finished);
   EXPECT_FALSE(finished->finished);
+}
+
+// A limit that is not positive is the caller's mistake, not a push out of
+// time: it is refused at once, before anything of the push's end is begun, so
+// nothing is committed and the same push still ends under a good limit.
+TEST_F(PushTest, ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake) {
+  auto pushing = started(0);
+  ASSERT_TRUE(pushing);
+  const auto fed = call<std::optional<std::string>>(
+      world, [&](auto executor, auto done) { pushing->feed(body({{null, r.c3, "refs/heads/main"}}, r.pack), executor, done); });
+  ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
+  for (const auto limit : {std::chrono::milliseconds(0), std::chrono::milliseconds(-1)}) {
+    EXPECT_THROW(pushing->finish(limit, world.io.get_executor(), [](Pushed) { ADD_FAILURE() << "a refused limit was answered as a push"; }),
+                 std::invalid_argument);
+  }
+  EXPECT_TRUE(served(0, [](const Snapshot& s) { return !s.resolve("refs/heads/main"); })) << "a refused limit moved the ref";
+  const auto finished = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(deadline, executor, done); });
+  ASSERT_TRUE(finished && finished->finished) << (finished ? finished->why : "never answered");
+  EXPECT_EQ(lines_of(finished->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
 }
 
 // Over a stream (SSH) the body has no end of its own: git's send-pack keeps

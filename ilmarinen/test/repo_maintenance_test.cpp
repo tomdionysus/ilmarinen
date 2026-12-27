@@ -31,12 +31,28 @@
 // next build after the heal names both. A multi-pack index that cannot be used
 // (no index, a pack's index, one no node holds, one not read in time) is
 // skipped as a reachability index is: every node still loads the repository
-// from its packs' own indexes, and the next build makes both again. A push's
+// from its packs' own indexes. The next build makes both again, unless the
+// store says only that the index is out of reach, when it may still stand: then
+// none is made, and it is used once it can be read. A push's
 // index needs only the node that took it: a push on a cut-off node is
 // accepted, and the others hold its index once they are back in touch. Their
 // return is what brings it, not a timer: with the store's own retries put out
 // of reach the copies still land; and without waiting out a call, whether or
 // not one of the checks made for them is ever answered.
+//
+// A pack whose own index is not found, or gone with every copy, is lost: the
+// repository still loads, serves its other packs and names the lost one, and a
+// multi-pack index that names it is not used, since it may place in the lost
+// pack an object a present one holds too. An index only out of reach fails the
+// load, as it may still stand. Maintenance keeps a lost pack's record, so the
+// pack is used again once its index is read; a build that needs its objects
+// ends short, naming it.
+//
+// The lease is asked of a port (repo/work_leases.h), scripted here where its
+// answer is the case: a claim decided on a stale record is asked again, at
+// most `rounds` times and never by a timer (discipline 2); one that could not
+// be taken ends the run short, not as left to a holder; a lease that ended
+// before the commit names nothing; one that stands is given up once.
 
 #include <gtest/gtest.h>
 
@@ -48,6 +64,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -59,6 +76,8 @@
 #include "ilmarinen/repo/reach_index.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/repo/work_leases.h"
+#include "ilmarinen/test/fixtures/scripted_work_leases.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -82,7 +101,7 @@ class MaintenanceTest : public testing::SimRepositories {
       : SimRepositories(options, 3, std::move(configure)) {
     for (size_t i = 0; i < nodes.size(); ++i)
       maintenance.push_back(Maintenance::make(
-          stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
+          std::make_shared<DagdaWorkLeases>(stores.api(i), maintenance_scope), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
           dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint")));
   }
 
@@ -110,6 +129,29 @@ class MaintenanceTest : public testing::SimRepositories {
     const auto pushed = commit(i, {*added, UpdateRef{a_repo(), "refs/heads/main", r.c3, c4}}, true);
     EXPECT_TRUE(pushed.done()) << pushed.why;
     return c4;
+  }
+
+  // A pack of `objects` alone on node 0, no ref moved.
+  PackId push_loose(const std::vector<std::pair<git::ObjectType, std::string>>& objects) {
+    std::vector<uint8_t> pack;
+    git::PackWriter writer(sha1, static_cast<uint32_t>(objects.size()), [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    for (const auto& [type, content] : objects) writer.add_object(type, bytes_of(content));
+    writer.finish();
+    const auto added = store_pack(0, a_repo(), pack);
+    EXPECT_TRUE(added);
+    if (!added) return {};
+    const auto pushed = commit(0, {*added});
+    EXPECT_TRUE(pushed.done()) << pushed.why;
+    return added->pack;
+  }
+  static std::span<const uint8_t> bytes_of(const std::string& content) { return {reinterpret_cast<const uint8_t*>(content.data()), content.size()}; }
+
+  // One run on node 0 under the leases a test scripts.
+  std::optional<Maintained> maintain_under(std::shared_ptr<WorkLeases> leases, const MaintenanceOptions& options = {}) {
+    const auto scripted = Maintenance::make(
+        std::move(leases), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+        dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
+    return call<Maintained>(world, [&](auto executor, auto done) { scripted->maintain(repositories.at(0), a_repo(), executor, done); });
   }
 
   std::optional<Maintained> maintain(size_t i, const RepoId& repo = a_repo()) {
@@ -149,7 +191,8 @@ class MaintenanceTest : public testing::SimRepositories {
   void open(Stepped& stepped) {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
-    stepped.packs = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(), options);
+    stepped.packs = std::make_shared<PackStore>(std::make_shared<DagdaPackObjects>(stores.api(0)), std::make_shared<DagdaControlReads>(stores.api(0)),
+                                                nodes.node(0).memory(), time, stepped.jobs.get_executor(), options);
   }
   // Starts the next job, if one waits and none runs.
   void step(const std::shared_ptr<Stepped>& stepped) {
@@ -182,7 +225,7 @@ class MaintenanceTest : public testing::SimRepositories {
     MaintenanceOptions options;
     options.lease = std::chrono::seconds(5);
     auto alone = Maintenance::make(
-        stores.api(0), [this] { return members(0); }, stepped.packs, files, world.io.get_executor(),
+        std::make_shared<DagdaWorkLeases>(stores.api(0), maintenance_scope), [this] { return members(0); }, stepped.packs, files, world.io.get_executor(),
         dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
     auto ended = std::make_shared<std::optional<Maintained>>();
     alone->maintain(repositories.at(0), a_repo(), world.io.get_executor(), [ended](Maintained got) { *ended = std::move(got); });
@@ -298,7 +341,166 @@ TEST_F(MaintenanceTest, APacksOwnIndexNamedAsAMultiPackIndexIsSkipped) {
 TEST_F(MaintenanceTest, AMultiPackIndexNoNodeHoldsIsSkipped) {
   make();
   ASSERT_EQ(maintain(0)->built, 1u);
-  expect_skipped(dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'}));
+  const auto lost = dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'});
+  // Dagda's own read says only that no node it reached has it.
+  for (const auto& reads : control_reads) reads->answer(lost, ObjectAnswer::not_found);
+  expect_skipped(lost);
+}
+
+// A multi-pack index on a node out of reach still stands: the repository is
+// served without it, none is made over it, and once its holder is heard it is
+// used as it was, nothing built.
+TEST_F(MaintenanceTest, AMultiPackIndexOutOfReachIsNotMadeAgain) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  converge(1, a_repo());
+  const auto named =
+      call<Found<MidxSlot>>(world, [&](auto executor, auto done) { repositories.at(1)->multi_pack_index(a_repo(), std::nullopt, deadline, executor, done); });
+  ASSERT_TRUE(named && named->finished && named->value);
+  const PackId multi = values(*named->value).front();
+  control_reads.at(1)->answer(multi, ObjectAnswer::unreachable);
+
+  const auto without = loaded(1);
+  ASSERT_TRUE(without) << "the repository was not served";
+  EXPECT_EQ(without->packs.size(), 1u);
+  EXPECT_TRUE(without->multis.empty());
+  EXPECT_NE(without->multis_unread.find("not found on any node this one can reach"), std::string::npos) << without->multis_unread;
+  const auto ran = maintain(1);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished) << "work still owed was called done";
+  EXPECT_EQ(ran->built, 0u);
+  EXPECT_NE(ran->why.find("may still stand"), std::string::npos) << ran->why;
+
+  control_reads.at(1)->forget(multi);
+  const auto again = maintain(1);
+  ASSERT_TRUE(again && again->finished) << (again ? again->why : "never answered");
+  EXPECT_EQ(again->built, 0u) << "it was built again though it stood";
+  const auto with = loaded(1);
+  ASSERT_TRUE(with);
+  EXPECT_EQ(with->multis.size(), 1u);
+  EXPECT_TRUE(with->multis_unread.empty()) << with->multis_unread;
+}
+
+TEST_F(MaintenanceTest, AMultiPackIndexWhoseEveryCopyIsLostIsMadeAgain) {
+  make();
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto lost = dagda::store::object_id(std::vector<uint8_t>{'l', 'o', 's', 't'});
+  for (const auto& reads : control_reads) reads->answer(lost, ObjectAnswer::gone);
+  expect_skipped(lost);
+}
+
+// The older pack lost to node 1, both ways a store can say so: the newer is
+// served, the lost one named, and the multi-pack index over both not used.
+TEST_F(MaintenanceTest, ALostPackIsLeftOutAndNamedAndTheOthersAreServed) {
+  make();
+  const auto c4 = push_c4(0);
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 2u);
+  const auto newer = whole->packs.front().name;
+  const auto lost = object_of(whole->packs.back().name);
+  for (const auto answer : {ObjectAnswer::gone, ObjectAnswer::not_found}) {
+    SCOPED_TRACE(answer == ObjectAnswer::gone ? "gone" : "not found");
+    control_reads.at(1)->answer(lost, answer);
+    const auto left = loaded(1);
+    ASSERT_TRUE(left) << "the repository was not served";
+    ASSERT_EQ(left->packs.size(), 1u);
+    EXPECT_EQ(left->packs.front().name, newer);
+    ASSERT_EQ(left->lost.size(), 1u);
+    EXPECT_EQ(left->lost.front().id, lost);
+    EXPECT_FALSE(left->lost.front().why.empty());
+    EXPECT_EQ(left->lost_text(), "the repository has lost pack " + dagda::store::to_string(lost));
+    EXPECT_TRUE(left->multis.empty()) << "a multi-pack index that names the lost pack was used";
+    EXPECT_FALSE(left->reach);
+    EXPECT_EQ(left->resolve("refs/heads/main"), c4);
+    EXPECT_TRUE(left->locator().find(c4));
+    EXPECT_FALSE(left->locator().find(r.c3)) << "an object of the lost pack was placed";
+  }
+}
+
+TEST_F(MaintenanceTest, APackOnlyOutOfReachStillFailsTheLoad) {
+  make();
+  push_c4(0);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 2u);
+  const auto away = object_of(whole->packs.back().name);
+  control_reads.at(1)->answer(away, ObjectAnswer::unreachable);
+  converge(1, a_repo());
+  const auto got =
+      call<SnapshotLoaded>(world, [&](auto executor, auto done) { load_snapshot(repositories.at(1), packs.at(1), a_repo(), true, deadline, executor, done); });
+  ASSERT_TRUE(got) << "never answered";
+  EXPECT_FALSE(got->finished) << "a pack that may still stand was left out";
+  EXPECT_NE(got->why.find(dagda::store::to_string(away)), std::string::npos) << got->why;
+}
+
+// c4 is in two packs and the multi-pack index names it in one: with that one
+// lost, it is found in the other.
+TEST_F(MaintenanceTest, AnObjectALostPackSharesIsFoundInThePackPresent) {
+  make();
+  const auto c4 = push_c4(0);
+  push_loose({{git::ObjectType::commit, testing::StoredRepository::commit(r.t3, r.c3, 1700000600)}, {git::ObjectType::blob, "beside c4"}});
+  ASSERT_EQ(maintain(0)->built, 1u);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 3u);
+  ASSERT_EQ(whole->multis.size(), 1u);
+  const auto named = whole->locator().find(c4);
+  ASSERT_TRUE(named);
+  control_reads.at(1)->answer(object_of(named->pack), ObjectAnswer::gone);
+
+  const auto left = loaded(1);
+  ASSERT_TRUE(left) << "the repository was not served";
+  EXPECT_EQ(left->packs.size(), 2u);
+  const auto found = left->locator().find(c4);
+  ASSERT_TRUE(found) << "an object a present pack holds was not found";
+  EXPECT_FALSE(found->pack == named->pack);
+  EXPECT_TRUE(left->locator().find(r.c3));
+}
+
+TEST_F(MaintenanceTest, ALostPacksRecordIsKeptAndItIsUsedOnceItIsRead) {
+  make();
+  const std::string beside = "in no commit";
+  const auto lost = push_loose({{git::ObjectType::blob, beside}});
+  control_reads.at(1)->answer(lost, ObjectAnswer::gone);
+  converge(1, a_repo());
+  const auto ran = maintain(1);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u) << "the packs left were not covered";
+  const auto without = loaded(1);
+  ASSERT_TRUE(without);
+  EXPECT_EQ(without->packs.size(), 1u);
+  EXPECT_EQ(without->multis.size(), 1u) << "the index over the packs left is not used";
+  ASSERT_EQ(without->lost.size(), 1u) << "the lost pack's record was withdrawn";
+  EXPECT_EQ(without->lost.front().id, lost);
+
+  control_reads.at(1)->forget(lost);
+  const auto with = loaded(1);
+  ASSERT_TRUE(with);
+  EXPECT_EQ(with->packs.size(), 2u);
+  EXPECT_TRUE(with->lost.empty());
+  EXPECT_TRUE(with->lost_text().empty()) << with->lost_text();
+  EXPECT_TRUE(with->locator().find(git::object_id(sha1, git::ObjectType::blob, bytes_of(beside))));
+}
+
+TEST_F(MaintenanceTest, ABuildThatNeedsALostPackEndsShortNamingIt) {
+  make();
+  push_c4(0);
+  const auto whole = loaded(0);
+  ASSERT_TRUE(whole);
+  ASSERT_EQ(whole->packs.size(), 2u);
+  const auto lost = object_of(whole->packs.back().name);
+  control_reads.at(1)->answer(lost, ObjectAnswer::gone);
+  converge(1, a_repo());
+  const auto ran = maintain(1);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished) << "work still owed was called done";
+  EXPECT_EQ(ran->built, 0u);
+  EXPECT_NE(ran->why.find("the repository has lost pack " + dagda::store::to_string(lost)), std::string::npos) << ran->why;
+  const auto after = loaded(1);
+  ASSERT_TRUE(after);
+  EXPECT_EQ(after->lost.size(), 1u) << "the lost pack's record was withdrawn";
 }
 
 // Two packs, the multi-pack index over both withheld from every node: a load
@@ -637,6 +839,70 @@ TEST_F(MaintenanceTest, WhileAnotherNodeHoldsTheLeaseTheWorkIsLeftToIt) {
   EXPECT_EQ(ran->built, 0u);
 }
 
+TEST_F(MaintenanceTest, ALeaseThatStandsIsAskedForByTheRepositorysNameAndGivenUpOnce) {
+  make();
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  const auto ran = maintain_under(leases);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u);
+  EXPECT_EQ(leases->asked, std::vector<std::string>{maintenance_lease(a_repo())});
+  EXPECT_EQ(*leases->given_up, 1u);
+}
+
+TEST_F(MaintenanceTest, ALeaseThatEndedBeforeTheCommitNamesNothing) {
+  make();
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  leases->answer({{.stands_for = 0}});
+  const auto ran = maintain_under(leases);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished);
+  EXPECT_EQ(ran->built, 0u);
+  EXPECT_NE(ran->why.find("no longer stands: its term ended"), std::string::npos) << ran->why;
+  EXPECT_EQ(*leases->given_up, 0u) << "a lease already lost was given up";
+  const auto snapshot = loaded(0);
+  ASSERT_TRUE(snapshot);
+  EXPECT_TRUE(snapshot->multis.empty());
+  EXPECT_FALSE(reach_of(0));
+}
+
+TEST_F(MaintenanceTest, AClaimDecidedOnAStaleRecordIsAskedAgain) {
+  make();
+  using Outcome = LeaseTaken::Outcome;
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  leases->answer({{.outcome = Outcome::ask_again}, {.outcome = Outcome::held}});
+  const auto ran = maintain_under(leases);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u);
+  EXPECT_EQ(leases->asked.size(), 2u);
+}
+
+TEST_F(MaintenanceTest, AClaimAlwaysDecidedOnAStaleRecordEndsShortAfterItsRounds) {
+  make();
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  leases->answer({{.outcome = LeaseTaken::Outcome::ask_again}});
+  MaintenanceOptions options;
+  options.rounds = 3;
+  const auto ran = maintain_under(leases, options);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished);
+  EXPECT_FALSE(ran->held_elsewhere);
+  EXPECT_EQ(leases->asked.size(), 3u);
+}
+
+TEST_F(MaintenanceTest, ALeaseThatCannotBeTakenIsNotWorkLeftToAHolder) {
+  make();
+  const auto leases = std::make_shared<ilmarinen::testing::ScriptedWorkLeases>();
+  leases->answer({{.outcome = LeaseTaken::Outcome::unavailable, .why = "too few members answered"}});
+  const auto ran = maintain_under(leases);
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished) << "work still owed was called done";
+  EXPECT_FALSE(ran->held_elsewhere);
+  EXPECT_NE(ran->why.find("too few members answered"), std::string::npos) << ran->why;
+  EXPECT_EQ(leases->asked.size(), 1u);
+}
+
+TEST_F(MaintenanceTest, MaintenanceWithNoLeasesIsRefusedAtStart) { EXPECT_THROW(maintain_under(nullptr), std::invalid_argument); }
+
 TEST_F(MaintenanceTest, EveryNodesSnapshotHoldsTheBuiltIndexBoundToItsMultiPackIndex) {
   make();
   const auto before = loaded(1);
@@ -717,7 +983,7 @@ TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) 
   MaintenanceOptions options;
   options.waiting = 1;
   auto bounded = Maintenance::make(
-      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      std::make_shared<DagdaWorkLeases>(stores.api(0), maintenance_scope), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
       dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
   std::vector<std::pair<RepoId, Maintained>> ended;
   const auto told = [&](const RepoId& repo) { return [&ended, repo](Maintained got) { ended.emplace_back(repo, std::move(got)); }; };
@@ -781,7 +1047,7 @@ TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks
   MaintenanceOptions options;
   options.reach.reader.max_object_size = 1;  // every object past the bound: the build cannot read one
   auto failing = Maintenance::make(
-      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      std::make_shared<DagdaWorkLeases>(stores.api(0), maintenance_scope), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
       dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"), options);
   std::vector<Maintained> ended;
   const auto told = [&ended](Maintained got) { ended.push_back(std::move(got)); };

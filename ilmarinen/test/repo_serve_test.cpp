@@ -23,6 +23,8 @@
 #include <gtest/gtest.h>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -329,6 +331,50 @@ TEST(ServeDeadlineTest, AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheSe
   EXPECT_FALSE(served->finished);
   EXPECT_EQ(served->why, "serving the repository: past its deadline");
   EXPECT_EQ(asked, 1u);
+}
+
+// Cluster design: "go on failing on copies_unreachable", and name what is
+// known to be lost. One read, answered `answer`.
+Served served_after(ObjectAnswer answer) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(RangeRead)> done) {
+    RangeRead got;
+    got.answer = answer;
+    got.why = "the piece was not read";
+    boost::asio::post(executor, [got, done] { done(got); });
+  };
+  Commanded command{[]() -> std::vector<Range> {
+                      Range range{};
+                      range.pack.fill(0xab);
+                      range.length = 10;
+                      return {range};
+                    },
+                    [](const Range&, std::span<const uint8_t>) {}, [] { return false; }};
+  std::optional<Served> served;
+  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  EXPECT_TRUE(served) << "never answered";
+  return served.value_or(Served{});
+}
+
+TEST(ServeAnswerTest, ARangeWhoseEveryCopyIsLostIsDamageNamingThePack) {
+  for (const auto answer : {ObjectAnswer::not_found, ObjectAnswer::gone}) {
+    const auto served = served_after(answer);
+    EXPECT_FALSE(served.finished);
+    EXPECT_TRUE(served.damage);
+    EXPECT_NE(served.why.find("abababab"), std::string::npos) << served.why;
+    EXPECT_NE(served.why.find("the piece was not read"), std::string::npos) << served.why;
+  }
+}
+
+TEST(ServeAnswerTest, ARangeOutOfReachOrNotAnsweredIsNoDamage) {
+  for (const auto answer : {ObjectAnswer::unreachable, ObjectAnswer::unfinished}) {
+    const auto served = served_after(answer);
+    EXPECT_FALSE(served.finished);
+    EXPECT_FALSE(served.damage);
+    EXPECT_EQ(served.why, "the piece was not read");
+  }
 }
 
 }  // namespace

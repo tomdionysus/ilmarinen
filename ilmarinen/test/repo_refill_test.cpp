@@ -174,11 +174,11 @@ class RefillTest : public testing::SimRepositories {
 
   LocalStore control_of(size_t i) {
     return {[this, i](const ObjectId& id) { return stores.api(i).control().has(id); },
-            [this, i](const ObjectId& id) { return stores.api(i).control().ensure_local(id); }};
+            [this, i](const ObjectId& id) { return answer_of_local(stores.api(i).control().ensure_local(id)); }};
   }
   LocalStore data_of(size_t i) {
     return {[this, i](const ObjectId& id) { return stores.api(i).objects().has(id); },
-            [this, i](const ObjectId& id) { return stores.api(i).objects().ensure_local(id); }};
+            [this, i](const ObjectId& id) { return answer_of_local(stores.api(i).objects().ensure_local(id)); }};
   }
   std::shared_ptr<Refill> refill_on(size_t i, LocalStore control_store, LocalStore data_store, const dannan::contract::TimeSource& source) {
     return std::make_shared<Refill>(*stores.node(i).spaces(), std::make_shared<const ShardOwner>(), repositories.at(i)->spaces(), packs.at(i),
@@ -295,7 +295,7 @@ TEST_F(RefillTest, WhatNoNodeCanSupplyIsNamedAndTheRestIsFetched) {
   const auto got = fill(refill_on(1), space);
   EXPECT_TRUE(got.finished) << got.why;
   EXPECT_FALSE(got.whole());
-  EXPECT_EQ(got.missing, (std::vector<MissingObject>{{lost, StoreClass::data}}));
+  EXPECT_EQ(got.missing, (std::vector<MissingObject>{{lost, StoreClass::data, ObjectAnswer::unreachable}}));
   EXPECT_TRUE(got.unlisted.empty());
   EXPECT_EQ(absent(1, all, true), std::set<ObjectId>{lost});
 }
@@ -313,6 +313,28 @@ TEST_F(RefillTest, APackWhoseIndexNoNodeHoldsIsMissingAndItsPiecesUnlisted) {
   EXPECT_EQ(got.named, known);
 }
 
+// What is only out of reach is told apart from what is lost: an operator
+// waits for the first and turns to a backup for the second.
+TEST_F(RefillTest, AnObjectOutOfReachIsToldApartFromOneThatIsLost) {
+  const auto pushed = push();
+  const auto space = repositories.at(1)->space_of(pushed.repo);
+  ASSERT_EQ(pushed.lfs.size(), 3u);
+  auto next = pushed.lfs.begin();
+  const auto away = *next++, nowhere = *next++, gone = *next;
+  ASSERT_NO_FATAL_FAILURE(lose(1, pushed.lfs));
+  auto data = data_of(1);
+  data.ensure = [away, nowhere, gone](const ObjectId& id) {
+    if (id == nowhere) return ObjectAnswer::not_found;
+    return id == gone ? ObjectAnswer::gone : ObjectAnswer::unreachable;
+  };
+  const auto got = fill(refill_on(1, control_of(1), data, time), space);
+  EXPECT_TRUE(got.finished) << got.why;
+  EXPECT_FALSE(got.whole());
+  EXPECT_EQ(got.missing, (std::vector<MissingObject>{{away, StoreClass::data, ObjectAnswer::unreachable},
+                                                     {nowhere, StoreClass::data, ObjectAnswer::not_found},
+                                                     {gone, StoreClass::data, ObjectAnswer::gone}}));
+}
+
 TEST_F(RefillTest, OnlyTheNodesOwnStoreSaysAnObjectIsHere) {
   const auto pushed = push();
   const auto space = repositories.at(1)->space_of(pushed.repo);
@@ -322,12 +344,13 @@ TEST_F(RefillTest, OnlyTheNodesOwnStoreSaysAnObjectIsHere) {
   auto data = data_of(1);
   data.ensure = [real = data.ensure, lying, throwing](const ObjectId& id) {
     if (id == throwing) throw std::runtime_error("the disk refused it");
-    return id == lying || real(id);
+    return id == lying ? ObjectAnswer::found : real(id);
   };
   const auto got = fill(refill_on(1, control_of(1), data, time), space);
   EXPECT_TRUE(got.finished);
   EXPECT_FALSE(got.whole());
-  EXPECT_EQ(got.missing, (std::vector<MissingObject>{{throwing, StoreClass::data}, {lying, StoreClass::data}}));
+  EXPECT_EQ(got.missing,
+            (std::vector<MissingObject>{{throwing, StoreClass::data, ObjectAnswer::unfinished}, {lying, StoreClass::data, ObjectAnswer::unfinished}}));
   EXPECT_NE(got.why.find("the disk refused it"), std::string::npos) << got.why;
   EXPECT_EQ(absent(1, data_named(pushed), true), (std::set<ObjectId>{lying, throwing}));
 }
@@ -340,7 +363,7 @@ TEST_F(RefillTest, TheDeadlineEndsItBetweenObjectsAndAnotherRunFinishes) {
   auto data = data_of(1);
   const auto fetches = std::make_shared<std::atomic<size_t>>(0);
   data.ensure = [real = data.ensure, stepped, fetches](const ObjectId& id) {
-    const bool here = real(id);
+    const auto here = real(id);
     if (++*fetches == 2) stepped->advance(deadline);
     return here;
   };
@@ -365,7 +388,7 @@ TEST_F(RefillTest, StopEndsARunBetweenObjectsAndEveryLaterOne) {
   const auto refill = std::make_shared<std::weak_ptr<Refill>>();
   auto data = data_of(1);
   data.ensure = [real = data.ensure, refill](const ObjectId& id) {
-    const bool here = real(id);
+    const auto here = real(id);
     if (const auto running = refill->lock()) running->stop();
     return here;
   };

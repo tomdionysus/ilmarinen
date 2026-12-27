@@ -155,21 +155,24 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
       return false;
     }
     const auto& store = type == StoreClass::control ? refill->_control : refill->_data;
+    auto answer = ObjectAnswer::unfinished;
     try {
       if (store.has(id)) {
         ++out.held;
         return true;
       }
-      (void)store.ensure(id);
+      const auto ensured = store.ensure(id);
       if (store.has(id)) {
         ++out.fetched;
         return true;
       }
-      failed(id, "no node could supply it");
+      // Said to be found, yet not here: nothing is known of it.
+      if (ensured != ObjectAnswer::found) answer = ensured;
+      failed(id, answer_text(answer));
     } catch (const std::exception& error) {
       failed(id, error.what());
     }
-    out.missing.push_back({id, type});
+    out.missing.push_back({id, type, answer});
     return true;
   }
 };

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <boost/asio/post.hpp>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -18,6 +19,9 @@
 
 namespace ilmarinen::repo {
 namespace {
+
+// Lost packs a message names before it counts the rest.
+constexpr size_t lost_named = 3;
 
 // The stamp of the newest write naming the pack present.
 int64_t newest_present(const PackSlot& slot) {
@@ -210,8 +214,12 @@ class Loader : public std::enable_shared_from_this<Loader> {
         } else if (got.index->format() != _meta.format) {
           why = "the index " + dagda::store::to_string(id) + " is of another object format than the repository";
         }
-        if (!why.empty()) {
+        const bool gone = !got.finished && is_lost(got.answer);
+        if (!why.empty() && !multi && gone) {
+          _lost_why.emplace(at, std::move(why));
+        } else if (!why.empty()) {
           // The packs' own indexes say all a multi-pack index does.
+          if (multi && !got.finished && got.answer != ObjectAnswer::found && !gone) _multis_unread = why;
           (multi ? _multi_why : _failed) = std::move(why);
         } else if (multi) {
           _multi_by_name[name_of(id)] = got.index;
@@ -225,8 +233,38 @@ class Loader : public std::enable_shared_from_this<Loader> {
       if (ended_failing) failed = _failed;
     }
     if (ended_failing) return fail(std::move(failed));
-    if (all) return bind_reach(0);
+    if (all) {
+      leave_out_lost();
+      return bind_reach(0);
+    }
     load_indexes();
+  }
+
+  // Every index has been answered: the lost packs leave the order, and the
+  // multi-pack indexes that name one are not used.
+  void leave_out_lost() {
+    if (_lost_why.empty()) return;
+    std::vector<std::pair<int64_t, PackId>> order;
+    std::vector<std::shared_ptr<const git::PackIndex>> indexes;
+    std::set<git::PackName> names;
+    for (size_t i = 0; i < _pack_order.size(); ++i) {
+      const auto lost = _lost_why.find(i);
+      if (lost == _lost_why.end()) {
+        order.push_back(_pack_order[i]);
+        indexes.push_back(std::move(_pack_indexes[i]));
+      } else {
+        names.insert(name_of(_pack_order[i].second));
+        _lost.push_back({_pack_order[i].second, std::move(lost->second)});
+      }
+    }
+    _pack_order = std::move(order);
+    _pack_indexes = std::move(indexes);
+    const auto names_lost = [&names](const git::PackIndex& multi) {
+      return std::any_of(multi.pack_names().begin(), multi.pack_names().end(), [&names](const auto& name) { return names.contains(name); });
+    };
+    if (std::erase_if(_multi_indexes, [&](const auto& multi) { return names_lost(*multi); }) == 0) return;
+    std::erase_if(_multi_by_name, [&](const auto& entry) { return names_lost(*entry.second); });
+    _multi_why = "it names a lost pack";
   }
 
   // Candidate `at` and on, one at a time: the first usable is the reach.
@@ -271,8 +309,9 @@ class Loader : public std::enable_shared_from_this<Loader> {
     try {
       SnapshotLoaded out;
       out.finished = true;
-      out.snapshot = std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names),
-                                                      std::move(_multi_indexes), std::move(_reach), std::move(_reach_why), _reach_covers_all);
+      out.snapshot =
+          std::make_shared<const Snapshot>(_repo, _at, _meta, std::move(_refs), std::move(_pack_indexes), std::move(names), std::move(_multi_indexes),
+                                           std::move(_reach), std::move(_reach_why), _reach_covers_all, std::move(_multis_unread), std::move(_lost));
       end(std::move(out));
     } catch (const std::invalid_argument& error) {
       fail(std::string("the repository's indexes do not agree: ") + error.what());
@@ -311,9 +350,13 @@ class Loader : public std::enable_shared_from_this<Loader> {
   // first and after the last touch them without it.
   // Why a multi-pack index was skipped, the last of them.
   std::string _multi_why;
+  std::string _multis_unread;
+  // Why each lost pack's index was not read, by its place in _pack_order.
+  std::map<size_t, std::string> _lost_why;
   std::vector<std::shared_ptr<const git::PackIndex>> _pack_indexes;
   std::vector<std::shared_ptr<const git::PackIndex>> _multi_indexes;
   // Once every index is loaded, no lock: the reachability index's steps.
+  std::vector<LostPack> _lost;
   PackStore::Multis _multi_by_name;
   std::vector<PackId> _reach_ids;
   std::shared_ptr<const ReachView> _reach;
@@ -326,11 +369,13 @@ class Loader : public std::enable_shared_from_this<Loader> {
 Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std::vector<std::pair<std::string, RefSlot>> refs_,
                    std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
                    std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach_, std::string reach_why_,
-                   bool reach_covers_all_)
+                   bool reach_covers_all_, std::string multis_unread_, std::vector<LostPack> lost_)
     : repo(repo_),
       at(at_),
       meta(std::move(meta_)),
       refs(std::move(refs_)),
+      lost(std::move(lost_)),
+      multis_unread(std::move(multis_unread_)),
       reach(std::move(reach_)),
       reach_why(std::move(reach_why_)),
       reach_covers_all(reach && reach_covers_all_) {
@@ -350,6 +395,14 @@ Snapshot::Snapshot(RepoId repo_, dagda::heads::HeadIdentity at_, Meta meta_, std
 }
 
 const git::PackBytes& Snapshot::bytes_of(const git::PackName& pack) const { return _by_name.at(pack)->pack_bytes(); }
+
+std::string Snapshot::lost_text() const {
+  if (lost.empty()) return {};
+  std::string out = lost.size() == 1 ? "the repository has lost pack " : "the repository has lost packs ";
+  for (size_t i = 0; i < std::min(lost.size(), lost_named); ++i) out += (i ? ", " : "") + dagda::store::to_string(lost[i].id);
+  if (lost.size() > lost_named) out += " and " + std::to_string(lost.size() - lost_named) + " more";
+  return out;
+}
 
 std::optional<git::ObjectId> Snapshot::resolve(const std::string& name) const {
   for (const auto& entry : advertised_refs(meta, refs))

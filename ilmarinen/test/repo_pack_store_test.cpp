@@ -11,8 +11,10 @@
 // on another node, across pieces and in the last, shorter one; its index is a
 // CONTROL object put on one node and read on another, two readers at once
 // sharing one load; an index fewer nodes hold than asked is not taken, nor
-// one larger than a peer takes, which is not put at all; an index no node holds, and a piece not the length its place takes, fail the
-// read; a range past the pack is refused before anything starts. The caches
+// one larger than a peer takes, which is not put at all; an index no node
+// holds, and a piece not the length its place takes, fail the read; a write
+// short of its spread is enough for a push and not for a repack, and a piece's
+// answer reaches its reader (cluster design, 3.4 and 5, over the object port); a range past the pack is refused before anything starts. The caches
 // keep at least the newest value whole, dropping the least recent past their
 // bound (discipline 5).
 
@@ -28,6 +30,7 @@
 #include "ilmarinen/repo/byte_cache.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
+#include "ilmarinen/test/fixtures/scripted_pack_objects.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo {
@@ -101,7 +104,10 @@ class PackStoreTest : public ::testing::Test {
   PackStoreTest() : world(17), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
-    for (size_t i = 0; i < nodes.size(); ++i) packs.push_back(make(i));
+    for (size_t i = 0; i < nodes.size(); ++i) {
+      objects.push_back(std::make_shared<testing::ScriptedPackObjects>(std::make_shared<DagdaPackObjects>(stores.api(i))));
+      packs.push_back(make(i));
+    }
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
   ~PackStoreTest() override { blocking.join(); }
@@ -118,7 +124,8 @@ class PackStoreTest : public ::testing::Test {
   }
 
   std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
-    return std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options);
+    return std::make_shared<PackStore>(objects.at(i), std::make_shared<DagdaControlReads>(stores.api(i)), nodes.node(i).memory(), time, blocking.get_executor(),
+                                       options);
   }
   // What `owner` holds of node `i`'s retained memory.
   uint64_t held(size_t i, dannan::sched::MemoryOwner owner) {
@@ -151,6 +158,8 @@ class PackStoreTest : public ::testing::Test {
   SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
+  // What each node's pack store keeps its objects through.
+  std::vector<std::shared_ptr<testing::ScriptedPackObjects>> objects;
   std::vector<std::shared_ptr<PackStore>> packs;
   std::filesystem::path spool;
 };
@@ -241,7 +250,9 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.write_pieces(files.open(spool), 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_pieces(nullptr, 1, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
-  EXPECT_THROW(PackStore(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(
+      PackStore(objects.at(0), std::make_shared<DagdaControlReads>(stores.api(0)), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}),
+      std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {
@@ -318,9 +329,8 @@ TEST_F(PackStoreTest, AnIndexLargerThanAPeerTakesIsNotPut) {
 TEST_F(PackStoreTest, PiecesAtReplicatedNeedTheOthersAndAtPersistedDoNot) {
   const auto bytes = pack_bytes(2500);
   files.put(spool, bytes);
-  const auto joined = call<PiecesWritten>(world, [&](auto executor, auto done) {
-    packs.at(0)->write_pieces(files.open(spool), bytes.size(), dagda::store::Durability::replicated, deadline, executor, done);
-  });
+  const auto joined = call<PiecesWritten>(
+      world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(spool), bytes.size(), HeldOn::spread, deadline, executor, done); });
   ASSERT_TRUE(joined && joined->finished) << (joined ? joined->why : "never answered");
   EXPECT_EQ(joined->sought, 2u) << "a majority of the replication set of three";
 
@@ -328,9 +338,8 @@ TEST_F(PackStoreTest, PiecesAtReplicatedNeedTheOthersAndAtPersistedDoNot) {
   nodes.network().block(0, 2);
   const auto other = pack_bytes(2600);
   files.put(spool, other);
-  const auto cut = call<PiecesWritten>(world, [&](auto executor, auto done) {
-    packs.at(0)->write_pieces(files.open(spool), other.size(), dagda::store::Durability::replicated, cut_off, executor, done);
-  });
+  const auto cut = call<PiecesWritten>(
+      world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(spool), other.size(), HeldOn::spread, cut_off, executor, done); });
   ASSERT_TRUE(cut) << "never answered";
   EXPECT_FALSE(cut->finished) << "pieces no other node holds were taken as replicated";
   EXPECT_FALSE(cut->why.empty());
@@ -383,7 +392,8 @@ TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {
   ASSERT_TRUE(missing);
   EXPECT_FALSE(missing->finished);
   EXPECT_FALSE(missing->index);
-  EXPECT_NE(missing->why.find("no node could supply it"), std::string::npos) << missing->why;
+  EXPECT_EQ(missing->answer, ObjectAnswer::unreachable) << "a miss among the nodes reached proves no loss";
+  EXPECT_NE(missing->why.find("not found on any node this one can reach"), std::string::npos) << missing->why;
 
   // A piece of 10 bytes where the pack's first piece is 1000.
   const auto written = write(0, pack_bytes(10));
@@ -393,6 +403,80 @@ TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {
   ASSERT_TRUE(got);
   EXPECT_FALSE(got->finished);
   EXPECT_NE(got->why.find("not the 1000"), std::string::npos) << got->why;
+}
+
+// A node knows only what the nodes it reaches hold, so a piece none of them
+// gives is never told as one no node holds: this text reaches git's client.
+TEST_F(PackStoreTest, APieceNotFoundIsToldAsNotFoundOnTheNodesInReach) {
+  const git::PackBytes where{1000, piece_bytes, {named(1)}};
+  const auto got = read(1, where, 0, 10);
+  ASSERT_TRUE(got);
+  EXPECT_FALSE(got->finished);
+  EXPECT_EQ(got->answer, ObjectAnswer::unreachable);
+  EXPECT_EQ(got->why.find("no node"), std::string::npos) << got->why;
+  EXPECT_NE(got->why.find("not found on any node this one can reach"), std::string::npos) << got->why;
+}
+
+// A write short of its spread is a report, never a refusal (cluster design,
+// 3.4), so what is enough is decided here: a repack's pieces replace sources
+// every replica holds and need the spread; a push's need one node.
+TEST_F(PackStoreTest, AWriteShortOfItsSpreadIsEnoughForAPushAndNotForARepack) {
+  objects.at(0)->reach(1, 2);
+  const auto bytes = pack_bytes(2500);
+  const auto pushed = write(0, bytes);
+  ASSERT_TRUE(pushed);
+  EXPECT_TRUE(pushed->finished) << pushed->why;
+  const auto repacked = call<PiecesWritten>(
+      world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(spool), bytes.size(), HeldOn::spread, deadline, executor, done); });
+  ASSERT_TRUE(repacked);
+  EXPECT_FALSE(repacked->finished) << "pieces short of their spread were taken for a repack";
+  EXPECT_NE(repacked->why.find("held by 1 of the 2 nodes sought"), std::string::npos) << repacked->why;
+}
+
+TEST_F(PackStoreTest, AWriteNoNodeHoldsIsNotEnoughForAPush) {
+  objects.at(0)->reach(0, 2);
+  const auto pushed = write(0, pack_bytes(10));
+  ASSERT_TRUE(pushed);
+  EXPECT_FALSE(pushed->finished) << "a push no node holds was taken";
+}
+
+// The object read's answers (cluster design, 5) reach the reader apart, and a
+// miss is not remembered: the piece is read once a node that holds it is back.
+TEST_F(PackStoreTest, APiecesAnswerIsCarriedAndAMissIsAskedAgain) {
+  const auto written = write(0, pack_bytes(10));
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  const auto piece = object_of(written->bytes.pieces.at(0));
+  for (const auto answer : {ObjectAnswer::unreachable, ObjectAnswer::not_found, ObjectAnswer::gone, ObjectAnswer::unfinished}) {
+    objects.at(1)->answer(piece, answer);
+    const auto got = read(1, written->bytes, 0, 10);
+    ASSERT_TRUE(got);
+    EXPECT_FALSE(got->finished);
+    EXPECT_EQ(got->answer, answer);
+    EXPECT_NE(got->why.find(answer_text(answer)), std::string::npos) << got->why;
+  }
+  objects.at(1)->forget(piece);
+  const auto back = read(1, written->bytes, 0, 10);
+  ASSERT_TRUE(back);
+  EXPECT_TRUE(back->finished) << back->why;
+}
+
+TEST_F(PackStoreTest, APieceReadThatCouldNotBeginIsToldAndTheNextOneIsMade) {
+  const auto written = write(0, pack_bytes(10));
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  objects.at(1)->throw_once("no room for a read");
+  const auto failed = read(1, written->bytes, 0, 10);
+  ASSERT_TRUE(failed);
+  EXPECT_FALSE(failed->finished);
+  EXPECT_NE(failed->why.find("no room for a read"), std::string::npos) << failed->why;
+  const auto next = read(1, written->bytes, 0, 10);
+  ASSERT_TRUE(next);
+  EXPECT_TRUE(next->finished) << next->why;
+}
+
+TEST_F(PackStoreTest, APackStoreWithNoStoreBeneathItIsRefusedAtStart) {
+  const auto control = std::make_shared<DagdaControlReads>(stores.api(0));
+  EXPECT_THROW(PackStore(nullptr, control, nodes.node(0).memory(), time, blocking.get_executor(), small()), std::invalid_argument);
+  EXPECT_THROW(PackStore(objects.at(0), nullptr, nodes.node(0).memory(), time, blocking.get_executor(), small()), std::invalid_argument);
 }
 
 }  // namespace

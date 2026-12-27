@@ -30,6 +30,12 @@
 //   is the size of the divergence, not of the history; bounded by
 //   max_visits commits read.
 //
+// While the repository has lost packs (repo/snapshot.h) an object not held may
+// be in one of them, so a command refused for want of one says so and names
+// them: a commit the ancestry lacks is then "the fast-forward check needs a
+// commit not held", never "non-fast-forward" or "bad ref", which would blame
+// the client's history for the server's loss.
+//
 // The commands left, with `AddPack` first when the pack holds anything, are
 // one commit, all or nothing when the client asked for atomic (then a
 // command refused before it leaves the others "atomic push failure"). The
@@ -72,6 +78,8 @@ inline constexpr const char* non_fast_forward = "non-fast-forward";
 inline constexpr const char* bad_ref = "bad ref";
 // A ref name past ref_name_max: git sets no length; the bound is a gap (0.2.0).
 inline constexpr const char* ref_too_long = "ref name past this server's bound";
+// Said only while packs are lost.
+inline constexpr const char* history_not_held = "the fast-forward check needs a commit not held";
 inline constexpr const char* past_bound = "fast-forward check past its bound";
 inline constexpr const char* atomic_failure = "atomic push failure";
 inline constexpr const char* atomic_failed = "atomic transaction failed";
@@ -85,9 +93,10 @@ class PushCommand {
   // refusal (UnpackError's message), none when it was taken or none was
   // sent. `pack`: the pack written, none when there was none or it held no
   // object. `may_force`: the principal may force-push here. `present` says
-  // what the repository and the pack hold, and outlives this.
+  // what the repository and the pack hold, and outlives this. `lost`: the
+  // repository's lost packs in words (Snapshot::lost_text), empty when none is.
   PushCommand(git::ObjectFormat format, RepoId repo, std::string head, protocol::PushRequest request, std::optional<std::string> unpack_error,
-              std::optional<AddPack> pack, bool may_force, const Presence& present, PushCommandLimits limits = {});
+              std::optional<AddPack> pack, bool may_force, const Presence& present, PushCommandLimits limits = {}, std::string lost = {});
   ~PushCommand();
   PushCommand(const PushCommand&) = delete;
   PushCommand& operator=(const PushCommand&) = delete;

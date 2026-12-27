@@ -9,8 +9,8 @@
 
 // A repository's packs in Dagda (design, section 4.1): the store driver's
 // half that moves bytes. A pack's bytes are Dagda DATA objects, cut at the
-// storing node's extent size (`piece_bytes`), each written at `persisted`
-// (a push's) or at the level the caller names (a repack's, `replicated`);
+// storing node's extent size (`piece_bytes`), each held by one node before
+// it counts (a push's) or by as many as the store seeks (a repack's);
 // its index (git/pack_index.h) is a CONTROL object, put here and offered to
 // the other nodes, named by its id, and taken once `index_holders` nodes, or
 // the number the caller names, hold it. Claims come with the commit that names
@@ -21,7 +21,7 @@
 // spool's port (repo/spool.h), at most
 // `pieces_in_flight` pieces read or written at once (discipline 5). Reading
 // maps a range of a pack to its pieces by the index's `PackBytes` alone,
-// reads each piece through Objects::read, and keeps the pieces read lately
+// reads each piece through `PackObjects`, and keeps the pieces read lately
 // within `piece_cache_bytes`. A cached piece is a copy of its bytes, Dagda's
 // read buffer let go at once (its lease is sized to a whole extent, whatever
 // the piece's size), charged to the node's retained-memory ledger at its own
@@ -72,6 +72,8 @@
 #include "dannan/sched/work.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/byte_cache.h"
+#include "ilmarinen/repo/control_reads.h"
+#include "ilmarinen/repo/pack_objects.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/records.h"
 #include "ilmarinen/repo/spool.h"
@@ -118,20 +120,26 @@ struct IndexWritten {
   std::string why;
 };
 
+// The reads below say in `answer` what the store said of the object: `found`
+// with `finished` false is bytes that could not be used. A range's answer is
+// that of the piece that ended it.
 struct IndexRead {
   bool finished = false;
+  ObjectAnswer answer = ObjectAnswer::unfinished;
   std::shared_ptr<const git::PackIndex> index;
   std::string why;
 };
 
 struct ReachRead {
   bool finished = false;
+  ObjectAnswer answer = ObjectAnswer::unfinished;
   std::shared_ptr<const ReachView> view;
   std::string why;
 };
 
 struct RangeRead {
   bool finished = false;
+  ObjectAnswer answer = ObjectAnswer::unfinished;
   std::vector<uint8_t> bytes;
   std::string why;
 };
@@ -161,14 +169,15 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // measures its own by it too.
   const dannan::contract::TimeSource& time() const noexcept { return _time; }
 
-  // The `length` bytes of the pack read from `spool`, written as pieces at
-  // `persisted`; up to pieces_in_flight of them are read at once, on the
+  // The `length` bytes of the pack read from `spool`, written as pieces
+  // held by one node each; up to pieces_in_flight of them are read at once, on the
   // blocking executor. Throws for a length of zero or no spool.
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
-  // As above, each piece written at `durability`: a repack's pieces, which
-  // replace sources every replica holds, at `replicated`.
-  void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
-                    boost::asio::any_io_executor executor, Wrote done);
+  // As above, each piece held as `held` says: a repack's pieces, which
+  // replace sources every replica holds, by the `spread`; fewer than sought
+  // is unfinished.
+  void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, HeldOn held, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                    Wrote done);
   // A pack's index, put here and offered; unfinished when fewer than
   // `index_holders` nodes hold it after, or when it is larger than
   // `max_index_bytes`: then it is not put at all. Throws for no bytes.
@@ -196,14 +205,15 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   void read(const git::PackBytes& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
             Read done);
 
-  // `context`, `memory` (the node's retained-memory ledger, which the piece
+  // `objects` keeps the pieces and takes the indexes, `control` reads the
+  // indexes; null for either throws std::invalid_argument. `memory` (the node's retained-memory ledger, which the piece
   // cache is charged to) and `time`, which every deadline is measured by,
   // outlive this and every completion it posts; `blocking`'s threads may
   // block. Throws std::invalid_argument for a piece size of zero or no pieces
   // in flight. A piece size past this node's extent size fails each write,
   // saying so.
-  PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
-            boost::asio::any_io_executor blocking, PackStoreOptions options = {});
+  PackStore(std::shared_ptr<PackObjects> objects, std::shared_ptr<ControlReads> control, dannan::sched::RetainedMemoryLedger& memory,
+            const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking, PackStoreOptions options = {});
 
  private:
   // A piece's bytes, and their charge to the ledger while cached (none when
@@ -212,22 +222,23 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
     std::vector<uint8_t> bytes;
     dannan::sched::RetainedMemoryLedger::Lease lease;
   };
-  using PieceDone = std::function<void(std::shared_ptr<const Piece>, std::string why)>;
-  using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, std::string why)>;
-  using ReachDone = std::function<void(std::shared_ptr<const ReachView>, std::string why)>;
+  using PieceDone = std::function<void(std::shared_ptr<const Piece>, ObjectAnswer answer, std::string why)>;
+  using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, ObjectAnswer answer, std::string why)>;
+  using ReachDone = std::function<void(std::shared_ptr<const ReachView>, ObjectAnswer answer, std::string why)>;
 
   // One piece, from the cache or the store, `expected` bytes long; `done` on
   // `executor`'s thread or the store's completion, not posted.
   void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
 
-  // The piece Dagda's read gave, copied and charged; cached when the ledger
+  // The piece read, charged; cached when the ledger
   // has room.
-  std::shared_ptr<const Piece> keep(const dagda::store::ObjectId& id, const dagda::store::ObjectBuffer& read);
+  std::shared_ptr<const Piece> keep(const dagda::store::ObjectId& id, std::vector<uint8_t> bytes);
   // The ledger asks for a cached piece's bytes back: drops it from the cache
   // if it is still there.
   void shed(const dagda::store::ObjectId& id, const Piece* piece);
 
-  dagda::Context& _context;
+  const std::shared_ptr<PackObjects> _objects;
+  const std::shared_ptr<ControlReads> _control;
   dannan::sched::RetainedMemoryLedger& _memory;
   const dannan::contract::TimeSource& _time;
   const boost::asio::any_io_executor _blocking;

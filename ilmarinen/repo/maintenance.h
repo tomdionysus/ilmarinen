@@ -10,7 +10,7 @@
 // A repository's indexes brought up to its packs after a push (design,
 // section 4.5, "The reachability index"): the multi-pack index and the
 // reachability index over every present pack, built under the repository's
-// lease (Dagda's leases, scope `ilmarinen`, name `repo/<id>/maint`) and
+// lease (repo/work_leases.h, name `repo/<id>/maint`) and
 // named in one commit.
 //
 // The node that took a push asks for the lease. Held elsewhere, it leaves the
@@ -86,7 +86,6 @@
 #include <utility>
 #include <vector>
 
-#include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/status/log.h"
 #include "ilmarinen/repo/pack_store.h"
@@ -96,9 +95,11 @@
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/repo/spool.h"
+#include "ilmarinen/repo/work_leases.h"
 
 namespace ilmarinen::repo {
 
+// Dagda's scope for them.
 inline constexpr const char* maintenance_scope = "ilmarinen";
 
 // The lease a repository's maintenance runs under: `repo/<id>/maint`.
@@ -173,11 +174,11 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // nothing.
   using Roster = std::function<size_t()>;
 
-  // `context`, `packs`' store and `spool` outlive this; `blocking`'s threads
-  // may block. Throws std::invalid_argument for no roster, no rounds, no room
+  // What `leases` asks, `packs`' store and `spool` outlive this; `blocking`'s threads
+  // may block. Throws std::invalid_argument for no leases, no roster, no rounds, no room
   // to wait, a deadline that is not positive, a geometric factor below 2, or
   // an index no node need hold.
-  static std::shared_ptr<Maintenance> make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+  static std::shared_ptr<Maintenance> make(std::shared_ptr<WorkLeases> leases, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
                                            boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options = {});
 
   // Brings `repo`'s indexes up to its packs, as the header says.
@@ -197,17 +198,17 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // call to the store but one, each run holding its lease releases it, within
   // `within`, so that another node may take it at once; then `done`, on
   // `blocking`. A release that fails or times out is logged, and the lease
-  // lapses by the absence window. A run in flight ends at its next step,
+  // ends by itself. A run in flight ends at its next step,
   // short, "maintenance stopped", its spool removed; none waiting starts, and
   // a later ask is refused. Waits on the releases, bounded by `within`.
   void drain(std::chrono::milliseconds within, std::function<void()> done);
 
   // Before the store under it stops, drained or not (the composition root's
-  // order): no run makes another call to the store; a lease still held lapses
-  // by the absence window. Waits on nothing.
+  // order): no run makes another call to the store; a lease still held ends
+  // by itself. Waits on nothing.
   void stop();
 
-  Maintenance(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
+  Maintenance(std::shared_ptr<WorkLeases> leases, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
               dannan::status::ScopedLogger log, MaintenanceOptions options);
 
  private:
@@ -221,7 +222,7 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   // Removes leftover repack spools, once, before the first run.
   void sweep();
 
-  dagda::Context& _context;
+  const std::shared_ptr<WorkLeases> _leases;
   const Roster _roster;
   const std::shared_ptr<PackStore> _packs;
   Spool& _spool;

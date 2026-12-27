@@ -231,6 +231,33 @@ TEST_F(PushCommandTest, ANewTipHeldNowhereIsMissingObjects) {
   EXPECT_EQ(command.report(done(1)), report({ng("refs/heads/x", "missing necessary objects"), ok("refs/heads/y")}));
 }
 
+// What is not held may be in a pack every node has lost: the reason says so,
+// where git's own words would be wrong of the push.
+TEST_F(PushCommandTest, WhatALostPackMayHoldIsReportedWithThePack) {
+  const std::string lost = "the repository has lost pack 12ab";
+  const std::string unchecked = "the fast-forward check needs a commit not held: " + lost;
+  Objects elsewhere;
+  const auto absent = elsewhere.commit({}, 1);
+  const auto on_absent = o.commit({absent}, 4000);
+  PushCommand command(sha1, a_repo(), "refs/heads/main",
+                      request({{null, absent, "refs/heads/tip"}, {absent, c3, "refs/heads/old"}, {c1, on_absent, "refs/heads/parent"}}), std::nullopt,
+                      std::nullopt, false, o.presence(), {}, lost);
+  answer(o, command);
+  EXPECT_TRUE(command.operations().empty());
+  EXPECT_EQ(command.report(std::nullopt),
+            report({ng("refs/heads/tip", "missing necessary objects: " + lost), ng("refs/heads/old", unchecked), ng("refs/heads/parent", unchecked)}));
+}
+
+// A lost pack excuses nothing the objects held already answer.
+TEST_F(PushCommandTest, WithAPackLostAnAnswerTheObjectsHeldGiveIsGitsOwn) {
+  const auto blob = o.add(ObjectType::blob, "x");
+  PushCommand command(sha1, a_repo(), "refs/heads/main", request({{c3, side, "refs/heads/main"}, {c3, blob, "refs/heads/other"}}), std::nullopt, std::nullopt,
+                      false, o.presence(), {}, "the repository has lost pack 12ab");
+  answer(o, command);
+  EXPECT_TRUE(command.operations().empty());
+  EXPECT_EQ(command.report(std::nullopt), report({ng("refs/heads/main", "non-fast-forward"), ng("refs/heads/other", "bad ref")}));
+}
+
 TEST_F(PushCommandTest, HeadsBranchIsNotDeleted) {
   PushCommand command(sha1, a_repo(), "refs/heads/main", request({{c3, null, "refs/heads/main"}, {c3, null, "refs/heads/old"}}), std::nullopt, std::nullopt,
                       true, o.presence());

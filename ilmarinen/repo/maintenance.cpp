@@ -26,8 +26,6 @@ std::string maintenance_lease(const RepoId& repo) { return "repo/" + repo_prefix
 
 namespace {
 
-using dagda::lease::Acquisition;
-
 // The bytes one read of a source moves into the spool: a buffer's bound, not
 // a limit on any pack.
 constexpr uint64_t copy_chunk = uint64_t{8} << 20;
@@ -60,11 +58,11 @@ bool covered(const Snapshot& snapshot, bool has_reach) {
 struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   enum class Phase : uint8_t { holding, released };
 
-  MaintenanceRun(dagda::Context& context, std::shared_ptr<PackStore> packs, Spool& spool, dannan::status::ScopedLogger log,
+  MaintenanceRun(std::shared_ptr<WorkLeases> leases, std::shared_ptr<PackStore> packs, Spool& spool, dannan::status::ScopedLogger log,
                  std::shared_ptr<const Repositories> repositories, RepoId repo, const MaintenanceOptions& options, size_t index_holders,
                  boost::asio::any_io_executor strand, boost::asio::any_io_executor executor, Maintenance::Done done,
                  std::shared_ptr<const std::atomic<bool>> stopped)
-      : _context(context),
+      : _leases(std::move(leases)),
         _packs(std::move(packs)),
         _spool(spool),
         _log(std::move(log)),
@@ -80,7 +78,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
 
   // Maintenance was stopped: the store under it is about to stop, or has, so
   // this run calls it no more and ends here. Its lease, if held, is left for
-  // drain() to release, or to lapse by the absence window. Checked first by
+  // drain() to release, or to end by itself. Checked first by
   // every step that calls the store.
   bool halted() {
     if (!_stopped->load(std::memory_order_acquire)) return false;
@@ -99,49 +97,35 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     _releasing = true;
     _draining = std::move(_lease);
     _lease.reset();
-    _context.leases().release(
-        maintenance_scope, _name, *_draining, std::min(within, _options.lease), _strand,
-        [self = shared_from_this(), done = std::move(done)](dagda::lease::Release released) {
-          if (!released.released)
-            self->_log.warn("the lease " + self->_name + " was not released as the node drains; it lapses by the absence window: " + released.why);
-          self->_draining.reset();
-          done();
-        });
+    _draining->give_up(std::min(within, _options.lease), _strand, [self = shared_from_this(), done = std::move(done)](LeaseGivenUp released) {
+      if (!released.given_up) self->_log.warn("the lease " + self->_name + " was not released as the node drains; it ends by itself: " + released.why);
+      self->_draining.reset();
+      done();
+    });
   }
 
   void acquire() {
     if (halted()) return;
     if (++_acquisitions > _options.rounds)
-      return end_short("the lease " + _name + " was taken " + std::to_string(_options.rounds) + " times, packs still arriving");
-    _context.leases().acquire(maintenance_scope, _name, _options.lease, _strand,
-                              [self = shared_from_this()](Acquisition got) { self->acquired(std::move(got)); });
+      return end_short("the lease " + _name + " was asked for " + std::to_string(_options.rounds) + " times, the work still not done");
+    _leases->take(_name, _options.lease, _strand, [self = shared_from_this()](LeaseTaken got) { self->acquired(std::move(got)); });
   }
 
-  void acquired(Acquisition got) {
+  void acquired(LeaseTaken got) {
     switch (got.outcome) {
-      case Acquisition::Outcome::held:
-      case Acquisition::Outcome::taken:
-        if (!got.lease) return end_short("the lease " + _name + " was taken with no record");
-        _lease = *got.lease;
+      case LeaseTaken::Outcome::held:
+        _lease = std::move(got.lease);
         return load(Phase::holding);
-      case Acquisition::Outcome::held_elsewhere:
+      case LeaseTaken::Outcome::held_elsewhere:
         return held_elsewhere(got.why);
-      // The claim was decided on this node's copy of the record, which had
-      // not heard the record that stands. That record is now this node's
-      // copy, so the lease is asked for again and decided on it: a member's
-      // claim is held elsewhere, a release or a holder absent past the
-      // window is taken. Counted against `rounds` (discipline 2: the retry
-      // follows the evidence, never a timer).
-      case Acquisition::Outcome::lost:
-        if (!got.lease) break;
+      // Counted against `rounds` (discipline 2: the retry follows the
+      // evidence, never a timer).
+      case LeaseTaken::Outcome::ask_again:
         return acquire();
-      // Takeable, but this node's rank has not come: nobody else was asked to
-      // do the work, so it is not left to anyone (rank 0 never waits).
-      case Acquisition::Outcome::waiting:
-      case Acquisition::Outcome::failed:
+      case LeaseTaken::Outcome::unavailable:
         break;
     }
-    end_short("the lease " + _name + " could not be taken (" + dagda::lease::outcome_name(got.outcome) + "): " + got.why);
+    end_short("the lease " + _name + " could not be taken: " + got.why);
   }
 
   void held_elsewhere(const std::string& why) {
@@ -184,6 +168,8 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   }
 
   void uncovered(Phase phase, std::shared_ptr<const Snapshot> snapshot) {
+    // One out of reach may cover them: it is waited for, not made again.
+    if (!snapshot->multis_unread.empty()) return failed(phase, "the indexes were not rebuilt, a multi-pack index may still stand: " + snapshot->multis_unread);
     if (_builds >= _options.rounds) {
       const auto why = "packs still uncovered after " + std::to_string(_builds) + " builds";
       return phase == Phase::holding ? failed(phase, why) : end_short(why);
@@ -209,6 +195,13 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     });
   }
 
+  // `why`, with the packs `snapshot` has lost named when there are any: what
+  // the build lacked may be in one of them.
+  static std::string naming_lost(const Snapshot& snapshot, const std::string& why) {
+    const auto lost = snapshot.lost_text();
+    return lost.empty() ? why : why + "; " + lost;
+  }
+
   void read_packs(std::shared_ptr<const Snapshot> snapshot, std::shared_ptr<const git::PackIndex> midx, const PackId& midx_id) {
     if (halted()) return;
     auto tips = snapshot->advertised();
@@ -219,11 +212,13 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
       command = std::make_shared<ReachCommand>(snapshot->meta.format, snapshot->locator(), snapshot->packs, midx.get(), name_of(midx_id), std::move(tips),
                                                _options.reach);
     } catch (const std::exception& error) {
-      return failed(Phase::holding, std::string("the reachability index could not be started: ") + error.what());
+      return failed(Phase::holding, naming_lost(*snapshot, std::string("the reachability index could not be started: ") + error.what()));
     }
     serve(stored_ranges(_packs, snapshot), commanded(command), _packs->time(), _options.build, _strand,
           [self = shared_from_this(), snapshot, midx, midx_id, command](Served served) {
-            if (!served.finished) return self->failed(Phase::holding, "the reachability index could not be built: " + served.why);
+            if (!served.finished) {
+              return self->failed(Phase::holding, naming_lost(*snapshot, "the reachability index could not be built: " + served.why));
+            }
             std::vector<uint8_t> bytes;
             try {
               bytes = encode_reach_index(command->index());
@@ -419,12 +414,11 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     }
     // Replicated before anything names it: the commit withdraws sources every
     // replica holds, so the rolled pack must outlive this node (step 4).
-    _packs->write_pieces(std::move(input), length, dagda::store::Durability::replicated, _options.build, _strand,
-                         [self = shared_from_this()](PiecesWritten pieces) {
-                           self->remove_spool();
-                           if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
-                           self->index_rolled(std::move(pieces.bytes));
-                         });
+    _packs->write_pieces(std::move(input), length, HeldOn::spread, _options.build, _strand, [self = shared_from_this()](PiecesWritten pieces) {
+      self->remove_spool();
+      if (!pieces.finished) return self->failed(Phase::holding, "the repacked pack could not be written: " + pieces.why);
+      self->index_rolled(std::move(pieces.bytes));
+    });
   }
 
   void index_rolled(git::PackBytes bytes) {
@@ -445,7 +439,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   // this node still holds the lease.
   void commit_repack(const PackId& id, const git::PackBytes& bytes) {
     if (halted()) return;
-    const auto standing = _context.leases().standing(maintenance_scope, _name, *_lease);
+    const auto standing = _lease->standing();
     if (!standing.holds) {
       _lease.reset();
       return end_short("the lease " + _name + " no longer stands: " + standing.why);
@@ -479,7 +473,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   // that has stood down names nothing.
   void commit(const PackId& midx_id, const PackId& reach_id) {
     if (halted()) return;
-    const auto standing = _context.leases().standing(maintenance_scope, _name, *_lease);
+    const auto standing = _lease->standing();
     if (!standing.holds) {
       _lease.reset();
       return end_short("the lease " + _name + " no longer stands: " + standing.why);
@@ -495,14 +489,14 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   void release() {
     if (halted()) return;
     _releasing = true;
-    _context.leases().release(maintenance_scope, _name, *_lease, _options.lease, _strand, [self = shared_from_this()](dagda::lease::Release released) {
+    _lease->give_up(_options.lease, _strand, [self = shared_from_this()](LeaseGivenUp released) {
       self->_lease.reset();
       const auto unreleased = "the lease " + self->_name + " could not be released: " + released.why;
       if (self->_broken) {
-        if (!released.released) self->_out.why += "; " + unreleased;
+        if (!released.given_up) self->_out.why += "; " + unreleased;
         return self->end();
       }
-      if (!released.released) return self->end_short(unreleased);
+      if (!released.given_up) return self->end_short(unreleased);
       self->load(Phase::released);
     });
   }
@@ -529,7 +523,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(_out)]() mutable { done(std::move(out)); });
   }
 
-  dagda::Context& _context;
+  const std::shared_ptr<WorkLeases> _leases;
   const std::shared_ptr<PackStore> _packs;
   Spool& _spool;
   const dannan::status::ScopedLogger _log;
@@ -544,9 +538,9 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   Maintenance::Done _done;
   const std::shared_ptr<const std::atomic<bool>> _stopped;
 
-  std::optional<dagda::lease::Lease> _lease;
+  std::shared_ptr<HeldLease> _lease;
   // The lease drain() is releasing.
-  std::optional<dagda::lease::Lease> _draining;
+  std::shared_ptr<HeldLease> _draining;
   // A release of the lease has been asked for.
   bool _releasing = false;
   // done has been posted.
@@ -568,20 +562,21 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
 
 size_t repack_index_holders(size_t members, std::optional<size_t> asked) { return std::max(members / 2 + 1, asked.value_or(0)); }
 
-std::shared_ptr<Maintenance> Maintenance::make(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+std::shared_ptr<Maintenance> Maintenance::make(std::shared_ptr<WorkLeases> leases, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
                                                boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options) {
-  return std::make_shared<Maintenance>(context, std::move(roster), std::move(packs), spool, std::move(blocking), std::move(log), std::move(options));
+  return std::make_shared<Maintenance>(std::move(leases), std::move(roster), std::move(packs), spool, std::move(blocking), std::move(log), std::move(options));
 }
 
-Maintenance::Maintenance(dagda::Context& context, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool, boost::asio::any_io_executor blocking,
-                         dannan::status::ScopedLogger log, MaintenanceOptions options)
-    : _context(context),
+Maintenance::Maintenance(std::shared_ptr<WorkLeases> leases, Roster roster, std::shared_ptr<PackStore> packs, Spool& spool,
+                         boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log, MaintenanceOptions options)
+    : _leases(std::move(leases)),
       _roster(std::move(roster)),
       _packs(std::move(packs)),
       _spool(spool),
       _blocking(std::move(blocking)),
       _log(std::move(log)),
       _options(std::move(options)) {
+  if (!_leases) throw std::invalid_argument("maintenance: no leases");
   if (!_roster) throw std::invalid_argument("maintenance: no roster");
   if (_options.rounds == 0) throw std::invalid_argument("maintenance: no rounds");
   if (_options.waiting == 0) throw std::invalid_argument("maintenance: no room to wait");
@@ -601,7 +596,7 @@ void Maintenance::maintain(std::shared_ptr<const Repositories> repositories, con
   auto strand = boost::asio::make_strand(_blocking);
   // The roster as agreed when the run starts.
   const auto holders = repack_index_holders(_roster(), _options.repack.index_holders);
-  auto run = std::make_shared<MaintenanceRun>(_context, _packs, _spool, _log, std::move(repositories), repo, _options, holders, strand, std::move(executor),
+  auto run = std::make_shared<MaintenanceRun>(_leases, _packs, _spool, _log, std::move(repositories), repo, _options, holders, strand, std::move(executor),
                                               std::move(done), _stopped);
   {
     dannan::contract::Lock lock(_mutex);

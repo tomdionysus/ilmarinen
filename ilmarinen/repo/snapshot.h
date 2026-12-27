@@ -26,7 +26,17 @@
 // object reader maps an entry's length from it (repo/object_reader.h). A
 // multi-pack index is only made from those, so one that cannot be read within
 // `multi_load`, or is of the wrong kind or format, is left out and the load
-// goes on; the next build makes it again (repo/maintenance.h).
+// goes on. The next build makes it again (repo/maintenance.h), unless it was
+// only out of reach or not read in time: `multis_unread` then says so, since
+// it stands and is read once its holder is back.
+//
+// A pack whose own index is lost (repo/control_reads.h, is_lost: the store
+// says it is gone, or is not there) does not take the others with it: it is
+// left out of `packs` and named in `lost`, the record keeping it, and the load
+// goes on. A multi-pack index that names a lost pack is left out too, since the
+// Locator never searches a covered pack by its own index and an object also
+// held by a present pack would be missed. A pack only out of reach still ends
+// the load unfinished: it may be back at the next.
 //
 // Packs are ordered newest first, by the stamp of the newest write that
 // names each present, then by id, as the Locator searches them.
@@ -44,7 +54,8 @@
 // caller's executor exactly once, never inline, by the deadline. A
 // repository that is not there is a finished load with no snapshot. A
 // repository past the bounds, a pack's own index of the wrong kind or format,
-// or any other read that could not happen, is unfinished, saying why. Thread-safe; a
+// or any other read that could not happen (a lost pack's apart), is unfinished,
+// saying why. Thread-safe; a
 // Snapshot is immutable once made.
 
 #include <boost/asio/any_io_executor.hpp>
@@ -87,6 +98,12 @@ struct SnapshotLimits {
   std::chrono::milliseconds reach_load{10000};
 };
 
+// A pack the record names whose own index the store no longer holds.
+struct LostPack {
+  PackId id;
+  std::string why;
+};
+
 class Snapshot {
  public:
   RepoId repo;
@@ -96,10 +113,15 @@ class Snapshot {
   // By full name, in name order, deleted refs included (advertisement.h
   // leaves them out).
   std::vector<std::pair<std::string, RefSlot>> refs;
-  // The present packs, newest first, each with its own index.
+  // The present packs, newest first, each with its own index, the lost apart.
   std::vector<git::IndexedPack> packs;
+  // The packs the record names that are lost, newest first.
+  std::vector<LostPack> lost;
   // The multi-pack indexes the record names, those that could be used.
   std::vector<const git::PackIndex*> multis;
+  // Why a multi-pack index the record names was not read, when it is not known
+  // to be lost: the last of them.
+  std::string multis_unread;
   // The reachability index, bound to one of `multis`, every pack it covers
   // present; none when the record names none or none could be used.
   std::shared_ptr<const ReachView> reach;
@@ -112,6 +134,10 @@ class Snapshot {
   // usable reachability index covers them all. A fetch that finds them so
   // asks for their build (repo/maintenance.h).
   bool indexes_behind() const noexcept { return !packs.empty() && !reach_covers_all; }
+
+  // `lost` in words, for the message of work that ended for want of an object:
+  // the first few by id and how many more; empty when none is lost.
+  std::string lost_text() const;
 
   const Locator& locator() const { return *_locator; }
   // Where a pack's bytes are, from its index. Throws std::out_of_range for a
@@ -129,7 +155,7 @@ class Snapshot {
   Snapshot(RepoId repo, dagda::heads::HeadIdentity at, Meta meta, std::vector<std::pair<std::string, RefSlot>> refs,
            std::vector<std::shared_ptr<const git::PackIndex>> pack_indexes, std::vector<git::PackName> pack_names,
            std::vector<std::shared_ptr<const git::PackIndex>> multi_indexes, std::shared_ptr<const ReachView> reach = nullptr, std::string reach_why = {},
-           bool reach_covers_all = false);
+           bool reach_covers_all = false, std::string multis_unread = {}, std::vector<LostPack> lost = {});
   Snapshot(const Snapshot&) = delete;
   Snapshot& operator=(const Snapshot&) = delete;
 

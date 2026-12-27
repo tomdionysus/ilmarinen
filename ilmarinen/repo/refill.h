@@ -48,6 +48,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/work.h"
 #include "ilmarinen/repo/control_claims.h"
+#include "ilmarinen/repo/control_reads.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/records.h"
 #include "ilmarinen/repo/shard.h"
@@ -69,7 +70,7 @@ struct LocalStore {
   // Whether this node's own store holds the object; asks no peer.
   std::function<bool(const dagda::store::ObjectId& id)> has;
   // Fetches it from a peer into this node's own store. Blocks its thread.
-  std::function<bool(const dagda::store::ObjectId& id)> ensure;
+  std::function<ObjectAnswer(const dagda::store::ObjectId& id)> ensure;
 };
 
 enum class StoreClass : uint8_t { control, data };
@@ -77,6 +78,8 @@ enum class StoreClass : uint8_t { control, data };
 struct MissingObject {
   dagda::store::ObjectId id;
   StoreClass store = StoreClass::control;
+  // Why it is not here: out of reach, lost, or not answered.
+  ObjectAnswer answer = ObjectAnswer::unreachable;
   bool operator==(const MissingObject&) const = default;
 };
 

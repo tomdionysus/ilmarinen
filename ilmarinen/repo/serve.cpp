@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/encoding/base.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -71,7 +72,11 @@ class Pump : public std::enable_shared_from_this<Pump> {
       dannan::contract::Lock lock(_mutex);
       --_outstanding;
       if (_ended) return;
-      if (!got.finished) return end_locked(got.why);
+      if (!got.finished) {
+        // Lost for good, no later try can read it; out of reach, one may.
+        if (is_lost(got.answer)) return end_locked("the pack " + dannan::encoding::hex(range.pack) + " cannot be read: " + got.why, true);
+        return end_locked(got.why);
+      }
       try {
         _command.supply(range, got.bytes);
       } catch (const StoredPackError& error) {

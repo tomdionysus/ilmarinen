@@ -91,6 +91,10 @@ struct Pushed {
   // Set with `why`, `finished` false; the caller logs it as an error and
   // counts it apart from faults.
   std::string damage;
+  // The push ran out of time, or what it needed of the store could not be
+  // read now: nothing was committed, and the same push may succeed later.
+  // Set with `why`, `finished` false.
+  bool unavailable = false;
 };
 
 class Push;

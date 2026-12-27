@@ -24,7 +24,9 @@
 // ends the response as the command's header says (an ERR packet, or an
 // error on side-band 3 once its pack has begun). What it threw as a
 // StoredPackError is damage: stored bytes that are not what their index
-// says, told apart so the node reports it as such. Thread-safe.
+// says, told apart so the node reports it as such. So is a range whose every
+// copy is known to be lost, named by its pack: asking again cannot help, where
+// a range only out of reach may be read later. Thread-safe.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>

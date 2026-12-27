@@ -259,19 +259,37 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                         options().snapshot);
   }
 
+  // `why`, with the repository's lost packs named when it has any: what the
+  // command lacked may be in one of them.
+  std::string naming_lost(const std::string& why) const {
+    const auto lost = snapshot->lost_text();
+    return lost.empty() ? why : why + "; " + lost;
+  }
+
   // Runs `command` over the snapshot's packs, its response streamed through `outbox`. `failed`
   // ends the answer when it does not finish.
   void stream(repo::Commanded command, std::shared_ptr<Outbox> outbox, std::function<void(const std::string& why)> failed) {
     repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), service->_packs->time(), options().fetch, strand,
                 guard([self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
                   if (served.finished) return outbox->end();
-                  if (served.damage) {
-                    self->damaged(served.why);
+                  const auto why = self->naming_lost(served.why);
+                  // An object not there is no damage while a pack is known to be lost.
+                  if (served.damage && self->snapshot->lost.empty()) {
+                    self->damaged(why);
                   } else {
-                    self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
+                    self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + why);
                   }
-                  failed(served.why);
+                  failed(why);
                 }));
+  }
+
+  // Ends the answer of a command that could not be made. An ordinary refusal
+  // is the client's to read; with a pack lost, the operator is told too.
+  void refuse_command(const std::string& refusal, Outbox& outbox) {
+    const auto why = naming_lost(refusal);
+    if (!snapshot->lost.empty()) log().warn(std::string(kind) + " on /" + path() + " did not finish: " + why);
+    outbox.append(error_packet(why));
+    outbox.end();
   }
 
   // An answer of only an ERR packet.
@@ -298,8 +316,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
           target.format, capabilities, version == 1, snapshot->meta, snapshot->refs, snapshot->locator(), snapshot->packs,
           [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command.reader);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return refuse_command(error.what(), *outbox);
     }
     stream(repo::commanded(command), outbox, [outbox](const std::string& why) {
       outbox->append(error_packet(why));
@@ -378,8 +395,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
           target.format, arguments, snapshot->meta, snapshot->refs, snapshot->locator(), snapshot->packs,
           [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command.reader);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return refuse_command(error.what(), *outbox);
     }
     stream(repo::commanded(command), outbox, [outbox](const std::string& why) {
       outbox->append(error_packet(why));
@@ -398,8 +414,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
           target.format, arguments, resolve, held->tags(), held->locator(), held->packs, [outbox](std::string_view bytes) { outbox->append(bytes); },
           options().fetch_command, held->reach);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return refuse_command(error.what(), *outbox);
     }
     stream(repo::commanded(command), outbox, [outbox, command](const std::string& why) {
       // Once the pack has begun, its side-band carries the error.
@@ -436,8 +451,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
           target.format, request, resolve, held->advertised(), held->tags(), held->locator(), held->packs,
           [outbox](std::string_view bytes) { outbox->append(bytes); }, options().fetch_command, held->reach);
     } catch (const std::exception& error) {
-      outbox->append(error_packet(error.what()));
-      return outbox->end();
+      return refuse_command(error.what(), *outbox);
     }
     const bool sideband = request.side_band_64k;
     stream(repo::commanded(command), outbox, [self = shared_from_this(), outbox, command, sideband](const std::string& why) {
@@ -494,6 +508,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                      self->damaged(pushed.damage);
                      return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
                    }
+                   if (pushed.unavailable) return self->unavailable(pushed.why);
                    if (!pushed.finished) {
                      self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
                      return respond_text(self->exchange, Status::internal_server_error, "the push could not be answered: " + pushed.why);
