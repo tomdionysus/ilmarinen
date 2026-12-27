@@ -18,6 +18,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "dannan/contract/thread_safety.h"
 #include "ilmarinen/repo/pack_objects.h"
@@ -41,6 +42,21 @@ class ScriptedPackObjects final : public PackObjects {
   void throw_once(std::string why) {
     dannan::contract::Lock lock(_mutex);
     _throws = std::move(why);
+  }
+  // A read of a piece that is out until the test answers it.
+  struct HeldRead {
+    dagda::store::ObjectId id;
+    std::chrono::milliseconds given;
+    std::function<void(PieceRead)> answer;
+  };
+  // Every read from now is held; held_reads() are those begun, in order.
+  void hold_reads() {
+    dannan::contract::Lock lock(_mutex);
+    _holds = true;
+  }
+  std::vector<HeldRead> held_reads() const {
+    dannan::contract::Lock lock(_mutex);
+    return _held;
   }
   // Every write from now is made, and answers that it reached `reached` of
   // the `sought` copies.
@@ -68,6 +84,12 @@ class ScriptedPackObjects final : public PackObjects {
       dannan::contract::Lock lock(_mutex);
       if (_throws) throw std::runtime_error(*std::exchange(_throws, std::nullopt));
       if (const auto at = _given.find(id); at != _given.end()) given = at->second;
+      if (_holds) {
+        _held.push_back({id, deadline, [executor, done = std::move(done)](PieceRead read) {
+                           boost::asio::post(executor, [done, read = std::move(read)]() mutable { done(std::move(read)); });
+                         }});
+        return;
+      }
     }
     if (!given) return _real->read_piece(id, deadline, std::move(executor), std::move(done));
     boost::asio::post(executor, [given = *given, done = std::move(done)] { done({given, {}, {}}); });
@@ -76,10 +98,12 @@ class ScriptedPackObjects final : public PackObjects {
 
  private:
   const std::shared_ptr<PackObjects> _real;
-  dannan::contract::Mutex _mutex;
+  mutable dannan::contract::Mutex _mutex;
   std::map<dagda::store::ObjectId, ObjectAnswer> _given DANNAN_GUARDED_BY(_mutex);
   std::optional<std::string> _throws DANNAN_GUARDED_BY(_mutex);
   std::optional<std::pair<size_t, size_t>> _reach DANNAN_GUARDED_BY(_mutex);
+  bool _holds DANNAN_GUARDED_BY(_mutex) = false;
+  std::vector<HeldRead> _held DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::repo::testing

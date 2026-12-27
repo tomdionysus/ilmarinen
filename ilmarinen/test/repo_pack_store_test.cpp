@@ -246,6 +246,41 @@ TEST_F(PackStoreTest, ThePieceCachesMemoryIsGivenByName) {
   EXPECT_EQ(name->second, "ilmarinen/piece_cache");
 }
 
+// One load of a piece serves all who want it, but its first reader's limit is
+// not theirs: ended for want of that reader's time, it is made again for those
+// with more, once, with the longest of what they have.
+TEST_F(PackStoreTest, APiecesReaderIsNotEndedByTheLimitOfAnother) {
+  const auto bytes = pack_bytes(700);
+  const auto written = write(0, bytes);
+  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+  auto& port = *objects.at(1);
+  port.hold_reads();
+  std::vector<std::optional<RangeRead>> got(3);
+  const std::vector<std::chrono::milliseconds> limits{deadline / 4, deadline / 2, deadline};
+  for (size_t i = 0; i < limits.size(); ++i)
+    packs.at(1)->read(written->bytes, 0, 700, limits[i], world.io.get_executor(), [&got, i](RangeRead read) { got[i] = std::move(read); });
+  ASSERT_EQ(port.held_reads().size(), 1u) << "readers of one piece share its load";
+  EXPECT_EQ(port.held_reads().at(0).given, limits[0]);
+
+  port.held_reads().at(0).answer({ObjectAnswer::unfinished, {}, "past its deadline"});
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got[0].has_value(); }));
+  EXPECT_FALSE(got[0]->finished);
+  EXPECT_FALSE(got[1]) << got[1]->why;
+  EXPECT_FALSE(got[2]) << got[2]->why;
+  const auto held = port.held_reads();
+  ASSERT_EQ(held.size(), 2u);
+  EXPECT_GT(held.at(1).given, limits[1]) << "given the longest left";
+  EXPECT_LE(held.at(1).given, limits[2]);
+
+  held.at(1).answer({ObjectAnswer::found, bytes, {}});
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got[1] && got[2]; }));
+  for (size_t i : {1, 2}) {
+    EXPECT_TRUE(got[i]->finished) << got[i]->why;
+    EXPECT_EQ(got[i]->bytes, bytes);
+  }
+  EXPECT_EQ(port.held_reads().size(), 2u);
+}
+
 TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   // One blocking thread, held: every call below waits for it.
   boost::asio::thread_pool one(1);
