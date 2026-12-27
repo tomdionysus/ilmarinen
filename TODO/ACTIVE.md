@@ -62,8 +62,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog. Its build,
   named tests and one red are queued (`build/scratch/warn1.sh`, which takes 190c7e1 from
   `warn-tree`; log `warn1.log`; exit 9 = build failed). Next: the packs outside the
-  indexes (`ilmarinen.indexes`, tests 6 and 7; designed, under Decisions, no code yet), its
-  tests committed first; then the design's test 5 (a simulated node's small control limit
+  indexes (`ilmarinen.indexes`, tests 6 and 7; designed, under Decisions), its
+  tests committed (ccc017c, never compiled), the code next; then the design's test 5 (a simulated node's small control limit
   filled by pushes); then the whole suite.
 
 **Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
@@ -903,7 +903,7 @@ AskUserQuestion.
 
 ## Decisions
 
-- **How the packs outside the indexes are watched** (ours, 2026-12-27; no code yet):
+- **How the packs outside the indexes are watched** (ours, 2026-12-27):
   - `repo::PacksIndexed{packs, outside}`, from `Snapshot::packs_indexed()`: outside is the
     fewest any multi-pack index naming only present packs leaves out, as `build_due` judges;
     all of them when none is usable, one that could not be read included, since the reader
