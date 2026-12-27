@@ -96,8 +96,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   yet**: `piece1` is queued, the three `SharedPieceTest` tests red on 6532b70, each alone,
   then green, then the whole suite, which is also the one owed on that branch. It ships with
   the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
-  say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. Owed to
-  the coordinator, not urgent: whether those 47 fall inside known peer losses or restarts.
+  say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
+  maintenance's reachability index builds, none beside a restart, and no line of a lost peer
+  was found; slow-answer warnings stood beside the eight looked at. **Cause open.** One lead,
+  not checked: the small node's counters show over two million cancelled memory waits in
+  those hours, and Dagda's "unavailable" may cover a read refused for want of memory.
 - **`calls1` so far:** green 15 of 15; the whole suite is running. Its red half ended by
   signal 11 after eight tests were seen red, so `calls2` runs the rest, one process each, and
   the signal is to be traced: the old code's late answer, or something new.
