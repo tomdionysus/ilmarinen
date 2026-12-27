@@ -140,18 +140,20 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   shard nobody had written, which rightly answers that it cannot say). The code that never
   warns failed as it must, then crashed in a test that read the last of an empty list. Both
   tests are mended (cc74f6d) and `warn1` ran again: 45 passed; red, 24 failed and 21 passed
-  with no crash (COMPLETED). Two of the 21 are to be judged or broken by hand:
-  `NodeFigures.EachFigureIsTheOnePublishedUnderItsKey` and
-  `NodeFigures.AFigureNotPublishedIsAbsentAndAZeroIsAZero`. The design's test 5 is
+  with no crash (COMPLETED). The two `NodeFigures`
+  among the 21 not judged before are develop's own tests, unedited by the branch, so they
+  rightly pass without it. The design's test 5 is
   `NodeStoreLimit` (node_store_limit_test.cpp):
-  small control stores filled by pushes. Next: live-fixes merged in, the whole suite, then the
-  merge, after feature/live-fixes.
+  small control stores filled by pushes. Live-fixes is merged in with the stop order's mend
+  (e8bc9c2, `tools/ci.sh check` passed). Next: the whole suite, then the merge, after
+  feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
   (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip c131c09). `walk1` ran: on
   the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed are to be judged
   one by one. On the mended one 18 passed, none failed, then the crash above, which is
-  live-fixes'; so the rest of the green half has not run. Left after it: the figure on a history
+  live-fixes'; so the rest of the green half has not run. Live-fixes is merged in
+  since, with that mend (26209fd, `tools/ci.sh check` passed). Left after the green half: the figure on a history
   of 100,000 commits (the design's test 8), the merge after live-fixes. It
   ships in the release that moves to the new line, with (b), (c) and (d).
 
