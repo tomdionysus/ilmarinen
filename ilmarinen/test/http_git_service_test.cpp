@@ -94,6 +94,7 @@
 #include "ilmarinen/repo/push_command.h"
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/test/fixtures/passing_time.h"
+#include "ilmarinen/test/fixtures/recorded_registers.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -173,6 +174,7 @@ std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 // one may still fire, and a strand on the other still end.
 struct OwnTimes {
   std::optional<ilmarinen::testing::PassingTime> passing;
+  std::optional<ilmarinen::testing::RecordedRegisters> recorder;
   dannan::test::SteppedTime stepped;
   boost::asio::io_context by_hand;
   // What a schedule's work runs on when only its test turns it.
@@ -401,6 +403,23 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     const auto passing_names = directory_on(*passing);
     ASSERT_TRUE(passing_names);
     serve_of({passing_names, &time, blocking.get_executor(), std::move(change)});
+  }
+
+  // The service, each round of whose directory's calls is recorded and takes `each`.
+  void serve_recorded(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change) {
+    recorder.emplace(registers(0), each);
+    serve_of({std::make_shared<const directory::Directory>(*recorder, recorder->time(), names->space()), &time, blocking.get_executor(), std::move(change)});
+  }
+
+  // alice's sign-in and her access to secret, asked for within `lookup`, each
+  // round taking `each`: `rounds` are made, each call in them ending where the request does.
+  Answer signed_in_to_secret(std::chrono::milliseconds lookup, std::chrono::milliseconds each, const std::vector<std::set<std::string>>& rounds) {
+    serve_recorded(each, [lookup](GitServiceOptions& options) { options.lookup = lookup; });
+    const auto ends = recorder->time().now() + lookup;
+    auto answer = info_refs("secret", "git-receive-pack", {{"Authorization", alice_token}});
+    EXPECT_EQ(recorder->rounds(), rounds);
+    for (const auto& step : recorder->steps()) EXPECT_EQ(step.ends(), ends) << step.what << " was given " << step.given.count() << " ms";
+    return answer;
   }
 
   // The service and its server on a time that stands until the test moves it,
@@ -972,18 +991,21 @@ TEST_F(HttpGitServiceTest, UntilTheShardSpacesAreOpenEveryGitRouteIs503) {
   EXPECT_EQ(post("public", "git-upload-pack", ls_refs_request(), {v2}).status, 503u);
 }
 
-// Six and more steps of 2 s: sign-in and access are inside 10 s each, and past
-// it together.
+// The token, its user and that user's name, then the path's owner, name and
+// repository, and what the user holds there: that last is not begun when the
+// six before it have used up the limit.
 TEST_F(HttpGitServiceTest, SignInAndAccessHaveOneLimitTogether) {
-  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(2), [](GitServiceOptions& options) { options.lookup = std::chrono::seconds(10); }));
-  const auto answer = info_refs("secret", "git-receive-pack", {{"Authorization", alice_token}});
+  const auto answer = signed_in_to_secret(std::chrono::seconds(60), std::chrono::seconds(10),
+                                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}});
   EXPECT_EQ(answer.status, 503u) << answer.body;
   EXPECT_EQ(answer.header("Retry-After"), "1");
 }
 
 TEST_F(HttpGitServiceTest, SignInAndAccessInsideTheirLimitAreAnswered) {
-  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::milliseconds(100), [](GitServiceOptions& options) { options.lookup = std::chrono::seconds(10); }));
-  EXPECT_EQ(info_refs("secret", "git-receive-pack", {{"Authorization", alice_token}}).status, 200u);
+  const auto answer =
+      signed_in_to_secret(std::chrono::seconds(60), std::chrono::milliseconds(100),
+                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}});
+  EXPECT_EQ(answer.status, 200u) << answer.body;
 }
 
 // A push whose finish the test holds: one blocking job takes the pack as it

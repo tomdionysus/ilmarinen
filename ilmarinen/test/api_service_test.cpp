@@ -203,12 +203,6 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     return options;
   }
 
-  // The same directory, by a time that moves on by `each` at every look.
-  std::shared_ptr<const directory::Directory> passing(std::chrono::milliseconds each) {
-    times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(each));
-    return std::make_shared<const directory::Directory>(registers(0), *times.back(), names->space());
-  }
-
   // The same directory, each round of whose calls is recorded and takes `each`.
   std::shared_ptr<const directory::Directory> recorded(std::chrono::milliseconds each) {
     recorders.push_back(std::make_unique<ilmarinen::testing::RecordedRegisters>(registers(0), each));
@@ -1737,11 +1731,17 @@ TEST_F(ApiServiceTest, ARepositorysChangeHasOneLimit) {
   EXPECT_EQ(whole.status, 200u) << whole.body;
 }
 
-// 20 s a step: the shard's commit has 10 s left of 30, the directory's none.
+// Each look at the time takes 20 s: the shard's commit has 10 s left of 30, and
+// the directory's, with none, is never begun.
 TEST_F(ApiServiceTest, TheWritesOfARequestHaveOneLimitTogether) {
-  serve_with(passing(std::chrono::seconds(20)), limits(std::chrono::hours(1), std::chrono::seconds(30)));
+  times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(std::chrono::seconds(20)));
+  recorders.push_back(std::make_unique<ilmarinen::testing::RecordedRegisters>(registers(0), std::chrono::milliseconds(0)));
+  const auto& recorder = *recorders.back();
+  serve_with(std::make_shared<const directory::Directory>(*recorders.back(), *times.back(), names->space()),
+             limits(std::chrono::hours(1), std::chrono::seconds(30)));
   const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
   EXPECT_EQ(answer.status, 503u) << answer.body;
+  for (const auto& step : recorder.steps()) EXPECT_NE(step.what, "commit") << "the directory's write was begun past the limit";
 }
 
 // Both writes are made, the directory's using up their limit: nothing is left to read the owner's name.
