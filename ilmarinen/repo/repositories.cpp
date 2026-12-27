@@ -67,21 +67,21 @@ T unread() {
   return out;
 }
 
-dannan::sched::Cursor<std::string> cursor(const std::string& prefix, const std::optional<std::string>& from) {
-  dannan::sched::Cursor<std::string> out;
-  if (from) out.after = prefix + *from;
-  return out;
+// The key a page goes on after.
+std::optional<std::string> after(const std::string& prefix, const std::optional<std::string>& from) {
+  if (!from) return std::nullopt;
+  return prefix + *from;
 }
 
 }  // namespace
 
-void Repositories::open(dagda::Context& context, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done) {
+void Repositories::open(ShardSpaces& store, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done) {
   if (shards == 0) throw std::invalid_argument("repositories: no shards");
   auto owner = std::make_shared<const ShardOwner>();
   auto opening = std::make_shared<Opening>(shards);
   auto finished = std::make_shared<Opened>(std::move(done));
   for (uint32_t shard = 0; shard < shards; ++shard) {
-    context.heads().open(owner->spec(shard), deadline, executor, [&context, owner, opening, finished, shard](dagda::SpaceOpened opened) {
+    store.open(owner->spec(shard), deadline, executor, [&store, owner, opening, finished, shard](dagda::SpaceOpened opened) {
       std::vector<dagda::heads::SpaceId> spaces;
       std::string why;
       {
@@ -96,7 +96,7 @@ void Repositories::open(dagda::Context& context, uint32_t shards, std::chrono::m
         (*finished)(nullptr, why);
         return;
       }
-      (*finished)(std::make_shared<const Repositories>(context, std::move(spaces), owner), {});
+      (*finished)(std::make_shared<const Repositories>(store, std::move(spaces), owner), {});
     });
   }
 }
@@ -106,24 +106,23 @@ const dagda::heads::SpaceId& Repositories::space_of(const RepoId& repo) const { 
 void Repositories::caught_up(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                              std::function<void(dagda::CaughtUp)> done) const {
   _calls.call<dagda::CaughtUp>(executor, std::move(done), unread<dagda::CaughtUp>(), [&](auto told) {
-    _context.heads().caught_up(space_of(repo), dagda::heads::Freshness::fresh, deadline, executor,
-                               [self = shared_from_this(), done = std::move(told)](dagda::CaughtUp answer) { done(std::move(answer)); });
+    _store.caught_up(space_of(repo), deadline, executor,
+                     [self = shared_from_this(), done = std::move(told)](dagda::CaughtUp answer) { done(std::move(answer)); });
   });
 }
 
 void Repositories::converge(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<bool> done) const {
   _calls.call<Found<bool>>(executor, std::move(done), unread<Found<bool>>(), [&](auto told) {
-    _context.heads().read(space_of(repo), dagda::HeadRead::converged, deadline, executor,
-                          [self = shared_from_this(), done = std::move(told)](dagda::HeadReadEvidence evidence) {
-                            Found<bool> out;
-                            out.finished = evidence.finished;
-                            out.why = std::move(evidence.why);
-                            if (evidence.view) {
-                              out.value = true;
-                              out.at = dagda::heads::HeadIdentity{evidence.view->generation, evidence.view->hash};
-                            }
-                            done(std::move(out));
-                          });
+    _store.converge(space_of(repo), deadline, executor, [self = shared_from_this(), done = std::move(told)](dagda::HeadReadEvidence evidence) {
+      Found<bool> out;
+      out.finished = evidence.finished;
+      out.why = std::move(evidence.why);
+      if (evidence.view) {
+        out.value = true;
+        out.at = dagda::heads::HeadIdentity{evidence.view->generation, evidence.view->hash};
+      }
+      done(std::move(out));
+    });
   });
 }
 
@@ -140,19 +139,19 @@ void Repositories::commit(std::vector<Operation> operations, bool atomic, std::c
   auto outcomes = std::make_shared<Outcomes>();
   auto mutation = _owner->mutation(std::move(operations), atomic, outcomes);
   _calls.call<Committed>(executor, std::move(done), std::move(cut), [&](auto told) {
-    _context.heads().mutate_delta(space_of(repo), std::move(mutation), deadline, executor,
-                                  [self = shared_from_this(), outcomes, done = std::move(told)](dagda::MutationEvidence evidence) {
-                                    Committed out;
-                                    out.outcomes = outcomes->outcomes;
-                                    if (evidence.finished) {
-                                      out.result = Committed::Result::done;
-                                      out.commit = std::move(evidence.outcome);
-                                    } else {
-                                      out.result = outcomes->refused ? Committed::Result::refused : Committed::Result::failed;
-                                      out.why = std::move(evidence.why);
-                                    }
-                                    done(std::move(out));
-                                  });
+    _store.commit(space_of(repo), std::move(mutation), deadline, executor,
+                  [self = shared_from_this(), outcomes, done = std::move(told)](dagda::MutationEvidence evidence) {
+                    Committed out;
+                    out.outcomes = outcomes->outcomes;
+                    if (evidence.finished) {
+                      out.result = Committed::Result::done;
+                      out.commit = std::move(evidence.outcome);
+                    } else {
+                      out.result = outcomes->refused ? Committed::Result::refused : Committed::Result::failed;
+                      out.why = std::move(evidence.why);
+                    }
+                    done(std::move(out));
+                  });
   });
 }
 
@@ -161,24 +160,23 @@ void Repositories::slot(const RepoId& repo, std::string key, std::optional<dagda
                         boost::asio::any_io_executor executor, Read<S> done) const {
   const auto& space = space_of(repo);
   _calls.call<Found<S>>(executor, std::move(done), unread<Found<S>>(), [&](auto told) {
-    _context.heads().lookup(_owner->tree(), space, at, key, deadline, executor,
-                            [self = shared_from_this(), key, done = std::move(told)](dagda::HeadLookup<Entry> got) {
-                              Found<S> out;
-                              out.at = got.at;
-                              if (!got.finished) {
-                                out.why = std::move(got.why);
-                              } else if (!got.value) {
-                                out.finished = true;
-                              } else if (auto* held = std::get_if<S>(&got.value->slot)) {
-                                out.finished = true;
-                                // A deleted ref is read as its deletion, which a push is
-                                // compared with; a deletion of any other kind as none.
-                                if (std::is_same_v<S, RefSlot> || live(*got.value)) out.value = std::move(*held);
-                              } else {
-                                out.why = "a repository entry not of its key's kind: " + key;
-                              }
-                              done(std::move(out));
-                            });
+    _store.lookup(_owner->tree(), space, at, key, deadline, executor, [self = shared_from_this(), key, done = std::move(told)](dagda::HeadLookup<Entry> got) {
+      Found<S> out;
+      out.at = got.at;
+      if (!got.finished) {
+        out.why = std::move(got.why);
+      } else if (!got.value) {
+        out.finished = true;
+      } else if (auto* held = std::get_if<S>(&got.value->slot)) {
+        out.finished = true;
+        // A deleted ref is read as its deletion, which a push is
+        // compared with; a deletion of any other kind as none.
+        if (std::is_same_v<S, RefSlot> || live(*got.value)) out.value = std::move(*held);
+      } else {
+        out.why = "a repository entry not of its key's kind: " + key;
+      }
+      done(std::move(out));
+    });
   });
 }
 
@@ -212,15 +210,15 @@ void Repositories::refs(const RepoId& repo, std::optional<std::string> from, siz
   if (limit == 0) throw std::invalid_argument("repositories: a page of no refs");
   auto prefix = ref_prefix(repo);
   _calls.call<Listing<std::pair<std::string, RefSlot>>>(executor, std::move(done), unread<Listing<std::pair<std::string, RefSlot>>>(), [&](auto told) {
-    _context.heads().list(_owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, executor,
-                          [self = shared_from_this(), prefix, done = std::move(told)](dagda::HeadListing<Entry> got) {
-                            done(page_of<std::pair<std::string, RefSlot>>(std::move(got), prefix,
-                                                                          [](std::string name, Entry entry) -> std::optional<std::pair<std::string, RefSlot>> {
-                                                                            auto* held = std::get_if<RefSlot>(&entry.slot);
-                                                                            if (!held) return std::nullopt;
-                                                                            return std::pair{std::move(name), std::move(*held)};
-                                                                          }));
-                          });
+    _store.list(_owner->tree(), space_of(repo), at, prefix, after(prefix, from), limit, deadline, executor,
+                [self = shared_from_this(), prefix, done = std::move(told)](dagda::HeadListing<Entry> got) {
+                  done(page_of<std::pair<std::string, RefSlot>>(std::move(got), prefix,
+                                                                [](std::string name, Entry entry) -> std::optional<std::pair<std::string, RefSlot>> {
+                                                                  auto* held = std::get_if<RefSlot>(&entry.slot);
+                                                                  if (!held) return std::nullopt;
+                                                                  return std::pair{std::move(name), std::move(*held)};
+                                                                }));
+                });
   });
 }
 
@@ -229,12 +227,12 @@ void Repositories::live_keys(const RepoId& repo, std::optional<std::string> from
   if (limit == 0) throw std::invalid_argument("repositories: a page of no keys");
   auto prefix = repo_prefix(repo);
   _calls.call<Listing<std::string>>(executor, std::move(done), unread<Listing<std::string>>(), [&](auto told) {
-    _context.heads().list(_owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, executor,
-                          [self = shared_from_this(), prefix, meta = meta_key(repo), done = std::move(told)](dagda::HeadListing<Entry> got) {
-                            std::erase_if(got.page.items, [&](const auto& item) { return item.first == meta || !live(item.second); });
-                            done(page_of<std::string>(std::move(got), prefix,
-                                                      [&prefix](const std::string& name, const Entry&) { return std::optional<std::string>(prefix + name); }));
-                          });
+    _store.list(_owner->tree(), space_of(repo), at, prefix, after(prefix, from), limit, deadline, executor,
+                [self = shared_from_this(), prefix, meta = meta_key(repo), done = std::move(told)](dagda::HeadListing<Entry> got) {
+                  std::erase_if(got.page.items, [&](const auto& item) { return item.first == meta || !live(item.second); });
+                  done(page_of<std::string>(std::move(got), prefix,
+                                            [&prefix](const std::string& name, const Entry&) { return std::optional<std::string>(prefix + name); }));
+                });
   });
 }
 
@@ -243,16 +241,16 @@ void Repositories::packs(const RepoId& repo, std::optional<std::string> from, si
   if (limit == 0) throw std::invalid_argument("repositories: a page of no packs");
   auto prefix = pack_prefix(repo);
   _calls.call<Listing<std::pair<PackId, PackSlot>>>(executor, std::move(done), unread<Listing<std::pair<PackId, PackSlot>>>(), [&](auto told) {
-    _context.heads().list(_owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, executor,
-                          [self = shared_from_this(), prefix, done = std::move(told)](dagda::HeadListing<Entry> got) {
-                            done(page_of<std::pair<PackId, PackSlot>>(
-                                std::move(got), prefix, [&prefix](const std::string& hex, Entry entry) -> std::optional<std::pair<PackId, PackSlot>> {
-                                  auto* held = std::get_if<PackSlot>(&entry.slot);
-                                  const auto pack = pack_of_key(prefix + hex);
-                                  if (!held || !pack) return std::nullopt;
-                                  return std::pair{*pack, std::move(*held)};
-                                }));
-                          });
+    _store.list(_owner->tree(), space_of(repo), at, prefix, after(prefix, from), limit, deadline, executor,
+                [self = shared_from_this(), prefix, done = std::move(told)](dagda::HeadListing<Entry> got) {
+                  done(page_of<std::pair<PackId, PackSlot>>(std::move(got), prefix,
+                                                            [&prefix](const std::string& hex, Entry entry) -> std::optional<std::pair<PackId, PackSlot>> {
+                                                              auto* held = std::get_if<PackSlot>(&entry.slot);
+                                                              const auto pack = pack_of_key(prefix + hex);
+                                                              if (!held || !pack) return std::nullopt;
+                                                              return std::pair{*pack, std::move(*held)};
+                                                            }));
+                });
   });
 }
 

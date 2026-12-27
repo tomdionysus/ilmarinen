@@ -68,7 +68,7 @@ class RepositoriesTest : public ::testing::Test {
     for (size_t i = 0; i < nodes.size(); ++i) {
       auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
       auto why = std::make_shared<std::string>();
-      Repositories::open(stores.api(i), shards, deadline, world.io.get_executor(),
+      Repositories::open(*spaces.emplace_back(std::make_unique<DagdaShardSpaces>(stores.api(i))), shards, deadline, world.io.get_executor(),
                          [opened, why](std::shared_ptr<const Repositories> repositories, std::string reason) {
                            *opened = std::move(repositories);
                            *why = std::move(reason);
@@ -134,6 +134,8 @@ class RepositoriesTest : public ::testing::Test {
   }
 
   World world;
+  // Declared before the stores: a call that their drain ends goes on by one of these.
+  std::vector<std::unique_ptr<DagdaShardSpaces>> spaces;
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::vector<std::shared_ptr<const Repositories>> all;

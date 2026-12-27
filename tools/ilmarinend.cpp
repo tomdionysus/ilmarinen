@@ -307,6 +307,8 @@ int main(int argc, char** argv) {
   // The directory's port onto the store; it outlives every call of the directory's.
   std::unique_ptr<ilmarinen::directory::DagdaDirectoryRegisters> directory_registers;
   std::shared_ptr<const ilmarinen::directory::Directory> directory;
+  // The repositories' port onto their shard spaces; it outlives every call of theirs.
+  std::unique_ptr<repo::DagdaShardSpaces> shard_spaces;
   // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
   std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
@@ -427,6 +429,7 @@ int main(int argc, char** argv) {
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
     directory_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
+    shard_spaces = std::make_unique<repo::DagdaShardSpaces>(store->context());
     directory = open_directory(*directory_registers, steady_time, program.io().get_executor());
     context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
 
@@ -508,7 +511,7 @@ int main(int argc, char** argv) {
     const std::weak_ptr<const dannan::http::Server> serving_server = server;
     opening = std::make_shared<node::ShardOpening>(
         [&, program_ptr](uint32_t shards, node::ShardOpening::Opened done) {
-          repo::Repositories::open(store->context(), shards, open_deadline, program_ptr->io().get_executor(), std::move(done));
+          repo::Repositories::open(*shard_spaces, shards, open_deadline, program_ptr->io().get_executor(), std::move(done));
         },
         [&, program_ptr, log, serving_server, requests_limit](uint32_t shards, std::shared_ptr<const repo::Repositories> repositories, std::string why) {
           if (!repositories) {

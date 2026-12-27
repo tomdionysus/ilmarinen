@@ -82,7 +82,7 @@ class NodeInitTest : public ::testing::Test {
   std::shared_ptr<const repo::Repositories> repositories_on(size_t i, uint32_t count) {
     using Opened = std::pair<std::shared_ptr<const repo::Repositories>, std::string>;
     const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      repo::Repositories::open(stores.api(i), count, deadline, executor,
+      repo::Repositories::open(*shard_spaces.emplace_back(std::make_unique<repo::DagdaShardSpaces>(stores.api(i))), count, deadline, executor,
                                [done](std::shared_ptr<const repo::Repositories> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s shards did not open: " << (opened ? opened->second : "never answered");
@@ -132,6 +132,7 @@ class NodeInitTest : public ::testing::Test {
   dannan::test::sim::Time time{world};
   // Declared before the stores: a call that their drain ends goes on by one of these.
   std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
+  std::vector<std::unique_ptr<repo::DagdaShardSpaces>> shard_spaces;
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::map<size_t, std::shared_ptr<const directory::Directory>> directories;

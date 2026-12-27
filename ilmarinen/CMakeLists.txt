@@ -110,6 +110,7 @@ add_library(ilmarinen STATIC
   repo/repositories.cpp
   repo/serve.cpp
   repo/shard.cpp
+  repo/shard_spaces.cpp
   repo/snapshot.cpp
   repo/spool.cpp
   repo/spool_files.cpp

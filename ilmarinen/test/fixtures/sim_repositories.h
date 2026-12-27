@@ -63,7 +63,7 @@ class SimRepositories : public ::testing::Test {
     for (size_t i = 0; i < nodes.size(); ++i) {
       auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
       auto why = std::make_shared<std::string>();
-      Repositories::open(stores.api(i), shards, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Repositories> got, std::string reason) {
+      Repositories::open(spaces_of(i), shards, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Repositories> got, std::string reason) {
         *opened = std::move(got);
         *why = std::move(reason);
       });
@@ -95,6 +95,9 @@ class SimRepositories : public ::testing::Test {
   directory::DirectoryRegisters& registers(size_t i) {
     return *directory_registers.emplace_back(std::make_unique<directory::DagdaDirectoryRegisters>(stores.api(i)));
   }
+
+  // The port repositories reach node `i`'s shard spaces by, as the node now runs.
+  ShardSpaces& spaces_of(size_t i) { return *shard_spaces.emplace_back(std::make_unique<DagdaShardSpaces>(stores.api(i))); }
 
   Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
     const auto done = call<Committed>(world, [&](auto executor, auto finish) { repositories.at(i)->commit(operations, atomic, deadline, executor, finish); });
@@ -243,6 +246,8 @@ class SimRepositories : public ::testing::Test {
   size_t _draws DANNAN_GUARDED_BY(_entropy_mutex) = 0;
   // Declared before the stores: a directory's call that their drain ends goes on by one of these.
   std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
+  // The same for the repositories' calls.
+  std::vector<std::unique_ptr<DagdaShardSpaces>> shard_spaces;
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;

@@ -56,6 +56,7 @@
 #include "dannan/sched/work.h"
 #include "ilmarinen/limit/calls_out.h"
 #include "ilmarinen/repo/shard.h"
+#include "ilmarinen/repo/shard_spaces.h"
 
 namespace ilmarinen::repo {
 
@@ -111,9 +112,9 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   using Page = std::function<void(Listing<T>)>;
 
   // Opens or joins the `shards` shard spaces on this node; `done` is given
-  // the repositories, or none and why not. `context` outlives them. Throws
+  // the repositories, or none and why not. `store` outlives them. Throws
   // std::invalid_argument for no shards.
-  static void open(dagda::Context& context, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
+  static void open(ShardSpaces& store, uint32_t shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Opened done);
 
   uint32_t shards() const noexcept { return static_cast<uint32_t>(_spaces.size()); }
   // Every shard space, in shard order.
@@ -168,15 +169,15 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // Ends what is out. Does not wait.
   void stop() const { _calls.stop(); }
 
-  Repositories(dagda::Context& context, std::vector<dagda::heads::SpaceId> spaces, std::shared_ptr<const ShardOwner> owner)
-      : _context(context), _spaces(std::move(spaces)), _owner(std::move(owner)) {}
+  Repositories(ShardSpaces& store, std::vector<dagda::heads::SpaceId> spaces, std::shared_ptr<const ShardOwner> owner)
+      : _store(store), _spaces(std::move(spaces)), _owner(std::move(owner)) {}
 
  private:
   template <class S>
   void slot(const RepoId& repo, std::string key, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
             boost::asio::any_io_executor executor, Read<S> done) const;
 
-  dagda::Context& _context;
+  ShardSpaces& _store;
   const std::vector<dagda::heads::SpaceId> _spaces;
   const std::shared_ptr<const ShardOwner> _owner;
   // Thread-safe itself; the stop is the one thing that changes.

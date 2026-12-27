@@ -245,8 +245,9 @@ TEST(PeerCheckAlone, ANodeAloneDoesNotPass) {
   dagda::test::SimStore stores(nodes);
   nodes.start_all();
   using Opened = std::pair<std::shared_ptr<const repo::Repositories>, std::string>;
+  repo::DagdaShardSpaces spaces(stores.api(0));
   const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-    repo::Repositories::open(stores.api(0), 2, deadline, executor,
+    repo::Repositories::open(spaces, 2, deadline, executor,
                              [done](std::shared_ptr<const repo::Repositories> got, std::string why) { done({std::move(got), std::move(why)}); });
   });
   ASSERT_TRUE(opened && opened->first) << (opened ? opened->second : "never answered");
