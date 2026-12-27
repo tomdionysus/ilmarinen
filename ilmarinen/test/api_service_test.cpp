@@ -77,6 +77,7 @@
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
@@ -121,6 +122,8 @@ struct Answer {
 // drain, where a call they bound may still end.
 struct OwnTimes {
   std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
+  // Told when a service's last holder has let it go.
+  node::LastHolder services;
 };
 
 class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
@@ -144,7 +147,13 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     root_write = token_for(root, {"repo:write"});
   }
 
-  void TearDown() override { stop_serving(); }
+  // As the daemon stops: what serves is gone before what it stands on.
+  void TearDown() override {
+    stop_serving();
+    api.reset();
+    git.reset();
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0)).empty(); })) << "a request still holds a service";
+  }
 
   void stop_serving() {
     if (server) {
@@ -232,6 +241,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
 
   void serve_with(std::shared_ptr<const directory::Directory> directory, ApiOptions options, bool open = true,
                   std::function<void(dannan::http::Router&)> more = {}) {
+    options.held = services.hold("api");
     api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
@@ -297,6 +307,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     options.agent = "ilmarinen/test";
     options.spool = spool;
     options.lookup = deadline;
+    options.held = services.hold("git");
     git = http::GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
                                  faults, damage, files, entropy, &wall);
     git->serve_repositories(repositories.at(0));

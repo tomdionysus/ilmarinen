@@ -1188,7 +1188,8 @@ std::shared_ptr<ApiService> ApiService::make(std::shared_ptr<const directory::Di
 
 ApiService::ApiService(std::shared_ptr<const directory::Directory> directory, boost::asio::any_io_executor executor, ApiOptions options,
                        dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults, std::atomic<uint64_t>& damage, const dannan::contract::WallClock* wall)
-    : _directory(std::move(directory)),
+    : _held(options.held),
+      _directory(std::move(directory)),
       _executor(std::move(executor)),
       _options(std::move(options)),
       _log(std::move(log)),
