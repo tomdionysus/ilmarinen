@@ -68,7 +68,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   peer to metadata history (2500 ms) be counted in it too.
 
 - **In progress:** `deadline2` (the
-  whole-request limits), both running, each on 2 cores through queued.sh, which releases their claims. The chained
+  whole-request limits), running on 2 cores through queued.sh, which releases its claim. The chained
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
   injected time source, in place of the five private copies; its shape and each site's
@@ -225,7 +225,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
   1. the chained deadlines, each site red then green on a stepped clock; then, once
-     `stop2` is read too, feature/index-due-tests (3a8bfea),
+     `deadline2` is read too, feature/index-due-tests (3a8bfea),
      feature/census-late-answer, feature/maintenance-stop, feature/pack-store-stop and
      feature/whole-deadlines merged into feature/index-due-settings;
   2. version 0.1.3, the whole suite once, then the cost of a clone and a fetch
