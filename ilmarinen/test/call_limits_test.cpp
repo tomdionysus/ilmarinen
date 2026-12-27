@@ -58,13 +58,8 @@ class CallLimitsTest : public repo::testing::SimRepositories {
   static constexpr std::chrono::milliseconds limit{10000};
 
   void SetUp() override {
-    using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
-    const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), time, deadline, executor,
-                                 [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
-    });
-    ASSERT_TRUE(opened && opened->first) << (opened ? opened->second : "never answered");
-    names = opened->first;
+    names = open(0);
+    ASSERT_TRUE(names);
     ada = make_user("ada");
     bob = make_user("bob");
     record.id = directory::RepoId::random();
@@ -73,6 +68,18 @@ class CallLimitsTest : public repo::testing::SimRepositories {
     record.visibility = directory::Visibility::private_;
     write([&](auto executor, auto done) { names->create_repo(record, deadline, executor, done); });
     write([&](auto executor, auto done) { names->set_access(record.id, bob.id, directory::Access{directory::AccessLevel::read}, deadline, executor, done); });
+  }
+
+  // The directory's space opened at `node`, which each node does for itself.
+  std::shared_ptr<const directory::Directory> open(size_t node) {
+    using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
+    const auto opened = call<Opened>(world, [&](auto executor, auto done) {
+      directory::Directory::open(stores.api(node), time, deadline, executor,
+                                 [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
+    });
+    if (opened && opened->first) return opened->first;
+    ADD_FAILURE() << "node " << node << "'s directory did not open: " << (opened ? opened->second : "never answered");
+    return nullptr;
   }
 
   template <class Start>
@@ -181,7 +188,8 @@ TEST_F(CallLimitsTest, AWaitForTheShardCountReadsItInOneLimit) {
   const auto awaiting = node::AwaitShards::start(
       stores.api(0), passing(seconds(6)), limit, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
       [found](uint32_t count) { *found = count; });
-  const auto other = std::make_shared<const directory::Directory>(stores.api(1), time, names->space());
+  const auto other = open(1);
+  ASSERT_TRUE(other);
   directory::User eve;
   eve.id = directory::UserId::random();
   eve.name = "eve";

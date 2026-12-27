@@ -298,14 +298,15 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         }
         directory::OrgId org;
         org.bytes = owner.value->id;
-        const auto rest = self->left(*self->lookup, "reading the membership");
-        if (!rest) return;
-        self->names()->member(org, self->user->id, *rest, self->strand, [self, asked, at = *owner.value, writes](directory::Found<directory::Member> member) {
-          if (!member.finished) return self->unavailable("the membership could not be read: " + member.why);
-          if (!member.value || member.value->role != directory::OrgRole::owner || !writes)
-            return self->forbidden("an organisation's repository is made by its owners with a repo:write token, or by an administrator");
-          self->found_repo(asked, at);
-        });
+        const auto to_read = self->left(*self->lookup, "reading the membership");
+        if (!to_read) return;
+        self->names()->member(org, self->user->id, *to_read, self->strand,
+                              [self, asked, at = *owner.value, writes](directory::Found<directory::Member> member) {
+                                if (!member.finished) return self->unavailable("the membership could not be read: " + member.why);
+                                if (!member.value || member.value->role != directory::OrgRole::owner || !writes)
+                                  return self->forbidden("an organisation's repository is made by its owners with a repo:write token, or by an administrator");
+                                self->found_repo(asked, at);
+                              });
       });
     });
   }
@@ -332,15 +333,15 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     repositories->commit({repo::CreateRepo{made.id, repo::Meta{made.format, "refs/heads/" + made.default_branch}}}, false, *rest, strand,
                          [self = shared_from_this(), made, writes, asked = asked.owner](repo::Committed committed) {
                            if (!committed.done()) return self->unavailable("the repository's shard did not hold it: " + committed.why);
-                           const auto rest = self->left(writes, "naming the repository");
-                           if (!rest) return;
-                           self->names()->create_repo(made, *rest, self->strand, [self, made, writes, asked](directory::Written written) {
+                           const auto to_name = self->left(writes, "naming the repository");
+                           if (!to_name) return;
+                           self->names()->create_repo(made, *to_name, self->strand, [self, made, writes, asked](directory::Written written) {
                              if (written.outcome == directory::Written::Outcome::conflict)
                                return self->problem(Status::conflict, code_conflict, "the owner already has a repository named " + made.name);
                              if (!written.done()) return self->unavailable("the repository could not be named: " + written.why);
-                             const auto rest = writes.left();
-                             if (!rest) return self->made_repo(made, asked, "past its deadline");
-                             self->owner_name(made.owner, *rest, [self, made, asked](directory::Found<std::string> name) {
+                             const auto to_read = writes.left();
+                             if (!to_read) return self->made_repo(made, asked, "past its deadline");
+                             self->owner_name(made.owner, *to_read, [self, made, asked](directory::Found<std::string> name) {
                                if (name.value) return self->made_repo(made, *name.value);
                                self->made_repo(made, asked, name.finished ? "the owner is gone" : name.why);
                              });
@@ -370,9 +371,9 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                       if (!resolved.finished) return self->unavailable(resolved.why);
                       if (!resolved.repo || !resolved.level) return self->user ? self->not_found("repository") : self->unauthenticated();
                       const auto made = resolved.repo->record;
-                      const auto rest = self->left(*self->lookup, "reading the owner");
-                      if (!rest) return;
-                      self->owner_name(made.owner, *rest, [self, made](directory::Found<std::string> owner) {
+                      const auto to_read = self->left(*self->lookup, "reading the owner");
+                      if (!to_read) return;
+                      self->owner_name(made.owner, *to_read, [self, made](directory::Found<std::string> owner) {
                         if (!owner.finished) return self->unavailable("the owner could not be read: " + owner.why);
                         if (!owner.value) return self->not_found("repository");
                         self->send(Status::ok, repo_json(made, *owner.value, self->options().public_url));
