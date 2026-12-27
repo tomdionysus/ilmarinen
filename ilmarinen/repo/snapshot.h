@@ -98,6 +98,17 @@ struct IndexRule {
   uint32_t growth_divisor = 4;
 };
 
+// A repository's present packs, and those of them outside the indexes.
+struct PacksIndexed {
+  size_t packs = 0;
+  size_t outside = 0;
+  friend bool operator==(const PacksIndexed&, const PacksIndexed&) = default;
+};
+
+// Told of a repository's packs by whoever has loaded it; none when it is not
+// there. Returns at once, from any thread.
+using PacksLooked = std::function<void(const RepoId& repo, PacksIndexed counts)>;
+
 class Snapshot {
  public:
   RepoId repo;
@@ -129,6 +140,10 @@ class Snapshot {
   // load is no reason: the walk runs without it.
   bool build_due(const IndexRule& rule) const { return build_due(rule, reach || !reach_why.empty()); }
   bool build_due(const IndexRule& rule, bool reach_named) const;
+  // The packs no usable multi-pack index names: as few as any that names only
+  // present packs leaves out, or all of them when there is none. One named that
+  // would not load counts as none, for a reader then looks in every pack.
+  PacksIndexed packs_indexed() const;
 
   const Locator& locator() const { return *_locator; }
   // Where a pack's bytes are, from its index. Throws std::out_of_range for a

@@ -138,6 +138,9 @@ struct MaintenanceOptions {
   std::chrono::milliseconds stop{10000};
   // Told each step as it goes out, on `blocking`; empty tells nobody.
   std::function<void(MaintenanceStep)> stepped;
+  // Told the packs a run last loaded, as it ends, and those owed() loaded, on
+  // `blocking`, before the answer is posted; empty tells nobody.
+  PacksLooked looked;
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
   // What a build may leave out before the next is due.

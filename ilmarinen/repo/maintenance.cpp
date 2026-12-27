@@ -225,6 +225,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
         [self = shared_from_this(), phase](SnapshotLoaded loaded) {
           if (self->_ended) return;
           if (!loaded.finished) return self->failed(phase, "the repository could not be loaded: " + loaded.why);
+          self->_counts = loaded.snapshot ? loaded.snapshot->packs_indexed() : PacksIndexed{};
           if (!loaded.snapshot) {
             self->_out.why = "the repository is not there";
             return self->settled(phase);
@@ -600,6 +601,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     if (_ended) return;
     _ended = true;
     if (_halt) _halt->cancel();
+    if (_counts && _options.looked) _options.looked(_repo, *_counts);
     boost::asio::post(_executor, [done = std::move(_done), out = std::move(_out)]() mutable { done(std::move(out)); });
     _work = nullptr;
   }
@@ -631,6 +633,8 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   size_t _acquisitions = 0;
   // A step failed: release, then end without loading again.
   bool _broken = false;
+  // The packs as last loaded.
+  std::optional<PacksIndexed> _counts;
   Maintained _out;
 
   // The repack: tried at most once a call.
@@ -722,6 +726,7 @@ void Maintenance::owed(std::shared_ptr<const Repositories> repositories, const R
       [self = shared_from_this(), repositories, repo, strand, answer](SnapshotLoaded loaded) {
         if (!loaded.finished) return answer({false, false, "the repository could not be loaded: " + loaded.why});
         const auto snapshot = loaded.snapshot;
+        if (self->_options.looked) self->_options.looked(repo, snapshot ? snapshot->packs_indexed() : PacksIndexed{});
         if (!snapshot) return answer({true, false, {}});
         if (!due_repack(*snapshot, self->_options.repack).packs.empty()) return answer({true, true, {}});
         if (self->_stopping.stop_requested()) return answer({false, false, stopped_why});

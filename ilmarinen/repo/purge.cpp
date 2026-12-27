@@ -186,6 +186,7 @@ void Purge::purge(const RepoId& repo) {
       if (!marker.finished) return self->give_up(one, marker.why);
       if (!marker.value) return self->next();
       one->marker = std::move(marker.value);
+      if (self->_options.marked) self->_options.marked(one->repo);
       self->converge(one);
     });
   });

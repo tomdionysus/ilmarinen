@@ -82,7 +82,10 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
    - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
      repository's indexes are built again once they leave out more than 16
      packs, or packs holding more than a quarter (one part in 4) of the
-     objects they name. The defaults suit most clusters.
+     objects they name. The defaults suit most clusters. A repository whose
+     indexes leave out more than four times that many packs (64) makes the
+     node degraded, with a warning in its log naming it, until a build
+     catches up: its fetches are slower, and still whole.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):

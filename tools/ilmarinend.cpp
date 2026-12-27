@@ -69,6 +69,7 @@
 #include "ilmarinen/node/caught_up_gate.h"
 #include "ilmarinen/node/counters.h"
 #include "ilmarinen/node/figures.h"
+#include "ilmarinen/node/index_watch.h"
 #include "ilmarinen/node/init.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/node/refusals_log.h"
@@ -382,8 +383,15 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    // Set with no expiry, as the stores' below.
+    const auto index_watch = std::make_shared<node::IndexWatch>(
+        settings.index.max_unnamed_packs,
+        [&context](const std::string& check, dannan::status::Health health, const std::string& reason) { context.readiness().set(check, health, reason); },
+        [index_log = program.logger("ilmarinen.maint")](const std::string& text) { index_log.warn(text); });
+    const repo::PacksLooked looked = [index_watch](const repo::RepoId& repo, repo::PacksIndexed counts) { index_watch->look(repo, counts); };
     repo::MaintenanceOptions maintenance_options;
     maintenance_options.index = settings.index;
+    maintenance_options.looked = looked;
     maintenance_options.repack.spool = settings.spool;
     maintenance = repo::Maintenance::make(
         store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
@@ -417,6 +425,7 @@ int main(int argc, char** argv) {
     git_options.spool = settings.spool;
     git_options.idle = settings.https.idle;
     git_options.index = settings.index;
+    git_options.looked = looked;
     git_options.public_url = settings.https.public_url;
     git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
     git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
@@ -489,7 +498,8 @@ int main(int argc, char** argv) {
         [&, program_ptr](uint32_t shards, node::ShardOpening::Opened done) {
           repo::Repositories::open(store->context(), shards, open_deadline, program_ptr->io().get_executor(), std::move(done));
         },
-        [&, program_ptr, log, serving_server, requests_limit](uint32_t shards, std::shared_ptr<const repo::Repositories> repositories, std::string why) {
+        [&, program_ptr, log, serving_server, requests_limit, looked](uint32_t shards, std::shared_ptr<const repo::Repositories> repositories,
+                                                                      std::string why) {
           if (!repositories) {
             log.error("the shard spaces did not open: " + why);
             context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
@@ -500,8 +510,10 @@ int main(int argc, char** argv) {
           auto schedule = make_schedule(maintenance, directory, repositories, one_shot, context.identity().id(), program_ptr->io().get_executor(),
                                         program_ptr->logger("ilmarinen.maint"));
           if (git) git->serve_repositories(repositories, schedule);
+          repo::PurgeOptions purge_options;
+          purge_options.marked = [looked](const repo::RepoId& repo) { looked(repo, {}); };
           auto purge = std::make_shared<repo::Purge>(directory, repositories, dannan::contract::system_wall_clock(), blocking->get_executor(),
-                                                     program_ptr->logger("ilmarinen.purge"), one_shot);
+                                                     program_ptr->logger("ilmarinen.purge"), one_shot, purge_options);
           auto walk = std::make_shared<ilmarinen::directory::IndexWalk>(
               [names = directory](ilmarinen::directory::Owned what, std::optional<std::string> after, boost::asio::any_io_executor executor,
                                   std::function<void(ilmarinen::directory::Indexed)> done) {

@@ -88,6 +88,8 @@ deletions; and a repack that every node takes part in.
   percent, an error at 90 (`storage.warn_percent`, `storage.alarm_percent`),
   naming the setting that raises the limit. The counters line has both stores'
   bytes and limits.
+- A node is degraded, with one warning, while a repository's indexes leave out
+  more than four times the packs `maintenance.index.max_unnamed_packs` allows.
 - A stop tells maintenance and the pack store to end, waits at most 10 s for a
   build of indexes, and ignores an answer that comes later.
 - Sign-in, `init` and the wait for the shard count each have one limit over

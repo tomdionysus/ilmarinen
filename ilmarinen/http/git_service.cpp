@@ -254,6 +254,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // A fetch that finds a build of the indexes due asks for it:
   // speculative work, never waited for (law 2).
   void index_if_behind(const repo::Snapshot& held) {
+    if (options().looked) options().looked(target.id, held.packs_indexed());
     if (!held.build_due(options().index)) return;
     if (const auto maintenance = service->maintenance()) maintenance->after_fetch(target.id);
   }

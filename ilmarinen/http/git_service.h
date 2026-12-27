@@ -148,6 +148,9 @@ struct GitServiceOptions {
   // builds by (repo::MaintenanceOptions::index), or it asks for runs that
   // build nothing.
   repo::IndexRule index;
+  // Told the packs each fetch loaded, on the request's strand; empty tells
+  // nobody.
+  repo::PacksLooked looked;
   repo::PushOptions push_options;
   // What an LFS action's URL begins with (https.public_url); none: the
   // request's own host.

@@ -357,6 +357,16 @@ bool Snapshot::build_due(const IndexRule& rule, bool reach_named) const {
   return true;
 }
 
+PacksIndexed Snapshot::packs_indexed() const {
+  PacksIndexed out{packs.size(), packs.size()};
+  for (const auto* multi : multis) {
+    const std::set<git::PackName> named(multi->pack_names().begin(), multi->pack_names().end());
+    if (!std::all_of(named.begin(), named.end(), [&](const git::PackName& name) { return _by_name.contains(name); })) continue;
+    out.outside = std::min(out.outside, packs.size() - named.size());
+  }
+  return out;
+}
+
 const git::PackBytes& Snapshot::bytes_of(const git::PackName& pack) const { return _by_name.at(pack)->pack_bytes(); }
 
 std::optional<git::ObjectId> Snapshot::resolve(const std::string& name) const {

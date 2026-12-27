@@ -79,6 +79,9 @@ struct PurgeOptions {
   std::chrono::milliseconds first{std::chrono::minutes(1)};
   // As the maintenance schedule's (repo/maintenance_schedule.h).
   std::chrono::milliseconds daily{std::chrono::hours(24)};
+  // Told each repository found marked deleted, before it is purged: what is
+  // remembered of it may be let go. Returns at once; empty tells nobody.
+  std::function<void(const RepoId&)> marked;
 };
 
 class Purge : public std::enable_shared_from_this<Purge> {
