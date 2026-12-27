@@ -61,10 +61,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `storage.warn_percent` and `storage.alarm_percent`, the figures in the counters line, the
   wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog. Its build,
   named tests and one red are queued (`build/scratch/warn1.sh`, which takes 190c7e1 from
-  `warn-tree`; log `warn1.log`; exit 9 = build failed). Next: the design's test 5 (a
-  simulated node's small control limit filled by pushes), then the packs outside the
-  indexes (`ilmarinen.indexes`, tests 6 and 7; the count is taken where
-  `repo/snapshot.cpp:353` applies the rule), then the whole suite.
+  `warn-tree`; log `warn1.log`; exit 9 = build failed). Next: the packs outside the
+  indexes (`ilmarinen.indexes`, tests 6 and 7; designed, under Decisions, no code yet), its
+  tests committed first; then the design's test 5 (a simulated node's small control limit
+  filled by pushes); then the whole suite.
 
 **Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
 
@@ -902,6 +902,28 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **How the packs outside the indexes are watched** (ours, 2026-12-27; no code yet):
+  - `repo::PacksIndexed{packs, outside}`, from `Snapshot::packs_indexed()`: outside is the
+    fewest any multi-pack index naming only present packs leaves out, as `build_due` judges;
+    all of them when none is usable, one that could not be read included, since the reader
+    then does walk every pack. The next look clears it.
+  - Told by a callback `looked(repo, PacksIndexed)` in `MaintenanceOptions` (as a run ends,
+    with its last load's count, and from `owed`, the daily walk) and `GitServiceOptions`
+    (each fetch, in `index_if_behind`). A repository that is not there is told as {0, 0}.
+  - `PurgeOptions::marked(repo)`, called once a marker is read: a deleted repository gets no
+    more runs or fetches, so without it the node would stay degraded until a restart.
+  - `node::IndexWatch(max_unnamed_packs, Set, Write)` in `node/index_watch.{h,cpp}`, under
+    one lock, since runs and fetches come from several threads. Behind past
+    `4 x max(max_unnamed_packs, 1)`, so a setting of 0 does not warn at each push; cleared at
+    or below the setting; between the two, as it was. Past 1024 remembered: one line for all
+    the rest, the count says "at least", until the set empties. No expiry; leaving is not
+    logged.
+  - Tests, all named `*IndexesBehind*`: `node_index_watch_test.cpp` (6, 7, the setting of 0,
+    between the two), and one each in repo_maintenance_test (a cut-off run that builds nothing
+    tells {2, 2}, the healed run {2, 0}, a missing repository {0, 0}, `owed` too),
+    http_git_service_test (a fetch tells it, by `Parts::change`; under a mutex) and
+    repo_purge_test (a marked one is told, an unmarked one is not).
 
 - **The store checks are set with no expiry** (ours, 2026-12-27): Dannan reads a check not
   set again in its `valid_for` as not ready, and a full store still serves every fetch. A
