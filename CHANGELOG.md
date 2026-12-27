@@ -69,6 +69,8 @@ deletions; and a repack that every node takes part in.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
   acknowledged on one node's disk risks.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
+- An index build reads a repository's packs before it writes either index, so
+  one that fails leaves nothing in the control store that no repository names.
 
 ### Tests
 

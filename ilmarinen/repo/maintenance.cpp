@@ -179,21 +179,24 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     build(std::move(snapshot));
   }
 
+  // The packs are read before either index is written: a control object
+  // nothing comes to name stays in every node's store until it is collected.
   void build(std::shared_ptr<const Snapshot> snapshot) {
     if (halted()) return;
     ++_builds;
     std::shared_ptr<const git::PackIndex> midx;
-    std::vector<uint8_t> bytes;
+    auto bytes = std::make_shared<std::vector<uint8_t>>();
     try {
-      bytes = git::multi_pack_index_of(snapshot->meta.format, snapshot->packs);
-      midx = std::make_shared<const git::PackIndex>(git::PackIndex::parse(bytes));
+      *bytes = git::multi_pack_index_of(snapshot->meta.format, snapshot->packs);
+      midx = std::make_shared<const git::PackIndex>(git::PackIndex::parse(*bytes));
     } catch (const std::exception& error) {
       return failed(Phase::holding, std::string("the multi-pack index could not be made: ") + error.what());
     }
-    _packs->write_index(std::move(bytes), _index_holders, _options.build, _strand, [self = shared_from_this(), snapshot, midx](IndexWritten written) {
-      if (!written.finished) return self->failed(Phase::holding, "the multi-pack index could not be written: " + written.why);
-      self->read_packs(snapshot, midx, written.id);
-    });
+    // Said before the packs are read, which may take hours, not after.
+    if (const auto most = _packs->options().max_index_bytes; bytes->size() > most)
+      return failed(Phase::holding, "the multi-pack index could not be written: it is " + std::to_string(bytes->size()) + " bytes, past the " +
+                                        std::to_string(most) + " another node takes in one object");
+    read_packs(std::move(snapshot), std::move(midx), std::move(bytes));
   }
 
   // `why`, with the packs `snapshot` has lost named when there are any: what
@@ -203,20 +206,20 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     return lost.empty() ? why : why + "; " + lost;
   }
 
-  void read_packs(std::shared_ptr<const Snapshot> snapshot, std::shared_ptr<const git::PackIndex> midx, const PackId& midx_id) {
+  void read_packs(std::shared_ptr<const Snapshot> snapshot, std::shared_ptr<const git::PackIndex> midx, std::shared_ptr<std::vector<uint8_t>> midx_bytes) {
     if (halted()) return;
     auto tips = snapshot->advertised();
     std::sort(tips.begin(), tips.end());
     tips.erase(std::unique(tips.begin(), tips.end()), tips.end());
     std::shared_ptr<ReachCommand> command;
     try {
-      command = std::make_shared<ReachCommand>(snapshot->meta.format, snapshot->locator(), snapshot->packs, midx.get(), name_of(midx_id), std::move(tips),
-                                               _options.reach);
+      command = std::make_shared<ReachCommand>(snapshot->meta.format, snapshot->locator(), snapshot->packs, midx.get(),
+                                               name_of(dagda::store::object_id(*midx_bytes)), std::move(tips), _options.reach);
     } catch (const std::exception& error) {
       return failed(Phase::holding, naming_lost(*snapshot, std::string("the reachability index could not be started: ") + error.what()));
     }
     serve(stored_ranges(_packs, snapshot), commanded(command), _packs->time(), _options.build, _strand,
-          [self = shared_from_this(), snapshot, midx, midx_id, command](Served served) {
+          [self = shared_from_this(), snapshot, midx, midx_bytes, command](Served served) {
             if (!served.finished) {
               return self->failed(Phase::holding, naming_lost(*snapshot, "the reachability index could not be built: " + served.why));
             }
@@ -226,11 +229,23 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
             } catch (const std::exception& error) {
               return self->failed(Phase::holding, std::string("the reachability index could not be encoded: ") + error.what());
             }
-            self->_packs->write_index(std::move(bytes), self->_index_holders, self->_options.build, self->_strand, [self, midx_id](IndexWritten written) {
-              if (!written.finished) return self->failed(Phase::holding, "the reachability index could not be written: " + written.why);
-              self->commit(midx_id, written.id);
-            });
+            self->write_both(std::move(*midx_bytes), std::move(bytes));
           });
+  }
+
+  void write_both(std::vector<uint8_t> midx, std::vector<uint8_t> reach) {
+    if (halted()) return;
+    _packs->write_index(std::move(midx), _index_holders, _options.build, _strand,
+                        [self = shared_from_this(), reach = std::move(reach)](IndexWritten first) mutable {
+                          if (!first.finished) return self->failed(Phase::holding, "the multi-pack index could not be written: " + first.why);
+                          if (self->halted()) return;
+                          self->_packs->write_index(std::move(reach), self->_index_holders, self->_options.build, self->_strand,
+                                                    [self, midx_id = first.id](IndexWritten second) {
+                                                      if (!second.finished)
+                                                        return self->failed(Phase::holding, "the reachability index could not be written: " + second.why);
+                                                      self->commit(midx_id, second.id);
+                                                    });
+                        });
   }
 
   // ---- The geometric repack (TODO/2026-12-13-repack.md, "The roll-up") ------
