@@ -49,13 +49,24 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
      **passed, so they did not hold what they say**. The reason supposed, not yet shown: their
      limit is cut short by three looks at the clock, which the steps before the last overrun
-     by themselves. 016081a cuts it by two for those two tests. **`breaks2`** (queued) runs
-     them on the broken code, where both must fail, then with the other limit tests on the
-     right code, where all must pass. If either still passes broken, count the looks before
-     changing the number again.
-     The whole suite passes on e648b39 (`stop1`, COMPLETED), the code since unchanged. No test
-     covers the limit of a branch looked for through many pages of refs.
-  2. The merge to develop once those three are seen red (LDC); the push to both remotes.
+     by themselves. 016081a cuts it by two for those two tests,
+     which is still budget arithmetic: LDC refused it (Decisions), so **`breaks2` as first
+     written does not count** and is replaced. To do, in order, on feature/live-fixes:
+     - a port for the directory's register calls (`get`, `get_at`, `list`, `commit`), Dagda's
+       adapter behind it, made in the composition root; `Directory` takes the port. No
+       behaviour changes. No branch has one yet;
+     - a recorder in front of the real adapter for tests: each step's key, start and deadline,
+       on a `SteppedTime` moved on by a fixed amount as each step is answered;
+     - the limit tests rewritten on it: every step's start plus its deadline is the call's start
+       plus its limit, and the steps expected were made. All nine tests that use
+       `expect_one_limit` (ApiServiceTest) and those of `CallLimitsTest` by `PassingTime`; one
+       that proves a call past its limit starts no further step stays;
+     - red on `build/scratch/limit-broken` (the last step given a fresh whole limit), green, then
+       the whole suite, since the product's code changed.
+     The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
+     the limit of a branch looked for through many pages of refs.
+  2. The merge to develop after that (LDC); the push to both remotes; then into
+     feature/stop-calls, whose `Registers` goes behind the same port, before `calls1` runs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
   to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
@@ -973,6 +984,10 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A limit's test records the deadline each step was given** (LDC, 2026-12-27), on a stepped
+  clock, and wants what was left of the call's limit, never a fresh one. A test whose verdict
+  hangs on how much of a limit the earlier steps used is a timing test, and is not kept: two
+  such passed on code broken by hand.
 - **A test of a stop sets it before the callers' executor is run** (2026-12-27), not on a world
   held still: Dagda's own threads answer in real time whatever the simulated world does, but no
   answer reaches a caller until its executor runs, so the stop is always first.
