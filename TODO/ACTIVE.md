@@ -98,9 +98,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
   say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
   maintenance's reachability index builds, none beside a restart, and no line of a lost peer
-  was found; slow-answer warnings stood beside the eight looked at. **Cause open.** One lead,
-  not checked: the small node's counters show over two million cancelled memory waits in
-  those hours, and Dagda's "unavailable" may cover a read refused for want of memory.
+  was found; slow-answer warnings stood beside the eight looked at. **Cause open**, kept
+  beside the slow-answer finding (LDC). The small node's count of cancelled memory waits
+  (over two million on 2026-12-26) does not explain it alone: it climbs again since 18Z on
+  2026-12-27 with no failed read, in steps of about 11950 by hourly samples, and the node
+  with most failures counted 222 at most. Dagda is asked what "unavailable" and that counter
+  mean, and what would tell the causes apart; its answer goes to LDC.
 - **`calls1` so far:** green 15 of 15; the whole suite is running. Its red half ended by
   signal 11 after eight tests were seen red, so `calls2` runs the rest, one process each, and
   the signal is to be traced: the old code's late answer, or something new.
