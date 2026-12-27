@@ -69,7 +69,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model is committed** (2868cab to ac51425; not pushed), its
+- **feature/cluster-model is committed** (2868cab to 0517cf1; not pushed), its
   eight failures mended (COMPLETED, `model4`). The whole suite runs again
   on the committed tree before it leaves the branch (LDC).
 - **A push that ends early could end the node, on a path the daemon does not take today**
@@ -98,7 +98,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   build that then fails leaves one there that nothing names, until step 7. The live journals,
   read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
   on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
-  written only once the packs are read, red test first, with the new-line release. Wanted when
+  written only once the packs are read, red test first, with the new-line release. Written on
+  feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed, not compiled:
+  `index1` runs it once `model5` has ended, red on the old `maintenance.cpp` (the first of the
+  two tests must fail there; the size refusal holds on both), then the whole suite. Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
 - **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
   `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
@@ -978,6 +981,10 @@ AskUserQuestion.
 
 ## Decisions
 
+- **An index build reads the packs, then writes both indexes** (2026-12-27). The reachability
+  index names the multi-pack index by its hash, known before it is written. One too large is
+  refused before the read, which may take hours. A write that fails between the two still leaves
+  the first there, but the next build over the same packs makes the same object, so it is used.
 - **A service tells its own end by a token it holds as its first member** (2026-12-27), not by a
   deleter: whoever holds the service last, a request included, is then counted. The pack store
   stops before the wait, since what the requests wait for must end; the store after it.
