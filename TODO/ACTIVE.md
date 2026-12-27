@@ -53,12 +53,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      - the recorder, `test/fixtures/recorded_registers.h`: each call's kind, start and
        deadline, on a clock that moves only as a round of calls is answered;
      - `CallLimitsTest` on it (3a41915): the rounds expected are named, every call in them
-       ends at the call's start plus its limit, and one whose time is gone is never begun.
-     Left, in order:
-     - `ApiServiceTest`'s nine tests on `expect_one_limit`, and its others and
-       HttpGitServiceTest's that use `PassingTime`, moved or judged one by one;
-     - red on code broken by hand (`build/scratch/limit-broken`: each last step given a fresh
-       whole limit), green, the IoC check, then the whole suite, since the product changed.
+       ends at the call's start plus its limit, and one whose time is gone is never begun;
+     - `ApiServiceTest`'s and `HttpGitServiceTest`'s sign-in and access tests on it (e863362,
+       afe5fcd), `tools/ci.sh check` passed.
+     Left: `limits1` (queued for two cores on the node with the warm tree): red on code broken
+     by hand (every step after a call's first given its whole limit), judged by each test's
+     last step being named as given too much; green; then the whole suite, the IoC check in it.
      The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
      the limit of a branch looked for through many pages of refs.
   2. The merge to develop after that (LDC); the push to both remotes; then into
@@ -984,6 +984,11 @@ AskUserQuestion.
   clock, and wants what was left of the call's limit, never a fresh one. A test whose verdict
   hangs on how much of a limit the earlier steps used is a timing test, and is not kept: two
   such passed on code broken by hand.
+  Two of `HttpLfsTest` (a batch's look-ups, a download's reads) and the shard half of
+  `ApiServiceTest.TheWritesOfARequestHaveOneLimitTogether` keep the clock that moves at every
+  look: their steps are the shard's and the pack store's, which the register port does not
+  see. They show only that a call past its limit is cut; the last also that the directory's
+  write is never begun.
 - **A test of a stop sets it before the callers' executor is run** (2026-12-27), not on a world
   held still: Dagda's own threads answer in real time whatever the simulated world does, but no
   answer reaches a caller until its executor runs, so the stop is always first.
