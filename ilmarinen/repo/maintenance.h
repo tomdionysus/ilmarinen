@@ -54,17 +54,27 @@
 // never inline; each step it takes has its deadline (`lease`, `load`,
 // `build`). after_push() returns at once. Thread-safe; kept alive by the
 // work it starts.
+//
+// A run counts as work on `blocking` until it has ended, so a pool joined
+// after stop() is joined with no run left on it. stop() starts nothing more;
+// the run in progress takes no further step but to release its lease, and
+// ends short. It waits for what the store still owes it at most `stop`, for a
+// stop never waits out a peer (law 4); the lease then lapses by Dagda's rule.
+// An answer later than that starts nothing, but is still posted: the pool
+// must outlive the store's own stop.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -85,6 +95,9 @@ inline constexpr const char* maintenance_scope = "ilmarinen";
 // The lease a repository's maintenance runs under: `repo/<id>/maint`.
 std::string maintenance_lease(const RepoId& repo);
 
+// The calls to the store a run waits on, each named as it goes out.
+enum class MaintenanceStep : uint8_t { acquire, load, build, commit, release };
+
 struct MaintenanceOptions {
   // Acquiring and releasing the lease, each.
   std::chrono::milliseconds lease{30000};
@@ -93,6 +106,10 @@ struct MaintenanceOptions {
   // Each step of a build: writing either index, reading the packs, the
   // commit. A bound, not an expectation.
   std::chrono::milliseconds build{std::chrono::hours(1)};
+  // How long a run may outlast stop(), by the pack store's time source.
+  std::chrono::milliseconds stop{10000};
+  // Told each step as it goes out, on `blocking`; empty tells nobody.
+  std::function<void(MaintenanceStep)> stepped;
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
   // Repositories waiting on this node.
@@ -135,13 +152,18 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
 
   // A push to `repo` was committed: its maintenance is run when this node's
   // turn comes, its outcome logged. False when it was dropped, the wait
-  // full. `done`, when given, is told the outcome on `blocking`.
+  // full or this stopped. `done`, when given, is told the outcome on `blocking`.
   bool after_push(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
 
   // A fetch found a build of `repo`'s indexes due: as after_push, but
   // false, and nothing asked, when a build for a fetch ended short on this
   // node and no push has asked since.
   bool after_fetch(std::shared_ptr<const Repositories> repositories, const RepoId& repo, Done done = {});
+
+  // Starts nothing from here on: what is asked for is refused, what waits is
+  // told it ended short, and the runs in progress end, as the header says.
+  // Returns at once; join `blocking` to wait for them. Idempotent.
+  void stop();
 
   Maintenance(dagda::Context& context, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, dannan::status::ScopedLogger log,
               MaintenanceOptions options);
@@ -160,6 +182,9 @@ class Maintenance : public std::enable_shared_from_this<Maintenance> {
   const boost::asio::any_io_executor _blocking;
   const dannan::status::ScopedLogger _log;
   const MaintenanceOptions _options;
+
+  // Asked once, by stop(); every run holds its token.
+  std::stop_source _stopping;
 
   mutable dannan::contract::Mutex _mutex;
   // In the order asked for; `_queued` holds each once.

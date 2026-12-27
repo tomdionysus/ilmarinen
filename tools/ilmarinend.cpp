@@ -152,8 +152,8 @@ int main(int argc, char** argv) {
     auto& context = program.context();
     auto log = program.logger("ilmarinen.node");
     // In this order before the node stops: the listener and the server, the wait, then what
-    // serves, then the blocking pool, whose calls into the store end before the store under them
-    // closes.
+    // serves, then the blocking pool's work, whose calls into the store end before the store under
+    // them closes. The pool itself goes after the store's stop, which may still post an answer to it.
     program.on_stop([&] {
       counters.reset();
       if (listener) listener->stop();
@@ -170,11 +170,12 @@ int main(int argc, char** argv) {
         serving.repositories.reset();
       }
       directory.reset();
+      if (maintenance) maintenance->stop();
       maintenance.reset();
       packs.reset();
       if (blocking) blocking->join();
-      blocking.reset();
       if (store) store->stop();
+      blocking.reset();
       store.reset();
     });
     store->context().require_version(dagda::context_version);
