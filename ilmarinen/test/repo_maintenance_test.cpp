@@ -297,8 +297,8 @@ class MaintenanceTest : public testing::SimRepositories {
 
 TEST_F(MaintenanceTest, AMultiPackIndexOneNodeHoldsIsNotNamed) {
   make();
-  // The first job reads the pack's own index, the lease already held; the
-  // next writes the multi-pack index.
+  // The first job reads the pack's own index, the lease already held; the pack
+  // is read from this node's own store, and the write that follows meets no peer.
   const auto ran = cut_off_build([](const Stepped& stepped) { return stepped.ran == 1; });
   EXPECT_FALSE(ran.finished);
   EXPECT_EQ(ran.built, 0u);
