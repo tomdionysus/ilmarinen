@@ -43,9 +43,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. One build and suite (`fixes1`, running on 65d5826, so before the push's mend: the
-     suite runs once more on the tip, in `serve1`), then the same build with the old directory and
-     REST API, on which the tests of one limit for each call must fail. No
+  1. **`fixes1` (65d5826) built whole and then ended its suite on signal 11**, 607 passed, none
+     failed before it, in `HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue`.
+     It crashes alone too. Traced (gdb): the listener's last handler, run in the store's
+     closing drain, lets go of the git service, which holds the maintenance schedule, whose
+     strand is on the test's own io context, destroyed before. The test puts the fault there,
+     but the daemon's stop has the same shape: `blocking.reset()` runs with nothing that says
+     the git service is gone (`tools/ilmarinend.cpp`, on_stop). To settle first: which executor
+     the daemon's schedule is given, and whether a handler can hold the service past it. The
+     mend is to be the lifetime's, in the product if the daemon can meet it. `serve1`'s whole
+     suite, `walk1`'s green half and any suite on this base meet the same crash.
+     The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
+     to and each needs its own break by hand: `AUsersOwnRepositoriesAreListedInOneLimit`,
+     `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
 - **feature/cluster-model is committed** (2868cab to ac51425; not pushed), its
@@ -69,12 +79,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
-  every read on a pool of several threads, closed by one as another may be reading. **LDC's
-  ruling (2026-12-27):** the race need not be forced on 620282c if a run there shows that a
-  push by one who may force reads nothing of its pack; it then goes with the new-line release,
-  no 0.1.4. The tests of both hazards must exist before any level that may not force, or any
-  protected branch. The run is `build/scratch/live013.sh` (with a control: one who may not
-  force does read it), running on a node that holds 0.1.3's build.
+  every read on a pool of several threads. LDC's condition for no 0.1.4 is met (Decisions,
+  COMPLETED). The tests of both hazards must exist before any level that may not force, or any
+  protected branch.
+- **0.1.3 has no repack at all** (read on 620282c, 2026-12-27), so a repack that fails at every
+  run is no part of why the store has not shrunk. What it does have, as develop has: an index
+  build writes the multi-pack index into the control store before it reads the packs, so a
+  build that then fails leaves one there that nothing names, until step 7. The live journals,
+  read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
+  on 2026-12-27, and every repository that had one has been built since on some node. Whether to write the index only once the packs are read is
+  LDC's to weigh.
 - **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
   `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
   `PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`. That build had the refusal of
@@ -117,9 +131,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
-  (build/wt-walk, from feature/live-fixes 65d5826, not pushed): tests b69d652, code 2fc946e,
-  first compile and run now under way (`build/scratch/walk1.sh`: the new tests on the old
-  selection, red, then the fetch suites on the mended one). Left after it: the figure on a history
+  (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip c131c09). `walk1` ran: on
+  the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed are to be judged
+  one by one. On the mended one 18 passed, none failed, then the crash above, which is
+  live-fixes'; so the rest of the green half has not run. Left after it: the figure on a history
   of 100,000 commits (the design's test 8), the merge after live-fixes. It
   ships in the release that moves to the new line, with (b), (c) and (d).
 
@@ -949,8 +964,8 @@ AskUserQuestion.
 
 - **No 0.1.4 for the push's reads** (LDC, 2026-12-27): on 0.1.3 no push reads its pack back,
   as whoever may push may force, so the shared-file race goes with the new-line release. On
-  one condition, not met yet: the may-force test passes on 0.1.3's code too (`live013`,
-  running).
+  one condition, met the same day: the may-force test passes on 0.1.3's code too (`live013`,
+  8 passed, 0 failed, with its control).
   The changelog leaves the mend out (ours), as no user can meet the fault.
 - **A pack known lost is left out of one run's repack, not of the repository** (ours,
   2026-12-27): its record stays, so pushing its objects again or a copy coming back mends it,

@@ -2,6 +2,12 @@
 
 The record, newest first.
 
+## 2026-12-27: a push by one who may force reads nothing back, on 0.1.3's code (`live013`)
+
+On 620282c, g++ Release, develop's pins of that line: 8 passed, 0 failed. `PushReadsBackTest`'s
+two (one who may force reads nothing of the pack back; the control, one who may not, does) and
+the six `PushTest`. LDC's condition for no 0.1.4 is met.
+
 ## 2026-12-27: the rewritten histories are on the forge
 
 All four repositories, one at a time by LDC's order, each pusher's pack repacked first and
