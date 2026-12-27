@@ -75,8 +75,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   store. Left, in order:
   - `calls1` (script ready, after `breaks2`, in its tree): the new tests red with a stop that
     does nothing, green, then the whole suite.
-  - The late answer after the store's own stop, under ASan, touching nothing freed (LDC): the
-    test is not written.
+  - The stop tests once under ASan, for the answer heard after the store has gone (LDC):
+    `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. It needs
+    fresh Dannan and Dagda clones on the node.
   - The merge after live-fixes; then into feature/cluster-model.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   to be compiled and its two tests run after `index1`.
