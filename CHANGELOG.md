@@ -56,6 +56,8 @@ deletions; and a repack that every node takes part in.
   pack that is gone, or leave out more than 16 packs, or packs holding more
   than a quarter of the objects they name. They were built at every push.
   `maintenance.index.max_unnamed_packs` and `.growth_divisor` set both.
+- A clone or a fetch of what the indexes leave out reads only that, and takes
+  the rest from the indexes. It read the whole history, commit by commit.
 - A push or a Git LFS upload slower to finish than `https.idle_ms` was stored
   but lost its answer. The client of a push is sent an empty side-band packet
   every 5 s, as git's `receive-pack` does.
