@@ -494,7 +494,7 @@ TEST_F(PushTest, ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake) {
       world, [&](auto executor, auto done) { pushing->feed(body({{null, r.c3, "refs/heads/main"}}, r.pack), executor, done); });
   ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
   for (const auto limit : {std::chrono::milliseconds(0), std::chrono::milliseconds(-1)}) {
-    EXPECT_THROW(pushing->finish(limit, world.io.get_executor(), [](Pushed) { ADD_FAILURE() << "a refused limit was answered as a push"; }),
+    ASSERT_THROW(pushing->finish(limit, world.io.get_executor(), [](Pushed) { ADD_FAILURE() << "a refused limit was answered as a push"; }),
                  std::invalid_argument);
   }
   EXPECT_TRUE(served(0, [](const Snapshot& s) { return !s.resolve("refs/heads/main"); })) << "a refused limit moved the ref";
