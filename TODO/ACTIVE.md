@@ -67,41 +67,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `deadline2` (the
-  whole-request limits), running on 2 cores through queued.sh, which releases its claim. The chained
-  deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
-  from 3a8bfea): one small value holding the instant a call ends, taken once from the
-  injected time source, in place of the five private copies; its shape and each site's
-  limit are under Decisions, accepted by LDC with two notes there. 49b33c7 has the value,
-  the directory's calls on an injected time, and six tests; d4a9cac the await test
-  corrected; c5b39af the REST API's five tests; ce5a01b the git service's eight. The
-  code: directory, sign-in, access, init and await_shards (de9739d), then the git service
-  with the push keepalive and the LFS upload limits (7baa166), the REST API with its sum in
-  the comment and docs, 160 s at worst (95f5cb2), and the pin to Dannan 0.14.2 (7ca8ecf).
-  Then the answer for a repository made, with no null field (65f1f48), its clone URL
-  fetched from in the test (555998c), and the last private copies of the limit replaced,
-  so a push's finish and an LFS object's storing run on the injected time (46e7976).
-  `deadline1` (g++ Release -Werror) was its first compile, 2026-12-27:
-  - over the old code, red on what they test: the REST API's reads, writes and body, and
-    five of call_limits_test's (user, path, sign-in, access, init). The two in-time cases
-    that ran passed, as they should;
-  - red for nothing, so not counted: the git service's eight tests (the fixture opened the
-    directory's space twice on one node, which is refused) and the shard count's (a write
-    through a node that had not opened it). Fixtures mended;
-  - the made repository's test went red on the name's spelling, not on the 503 it is for:
-    on the old code each step has its own whole limit, so the read never ran out. It is to
-    be seen red over a planted 503 instead;
-  - the mended code did not compile: four locals of api/service.cpp shadowed another.
-    Renamed (66c412e). Whether the rest compiles is not known yet.
-  Not pushed. Its next run, `deadline2`, is started: the mended code green first, then
-  every test of the files touched, then the nine reds still owed (one of
-  the git service's eight, the in-time case, is to pass on the old code too). Next there, in order: that run read, its findings mended, the
-  branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
-  its push by a 1 ms limit, now measured by the simulated time. The five branches of 0.1.3
-  merge without a conflict in the order given below (tried in memory only), and the release
-  notes are drafted in `2026-12-26-release-0.1.3.md`. `stop2` is done, green
-  under ASan too (COMPLETED). The four index
-  tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
+- **In progress, 0.1.3:** the whole-request limits (feature/whole-deadlines,
+  build/wt-deadlines) are built and proven but for one test (COMPLETED). `deadline3` runs
+  that one, the LFS upload that stops, green then red; the branch is pushed after it.
+  Next, in order: the five branches merged in the order given below (tried in memory, no
+  conflict); the version; the whole suite once; the clone and fetch figures to LDC. The
+  release notes are drafted in `2026-12-26-release-0.1.3.md`. The index tests, the census
+  mend and both stops are done (COMPLETED).
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
