@@ -67,13 +67,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
-  - `calls1` (running): red with a stop that does nothing, then green, then the whole suite.
-    Its red half ended early, by signal 11 in
-    `DirectoryStopTest.WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`: the tests
-    after it (`RepositoriesStopTest`, the held request of `HttpGitServiceTest`) have not been
-    seen red.
-  - `calls2`, once `calls1` has ended (they share a tree): those tests red, each in a process
-    of its own, and the signal's place read, before the merge.
+  - `calls1` has ended (COMPLETED): green, and the whole suite. Its red half ended early by
+    signal 11, so `RepositoriesStopTest` and the held request of `HttpGitServiceTest` have not
+    been seen red.
+  - `calls2` (running): those tests red, each in a process of its own, and the signal traced:
+    the old code's late answer, or something new. LDC wants that answer before the merge.
   - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
   - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
@@ -100,19 +98,21 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   maintenance's reachability index builds, none beside a restart, and no line of a lost peer
   was found; slow-answer warnings stood beside the eight looked at. **Cause open**, kept
   beside the slow-answer finding (LDC). The small node's count of cancelled memory waits is
-  a second finding, Dagda's: it rises one per 25 ms for 300 s at a time, nine times on
-  2026-12-27 from 17:50Z, at irregular gaps. That is `DistributedStore::read_memory` of Dagda
-  0.7.0 (distributed_store.cpp:2488): a read with no deadline waits `call_no_progress` in
-  25 ms slices. By the counter's fields they are speculative reads, so not our pack reads.
-  Refused, such a read can end "unavailable". Nine of that node's 14 failures fall inside such
-  a wait, about four by chance; no cause is proved by it. **Asked of Dagda:** whether the small
-  node's speculative share can ever hold one extent (if not, each such read waits in vain),
-  and what is left undone when it is refused, a repair or an owed copy perhaps.
-- **`calls1` so far:** green 15 of 15; the whole suite is running. Its red half ended by
-  signal 11 after eight tests were seen red, so `calls2` runs the rest, one process each, and
-  the signal is to be traced: the old code's late answer, or something new.
-  On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
+  a second finding, Dagda's and Dannan's: it rises one per 25 ms for 300 s at a time, at
+  irregular gaps. That is `DistributedStore::read_memory` of Dagda 0.7.0
+  (distributed_store.cpp:2488): a read with no deadline waits `call_no_progress` in 25 ms
+  slices. They are speculative reads (the owed-copy pass or the catch-up, says Dagda), so not
+  our pack reads.
+  **Probable cause, not proven** (the counters do not name the holder): Dannan's transfer
+  buffer pool charges idle buffers as speculative and not reclaimable, up to 256 MiB, and that
+  node's speculative share is 64 MiB (448 MiB on the others, which have no cancelled wait). An
+  extent of 16 MiB fits only while at most 48 MiB is so held. All 171 minutes of rising waits
+  had at least 52 MiB of memory not reclaimable; no minute below that had any. LDC has taken
+  the pool to Dannan, for 0.16.0. No live change is proposed.
+  Dagda's and LDC's other questions are answered (Decisions); 0.1.3 publishes no Dagda status,
+  so whether that node is short of copies, and the size of each space's clock, are not known.
+- On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
+  its two tests green (`index2`, COMPLETED); the whole suite on the tip is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
@@ -1005,6 +1005,14 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
+  reads its "kept by claim" answer. The one claim path is develop's walk, which adds and asks
+  (`retain`, `retained`), under dots of the space's own head. Nothing may copy a claim's origin
+  from an answer into a release.
+- 2026-12-27, for Dagda's fault C2 (an unreadable copy and a failed put together): no read
+  error found on any live node, as far back as the logs go (under two days on the small one).
+  Failed control puts did happen, on one node on 2026-12-26, by the store's own cap and not a
+  full disk. Whether 0.7.0 logs a failed check on read is asked of Dagda.
 - 2026-12-27, the coordinator: each reader's limit ends only that reader's wait for a shared
   piece. The load goes on while anyone waits, is cancelled when no one does, and one that ran
   out of time is made again with the longest time left among those waiting. Ours, agreed: only

@@ -2,6 +2,13 @@
 
 The record, newest first.
 
+## 2026-12-27: the directory's and shards' stop, whole suite (`calls1`)
+
+feature/stop-calls 3f33e23, g++ Release: the 15 stop tests passed; whole suite 1255 passed,
+0 failed, 4 disabled (develop's 1240 and these 15). Red, with a stop that does nothing: 8 failed
+as wanted (four `CallsOutTest`, four `DirectoryStopTest`), then signal 11 in
+`WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`; the tests after it were not reached.
+
 ## 2026-12-27: the stop of the directory's and shards' calls under ASan (`calls-asan`)
 
 feature/stop-calls 3f33e23, g++, RelWithDebInfo, ASan and UBSan, Dannan 0.14.2 and Dagda 0.8.6
