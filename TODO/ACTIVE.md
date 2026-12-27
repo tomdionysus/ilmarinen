@@ -41,11 +41,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The 0.1.3 fixes are on develop** (af73d17, both remotes; `limits1`, COMPLETED), the limit
   tests in the form LDC ruled. Its hosted runs passed: check, release,
   clang, coverage, admin and CodeQL. **No sanitizer runs there**: the hosted CI has no ASan or
-  TSan job, though the gates count on it for them, so develop has had neither on af73d17. Put
-  to LDC, with one local ASan run of the whole suite on develop recommended once stop-calls
-  has landed.
-  No test covers the limit of a branch looked for through many
-  pages of refs.
+  TSan job, though the gates count on it for them, so develop has had neither on af73d17. LDC
+  (its call): stop-calls lands on its own whole suite and that green hosted run; the whole suite
+  under ASan on develop straight after, on a build node, and a report there stops the next
+  landing; TSan waits for the Dagda repin.
+- **Hosted CI gets an ASan job** (LDC, its own change): feature/hosted-asan (build/wt-hosted),
+  `asan` added to the workflow's steps, UBSan with it. Run by hand on the branch before it
+  merges to develop: the job must build, run the suite and pass.
+- No test covers the limit of a branch looked for through many pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
   to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
