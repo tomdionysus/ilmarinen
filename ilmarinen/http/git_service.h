@@ -106,7 +106,8 @@ struct GitServiceOptions {
   std::string agent;
   // Where a push's pack is spooled.
   std::filesystem::path spool;
-  // A git route's no-progress deadline (https.idle_ms).
+  // A git route's no-progress deadline (https.idle_ms). Of a request's body,
+  // progress is a whole `body_piece` read.
   std::chrono::milliseconds idle{120000};
   // Signing in and the access decision together; loading a snapshot; an LFS
   // batch's lookups, all of them together.
