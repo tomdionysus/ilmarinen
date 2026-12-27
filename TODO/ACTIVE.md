@@ -90,8 +90,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   (240f0c4). `readme1`: red by that step on the broken code, but **red on the good code too, by a
   second fault of the test**: a load's limit runs on the pack store's clock, which was the
   fixture's and not the recorder's, so the caught-up round's time was not seen (599288 ms given
-  where 599200 were left). The daemon has one clock. Next: the service given a pack store on the
-  recorder's clock, and that test red and green once more. Left after it: the
+  where 599200 were left). The daemon has one clock. Mended (eb7ed05): the service is given a pack
+  store on the recorder's clock. `readme1` is queued: that test red and green once more. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
@@ -819,9 +819,17 @@ necessary, interactive questions when one is needed.
   a node away or failing then is not offered them again). Of 92706 ids forge4 lacks 45101 (2.0 GB,
   nearly all older than its joining), forge1 lacks 147 the other three hold, and **1077 are on one
   node only**. Not known: whether any of the 1077 is live. Nothing is changed on a live node.
-  Waits on Dagda, first of its work: whether a commit that loses or is retried leaves objects on its
-  own node alone, whether an id can be told reachable on 0.7.0, whether a joining node is ever
-  given older objects, and the cheapest safe way to a second copy. Then LDC puts it to Tom.
+  Dagda's answers, from the code: a commit that fails leaves its nodes on its author alone,
+  harmless; but what a commit owes its peers is kept in memory and offered once, so a live object
+  can stay on its author alone too; a joining node is never given older objects.
+  **LDC, until closed: no wipe, reinstall, retirement or store cleanup on forge1, forge2 or
+  forge3.** Ordered, read only: every CONTROL id the current heads name, crossed with the 1077 and
+  the 147. No route of 0.1.3 gives it, and the files are sealed under the cluster's key, so it
+  takes a new reader run by hand on a live node, one node at a time: it opens files only, asks no
+  peer, writes ids only, and walks our values' index ids too (the multi-pack and reachability
+  indexes), which Dagda does not see. **The live run waits on Tom's yes, through LDC.** Next: the
+  reader written on Dagda 0.7.0's own tree code and proven on a throwaway 0.1.3 cluster. Then the
+  way to a second copy, which LDC puts to Tom.
   forge4 does not count as a full copy until it is closed. The bytes themselves are checked at the
   0.9.0 move with every node stopped (Dagda writes the compare tool); the six forge2 could not
   fetch are held on three nodes.
@@ -1026,6 +1034,8 @@ AskUserQuestion.
 
 ## Decisions
 
+- 2026-12-27: the live heads are read on the node that holds them, never elsewhere: the files are
+  sealed under the cluster's key, and the key does not leave the live nodes.
 - 2026-12-27: a test that records a request's shard calls serves it a pack store on the recorder's
   clock, since a repository's load is limited by the pack store's: one clock, as the daemon has.
 - 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
