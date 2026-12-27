@@ -38,6 +38,7 @@
 #include "ilmarinen/test/fixtures/jumping_time.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/scripted_control_reads.h"
+#include "ilmarinen/test/fixtures/scripted_pack_objects.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
 namespace ilmarinen::repo::testing {
@@ -71,6 +72,7 @@ class SimRepositories : public ::testing::Test {
       if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
       repositories.push_back(opened->value_or(nullptr));
       control_reads.push_back(std::make_shared<ScriptedControlReads>(std::make_shared<DagdaControlReads>(stores.api(i))));
+      pack_objects.push_back(std::make_shared<ScriptedPackObjects>(std::make_shared<DagdaPackObjects>(stores.api(i))));
       packs.push_back(pack_store(i, time));
     }
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
@@ -93,8 +95,7 @@ class SimRepositories : public ::testing::Test {
   std::shared_ptr<PackStore> pack_store(size_t i, const dannan::contract::TimeSource& measured) {
     PackStoreOptions pack_options;
     pack_options.piece_bytes = piece_bytes;
-    return std::make_shared<PackStore>(std::make_shared<DagdaPackObjects>(stores.api(i)), control_reads.at(i), nodes.node(i).memory(), measured,
-                                       blocking.get_executor(), pack_options);
+    return std::make_shared<PackStore>(pack_objects.at(i), control_reads.at(i), nodes.node(i).memory(), measured, blocking.get_executor(), pack_options);
   }
 
   // How many nodes node `i`'s agreed roster holds.
@@ -254,6 +255,8 @@ class SimRepositories : public ::testing::Test {
   std::vector<std::shared_ptr<const Repositories>> repositories;
   // What each node's pack store reads indexes by.
   std::vector<std::shared_ptr<ScriptedControlReads>> control_reads;
+  // What each node's pack store keeps its objects through.
+  std::vector<std::shared_ptr<ScriptedPackObjects>> pack_objects;
   std::vector<std::shared_ptr<PackStore>> packs;
   // The ports caught_up's gates asked, kept as long as the stores.
   std::vector<std::shared_ptr<node::DagdaGateHeads>> gate_heads;

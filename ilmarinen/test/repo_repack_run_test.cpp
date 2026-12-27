@@ -40,6 +40,8 @@
 //   logging the repository, the bytes needed and the bytes free, with
 //   nothing written; a repack spool left behind is removed when the node's
 //   maintenance first runs, and no other spool file is.
+// - a source whose bytes are known lost is left out and named, and the others
+//   are rolled; one only out of reach ends the run, named, with none left out.
 // A run whose lease ended while it copied (repo/work_leases.h) withdraws
 // nothing: every source stays named, and the next run rolls them.
 
@@ -1098,6 +1100,71 @@ TEST_F(RepackRunTest, AShortSpoolRefusesTheRepackWithItsLogLine) {
   for (const auto length : lengths) needed += length;
   const auto line = hex_of(a_repo()) + " needs " + std::to_string(needed) + " spool bytes, " + std::to_string(uint64_t{1} << 20) + " free";
   EXPECT_EQ(sink->count(dannan::status::LogLevel::warn, line), 1u) << sink->text();
+}
+
+// Four packs, one of them of several pieces and written by node 1, so node 0
+// has read none of it: its name, and the ids of what the others hold.
+class RepackLostPackTest : public RepackRunTest {
+ protected:
+  void lay() {
+    make();
+    others = stored_ids();
+    const auto one = push_blobs(0, {"one"});
+    std::string big;
+    uint32_t state = 1;
+    for (int i = 0; i < 3500; ++i) big.push_back(static_cast<char>((state = state * 1664525u + 1013904223u) >> 24));
+    push_blobs(1, {big});
+    const auto snapshot = loaded(0);
+    ASSERT_TRUE(snapshot);
+    lost = snapshot->packs.front().name;
+    pieces = snapshot->bytes_of(lost).pieces;
+    ASSERT_GE(pieces.size(), 3u);
+    const auto three = push_blobs(0, {"three"});
+    others.insert(others.end(), one.begin(), one.end());
+    others.insert(others.end(), three.begin(), three.end());
+  }
+  bool names(size_t i, const git::PackName& pack) {
+    const auto snapshot = loaded(i);
+    return snapshot && std::any_of(snapshot->packs.begin(), snapshot->packs.end(), [&](const auto& held) { return held.name == pack; });
+  }
+  // The run on node 0 with the lost pack's piece `at` answered `answer`.
+  void rolls_the_others(size_t at, ObjectAnswer answer) {
+    ASSERT_NO_FATAL_FAILURE(lay());
+    pack_objects.at(0)->answer(object_of(pieces.at(at)), answer);
+    const auto ran = maintain(0);
+    ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+    EXPECT_EQ(ran->repacked, 1u);
+    EXPECT_EQ(loaded(0)->packs.size(), 3u) << "the largest, the lost and the rolled";
+    EXPECT_TRUE(names(0, lost)) << "its record is kept";
+    EXPECT_EQ(sink->count(dannan::status::LogLevel::warn, dagda::store::to_string(object_of(lost))), 1u) << sink->text();
+    EXPECT_TRUE(files.files().empty()) << "no spool is left";
+    for (const auto& [id, looked] : read_back(0, others)) EXPECT_TRUE(looked) << id.hex();
+  }
+
+  git::PackName lost{};
+  std::vector<git::PackName> pieces;
+  std::vector<git::ObjectId> others;
+};
+
+TEST_F(RepackLostPackTest, APackGoneAtItsFirstPieceIsLeftOutAndNamed) { rolls_the_others(0, ObjectAnswer::gone); }
+TEST_F(RepackLostPackTest, APackNoNodeHoldsIsLeftOutAndNamed) { rolls_the_others(0, ObjectAnswer::not_found); }
+TEST_F(RepackLostPackTest, APackFoundLostWhileItIsCopiedIsLeftOutAndNamed) { rolls_the_others(2, ObjectAnswer::gone); }
+
+TEST_F(RepackLostPackTest, APackOutOfReachEndsTheRunByNameAndIsNotLeftOut) {
+  ASSERT_NO_FATAL_FAILURE(lay());
+  for (const size_t at : {size_t{0}, size_t{2}}) {
+    SCOPED_TRACE(at);
+    const auto piece = object_of(pieces.at(at));
+    pack_objects.at(0)->answer(piece, ObjectAnswer::unreachable);
+    const auto ran = maintain(0);
+    ASSERT_TRUE(ran);
+    EXPECT_FALSE(ran->finished);
+    EXPECT_EQ(ran->repacked, 0u);
+    EXPECT_NE(ran->why.find(dagda::store::to_string(object_of(lost))), std::string::npos) << ran->why;
+    EXPECT_EQ(loaded(0)->packs.size(), 4u);
+    EXPECT_TRUE(files.files().empty()) << "no spool is left";
+    pack_objects.at(0)->forget(piece);
+  }
 }
 
 TEST_F(RepackRunTest, ARepackSpoolLeftBehindIsRemovedWhenMaintenanceFirstRuns) {
