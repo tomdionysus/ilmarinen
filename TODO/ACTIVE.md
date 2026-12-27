@@ -63,18 +63,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   and d in the release that moves to the new line, not as a patch of its own. LDC asks
   Dagda for the counter of slow answers. Until then the stores' sizes are read by hand,
   one node at a time.
-- **In progress, 0.1.3's install** (Tom, 2026-12-27: "yes do it"; "Install now, one at a
-  time"; LDC's go). 620282c, feature/index-due-settings. Done and proven, reverts disarmed:
-  forge1 and forge2. Next: forge3, then forge4 last with its hostname checked, by
-  `build/first-cluster/roll-013.sh <name> <lan> <local port>`: before each, the log read for
-  an index build and HAProxy for a reload; after each, `systemctl stop
-  ilmarinen-013-revert.timer` within ten minutes once proven, and a line to LDC. Any failure
-  stops the roll and goes to LDC. Nightcap holds its HAProxy reloads until told it is done.
-- **Then the tag** (Tom: "After the install proves"): with all four on 0.1.3 and AthenaSIP
-  whole (it is, through forge1), merge 620282c to main and tag 0.1.3; the notes' Dagda 0.7.0
-  breach lines re-read first; Lir told. No further yes is needed for that merge and tag.
-  Then the 0.1.3 fixes on develop, the fixture mend included. Later: each node's
-  `*.before-013` and `ilmarinend.before-limit` removed.
+- **0.1.3 is on all four live nodes** since 13:52Z 2026-12-27, proven, reverts disarmed
+  (COMPLETED). The copies route is safe to call again only by one node at a time.
+- **0.1.3's tag waits on Tom.** Tom's yes was "After the install proves", for a merge of
+  620282c to main and the tag. The merge cannot be done as asked: main is 0.1.1 (Dagda
+  0.8.5), the live line left it before 0.1.0 and has none of it, and a trial merge has 64
+  conflicts. Recommended: tag 620282c itself, as 0.1.2 was tagged, and leave main alone;
+  the fixes reach main through develop. Before the tag: the notes' Dagda 0.7.0 breach lines
+  re-read, and the live proof added. After it: Lir told.
+- **Then:** the 0.1.3 fixes on develop, the fixture mend included, with its changelog.
+  Later, `ilmarinend.before-limit` (after 20:26Z) and `*.before-013` removed on each node.
 - **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
   2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
   push refused on any. 0.1.2 can refuse one until 0.1.3 is in.

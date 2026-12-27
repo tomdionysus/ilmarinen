@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2026-12-27: 0.1.3 installed on the four live nodes
+
+13:44Z to 13:52Z, one node at a time, binary and Dannan 0.14.2's library together, a
+10-minute revert armed before each change and disarmed after its proof. Each node: healthy 4
+to 9 s after its restart, the running daemon's binary and loaded library read by hash, 4/4
+replicas, a push and a fetch by the real git, a fresh login, no restarts since. All four now
+load Dannan 0.14.2; two had loaded 0.14.1.
+
+Seen in the logs, neither new: slow-answer lines between nodes for some seconds after a
+restart; and on forge3 "owed copies: compaction failed, the journal kept", which 0.1.2 logged
+there too. By Dagda 0.7.0's `ledger/owed_copies.cpp:106`, it looks to come when nothing is
+owed, so no new file is made to rename; the old journal is kept and is right. Told to LDC
+for Dagda.
+
 ## 2026-12-27: AthenaSIP clones whole from the live forge
 
 Through forge1, the first node on 0.1.3: 52 refs, 11426 objects, fsck clean, 4 s. Every one
