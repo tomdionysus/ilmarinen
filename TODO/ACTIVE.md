@@ -62,7 +62,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
      the limit of a branch looked for through many pages of refs.
   2. The merge to develop after that (LDC); the push to both remotes; then into
-     feature/stop-calls, whose `Registers` goes behind the same port, before `calls1` runs.
+     feature/stop-calls (merged ahead of that at afe5fcd, whose `Registers` is now behind the
+     same port; what `limits1` changes is merged again before `calls1` runs).
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
   to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
@@ -86,6 +87,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. It needs
     fresh Dannan and Dagda clones on the node.
   - The merge after live-fixes; then into feature/cluster-model.
+- **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
+  stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
+  is the same fault. A recorder in front of each, their real adapters wired in the composition
+  root, each test seen red. The shard's calls need a port as the directory's have; the pack
+  store has one on feature/cluster-model (`PackObjects`) and none on develop. It takes in the
+  two tests of `HttpLfsTest` and the shard half named under Decisions.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   its two tests green (`index2`, COMPLETED); the suites around it are still to run.
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
