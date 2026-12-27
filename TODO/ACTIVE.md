@@ -94,7 +94,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   - the mended code did not compile: four locals of api/service.cpp shadowed another.
     Renamed (66c412e). Whether the rest compiles is not known yet.
   Not pushed. Its next run, `deadline2`, is started: the mended code green first, then
-  every test of the files touched, then the ten reds still owed. Next there, in order: that run read, its findings mended, the
+  every test of the files touched, then the nine reds still owed (one of
+  the git service's eight, the in-time case, is to pass on the old code too). Next there, in order: that run read, its findings mended, the
   branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
   its push by a 1 ms limit, now measured by the simulated time. The five branches of 0.1.3
   merge without a conflict in the order given below (tried in memory only), and the release
