@@ -14,8 +14,8 @@
 // side's push is acknowledged, the side alone's too (design 4.4), and the
 // two pushes fold into a conflicted ref on every node, which a later push
 // from one of its candidates resolves. A commit of two repositories is
-// refused before anything starts. A stop ends every call out though the store
-// says nothing, and what the store answers later reaches nobody (law 4). Every call is the asynchronous form, the
+// refused before anything starts. A stop ends every call out before the store
+// has answered, and what the store answers later reaches nobody (law 4). Every call is the asynchronous form, the
 // world stepped until it completes (Dagda's guide, "Testing on simulated
 // nodes").
 
@@ -376,17 +376,19 @@ struct Callers {
     };
   }
 
-  // Runs what waits on the callers' executor; the world stands still.
+  // Runs what waits on the callers' executor.
   void turn() {
     asked.restart();
-    asked.poll();
+    ran += asked.poll();
   }
 
   boost::asio::io_context asked;
+  size_t ran = 0;
   std::map<std::string, std::vector<std::string>> told;
 };
 
-// A world that is not moved is a store that says nothing.
+// The store's threads answer when they will, but an answer reaches a caller only
+// when the callers' executor is run: a stop before that comes first, always.
 class RepositoriesStopTest : protected Callers, public RepositoriesTest {
  protected:
   void SetUp() override { make(); }
@@ -419,10 +421,8 @@ class RepositoriesStopTest : protected Callers, public RepositoriesTest {
   }
 };
 
-TEST_F(RepositoriesStopTest, AStopEndsEveryCallOutThoughTheStoreSaysNothing) {
+TEST_F(RepositoriesStopTest, AStopEndsEveryCallOut) {
   ask_all();
-  turn();
-  ASSERT_TRUE(told.empty());
   at(0).stop();
   EXPECT_TRUE(told.empty()) << "answered inline";
   turn();
@@ -443,8 +443,11 @@ TEST_F(RepositoriesStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
   turn();
   expect_each_told_once();
   all.clear();
-  dagda::test::run_paced(world, [] { return false; }, deadline + std::chrono::seconds(5));
-  turn();
+  // Each call's own answer comes too, after the cut.
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+    turn();
+    return ran >= 2 * told.size();
+  })) << "the store never answered";
   expect_each_told_once();
 }
 

@@ -13,8 +13,8 @@
 // its path, at one head; a key is held by one user; a register that is not
 // its kind's record fails the read, naming it. The cluster's shard count is
 // written once (design 4.2: fixed after `ilmarinend init`) and read on every
-// node. A stop ends every call out, a later step's too, though the store says
-// nothing, and what the store answers later reaches nobody (law 4). Every call
+// node. A stop ends every call out, a later step's too, before the
+// store has answered, and what the store answers later reaches nobody (law 4). Every call
 // is the asynchronous form, the world stepped until it completes (Dagda's guide,
 // "Testing on simulated nodes").
 
@@ -1109,17 +1109,19 @@ struct Callers {
     };
   }
 
-  // Runs what waits on the callers' executor; the world stands still.
+  // Runs what waits on the callers' executor.
   void turn() {
     asked.restart();
-    asked.poll();
+    ran += asked.poll();
   }
 
   boost::asio::io_context asked;
+  size_t ran = 0;
   std::map<std::string, std::vector<std::string>> told;
 };
 
-// A world that is not moved is a store that says nothing.
+// The store's threads answer when they will, but an answer reaches a caller only
+// when the callers' executor is run: a stop before that comes first, always.
 class DirectoryStopTest : protected Callers, public DirectoryTest {
  protected:
   // A user with a repository and a token, on node 0.
@@ -1175,20 +1177,20 @@ class DirectoryStopTest : protected Callers, public DirectoryTest {
     ASSERT_TRUE(told.empty()) << "the call had one step only";
   }
 
-  // The world past every call's deadline, so all the store still holds is answered.
-  void pass_deadlines() {
-    dagda::test::run_paced(world, [] { return false; }, deadline + std::chrono::seconds(5));
-    turn();
+  // Moves the world until every call's own answer has come too, after the cut.
+  void hear_the_store() {
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+      turn();
+      return ran >= 2 * told.size();
+    })) << "the store never answered";
   }
 
   User user;
   Repo repo;
 };
 
-TEST_F(DirectoryStopTest, AStopEndsEveryCallOutThoughTheStoreSaysNothing) {
+TEST_F(DirectoryStopTest, AStopEndsEveryCallOut) {
   ask_all();
-  turn();
-  ASSERT_TRUE(told.empty());
   at(0).stop();
   EXPECT_TRUE(told.empty()) << "answered inline";
   turn();
@@ -1232,7 +1234,7 @@ TEST_F(DirectoryStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
   turn();
   expect_each_told_once();
   directories.clear();
-  pass_deadlines();
+  hear_the_store();
   expect_each_told_once();
 }
 

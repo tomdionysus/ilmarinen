@@ -1030,6 +1030,28 @@ class SlowPushTest : public HttpGitServiceTest {
   git::ObjectId c4 = null;
 };
 
+// The daemon's stop, with a fetch open on the store. Its load asks the other
+// nodes how far they are, and no peer answers while the world stands still.
+TEST_F(HttpGitServiceTest, ARequestHeldOnTheStoreLetsTheServiceGoAtTheStop) {
+  serve();
+  auto connection = connect();
+  const auto sent = send_on(connection, bhttp::verb::get, "/alice/public/info/refs?service=git-upload-pack");
+  settle();
+  ASSERT_FALSE(sent->done);
+  server->stop([] {});
+  listener->stop();
+  server.reset();
+  listener.reset();
+  git.reset();
+  settle();
+  ASSERT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{"git"});
+  repositories.at(0)->stop();
+  names->stop();
+  packs.at(0)->stop();
+  settle();
+  EXPECT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{});
+}
+
 // The daemon's stop, with a push open whose finish is still queued.
 TEST_F(SlowPushTest, ARequestCutAtTheStopHoldsTheServiceUntilItsWorkHasRun) {
   ASSERT_NO_FATAL_FAILURE(serve_by_hand());
