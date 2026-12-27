@@ -41,15 +41,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
   old commits, which only GitHub removes. An old commit still served by id on the forge is
   a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
-- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes) at 60d313e, 29 commits
-  on develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
+- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), on
+  develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   **Nothing on the branch has been compiled or run.** Left, in order:
-  1. One fix more, develop's own, tests first: `Directory::named_repo`, `owned_by` and
-     `delete_user` (`directory/directory.cpp`:442, :177, :318) give each of their reads the
-     whole deadline; each takes one `CallLimit`, as `named` does. The same for the API's
-     handlers only develop has (Decisions, "The REST API's limits").
+  1. The REST API's handlers only develop has, tests first: each takes one `CallLimit` over
+     its steps (Decisions, "The REST API's limits"). The directory's are written, tests in the
+     commit before the code, neither compiled: `named_repo`, `users`, `repos_of`, `keys_of`,
+     `tokens_of`, `index_owned` and `delete_user`.
   2. The changelog and the docs touched; one build and suite on a claimed node, from trees
      cloned afresh; the merge to develop; the push to both remotes.
 - **feature/cluster-model's whole suite** (`model3`) is running again: two earlier runs ended at
