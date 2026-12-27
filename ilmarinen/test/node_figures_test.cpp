@@ -59,6 +59,20 @@ TEST(NodeFigures, EachFigureIsTheOnePublishedUnderItsKey) {
   EXPECT_FALSE(figures.requests_limit.has_value());
 }
 
+TEST(NodeFigures, EachStoresFillIsWhatIsPublishedOfItAndNothingIsMadeUp) {
+  Surface::Snapshot snapshot;
+  snapshot.values["dagda.control.used"] = uint64_t{1};
+  snapshot.values["dagda.control.limit"] = uint64_t{2};
+  snapshot.values["dagda.storage.used"] = uint64_t{3};
+  snapshot.values["dagda.storage.limit"] = std::string("4");
+  const auto fill = stores_fill(snapshot);
+  EXPECT_EQ(fill.control.used, 1u);
+  EXPECT_EQ(fill.control.limit, 2u);
+  EXPECT_EQ(fill.data.used, 3u);
+  EXPECT_FALSE(fill.data.limit.has_value());
+  EXPECT_FALSE(stores_fill({}).control.used.has_value());
+}
+
 TEST(NodeFigures, AFigureNotPublishedIsAbsentAndAZeroIsAZero) {
   auto snapshot = published();
   snapshot.values["dagda.heads.ilmarinen.repos.1.claims_owed_commits"] = uint64_t{0};
