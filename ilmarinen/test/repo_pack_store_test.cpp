@@ -14,9 +14,15 @@
 // one larger than a peer takes, which is not put at all; an index no node
 // holds, and a piece not the length its place takes, fail the read; a write
 // short of its spread is enough for a push and not for a repack, and a piece's
-// answer reaches its reader (cluster design, 3.4 and 5, over the object port); a range past the pack is refused before anything starts. The caches
-// keep at least the newest value whole, dropping the least recent past their
-// bound (discipline 5).
+// answer reaches its reader (cluster design, 3.4 and 5, over the object port);
+// a range past the pack is refused before anything starts. The caches keep at
+// least the newest value whole, dropping the least recent past their bound
+// (discipline 5).
+//
+// Readers of one piece share its load, and each keeps its own limit: one that
+// runs out ends its own wait alone, a load that ran out is made again with the
+// longest time left among those still waiting, and one nobody waits for is
+// cancelled.
 //
 // A stop (law 4) ends every operation out, long before its deadline, and lets
 // the executor it was to complete on be joined; work still waiting for a
