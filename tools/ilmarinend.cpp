@@ -96,7 +96,8 @@ T wait_for(Start&& start) {
 }
 
 // The directory's space opened on this node, waited for: the host runs on the main thread.
-std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Context& context, const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor) {
+std::shared_ptr<const ilmarinen::directory::Directory> open_directory(dagda::Context& context, const dannan::contract::TimeSource& time,
+                                                                      boost::asio::any_io_executor executor) {
   using Opened = std::pair<std::shared_ptr<const ilmarinen::directory::Directory>, std::string>;
   auto opened = wait_for<Opened>([&](auto done) {
     ilmarinen::directory::Directory::open(
