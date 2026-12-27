@@ -15,6 +15,7 @@
 
 #include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/serve.h"
 
 namespace ilmarinen::repo {
