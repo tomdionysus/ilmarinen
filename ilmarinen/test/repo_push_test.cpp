@@ -377,6 +377,49 @@ TEST_F(PushTest, APushWhoseReadFailsIsAnsweredOnlyOnceItsOtherReadsAreBack) {
   EXPECT_TRUE(files.files().empty()) << "a spool file was left";
 }
 
+// Who may force needs no fast-forward check, so nothing of the new pack is
+// read back: once its file is whole the push gives its pool nothing more.
+TEST_F(PushTest, APushByOneWhoMayForceReadsNothingOfItsPackBack) {
+  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}, {null, r.c3, "refs/heads/next"}}, r.pack));
+  ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
+  const auto one = testing::StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto two = testing::StoredRepository::commit(r.t3, r.c3, 1700000700);
+  const auto one_id = git::object_id(sha1, git::ObjectType::commit, bytes_of(one));
+  const auto two_id = git::object_id(sha1, git::ObjectType::commit, bytes_of(two));
+
+  const ilmarinen::testing::HeldExecutor held(world.io);
+  const auto started = call<PushStarted>(world, [&](auto executor, auto done) {
+    Push::start(repositories.at(0), packs.at(0), held, a_repo(), spool, files, entropy, true, {}, deadline, executor, done);
+  });
+  ASSERT_TRUE(started && started->push) << (started ? started->why : "never started");
+  std::optional<std::optional<std::string>> fed;
+  started->push->feed(
+      body({{r.c3, one_id, "refs/heads/main"}, {r.c3, two_id, "refs/heads/next"}}, pack_of({{git::ObjectType::commit, one}, {git::ObjectType::commit, two}})),
+      world.io.get_executor(), [&](std::optional<std::string> refused) { fed = std::move(refused); });
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    held.run_one();
+    return fed.has_value();
+  }));
+  ASSERT_FALSE(*fed) << **fed;
+
+  bool whole = false;
+  files.on_close([&](const std::filesystem::path& path) { whole = whole || path.extension() == ".stored"; });
+  std::optional<Pushed> pushed;
+  started->push->finish(deadline, world.io.get_executor(), [&](Pushed got) { pushed = std::move(got); });
+  EXPECT_TRUE(dagda::test::run_paced(world,
+                                     [&] {
+                                       if (!whole) held.run_one();
+                                       return pushed.has_value();
+                                     }))
+      << "never answered, with " << held.size() << " still asked of the pool";
+  EXPECT_EQ(held.size(), 0u);
+  while (held.run_one()) {
+  }
+  ASSERT_TRUE(pushed);
+  EXPECT_TRUE(pushed->finished) << pushed->why;
+  EXPECT_TRUE(pushed->committed && pushed->committed->done()) << pushed->report;
+}
+
 TEST_F(PushTest, ASecondFinishIsRefusedAsTheCallersMistake) {
   const auto pushing = started(0);
   ASSERT_TRUE(pushing);
