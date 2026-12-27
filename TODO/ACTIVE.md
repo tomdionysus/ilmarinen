@@ -51,12 +51,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      the program's io context, which outlives all, so it cannot meet that crash; it can meet its
      like (by reading, not forced): on_stop never waits for a request still open after the drain,
      which holds the service and posts its next step to the blocking pool, by then destroyed.
-     0.1.3 has it too, after its store has stopped. **The mend** (LDC: lifecycle order, in the
-     composition root, the fixture the same; not a test-only change), red test first: after the
-     store's stop, the pool still running, wait until the git and API services' last holder has
-     let go, at most 10 s, then join and destroy the pool, then the store; past the bound, log
-     and end the process, the store being stopped. In the fixture, `asked` and `by_hand` outlive
-     the drain. Then live-fixes' whole suite once, and `walk1`'s green half.
+     0.1.3 has it too, after its store has stopped. **The mend** (LDC: reverse order of
+     making, in the composition root, the fixture the same; not a test-only change): the listener
+     closed; the open requests' connections closed, so that they end now; the pack store
+     stopped; a wait of at most 10 s until the git and API services' last holder lets go; the
+     store stopped; the pool joined and destroyed; the store destroyed. Past the bound: log what
+     still holds on, stop the store all the same (it answers what is in flight), look once more,
+     and end the process only if something is held still; that is a bug to see, not a path.
+     Red first for both: a request held open across the stop, and the fixture's order, where
+     `asked` and `by_hand` also outlive the drain. To be written on feature/live-fixes
+     (build/wt-fixes): a part in `ilmarinen/node/` that makes a service and tells when its last
+     holder has gone, beside `node/stop_barrier.h`; its test; `on_stop` in
+     `tools/ilmarinend.cpp`. Then live-fixes' whole suite once, and `walk1`'s green half.
      The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
      to and each needs its own break by hand: `AUsersOwnRepositoriesAreListedInOneLimit`,
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
@@ -969,6 +975,14 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The daemon's stop ends its requests before its store** (LDC, 2026-12-27): requests depend on
+  the git service, which depends on the store, so each goes in the reverse order of making, and
+  the wait for the services' last holder is bounded. Ours: past the bound the store is still
+  stopped before the process ends, as a call to a silent peer may be answered only then.
+- **No 0.1.4 for the stop order** (LDC, 2026-12-27): the fault needs a request open past the
+  drain, and comes after the store has stopped; the move's steps empty each node first.
+- **The multi-pack index is written only once the packs are read** (LDC, 2026-12-27), with the
+  new-line release, red test first; 0.1.3 has left no such index since it went on.
 - **No 0.1.4 for the push's reads** (LDC, 2026-12-27): on 0.1.3 no push reads its pack back,
   as whoever may push may force, so the shared-file race goes with the new-line release. On
   one condition, met the same day: the may-force test passes on 0.1.3's code too (`live013`,
