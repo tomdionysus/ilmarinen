@@ -6,9 +6,10 @@
 //
 // A call made of several steps has one limit, taken once as it starts, and
 // each step is given what is left of it (Tom, 2026-12-26: "All calls are
-// bounded as per the laws"): a user's record and its name; a repository found
-// by its path; sign-in; the access decision; `ilmarinend init`; a node's wait for
-// the shard count. Each on a time that passes with every step (PassingTime):
+// bounded as per the laws"): a user's record and its name; a repository's; a
+// repository found by its path; a page of each list of the directory whose items
+// take reads of their own; an index written; a user removed; sign-in; the access
+// decision; `ilmarinend init`; a node's wait for the shard count. Each on a time that passes with every step (PassingTime):
 // a limit the steps together pass ends the call, saying so, where each step
 // alone is well inside it; and a limit they fit is met with the answer.
 
@@ -103,6 +104,28 @@ class CallLimitsTest : public repo::testing::SimRepositories {
     return std::make_shared<const directory::Directory>(stores.api(0), *times.back(), names->space());
   }
 
+  // A token of `user`, in the directory.
+  directory::Token make_token(const directory::User& user) {
+    auto made = auth::make_token(user.id, "test", {"repo:read"}, std::nullopt, 0);
+    write([&](auto executor, auto done) { names->add_token(made.record, deadline, executor, done); });
+    return made.record;
+  }
+
+  // A page that takes two steps, its list and its items' own reads together:
+  // past a limit of ten seconds when each takes six, within it when each takes
+  // four, and then of `items`.
+  template <class T, class Start>
+  void two_steps(size_t items, Start start) {
+    const auto late = call<directory::Listed<T>>(world, [&, d = passing(seconds(6))](auto executor, auto done) { start(*d, executor, done); });
+    ASSERT_TRUE(late);
+    EXPECT_FALSE(late->finished);
+    EXPECT_TRUE(late->items.empty());
+    EXPECT_NE(late->why.find(past), std::string::npos) << late->why;
+    const auto fits = call<directory::Listed<T>>(world, [&, d = passing(seconds(4))](auto executor, auto done) { start(*d, executor, done); });
+    ASSERT_TRUE(fits && fits->finished) << (fits ? fits->why : "never answered");
+    EXPECT_EQ(fits->items.size(), items);
+  }
+
   std::vector<std::unique_ptr<PassingTime>> times;
   std::shared_ptr<const directory::Directory> names;
   directory::User ada, bob;
@@ -129,6 +152,76 @@ TEST_F(CallLimitsTest, ARepositoryIsFoundByItsPathInOneLimit) {
   const auto fits = call<Read>(world, [&, d = passing(seconds(3))](auto executor, auto done) { d->repo_at_path("ada", "engine", limit, executor, done); });
   ASSERT_TRUE(fits && fits->finished && fits->value) << (fits ? fits->why : "never answered");
   EXPECT_EQ(fits->value->record.id, record.id);
+}
+
+TEST_F(CallLimitsTest, ARepositoryAndItsNameAreReadInOneLimit) {
+  using Read = directory::Found<directory::Named<directory::Repo>>;
+  const auto late = call<Read>(world, [&, d = passing(seconds(6))](auto executor, auto done) { d->named_repo(record.id, limit, executor, done); });
+  ASSERT_TRUE(late);
+  EXPECT_FALSE(late->finished);
+  EXPECT_NE(late->why.find(past), std::string::npos) << late->why;
+  const auto fits = call<Read>(world, [&, d = passing(seconds(4))](auto executor, auto done) { d->named_repo(record.id, limit, executor, done); });
+  ASSERT_TRUE(fits && fits->finished && fits->value) << (fits ? fits->why : "never answered");
+  EXPECT_TRUE(fits->value->holds_name);
+}
+
+TEST_F(CallLimitsTest, APageOfUsersIsReadInOneLimit) {
+  two_steps<directory::Named<directory::User>>(
+      2, [&](const directory::Directory& d, auto executor, auto done) { d.users(std::nullopt, 10, limit, executor, done); });
+}
+
+TEST_F(CallLimitsTest, APageOfAnOwnersRepositoriesIsReadInOneLimit) {
+  two_steps<directory::Entry<directory::Repo>>(
+      1, [&](const directory::Directory& d, auto executor, auto done) { d.repos_of(directory::Owner::of(ada.id), std::nullopt, 10, limit, executor, done); });
+}
+
+TEST_F(CallLimitsTest, APageOfAUsersTokensIsReadInOneLimit) {
+  (void)make_token(bob);
+  two_steps<directory::Entry<directory::Token>>(
+      1, [&](const directory::Directory& d, auto executor, auto done) { d.tokens_of(bob.id, std::nullopt, 10, limit, executor, done); });
+}
+
+// A list, the entries' reads, and the write of those that are missing: here one,
+// of a token written with none.
+TEST_F(CallLimitsTest, AnIndexIsReadAndWrittenInOneLimit) {
+  const auto token = auth::make_token(bob.id, "old", {"repo:read"}, std::nullopt, 0).record;
+  const auto put = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(names->space(), {dagda::heads::RegisterOp::put(directory::token_key(token.id), directory::encode(token))}, deadline,
+                                     executor, done);
+  });
+  ASSERT_TRUE(put && put->mutation.finished);
+  const auto index = [&](std::chrono::milliseconds each) {
+    return call<directory::Indexed>(
+        world, [&, d = passing(each)](auto executor, auto done) { d->index_owned(directory::Owned::token, std::nullopt, 10, limit, executor, done); });
+  };
+  const auto late = index(seconds(4));
+  ASSERT_TRUE(late);
+  EXPECT_FALSE(late->finished);
+  EXPECT_NE(late->why.find(past), std::string::npos) << late->why;
+  const auto fits = index(seconds(3));
+  ASSERT_TRUE(fits && fits->finished) << (fits ? fits->why : "never answered");
+  EXPECT_EQ(fits->written, 1u) << "the late call wrote nothing";
+}
+
+// What the user owns, its tokens and its keys are read, then all is removed in
+// one commit, which a limit the reads used up never starts.
+TEST_F(CallLimitsTest, AUserIsRemovedInOneLimit) {
+  using Read = directory::Found<directory::Named<directory::User>>;
+  (void)make_token(bob);
+  const auto read_bob = [&] { return call<Read>(world, [&](auto executor, auto done) { names->user(bob.id, deadline, executor, done); }); };
+  const auto there = read_bob();
+  ASSERT_TRUE(there && there->finished && there->value);
+  const auto remove = [&](std::chrono::milliseconds each) {
+    return call<directory::Written>(world, [&, d = passing(each)](auto executor, auto done) { d->delete_user(*there->value, limit, executor, done); });
+  };
+  const auto late = remove(seconds(1));
+  ASSERT_TRUE(late);
+  EXPECT_EQ(late->outcome, directory::Written::Outcome::failed);
+  EXPECT_NE(late->why.find(past), std::string::npos) << late->why;
+  const auto still = read_bob();
+  EXPECT_TRUE(still && still->finished && still->value) << "a removal past its limit removed the user";
+  const auto fits = remove(std::chrono::milliseconds(100));
+  ASSERT_TRUE(fits && fits->done()) << (fits ? fits->why + fits->conflict : "never answered");
 }
 
 TEST_F(CallLimitsTest, SignInReadsTheTokenAndItsUserInOneLimit) {
