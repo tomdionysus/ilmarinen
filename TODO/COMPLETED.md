@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-27: 0.1.3's clone and fetch figures
+
+`cost013`, once for each version on a throwaway node: 0.1.3 took all 56 of AthenaSIP's
+branches and tags, one a push; the full clone passed fsck with every ref right, and all 39
+branches could be fetched alone; no warning in its log; peak memory 160 MB. 0.1.2 refused
+55 of the 56 pushes ("a chain past max_delta_depth"), so its AthenaSIP rows compare with
+nothing. Figures: `2026-12-26-release-0.1.3.md`. An idle daemon's stop took 15 s in both,
+the grace it serves on for before its listener closes. A first run measured nothing: the
+script removed the binaries it was to run.
+
 ## 2026-12-27: 0.1.3's code whole, its suite green
 
 The five branches (index tests, census, maintenance stop, pack store stop, whole-request

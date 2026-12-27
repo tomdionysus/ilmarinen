@@ -69,7 +69,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **In progress, 0.1.3:** its five branches are merged into feature/index-due-settings
   (1fa6e90, pushed); the check step and the whole suite are green (COMPLETED).
-  Running: `cost013`, the clone and fetch figures, through queued.sh. The number is still 0.1.2: the change to
+  The clone and fetch figures are taken and in the release notes; LDC has them. The number is still 0.1.2: the change to
   0.1.3 waits for Tom's own yes, asked through LDC, and goes in as its own commit. The
   release notes are drafted in `2026-12-26-release-0.1.3.md`.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
@@ -190,16 +190,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - `due1` (feature/index-due-live 7b19cdd, g++ Release, filtered) ended: 6 red, each on
   its fault; without the faults 62 passed and 1 failed, that test's expected count:
   the fixture's pack holds 14 objects, not 10, so the fourth push is past a quarter.
+- **0.1.2 can refuse pushes to such a repository too** (found by `cost013`, 2026-12-27:
+  55 of 56 pushes of AthenaSIP's refs, one ref a push, answered 500, "a chain past
+  max_delta_depth"). Not seen on the live forge; whether it happens there is not known.
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
   1. the version, on Tom's yes (his own, not LDC's);
-  2. (`cost013`, running: AthenaSIP's history on one
-     throwaway node, 0.1.3 then 0.1.2, using the suite's build) the cost of a clone and a fetch
-     with 16 unnamed packs, measured once. The figures go to LDC before any
-     install. If the clone is dear: git's own way, a walk from a want outside the
-     pair to the first commits inside it, then their bitmaps;
-  3. install node by node, the binary only, each with an armed revert; no
+  2. LDC's go on the figures (2026-12-27, in the release notes). The one dear case, a
+     clone wanting a commit outside the indexes, costs about 1 s more CPU at 11000
+     objects. Proposed: release as it is, and after (g) do as git does, walk from the want
+     to the first commits inside the indexes, then use their bitmaps;
+  3. install node by node, the binary and libdannan 0.14.2, each with an armed revert; no
      package. No index build may be running at a node's stop: 0.1.2 has the
      shutdown flaw. The kept old binary of 0.1.2's install goes first (it may, a day
      after 20:26Z 2026-12-26), as the install script refuses while it is there;
