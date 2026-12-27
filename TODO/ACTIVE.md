@@ -141,6 +141,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 **Rules for the live nodes until then:**
 
+- **The rehearsal before the move also stops a new daemon with a push held open** past the
+  drain, and reads that the requests end before the store: no test drives the daemon's own
+  `on_stop`, only the function it calls and the service's token.
 - **Before a 0.1.3 daemon is stopped** (the move, its rehearsal): the node is out of the proxy
   and no git request is open on it, for the stop order's fault above.
 - A read goes to one node, one request at a time (LDC). The copies route no longer ends a
