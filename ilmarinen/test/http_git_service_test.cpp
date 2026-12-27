@@ -62,6 +62,7 @@
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -576,6 +577,25 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(lines[0], "packfile");
   EXPECT_EQ(lines.back(), "<flush>");
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// What the node's own warning is made of (node/index_watch.h): the stored
+// repository has one pack and no index over it.
+TEST_F(HttpGitServiceTest, IndexesBehindAreToldByAFetch) {
+  std::mutex mutex;
+  std::vector<std::pair<repo::RepoId, repo::PacksIndexed>> looks;
+  serve_of({names, &time, blocking.get_executor(), [&](GitServiceOptions& options) {
+              options.looked = [&](const repo::RepoId& repo, repo::PacksIndexed counts) {
+                const std::lock_guard lock(mutex);
+                looks.emplace_back(repo, counts);
+              };
+            }});
+  const auto fetched =
+      post("public", "git-upload-pack",
+           pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + r.c3.hex() + "\n") + pkt("done\n") + protocol::encode_flush(), {v2});
+  EXPECT_EQ(fetched.status, 200u) << fetched.body;
+  const std::lock_guard lock(mutex);
+  EXPECT_EQ(looks, (std::vector<std::pair<repo::RepoId, repo::PacksIndexed>>{{open_repo, {1, 1}}}));
 }
 
 // Maintenance runs on an io context only this test turns, so what a fetch

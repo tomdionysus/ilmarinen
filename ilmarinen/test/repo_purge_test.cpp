@@ -258,6 +258,22 @@ TEST_F(PurgeTest, EverythingADeletedRepositoryHeldGoesAndAnothersStays) {
   EXPECT_TRUE(sink->lines(LogLevel::warn).empty()) << sink->text();
 }
 
+// Its indexes are looked at no more, so what was said of them is taken back
+// (node/index_watch.h).
+TEST_F(PurgeTest, IndexesBehindOfAMarkedRepositoryAreForgotten) {
+  const auto gone = make("gone");
+  const auto kept = make("kept");
+  remove(gone);
+  std::vector<RepoId> marked;
+  PurgeOptions options;
+  options.marked = [&](const RepoId& repo) { marked.push_back(repo); };
+  const auto purge = a_purge(options);
+  purge->ask(kept.id);
+  purge->ask(gone.id);
+  settle(*purge);
+  EXPECT_EQ(marked, std::vector<RepoId>{gone.id});
+}
+
 TEST_F(PurgeTest, ARepositoryThatIsNotMarkedIsLeftAsItIs) {
   const auto repo = make("forge");
   const auto purge = a_purge();

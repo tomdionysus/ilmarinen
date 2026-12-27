@@ -144,6 +144,7 @@ class MaintenanceTest : public testing::SimRepositories {
   std::shared_ptr<Maintenance> with_rule(size_t i, IndexRule rule) {
     MaintenanceOptions options;
     options.index = rule;
+    options.looked = looked;
     return Maintenance::make(
         stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
         dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
@@ -272,6 +273,7 @@ class MaintenanceTest : public testing::SimRepositories {
     open(stepped);
     MaintenanceOptions options;
     options.lease = std::chrono::seconds(5);
+    options.looked = looked;
     auto alone = Maintenance::make(
         stores.api(0), [this] { return members(0); }, stepped.packs, files, world.io.get_executor(),
         dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
@@ -363,7 +365,43 @@ class MaintenanceTest : public testing::SimRepositories {
   std::vector<RepoId> known;
   std::vector<MaintenanceOwed> tests;
   std::vector<std::function<void()>> waits;
+  // Given to what with_rule() and cut_off_build() make: called before the run
+  // or the question it belongs to has its answer.
+  std::vector<std::pair<RepoId, PacksIndexed>> looks;
+  const std::function<void(const RepoId&, PacksIndexed)> looked = [this](const RepoId& repo, PacksIndexed counts) { looks.emplace_back(repo, counts); };
 };
+
+// What the node's own warning is made of (node/index_watch.h).
+TEST_F(MaintenanceTest, IndexesBehindAreToldAsEachRunEnds) {
+  make();
+  push_c4(0);
+  const auto ran = cut_off_build([](const Stepped& stepped) { return stepped.ran == 1; });
+  EXPECT_FALSE(ran.finished);
+  EXPECT_EQ(ran.built, 0u);
+  ASSERT_EQ(looks.size(), 1u) << "once a run";
+  EXPECT_EQ(looks.back(), (std::pair{a_repo(), PacksIndexed{2, 2}}));
+
+  nodes.network().heal();
+  ASSERT_TRUE(caught_up(0));
+  EXPECT_EQ(built_under({}), 1u);
+  ASSERT_EQ(looks.size(), 2u);
+  EXPECT_EQ(looks.back(), (std::pair{a_repo(), PacksIndexed{2, 0}}));
+}
+
+TEST_F(MaintenanceTest, IndexesBehindAreToldByTheDailyWalksQuestionToo) {
+  make();
+  EXPECT_EQ(built_under({}), 1u);
+  push_c4(0);
+  looks.clear();
+  const auto running = with_rule(0, {});
+  const auto ask = [&](const RepoId& repo) {
+    const auto got = call<MaintenanceOwed>(world, [&](auto executor, auto done) { running->owed(repositories.at(0), repo, executor, done); });
+    EXPECT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  };
+  ask(a_repo());
+  ask(a_repo(1));
+  EXPECT_EQ(looks, (std::vector<std::pair<RepoId, PacksIndexed>>{{a_repo(), {2, 1}}, {a_repo(1), {0, 0}}})) << "one that is not there has none";
+}
 
 TEST_F(MaintenanceTest, AMultiPackIndexOneNodeHoldsIsNotNamed) {
   make();
