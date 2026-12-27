@@ -1035,6 +1035,10 @@ AskUserQuestion.
 
 - 2026-12-27: the live heads are read on the node that holds them, never elsewhere: the files are
   sealed under the cluster's key, and the key does not leave the live nodes.
+  The walk reader opens a sealed copy of the heads files in /dev/shm there, never the live
+  directory: Dagda 0.7.0's `Replica` cuts torn tails and rewrites its files as it opens. It
+  starts from the tips of `history.log`, since `heads.meta` is under the node's own key; Dagda
+  is asked whether an accepted head can be missing from those tips.
 - 2026-12-27: a test that records a request's shard calls serves it a pack store on the recorder's
   clock, since a repository's load is limited by the pack store's: one clock, as the daemon has.
 - 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
