@@ -83,8 +83,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
   list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
   shard commit and the directory's after it, the README's first read of its shard.
-  `tools/ci.sh check` passed; **nothing of the branch is compiled yet**: `shards1` is out, those
-  tests red on code broken by hand, then green, then the whole suite. Left after it: the
+  `tools/ci.sh check` passed and it compiles. `shards1` (its whole suite still running): the
+  three tests red on code broken by hand, each at the step given a fresh limit; on the good code
+  17 passed and **one failed, `AReadmesRepositoryIsReadInOneLimit`, by a fault of the test**: a
+  load asks whether it is caught up for 5 s at most, on purpose (`repo/snapshot.cpp:67`), and
+  the test wanted the request's whole remainder there. Next: the test holds that question to
+  the shorter of the two and the step after it, the meta's look-up, to the request's end, seen
+  red again. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
@@ -804,6 +809,15 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
+- **Six control objects one node could not fetch, not closed** (LDC, 2026-12-27; forge2, one on
+  2026-12-06, five on 2026-12-10). It asked two peers with 2.5 s to answer: one answered that it
+  could not, the other was not answering its calls at those times, so it probably held them;
+  the line does not say. Not known: which repositories they belong to (the log carries only the
+  content id) and **whether they can be read now**. No sign of loss since: no such line after
+  that day there, and no git request refused for state it could not read. A read-only look for
+  the ids in the stores' pack headers was refused by this session's permission check: it waits
+  on Tom, and no other session is to do it for us. Dagda is asked for a read-only call that
+  tells whether an id is held.
 - **Law 2's new text is not yet met: three gaps**, each designed first and
   each test red first (LDC, 2026-12-25; found by reading, nothing measured).
   The first goes in 0.2.0, the others in the minor that moves to Dannan
@@ -1012,7 +1026,9 @@ AskUserQuestion.
 - 2026-12-27, for Dagda's fault C2 (an unreadable copy and a failed put together): no read
   error found on any live node, as far back as the logs go (under two days on the small one).
   Failed control puts did happen, on one node on 2026-12-26, by the store's own cap and not a
-  full disk. Whether 0.7.0 logs a failed check on read is asked of Dagda.
+  full disk: 775 lines for 47 objects. The coordinator: its mend rides with Dagda 0.9.0, with
+  no 0.7.x. 0.7.0's control store does not log a copy that fails its check (Dagda), so the
+  silence of the logs proves nothing of the control store.
 - 2026-12-27, the coordinator: each reader's limit ends only that reader's wait for a shared
   piece. The load goes on while anyone waits, is cancelled when no one does, and one that ran
   out of time is made again with the longest time left among those waiting. Ours, agreed: only
