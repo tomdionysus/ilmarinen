@@ -63,13 +63,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   and d in the release that moves to the new line, not as a patch of its own. LDC asks
   Dagda for the counter of slow answers. Until then the stores' sizes are read by hand,
   one node at a time.
-- **In progress, 0.1.3:** numbered (Tom's yes, 2026-12-27), now at 620282c on
-  feature/index-due-settings, on GitHub only. The first sanitizer run failed in a test
-  fixture's teardown and is mended there (COMPLETED). 620282c passed release, then ASan and
-  UBSan (COMPLETED); LDC has the counts and asks Tom for the install. The binary and Dannan
-  0.14.2's library are kept in `build/first-cluster/bin-0.1.3`; the install script there,
-  `install-013.sh`, has never been run. Next: the install, node by node, then the tag, each
-  on Tom's yes. develop lacks that fixture mend, like the other 0.1.3 fixes.
+- **In progress, 0.1.3's install** (Tom, 2026-12-27: "yes do it"; "Install now, one at a
+  time"; LDC's go). 620282c, feature/index-due-settings. Done and proven, reverts disarmed:
+  forge1 and forge2. Next: forge3, then forge4 last with its hostname checked, by
+  `build/first-cluster/roll-013.sh <name> <lan> <local port>`: before each, the log read for
+  an index build and HAProxy for a reload; after each, `systemctl stop
+  ilmarinen-013-revert.timer` within ten minutes once proven, and a line to LDC. Any failure
+  stops the roll and goes to LDC. Nightcap holds its HAProxy reloads until told it is done.
+- **Then the tag** (Tom: "After the install proves"): with all four on 0.1.3 and AthenaSIP
+  whole (it is, through forge1), merge 620282c to main and tag 0.1.3; the notes' Dagda 0.7.0
+  breach lines re-read first; Lir told. No further yes is needed for that merge and tag.
+  Then the 0.1.3 fixes on develop, the fixture mend included. Later: each node's
+  `*.before-013` and `ilmarinend.before-limit` removed.
 - **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
   2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
   push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
@@ -92,8 +97,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   COMPLETED; the cause of `whole013`'s 39 s). It does not hold the forge's forced pushes:
   one repository at a time, `git repack -a -d -f` in the rewritten copy first and its pack size
   compared with the old one's (a plain `git gc` does nothing here: COMPLETED), and our word
-  that its index build has ended before the next push or any mass clone. LDC adopted these
-  with `gc`; the change, with `clone015`'s figures, is sent. The walk
+  that its index build has ended before the next push or any mass clone. Adopted by
+  LDC, 2026-12-27. The walk
   itself is mended with the clone-walk work on the new line.
 - **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
   whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.

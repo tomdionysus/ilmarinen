@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-27: AthenaSIP clones whole from the live forge
+
+Through forge1, the first node on 0.1.3: 52 refs, 11426 objects, fsck clean, 4 s. Every one
+of GitHub's 51 branches and tags is there at the same id; the one more is a dependabot branch
+GitHub no longer has. Its index build, which always failed on 0.1.2, ended well. The "68
+branches and tags" noted earlier counted 17 peeled tags. forge1 was healthy about 9 s after
+its restart, forge2 about 6 s, each back with 4/4 replicas, a push and a fetch proven.
+
 ## 2026-12-27: a full repack before the forced push mends the slow clone
 
 `clone015`, once, on the same node and core count as `clone014` below; every ref right.
