@@ -2,6 +2,30 @@
 
 The record, newest first.
 
+## 2026-12-27: hosted CI runs the suite under ASan and UBSan
+
+feature/hosted-asan ad89b58, merged to develop as 3ca0de1. Its own hosted run passed whole:
+check, release, clang, coverage, admin, and the new asan job: 1238 passed, 2 skipped, 0 failed,
+4 disabled, no report. The two skipped (`CliJq`, deep stacks) skip themselves only in an
+instrumented build. Until this, no hosted job ran a sanitizer, though the rules counted on it.
+
+## 2026-12-27: the shard's limit tests, red, green and whole suite (`shards1`)
+
+feature/step-deadlines a509da1, g++ Release. Red, with a limit that gives every step the whole:
+the three tests failed, a batch's look-ups and a creation's commit at the shard's step. The
+README's failed at the directory's too, and its shard clause proved nothing (below). Green: 17
+passed, 1 failed; whole suite 1254 passed, 1 failed, 4 disabled. The one is
+`ApiServiceTest.AReadmesRepositoryIsReadInOneLimit`, the test's own fault: it held a load's
+caught-up question, bounded at 5 s on purpose, to the request's whole remainder.
+
+## 2026-12-27: the other stop tests seen red, one process each (`calls2`)
+
+feature/stop-calls 3f33e23 with a stop that does nothing, g++ Release: the four
+`RepositoriesStopTest` and `HttpGitServiceTest.ARequestHeldOnTheStoreLetsTheServiceGoAtTheStop`
+failed as wanted (calls answered by the store after the stop, a call made after it not
+answered, the service still held). `DirectoryStopTest.WhatTheStoreAnsweredIsHeard...` ended by
+signal 11 again; run on another node it failed by its assertions and did not crash.
+
 ## 2026-12-27: the directory's and shards' stop, whole suite (`calls1`)
 
 feature/stop-calls 3f33e23, g++ Release: the 15 stop tests passed; whole suite 1255 passed,

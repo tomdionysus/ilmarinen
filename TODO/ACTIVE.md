@@ -67,11 +67,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
-  - `calls1` has ended (COMPLETED): green, and the whole suite. Its red half ended early by
-    signal 11, so `RepositoriesStopTest` and the held request of `HttpGitServiceTest` have not
-    been seen red.
-  - `calls2` (running): those tests red, each in a process of its own, and the signal traced:
-    the old code's late answer, or something new. LDC wants that answer before the merge.
+  - Every stop test has been seen red (`calls1`, `calls2`; COMPLETED) but one, which ends by
+    signal 11 on one build node and by its assertions on another. `stopasan` (running): that
+    test on the stop that does nothing, under ASan, to say whether it is the old code's known
+    late answer or something new. LDC wants that answer before the merge.
   - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
   - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
@@ -83,13 +82,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
   list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
   shard commit and the directory's after it, the README's first read of its shard.
-  `tools/ci.sh check` passed and it compiles. `shards1` (its whole suite still running): the
+  `tools/ci.sh check` passed. `shards1` (COMPLETED): the
   three tests red on code broken by hand, each at the step given a fresh limit; on the good code
   17 passed and **one failed, `AReadmesRepositoryIsReadInOneLimit`, by a fault of the test**: a
   load asks whether it is caught up for 5 s at most, on purpose (`repo/snapshot.cpp:67`), and
-  the test wanted the request's whole remainder there. Next: the test holds that question to
-  the shorter of the two and the step after it, the meta's look-up, to the request's end, seen
-  red again. Left after it: the
+  the test wanted the request's whole remainder there. The test now holds that question
+  to the shorter of the two and the step after it, the meta's look-up, to the request's end
+  (240f0c4, not compiled). Next: `readme1`, that test red again and then green. Left after it: the
   recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
   `PackObjects`, and a download's reads by it.
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
