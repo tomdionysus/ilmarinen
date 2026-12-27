@@ -58,6 +58,7 @@
 // to the ledger; lock order: that lock, then the ledger's (a lease let go
 // under it).
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstddef>
@@ -237,9 +238,37 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, ObjectAnswer answer, std::string why)>;
   using ReachDone = std::function<void(std::shared_ptr<const ReachView>, ObjectAnswer answer, std::string why)>;
 
+  // One read waiting for a piece, until its own limit.
+  struct PieceReader {
+    const void* reader = nullptr;
+    dannan::contract::TimePoint until;
+    boost::asio::any_io_executor executor;
+    PieceDone done;
+  };
+  // One read of a piece from the store, for all who wait on it.
+  struct PieceLoad {
+    dannan::contract::TimePoint until;
+    boost::asio::any_io_executor executor;
+    const std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
+  };
+  // Never without a reader, nor, outside _mutex, without a load.
+  struct PieceWait {
+    std::shared_ptr<PieceLoad> load;
+    std::vector<PieceReader> readers;
+  };
+
   // One piece, from the cache or the store, `expected` bytes long; `done` on
   // `executor`'s thread or the store's completion, not posted.
-  void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
+  // A reader's limit ends its own wait alone: a load is given the time of the
+  // reader it is begun for, and one that runs out of it is made again for
+  // those with longer, with the longest they have (law 4).
+  void piece(const dagda::store::ObjectId& id, uint64_t expected, PieceReader reader);
+  void begin(const dagda::store::ObjectId& id, const std::shared_ptr<PieceLoad>& load);
+  void loaded(const dagda::store::ObjectId& id, const std::shared_ptr<PieceLoad>& load, const std::shared_ptr<const Piece>& piece, ObjectAnswer answer,
+              const std::string& why, bool out_of_time);
+  // `reader` waits for the piece no longer; a load no reader waits for is
+  // cancelled.
+  void leave(const dagda::store::ObjectId& id, const void* reader);
 
   // The piece read, charged; cached when the ledger
   // has room.
@@ -262,7 +291,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   ByteCache<PackId, ReachView> _reaches DANNAN_GUARDED_BY(_mutex);
   // The loads under way, each with the callers waiting on it.
   std::map<PackId, std::vector<IndexDone>> _loading_indexes DANNAN_GUARDED_BY(_mutex);
-  std::map<dagda::store::ObjectId, std::vector<PieceDone>> _loading_pieces DANNAN_GUARDED_BY(_mutex);
+  std::map<dagda::store::ObjectId, PieceWait> _waiting_pieces DANNAN_GUARDED_BY(_mutex);
   std::map<PackId, std::vector<ReachDone>> _loading_reaches DANNAN_GUARDED_BY(_mutex);
 };
 

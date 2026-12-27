@@ -12,6 +12,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -48,10 +49,13 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
 
   void finish(T value) {
     if (_ended.exchange(true)) return;
+    std::function<void()> left;
     {
       dannan::contract::Lock lock(_timer_mutex);
       _timer.cancel();
+      left = std::exchange(_left, nullptr);
     }
+    if (left) left();
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
   }
 
@@ -62,7 +66,15 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
     return std::max(rest, std::chrono::milliseconds(1));
   }
+  dannan::contract::TimePoint until() const noexcept { return _until; }
   const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
+
+  // `left` is run once as it ends, before the caller hears; never once it has
+  // ended, so what is begun after must look at ended() itself.
+  void on_end(std::function<void()> left) {
+    dannan::contract::Lock lock(_timer_mutex);
+    if (!ended()) _left = std::move(left);
+  }
 
  private:
   void end_unfinished(std::string why) {
@@ -93,6 +105,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   // finish() may run on any thread while look() rearms the timer.
   dannan::contract::Mutex _timer_mutex;
   boost::asio::steady_timer _timer DANNAN_GUARDED_BY(_timer_mutex);
+  std::function<void()> _left DANNAN_GUARDED_BY(_timer_mutex);
   std::atomic<bool> _ended{false};
   // Last, so it is gone before anything its callback reaches.
   std::optional<std::stop_callback<std::function<void()>>> _on_stop;
@@ -396,9 +409,8 @@ void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds
   });
 }
 
-void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                      PieceDone done) {
-  PieceDone waiter = [id, expected, done = std::move(done)](std::shared_ptr<const Piece> piece, ObjectAnswer answer, std::string why) {
+void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, PieceReader reader) {
+  reader.done = [id, expected, done = std::move(reader.done)](std::shared_ptr<const Piece> piece, ObjectAnswer answer, std::string why) {
     if (piece && piece->bytes.size() != expected) {
       done(nullptr, answer,
            "the stored piece " + text_of(id) + " is " + std::to_string(piece->bytes.size()) + " bytes, not the " + std::to_string(expected) +
@@ -407,43 +419,89 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
     }
     done(std::move(piece), answer, std::move(why));
   };
+  auto load = std::make_shared<PieceLoad>();
+  load->until = reader.until;
+  load->executor = reader.executor;
   {
     dannan::contract::Lock lock(_mutex);
     if (auto held = _pieces.find(id)) {
       lock.unlock();
-      waiter(std::move(held), ObjectAnswer::found, {});
+      reader.done(std::move(held), ObjectAnswer::found, {});
       return;
     }
-    auto& waiting = _loading_pieces[id];
-    waiting.push_back(std::move(waiter));
-    if (waiting.size() > 1) return;
+    auto& waiting = _waiting_pieces[id];
+    waiting.readers.push_back(std::move(reader));
+    if (waiting.load) return;
+    waiting.load = load;
   }
-  const auto ended = [self = shared_from_this(), id](const std::shared_ptr<const Piece>& piece, ObjectAnswer answer, const std::string& why) {
-    std::vector<PieceDone> waiting;
-    {
-      dannan::contract::Lock lock(self->_mutex);
-      waiting = std::move(self->_loading_pieces[id]);
-      self->_loading_pieces.erase(id);
-    }
-    for (auto& each : waiting) each(piece, answer, why);
-  };
-  auto loaded = [self = shared_from_this(), id, ended](PieceRead got) {
+  begin(id, load);
+}
+
+void PackStore::begin(const dagda::store::ObjectId& id, const std::shared_ptr<PieceLoad>& load) {
+  auto loaded = [self = shared_from_this(), id, load](PieceRead got) {
     std::shared_ptr<const Piece> piece;
-    const auto answer = got.answer;
     std::string why;
-    if (answer == ObjectAnswer::found)
+    if (got.answer == ObjectAnswer::found)
       piece = self->keep(id, std::move(got.bytes));
     else
-      why = "the piece " + text_of(id) + ": " + (got.why.empty() ? answer_text(answer) : got.why);
-    ended(piece, answer, why);
+      why = "the piece " + text_of(id) + ": " + (got.why.empty() ? answer_text(got.answer) : got.why);
+    self->loaded(id, load, piece, got.answer, why, got.answer == ObjectAnswer::unfinished);
   };
-  // A read that could not begin ends its waiters too, or every later reader of
+  const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(load->until - _time.now());
+  // A read that could not begin ends its readers too, or every later one of
   // the piece would wait on a load that is not there.
   try {
-    _objects->read_piece(id, deadline, nullptr, executor, std::move(loaded));
+    _objects->read_piece(id, std::max(rest, std::chrono::milliseconds(1)), load->cancelled, load->executor, std::move(loaded));
   } catch (const std::exception& error) {
-    boost::asio::post(executor, [ended, why = "the piece " + text_of(id) + ": " + error.what()] { ended(nullptr, ObjectAnswer::unfinished, why); });
+    boost::asio::post(load->executor, [self = shared_from_this(), id, load, why = "the piece " + text_of(id) + ": " + error.what()] {
+      self->loaded(id, load, nullptr, ObjectAnswer::unfinished, why, false);
+    });
   }
+}
+
+void PackStore::loaded(const dagda::store::ObjectId& id, const std::shared_ptr<PieceLoad>& load, const std::shared_ptr<const Piece>& piece, ObjectAnswer answer,
+                       const std::string& why, bool out_of_time) {
+  std::vector<PieceReader> ended;
+  std::shared_ptr<PieceLoad> again;
+  {
+    dannan::contract::Lock lock(_mutex);
+    const auto at = _waiting_pieces.find(id);
+    // Cancelled: its readers had gone, and any there now wait on another.
+    if (at == _waiting_pieces.end() || at->second.load != load) return;
+    auto& readers = at->second.readers;
+    // Only those with longer than this load had: each load made again ends
+    // later than the last, so there is an end to them.
+    const auto longer =
+        std::stable_partition(readers.begin(), readers.end(), [&](const PieceReader& each) { return !out_of_time || each.until <= load->until; });
+    ended.assign(std::make_move_iterator(readers.begin()), std::make_move_iterator(longer));
+    readers.erase(readers.begin(), longer);
+    if (readers.empty()) {
+      _waiting_pieces.erase(at);
+    } else {
+      const auto longest = std::max_element(readers.begin(), readers.end(), [](const PieceReader& a, const PieceReader& b) { return a.until < b.until; });
+      again = std::make_shared<PieceLoad>();
+      again->until = longest->until;
+      again->executor = longest->executor;
+      at->second.load = again;
+    }
+  }
+  for (auto& each : ended) each.done(piece, answer, why);
+  if (again) begin(id, again);
+}
+
+void PackStore::leave(const dagda::store::ObjectId& id, const void* reader) {
+  // Let go outside the lock, with whatever their callbacks hold.
+  std::vector<PieceReader> gone;
+  dannan::contract::Lock lock(_mutex);
+  const auto at = _waiting_pieces.find(id);
+  if (at == _waiting_pieces.end()) return;
+  auto& readers = at->second.readers;
+  const auto left = std::stable_partition(readers.begin(), readers.end(), [&](const PieceReader& each) { return each.reader != reader; });
+  gone.assign(std::make_move_iterator(left), std::make_move_iterator(readers.end()));
+  readers.erase(left, readers.end());
+  if (!readers.empty()) return;
+  at->second.load->cancelled->store(true);
+  _waiting_pieces.erase(at);
 }
 
 std::shared_ptr<const PackStore::Piece> PackStore::keep(const dagda::store::ObjectId& id, std::vector<uint8_t> bytes) {
@@ -507,51 +565,71 @@ void PackStore::read(const git::PackBytes& where, uint64_t offset, uint64_t leng
     uint64_t next DANNAN_GUARDED_BY(mutex) = 0;
     uint64_t copied DANNAN_GUARDED_BY(mutex) = 0;
     std::vector<uint8_t> bytes DANNAN_GUARDED_BY(mutex);
+    // The pieces waited for, one entry for each wait.
+    std::multiset<dagda::store::ObjectId> out DANNAN_GUARDED_BY(mutex);
   };
   auto reading = std::make_shared<Reading>(where, offset, length);
 
   auto self = shared_from_this();
+  finish->on_end([self, reading] {
+    std::multiset<dagda::store::ObjectId> out;
+    {
+      dannan::contract::Lock lock(reading->mutex);
+      out.swap(reading->out);
+    }
+    for (const auto& id : out) self->leave(id, reading.get());
+  });
   auto step = std::make_shared<std::function<void()>>();
   std::weak_ptr<std::function<void()>> weak_step = step;
   *step = [self, finish, reading, weak_step] {
     uint64_t at = 0;
+    dagda::store::ObjectId id{};
     {
       dannan::contract::Lock lock(reading->mutex);
       if (finish->ended() || reading->next == reading->count) return;
       at = reading->first + reading->next++;
+      id = object_of(reading->where.pieces[at]);
+      reading->out.insert(id);
     }
     auto again = weak_step.lock();
     const auto& pack = reading->where;
     const uint64_t start = at * pack.piece_bytes;
     const uint64_t expected = std::min(pack.piece_bytes, pack.length - start);
-    self->piece(object_of(pack.pieces[at]), expected, finish->left(), finish->executor(),
-                [finish, reading, start, again](std::shared_ptr<const Piece> piece, ObjectAnswer answer, std::string why) {
-                  if (!piece) {
-                    RangeRead out;
-                    out.answer = answer;
-                    out.why = std::move(why);
-                    finish->finish(std::move(out));
-                    return;
-                  }
-                  // The part of this piece the range holds.
-                  const uint64_t from = std::max(start, reading->offset);
-                  const uint64_t to = std::min(start + piece->bytes.size(), reading->offset + reading->length);
-                  bool last = false;
-                  RangeRead out;
-                  {
-                    dannan::contract::Lock lock(reading->mutex);
-                    std::memcpy(reading->bytes.data() + (from - reading->offset), piece->bytes.data() + (from - start), static_cast<size_t>(to - from));
-                    last = ++reading->copied == reading->count;
-                    if (last) out.bytes = std::move(reading->bytes);
-                  }
-                  if (last) {
-                    out.finished = true;
-                    out.answer = ObjectAnswer::found;
-                    finish->finish(std::move(out));
-                  } else if (again) {
-                    (*again)();
-                  }
-                });
+    self->piece(id, expected,
+                {reading.get(), finish->until(), finish->executor(),
+                 [finish, reading, start, again, id](std::shared_ptr<const Piece> piece, ObjectAnswer answer, std::string why) {
+                   {
+                     dannan::contract::Lock lock(reading->mutex);
+                     if (const auto waited = reading->out.find(id); waited != reading->out.end()) reading->out.erase(waited);
+                   }
+                   if (!piece) {
+                     RangeRead out;
+                     out.answer = answer;
+                     out.why = std::move(why);
+                     finish->finish(std::move(out));
+                     return;
+                   }
+                   // The part of this piece the range holds.
+                   const uint64_t from = std::max(start, reading->offset);
+                   const uint64_t to = std::min(start + piece->bytes.size(), reading->offset + reading->length);
+                   bool last = false;
+                   RangeRead out;
+                   {
+                     dannan::contract::Lock lock(reading->mutex);
+                     std::memcpy(reading->bytes.data() + (from - reading->offset), piece->bytes.data() + (from - start), static_cast<size_t>(to - from));
+                     last = ++reading->copied == reading->count;
+                     if (last) out.bytes = std::move(reading->bytes);
+                   }
+                   if (last) {
+                     out.finished = true;
+                     out.answer = ObjectAnswer::found;
+                     finish->finish(std::move(out));
+                   } else if (again) {
+                     (*again)();
+                   }
+                 }});
+    // Ended while it joined the load: its leaving found nothing to leave.
+    if (finish->ended()) self->leave(id, reading.get());
   };
   const auto first = std::min<uint64_t>(_options.pieces_in_flight, reading->count);
   for (uint64_t i = 0; i < first; ++i) (*step)();
