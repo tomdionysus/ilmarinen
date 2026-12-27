@@ -67,7 +67,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop2` (the pack store's stop, below) and `deadline2` (the
+- **In progress:** `deadline2` (the
   whole-request limits), both running, each on 2 cores through queued.sh, which releases their claims. The chained
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
@@ -99,10 +99,17 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
   its push by a 1 ms limit, now measured by the simulated time. The five branches of 0.1.3
   merge without a conflict in the order given below (tried in memory only), and the release
-  notes are drafted in `2026-12-26-release-0.1.3.md`. `stop2` so far: C red on
-  its two tests; D red on the first, the second hung to its limit (exit 124: a thread left
-  in `ensure_local`, by reading only); green, 30 passed; E, the ASan red, is running. The four index
+  notes are drafted in `2026-12-26-release-0.1.3.md`. `stop2` is done, green
+  under ASan too (COMPLETED). The four index
   tests are done: each red on its own fault, then green (`next3`, in COMPLETED).
+- **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
+  0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
+  then, so an LFS object or a push slower than about 550 bytes a second is ended at the
+  idle limit (120 s). The installed release does the same. Dannan's develop counts every
+  read as progress but still fills the piece, so at (d) our own wait in `feed_object`
+  must go, the route's idle limit doing its work. In 0.1.3's known gaps. The test
+  (AnUploadWhoseBodyStopsIsToldAfterTheIdleLimit) sent less than a piece and is mended to
+  send whole ones; it is still to be seen red and green.
 - **Found by reading, 2026-12-26, told to LDC, not tested: the server's idle
   limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
   connection, with no answer, when no byte has moved for that long, and a handler at work
@@ -161,10 +168,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
   - Test: silent peers, a build in the middle of a write, the stop ends inside the
     bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
-  Written, compiling now (feature/pack-store-stop, build/wt-stop2, 0545a21, on fbd7b37,
-  pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
+  Written and proven (feature/pack-store-stop, build/wt-stop2, on fbd7b37, pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
   order (AnAnswerAfterTheBoundTouchesNothingThatHasGone). `stop2` (build/scratch/stop2.sh,
-  stop2-break.py) runs them red (trees C, D; E under ASan) then green. LDC's second test, a build in the middle of a write,
+  stop2-break.py) ran them red (trees C, D; E under ASan) then green. LDC's second test, a build in the middle of a write,
   is not written: the write is one of the blocking CONTROL calls below, so what ends it
   waits on Dagda's bounded calls.
   `PackStore::stop()` ends every operation out with "the node is stopping" (which

@@ -2,6 +2,21 @@
 
 The record, newest first.
 
+## 2026-12-27: the pack store ends what it has out when the daemon stops
+
+feature/pack-store-stop, on the maintenance's stop, for 0.1.3. `stop2`; the whole suite is
+owed by 0.1.3 itself.
+
+- g++ Release, warnings as errors. A stop that does nothing: both tests red. A stop that
+  lets queued work go on: the first red on its own assertions (an index written, a peer
+  asked, after the stop); the second hung to its limit with no assertion failed, so it
+  counts as red only on the first break. Its likely cause, Dagda 0.7.0's unbounded
+  `ensure_local`, is read from the source, not traced. Mended: 30 passed.
+- Under ASan. The pool destroyed before the store has stopped: a use after free, in a late
+  answer's timer. In the daemon's order: 8 passed, no report.
+- Not proven: a build stopped in the middle of a write (it waits on Dagda's bounded calls),
+  and the daemon's own order of stopping, which has no test.
+
 ## 2026-12-26: a copy count answered after its census ended changes nothing
 
 feature/census-late-answer 72c03bb, for 0.1.3. The fault that ended two live daemons.
