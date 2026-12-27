@@ -1,6 +1,6 @@
 # The clone walk stops at the indexes
 
-Draft 1, 2026-12-27. Not reviewed; no code. Ships with the new line's release (LDC's word:
+Draft 2, 2026-12-27: the three checks in the code are done (below). Not reviewed; no code. Ships with the new line's release (LDC's word:
 "the git-style walk-to-indexed-commits mend goes in the next release, with a figure on a
 larger history").
 
@@ -38,12 +38,31 @@ Deepening, shallow clients and other filters stay with the walk, as today.
 What is outside is remembered per request: an id and a type each, bounded by the
 `max_objects` that already bounds the walk. No new limit.
 
-## To check in the code before the tests
+## Checked in the code (feature/live-fixes, 65d5826)
 
-- whether `requests()`/`supply()` give the callers what they need for objects outside, and
-  how `fetch_pack` takes a selection with objects that have no position;
-- the order of what is sent: commits first, newest first, as now;
-- the walk's own rule for a missing have and a missing want, quoted by line.
+- **The seam holds.** Both commands put `requests()` to the same object reader the walk uses
+  (`repo/fetch_command.cpp:129-139`, and the v0 command's own loop), and that reader looks in
+  every pack, not only the indexed. The pack sender takes a plain list of ids and types and a
+  `client_has` (:159-179), no positions. So only `ReachSelect` and `ReachSelection` change:
+  `ReachSelection` gains the set of ids outside that the client has, which `client_has` asks
+  after the position.
+- **The order.** Today's selection is listed by position, the order the packs store
+  (`repo/reach_select.cpp:145`); the walk lists commits newest first, then tags and trees.
+  The sender takes either. What is outside goes first, in the order it was met (commits, then
+  the rest), then the positions: the newest commits lead, as git writes them.
+- **A missing want fails** by `WalkError`, as does an object below it that is missing, is not
+  of the type its referrer says, or does not parse (`repo/walk.cpp:254`, `:267`, `:658-669`).
+  **A missing have is passed over** (`:255`), and one that does not parse gives only itself
+  (`:266-268`). The selection does the same.
+- **A blob met in a tree is looked up** by the walk before it is listed, for its type and size
+  and not its content (`repo/walk.cpp:646-661`), so a lost blob fails the fetch before the
+  pack begins. The selection looks up each blob outside in the same way; a blob inside is
+  vouched for by the index, as today.
+- **An indexed object can name one outside.** A commit's parent may be `reach_outside`
+  (`repo/reach_select.cpp:101`), and an indexed tree's entry may have no position (:127-128).
+  For a have both are skipped today, which errs on the side of sending. For a want that would
+  leave out an object the client lacks: there each is read or listed by its id. Such a commit
+  is read whole, since the graph does not say which parent it is.
 
 ## Tests, each red first
 
@@ -53,7 +72,8 @@ What is outside is remembered per request: an id and a type each, bounded by the
 3. A want outside whose tree is mostly inside reads only the trees that changed.
 4. A tag outside on a commit inside; a branch outside merged from two lines inside.
 5. `blob:none` with a blob outside; a blob outside that is itself wanted.
-6. A missing want fails; a missing have is dropped.
-7. An index pair naming a commit with no bitmap.
+6. A missing want fails, and a missing tree or blob outside below one; a missing have is dropped.
+7. An index pair naming a commit with no bitmap, wanted; and one whose
+   parent, and one whose tree's entry, is outside: nothing the client lacks is left out.
 8. The figure: a history of at least 100,000 commits with one push outside, before and
    after, CPU on a build node, one run each.
