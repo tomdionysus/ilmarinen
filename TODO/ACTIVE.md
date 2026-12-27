@@ -43,29 +43,22 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. Three tests of a call's one limit passed on the old code too, so `breaks` ran each on
-     code broken by hand, its last step given the whole limit and not what is left.
-     `AUserAndItsNameAreReadInOneLimit` failed as it must.
-     `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
-     **passed, so they did not hold what they say**. The reason supposed, not yet shown: their
-     limit is cut short by three looks at the clock, which the steps before the last overrun
-     by themselves. 016081a cuts it by two for those two tests,
-     which is still budget arithmetic: LDC refused it (Decisions), so **`breaks2` as first
-     written does not count** and is replaced. To do, in order, on feature/live-fixes:
-     - a port for the directory's register calls (`get`, `get_at`, `list`, `commit`), Dagda's
-       adapter behind it, made in the composition root; `Directory` takes the port. No
-       behaviour changes. LDC accepted it and the scope (every test on the budget helper and
-       those of CallLimitsTest, names kept, each seen red; the IoC check still passing).
-       `directory/registers.{h,cpp}` (`DirectoryRegisters`, `DagdaDirectoryRegisters`) and
-       `Directory` on it are written; the callers follow;
-     - a recorder in front of the real adapter for tests: each step's key, start and deadline,
-       on a `SteppedTime` moved on by a fixed amount as each step is answered;
-     - the limit tests rewritten on it: every step's start plus its deadline is the call's start
-       plus its limit, and the steps expected were made. All nine tests that use
-       `expect_one_limit` (ApiServiceTest) and those of `CallLimitsTest` by `PassingTime`; one
-       that proves a call past its limit starts no further step stays;
-     - red on `build/scratch/limit-broken` (the last step given a fresh whole limit), green, then
-       the whole suite, since the product's code changed.
+  1. The limit tests in the form LDC ruled (Decisions): each step's deadline recorded, none
+     judged by how much of a budget the earlier steps used. `breaks` had shown why: with the
+     last step given the whole limit, `AUserAndItsNameAreReadInOneLimit` failed as it must,
+     and `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
+     passed. Written, **none of it compiled yet**:
+     - the port, `directory/registers.{h,cpp}` (`DirectoryRegisters`,
+       `DagdaDirectoryRegisters`), wired in the composition root, and its callers;
+     - the recorder, `test/fixtures/recorded_registers.h`: each call's kind, start and
+       deadline, on a clock that moves only as a round of calls is answered;
+     - `CallLimitsTest` on it (3a41915): the rounds expected are named, every call in them
+       ends at the call's start plus its limit, and one whose time is gone is never begun.
+     Left, in order:
+     - `ApiServiceTest`'s nine tests on `expect_one_limit`, and its others and
+       HttpGitServiceTest's that use `PassingTime`, moved or judged one by one;
+     - red on code broken by hand (`build/scratch/limit-broken`: each last step given a fresh
+       whole limit), green, the IoC check, then the whole suite, since the product changed.
      The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
      the limit of a branch looked for through many pages of refs.
   2. The merge to develop after that (LDC); the push to both remotes; then into
@@ -87,19 +80,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
-  - `calls1` (script ready, after `breaks2`, in its tree): the new tests red with a stop that
+  - `calls1` (script ready, after the limit tests' run, in its tree): the new tests red with a stop that
     does nothing, green, then the whole suite.
   - The stop tests once under ASan, for the answer heard after the store has gone (LDC):
     `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. It needs
     fresh Dannan and Dagda clones on the node.
   - The merge after live-fixes; then into feature/cluster-model.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  its two tests running (`index2`), the suites around it after them.
+  its two tests green (`index2`, COMPLETED); the suites around it are still to run.
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
   through develop), its eight failures mended (COMPLETED, `model4`), its whole suite green on
-  12b4158 (`index1`); 0d396bc since has passed `tools/ci.sh check` only.
+  12b4158 (`index1`); 0d396bc since has passed `tools/ci.sh check` and its own two tests.
 - **A push that ends early could end the node, on a path the daemon does not take today**
   (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
   to check a fast-forward for someone who may not force; the daemon starts a push only with

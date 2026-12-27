@@ -2,6 +2,14 @@
 
 The record, newest first.
 
+## 2026-12-27: the pack store's stop on the cluster model (`index2`)
+
+feature/cluster-model 0d396bc, against the trial prefix, g++ Release: the two named tests,
+`PackStoreTest.AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore` and
+`...EveryCallAfterAStopIsAnsweredThatTheNodeIsStopping`, 2 passed, 0 failed. Not seen red
+again here: the pick's red was seen on feature/live-fixes. The suites around it have not run
+on this commit.
+
 ## 2026-12-27: an index is written only once its packs are read (`index1`)
 
 feature/cluster-model 12b4158, against the trial prefix, g++ Release, warnings as errors:
