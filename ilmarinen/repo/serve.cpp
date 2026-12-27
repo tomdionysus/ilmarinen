@@ -48,13 +48,22 @@ class Pump : public std::enable_shared_from_this<Pump> {
       if (_outstanding == 0) {
         if (_command.finished()) {
           _ended = true;
-          post({true, {}});
-          return;
+          _out = {true, {}};
+          return settle_locked();
         }
         return end_locked("the command asks for nothing and has not finished");
       }
     }
     for (const auto& range : ranges) {
+      {
+        // Ended by a range before this one, or by a read already back.
+        dannan::contract::Lock lock(_mutex);
+        if (_ended) {
+          --_outstanding;
+          settle_locked();
+          continue;
+        }
+      }
       try {
         _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
       } catch (const std::exception& error) {
@@ -70,7 +79,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
     {
       dannan::contract::Lock lock(_mutex);
       --_outstanding;
-      if (_ended) return;
+      if (_ended) return settle_locked();
       if (!got.finished) return end_locked(got.why);
       try {
         _command.supply(range, got.bytes);
@@ -83,13 +92,20 @@ class Pump : public std::enable_shared_from_this<Pump> {
     step();
   }
 
+  // The first end is the one told.
   void end_locked(std::string why, bool damage = false) DANNAN_REQUIRES(_mutex) {
-    if (_ended) return;
-    _ended = true;
-    post({false, std::move(why), damage});
+    if (!_ended) {
+      _ended = true;
+      _out = {false, std::move(why), damage};
+    }
+    settle_locked();
   }
-  void post(Served out) DANNAN_REQUIRES(_mutex) {
-    boost::asio::post(_executor, [done = std::move(_done), out = std::move(out)]() mutable { done(std::move(out)); });
+  // Answers a serving that has ended once every read it asked for is back:
+  // the caller then lets go of what they read from.
+  void settle_locked() DANNAN_REQUIRES(_mutex) {
+    if (!_ended || _outstanding > 0 || _answered) return;
+    _answered = true;
+    boost::asio::post(_executor, [done = std::move(_done), out = std::move(_out)]() mutable { done(std::move(out)); });
   }
 
   const RangeSource _source;
@@ -102,6 +118,8 @@ class Pump : public std::enable_shared_from_this<Pump> {
   std::function<void(Served)> _done DANNAN_GUARDED_BY(_mutex);
   size_t _outstanding DANNAN_GUARDED_BY(_mutex) = 0;
   bool _ended DANNAN_GUARDED_BY(_mutex) = false;
+  bool _answered DANNAN_GUARDED_BY(_mutex) = false;
+  Served _out DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace

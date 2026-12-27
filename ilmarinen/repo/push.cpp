@@ -95,6 +95,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   Presence present_before;
   Presence present_after;
   std::shared_ptr<PushCommand> command;
+  bool finishing = false;
   bool ended = false;
 
   State(std::shared_ptr<const Repositories> repositories_, std::shared_ptr<PackStore> packs_, boost::asio::any_io_executor blocking_,
@@ -223,20 +224,21 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return [this](uint64_t offset, size_t length) { return spool_in->read(offset, length); };
   }
 
-  // The new pack's ranges from its local file, the rest from the store.
+  // The new pack's ranges from its local file, which each read holds until it
+  // is done, the rest from the store.
   RangeSource sources() {
     auto stored = stored_ranges(packs, snapshot);
     if (!add_pack) return stored;
     const auto name = name_of(add_pack->pack);
-    return [self = shared_from_this(), stored, name](const Range& range, std::chrono::milliseconds deadline, boost::asio::any_io_executor on,
-                                                     std::function<void(RangeRead)> finish) {
+    return [self = shared_from_this(), file = stored_in, stored, name](const Range& range, std::chrono::milliseconds deadline, boost::asio::any_io_executor on,
+                                                                       std::function<void(RangeRead)> finish) {
       if (range.pack != name) return stored(range, deadline, std::move(on), std::move(finish));
       if (range.offset > self->new_index->pack_bytes().length || range.length > self->new_index->pack_bytes().length - range.offset)
         throw std::invalid_argument("a range past the new pack");
-      boost::asio::post(self->blocking, [self, range, on = std::move(on), finish = std::move(finish)]() mutable {
+      boost::asio::post(self->blocking, [file, range, on = std::move(on), finish = std::move(finish)]() mutable {
         RangeRead out;
         try {
-          out.bytes = self->stored_in->read(range.offset, static_cast<size_t>(range.length));
+          out.bytes = file->read(range.offset, static_cast<size_t>(range.length));
           out.finished = true;
         } catch (const std::exception& error) {
           out.why = error.what();
@@ -568,6 +570,8 @@ bool Push::side_band() const { return _state->request && _state->request->uses("
 
 void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
+  if (_state->finishing) throw std::logic_error("push: finished a second time");
+  _state->finishing = true;
   _state->executor = std::move(executor);
   _state->done = std::move(done);
   _state->whole.emplace(_state->packs->time(), deadline);

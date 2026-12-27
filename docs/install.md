@@ -246,6 +246,10 @@ ever pushed.
   rotation, the transfers in flight end, then it stops. A build of a
   repository's indexes is not finished: it is waited for up to 10 seconds, and
   the next push to that repository, or fetch from it, asks for it again.
+  A transfer still open once the drain has ended is cut, and waited for up to
+  10 seconds before the store stops and as long after it. If one is held even
+  then, the daemon logs an error naming the service and exits with a failure;
+  the store has been stopped by then.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.
