@@ -23,6 +23,9 @@
 // indexes do not name among them: over indexes built before the last push, a
 // push standing on what that one brought is taken, one naming a tree nobody
 // holds is refused, and a branch is moved forward only.
+// A push whose checks fail is answered only once every read of its pack is
+// back, so none is left to read a file the push has let go (law 1); and a
+// push is finished once: a second finish is refused as the caller's mistake.
 
 #include <gtest/gtest.h>
 
@@ -35,6 +38,7 @@
 #include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/snapshot.h"
+#include "ilmarinen/test/fixtures/held_executor.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -312,6 +316,75 @@ TEST_F(PushTest, ASpoolReadFailingWhileThePiecesAreWrittenEndsThePushWithThePath
   ASSERT_TRUE(seen && seen->finished && seen->snapshot) << (seen ? seen->why : "never answered");
   EXPECT_FALSE(seen->snapshot->resolve("refs/heads/main")) << "a half-written push was committed";
   EXPECT_TRUE(seen->snapshot->packs.empty());
+}
+
+// Two branches moved forward in one push: both new tips are read from the new
+// pack before anything of them is known. The first of those reads fails with
+// the second still queued behind it on a busy pool.
+TEST_F(PushTest, APushWhoseReadFailsIsAnsweredOnlyOnceItsOtherReadsAreBack) {
+  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}, {null, r.c3, "refs/heads/next"}}, r.pack));
+  ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
+  const auto one = testing::StoredRepository::commit(r.t3, r.c3, 1700000600);
+  const auto two = testing::StoredRepository::commit(r.t3, r.c3, 1700000700);
+  const auto one_id = git::object_id(sha1, git::ObjectType::commit, bytes_of(one));
+  const auto two_id = git::object_id(sha1, git::ObjectType::commit, bytes_of(two));
+  const auto second =
+      body({{r.c3, one_id, "refs/heads/main"}, {r.c3, two_id, "refs/heads/next"}}, pack_of({{git::ObjectType::commit, one}, {git::ObjectType::commit, two}}));
+
+  const ilmarinen::testing::HeldExecutor held(world.io);
+  const auto started = call<PushStarted>(world, [&](auto executor, auto done) {
+    Push::start(repositories.at(0), packs.at(0), held, a_repo(), spool, files, entropy, false, {}, deadline, executor, done);
+  });
+  ASSERT_TRUE(started && started->push) << (started ? started->why : "never started");
+  std::optional<std::optional<std::string>> fed;
+  started->push->feed(second, world.io.get_executor(), [&](std::optional<std::string> refused) { fed = std::move(refused); });
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    held.run_one();
+    return fed.has_value();
+  }));
+  ASSERT_FALSE(*fed) << **fed;
+
+  // The pool runs what it is given up to the new pack's file being whole;
+  // all it is given after that is reads of it.
+  bool whole = false;
+  files.on_close([&](const std::filesystem::path& path) { whole = whole || path.extension() == ".stored"; });
+  std::optional<Pushed> pushed;
+  started->push->finish(deadline, world.io.get_executor(), [&](Pushed got) { pushed = std::move(got); });
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    if (!whole) held.run_one();
+    return whole && held.size() >= 2;
+  })) << (pushed ? pushed->why + pushed->pack_refused : "the new tips were never asked for");
+
+  files.fail_reads(".stored", 0);
+  ASSERT_TRUE(held.run_one());
+  ASSERT_EQ(files.failed_reads(), 1u) << "what was queued was not a read of the new pack";
+  dagda::test::run_paced(world, [&] { return pushed.has_value(); }, std::chrono::milliseconds(200));
+  ASSERT_FALSE(pushed) << "answered with a read of its pack still queued";
+
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    held.run_one();
+    return pushed.has_value();
+  })) << "never answered";
+  EXPECT_FALSE(pushed->finished);
+  EXPECT_NE(pushed->why.find(".stored could not be read"), std::string::npos) << pushed->why;
+  EXPECT_FALSE(pushed->committed);
+  EXPECT_TRUE(files.files().empty()) << "a spool file was left";
+}
+
+TEST_F(PushTest, ASecondFinishIsRefusedAsTheCallersMistake) {
+  const auto pushing = started(0);
+  ASSERT_TRUE(pushing);
+  const auto fed = call<std::optional<std::string>>(
+      world, [&](auto executor, auto done) { pushing->feed(body({{null, r.c3, "refs/heads/main"}}, r.pack), executor, done); });
+  ASSERT_TRUE(fed && !*fed);
+  std::optional<Pushed> pushed;
+  pushing->finish(deadline, world.io.get_executor(), [&](Pushed got) { pushed = std::move(got); });
+  bool again = false;
+  EXPECT_THROW(pushing->finish(deadline, world.io.get_executor(), [&](Pushed) { again = true; }), std::logic_error);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return pushed.has_value(); })) << "the first finish was lost";
+  EXPECT_TRUE(pushed->finished) << pushed->why;
+  EXPECT_TRUE(pushed->committed && pushed->committed->done());
+  EXPECT_FALSE(again);
 }
 
 // A pack's index is one object every node must hold to serve the repository
