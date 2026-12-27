@@ -65,7 +65,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      passed. `stop1` runs: red with the store stopped first and the git service's token
      dropped, then green, then the whole suite. Then `walk1`'s green half.
      The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
-     to and each needs its own break by hand: `AUsersOwnRepositoriesAreListedInOneLimit`,
+     to and each has its own break by hand, a step given the
+     whole limit and not what is left (`breaks`, to run after `stop1`): `AUsersOwnRepositoriesAreListedInOneLimit`,
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
@@ -150,8 +151,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
   (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip c131c09). `walk1` ran: on
-  the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed are to be judged
-  one by one. On the mended one 18 passed, none failed, then the crash above, which is
+  the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed
+  have every want bitmapped and nothing outside the index, which the old one answered too:
+  they hold what the mend must keep. On the mended one 18 passed, none failed, then the crash above, which is
   live-fixes'; so the rest of the green half has not run. Live-fixes is merged in
   since, with that mend (26209fd, `tools/ci.sh check` passed). Left after the green half: the figure on a history
   of 100,000 commits (the design's test 8), the merge after live-fixes. It
