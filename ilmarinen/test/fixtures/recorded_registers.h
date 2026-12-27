@@ -61,10 +61,11 @@ class StepRecorder {
     return _steps;
   }
   // The rounds in order, each as the kinds of call it made.
-  std::vector<std::set<std::string>> rounds() const {
+  std::vector<std::set<std::string>> rounds() const { return rounds_of(steps()); }
+  static std::vector<std::set<std::string>> rounds_of(const std::vector<Step>& steps) {
     std::vector<std::set<std::string>> out;
     std::optional<dannan::contract::TimePoint> began;
-    for (const auto& step : steps()) {
+    for (const auto& step : steps) {
       if (began != step.began) out.emplace_back();
       began = step.began;
       out.back().insert(step.what);

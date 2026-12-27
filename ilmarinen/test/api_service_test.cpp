@@ -82,7 +82,6 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
-#include "ilmarinen/test/fixtures/passing_time.h"
 #include "ilmarinen/test/fixtures/recorded_registers.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -122,8 +121,8 @@ struct Answer {
 // The times a test makes. The fixture's first base, so they outlive the stores'
 // drain, where a call they bound may still end.
 struct OwnTimes {
-  std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
   std::vector<std::unique_ptr<ilmarinen::testing::RecordedRegisters>> recorders;
+  std::vector<std::unique_ptr<ilmarinen::testing::RecordedShards>> recorded_shards;
   // Told when a service's last holder has let it go.
   node::LastHolder services;
 };
@@ -209,6 +208,13 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     return std::make_shared<const directory::Directory>(*recorders.back(), recorders.back()->time(), names->space());
   }
 
+  // Node 0's repositories, their shards' calls recorded beside the last
+  // `recorded` directory's: what the next service serves by.
+  void record_shards() {
+    recorded_shards.push_back(std::make_unique<ilmarinen::testing::RecordedShards>(spaces_of(0), *recorders.back()));
+    served = repositories_on(0, *recorded_shards.back());
+  }
+
   // The calls a round of a request made to the directory, by kind; its rounds, in order.
   using Rounds = std::vector<std::set<std::string>>;
   // Who asks is read first: the token, its user, and that user's name.
@@ -220,14 +226,21 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
 
   // `ask`, by a service whose directory's rounds take `each` of the request's
   // limit: it makes `rounds`, and every call in them ends where the request does.
-  Answer ask_within(std::chrono::milliseconds limit, std::chrono::milliseconds each, const Rounds& rounds, const std::function<Answer()>& ask) {
+  Answer ask_within(std::chrono::milliseconds limit, std::chrono::milliseconds each, const Rounds& rounds, const std::function<Answer()>& ask,
+                    bool into_shard = false) {
     stop_serving();
-    serve_with(recorded(each), limits(limit, limit));
+    const auto directory = recorded(each);
+    if (into_shard) record_shards();
+    serve_with(directory, limits(limit, limit));
     const auto& recorder = *recorders.back();
     const auto ends = recorder.time().now() + limit;
     const auto answer = ask();
-    EXPECT_EQ(recorder.rounds(), rounds);
-    for (const auto& step : recorder.steps())
+    auto steps = recorder.steps();
+    // The shard's reads after its first are inside the limit that one was given.
+    const auto first = std::find_if(steps.begin(), steps.end(), [](const auto& step) { return step.what == "caught up"; });
+    if (first != steps.end()) steps.erase(first + 1, steps.end());
+    EXPECT_EQ(recorder.rounds_of(steps), rounds);
+    for (const auto& step : steps)
       EXPECT_EQ(step.ends(), ends) << step.what << " was given " << step.given.count() << " ms, "
                                    << std::chrono::duration_cast<std::chrono::milliseconds>(ends - step.began).count() << " ms before the limit";
     return answer;
@@ -236,15 +249,16 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   // `ask`, once signed in, makes `then`, and is answered `status` with time for
   // it all; with the limit used up as its last step would begin, it is answered
   // 503 and that step is never begun. The last step is the last of `then`, or
-  // one `beyond` the directory, which no recorder sees.
-  void expect_one_limit(unsigned status, const Rounds& then, const std::function<Answer()>& ask, bool beyond = false) {
+  // when it goes `into_shard` the first call made of the shard.
+  void expect_one_limit(unsigned status, const Rounds& then, const std::function<Answer()>& ask, bool into_shard = false) {
     const std::chrono::milliseconds limit = std::chrono::minutes(10);
     auto rounds = signed_in(then);
-    const auto whole = ask_within(limit, std::chrono::milliseconds(100), rounds, ask);
+    if (into_shard) rounds.push_back({"caught up"});
+    const auto whole = ask_within(limit, std::chrono::milliseconds(100), rounds, ask, into_shard);
     EXPECT_EQ(whole.status, status) << whole.body;
-    if (!beyond) rounds.pop_back();
+    rounds.pop_back();
     const auto before = static_cast<int64_t>(rounds.size());
-    const auto late = ask_within(limit, std::chrono::milliseconds((limit.count() + before - 1) / before), rounds, ask);
+    const auto late = ask_within(limit, std::chrono::milliseconds((limit.count() + before - 1) / before), rounds, ask, into_shard);
     EXPECT_EQ(late.status, 503u) << late.body;
     EXPECT_EQ(late.header("Retry-After"), "1");
   }
@@ -259,7 +273,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
-      api->serve_repositories(repositories.at(0), packs.at(0),
+      api->serve_repositories(served ? served : repositories.at(0), packs.at(0),
                               std::make_shared<const repo::CopyCensus>(
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
@@ -473,6 +487,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   OwedCopies owed;
   node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
+  // The repositories served, node 0's own when none.
+  std::shared_ptr<const repo::Repositories> served;
   std::shared_ptr<ApiService> api;
   std::shared_ptr<http::GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
@@ -1731,17 +1747,30 @@ TEST_F(ApiServiceTest, ARepositorysChangeHasOneLimit) {
   EXPECT_EQ(whole.status, 200u) << whole.body;
 }
 
-// Each look at the time takes 20 s: the shard's commit has 10 s left of 30, and
-// the directory's, with none, is never begun.
+// The shard's commit takes 20 s, and the directory's after it ends where the
+// shard's does; with the limit used up by the shard's, it is never begun.
 TEST_F(ApiServiceTest, TheWritesOfARequestHaveOneLimitTogether) {
-  times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(std::chrono::seconds(20)));
-  recorders.push_back(std::make_unique<ilmarinen::testing::RecordedRegisters>(registers(0), std::chrono::milliseconds(0)));
-  const auto& recorder = *recorders.back();
-  serve_with(std::make_shared<const directory::Directory>(*recorders.back(), *times.back(), names->space()),
-             limits(std::chrono::hours(1), std::chrono::seconds(30)));
-  const auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":"engine"})");
-  EXPECT_EQ(answer.status, 503u) << answer.body;
-  for (const auto& step : recorder.steps()) EXPECT_NE(step.what, "commit") << "the directory's write was begun past the limit";
+  const auto create = [&](std::chrono::seconds write, const std::string& name, const std::vector<std::string>& writes) {
+    stop_serving();
+    const auto directory = recorded(std::chrono::seconds(20));
+    record_shards();
+    serve_with(directory, limits(std::chrono::hours(1), write));
+    auto answer = post("/api/v1/repos", root_write, R"({"owner":"root","name":")" + name + R"("})");
+    std::vector<std::string> made;
+    std::optional<dannan::contract::TimePoint> ends;
+    for (const auto& step : recorders.back()->steps()) {
+      if (!ends && step.what != "shard commit") continue;
+      if (!ends) ends = step.began + write;
+      made.push_back(step.what);
+      EXPECT_EQ(step.ends(), *ends) << step.what << " was given " << step.given.count() << " ms";
+    }
+    EXPECT_EQ(made, writes);
+    return answer;
+  };
+  const auto both = create(std::chrono::seconds(40), "engine", {"shard commit", "commit"});
+  EXPECT_EQ(both.status, 201u) << both.body;
+  const auto one = create(std::chrono::seconds(20), "motor", {"shard commit"});
+  EXPECT_EQ(one.status, 503u) << one.body;
 }
 
 // Both writes are made, the directory's using up their limit: nothing is left to read the owner's name.
