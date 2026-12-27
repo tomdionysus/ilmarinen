@@ -51,9 +51,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   to develop's own `stop` and `drain` (Decisions): 64f02f0 (f8154c8), fbd7b37, d7bf46c,
   0545a21; two of the stop tests were changed with the contract (no release after a stop; a
   run asked for after a stop is answered at once, since what waits is the schedule's).
-  Then 49b33c7, d4a9cac, c5b39af, ce5a01b and de9739d (8bddb6d).
-  Left, in order: 7baa166 (in hand: conflicts in `http/git_service.cpp`, `repo/push.{h,cpp}`),
-  95f5cb2, 65f1f48, 555998c, 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
+  Then 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d (8bddb6d) and 7baa166.
+  Left, in order: 95f5cb2 (in hand: conflicts in `api/service.{h,cpp}`, `api/model.h`; how it
+  is fitted is under Decisions), 65f1f48, 555998c, 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
   (7ca8ecf, the Dannan pin, develop has).
   Nothing on the branch has been compiled yet.
   Then one more fix, develop's own, test first: `Directory::named_repo`, `owned_by` and
@@ -903,6 +903,14 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **The REST API's limits cover develop's own calls too** (ours, 2026-12-27): the live
+  line's commit 95f5cb2 bounds only the calls that line has. With it, each of develop's other
+  handlers (users, tokens, lists, README, change and delete) takes what is left of the one
+  `lookup` limit, a list's further pages included; a change's writes and the name read after
+  them are in one `write` limit, as a founding's are. The route's `total` counts the longest
+  of write, census, peers, claims, refill and README, or a 240 s claims walk would be cut.
+  A push that ends on a fault or on damage after its keepalive is told so on the side band.
 
 - **`AwaitShards` is given its time source** (ours, 2026-12-27): on the live line it takes the
   directory's; on develop it knows only a port over the heads and a count to call, so the
