@@ -71,6 +71,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
   2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
   push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
+  Asked again by LDC, 02:28Z: one full clone from the live forge still fails the same way,
+  at once. Its refs are sound: all 68 branches and tags on GitHub are the same here, and one
+  more is only here (a dependabot branch). The build that ended short named nothing (by
+  reading, repo/maintenance.cpp:147-194: both indexes are named in one commit, after both
+  are written) and released its lease. It left one multi-pack index object that nothing
+  names, for collection. A restart reads nothing of it, but forgets that the build failed,
+  so the next fetch tries once more and leaves another. 0.1.3 needs no repair step: with no
+  usable pair its rule builds one. Not yet proven on the live store's own packs: a whole
+  clone after the first node's install proves it. This goes to LDC with the ASan result.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
