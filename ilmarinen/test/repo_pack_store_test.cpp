@@ -29,10 +29,12 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
+#include <deque>
 #include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -246,39 +248,95 @@ TEST_F(PackStoreTest, ThePieceCachesMemoryIsGivenByName) {
   EXPECT_EQ(name->second, "ilmarinen/piece_cache");
 }
 
-// One load of a piece serves all who want it, but its first reader's limit is
-// not theirs: ended for want of that reader's time, it is made again for those
-// with more, once, with the longest of what they have.
-TEST_F(PackStoreTest, APiecesReaderIsNotEndedByTheLimitOfAnother) {
-  const auto bytes = pack_bytes(700);
-  const auto written = write(0, bytes);
-  ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
-  auto& port = *objects.at(1);
-  port.hold_reads();
-  std::vector<std::optional<RangeRead>> got(3);
-  const std::vector<std::chrono::milliseconds> limits{deadline / 4, deadline / 2, deadline};
-  for (size_t i = 0; i < limits.size(); ++i)
-    packs.at(1)->read(written->bytes, 0, 700, limits[i], world.io.get_executor(), [&got, i](RangeRead read) { got[i] = std::move(read); });
-  ASSERT_EQ(port.held_reads().size(), 1u) << "readers of one piece share its load";
-  EXPECT_EQ(port.held_reads().at(0).given, limits[0]);
-
-  port.held_reads().at(0).answer({ObjectAnswer::unfinished, {}, "past its deadline"});
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got[0].has_value(); }));
-  EXPECT_FALSE(got[0]->finished);
-  EXPECT_FALSE(got[1]) << got[1]->why;
-  EXPECT_FALSE(got[2]) << got[2]->why;
-  const auto held = port.held_reads();
-  ASSERT_EQ(held.size(), 2u);
-  EXPECT_GT(held.at(1).given, limits[1]) << "given the longest left";
-  EXPECT_LE(held.at(1).given, limits[2]);
-
-  held.at(1).answer({ObjectAnswer::found, bytes, {}});
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return got[1] && got[2]; }));
-  for (size_t i : {1, 2}) {
-    EXPECT_TRUE(got[i]->finished) << got[i]->why;
-    EXPECT_EQ(got[i]->bytes, bytes);
+// One load of a piece serves all who want it, and each reader's limit ends that
+// reader's wait alone.
+class SharedPieceTest : public PackStoreTest {
+ protected:
+  void SetUp() override {
+    const auto written = write(0, bytes);
+    ASSERT_TRUE(written && written->finished) << (written ? written->why : "never answered");
+    where = written->bytes;
+    objects.at(1)->hold_reads();
   }
-  EXPECT_EQ(port.held_reads().size(), 2u);
+  // Reads the piece whole on node 1; its answer is got.at() of what this gives.
+  size_t reader(std::chrono::milliseconds limit) {
+    const size_t at = got.size();
+    got.emplace_back();
+    packs.at(1)->read(where, 0, bytes.size(), limit, world.io.get_executor(), [answers = answers, at](RangeRead read) { answers->at(at) = std::move(read); });
+    return at;
+  }
+  bool answered(size_t at) {
+    return dagda::test::run_paced(world, [&] { return got.at(at).has_value(); });
+  }
+  std::vector<testing::ScriptedPackObjects::HeldRead> loads() { return objects.at(1)->held_reads(); }
+  static bool cancelled(const testing::ScriptedPackObjects::HeldRead& load) { return load.cancelled && load.cancelled->load(); }
+  void expect_whole(size_t at) {
+    ASSERT_TRUE(answered(at));
+    EXPECT_TRUE(got.at(at)->finished) << got.at(at)->why;
+    EXPECT_EQ(got.at(at)->bytes, bytes);
+  }
+
+  const std::vector<uint8_t> bytes = pack_bytes(700);
+  git::PackBytes where;
+  // Shared with the reads: one still out may outlive the test.
+  const std::shared_ptr<std::deque<std::optional<RangeRead>>> answers = std::make_shared<std::deque<std::optional<RangeRead>>>();
+  std::deque<std::optional<RangeRead>>& got = *answers;
+};
+
+TEST_F(SharedPieceTest, AReadersLimitEndsItsOwnWaitAlone) {
+  const auto brief = reader(std::chrono::milliseconds(50));
+  const auto other = reader(deadline);
+  ASSERT_TRUE(answered(brief));
+  EXPECT_FALSE(got.at(brief)->finished);
+  EXPECT_FALSE(got.at(other));
+  // Out of time by its first reader's limit, it is made again for the other.
+  ASSERT_EQ(loads().size(), 1u) << "readers of one piece share its load";
+  EXPECT_FALSE(cancelled(loads().at(0))) << "cancelled with a reader still waiting";
+  loads().at(0).answer({ObjectAnswer::unfinished, {}, "past its deadline"});
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return loads().size() == 2 || got.at(other); }));
+  ASSERT_FALSE(got.at(other)) << "ended by another's limit: " << got.at(other)->why;
+  loads().at(1).answer({ObjectAnswer::found, bytes, {}});
+  expect_whole(other);
+}
+
+TEST_F(SharedPieceTest, ALoadMadeAgainHasTheLongestTimeOfThoseWhoJoinedIt) {
+  const auto first = reader(deadline / 4);
+  EXPECT_EQ(loads().at(0).given, deadline / 4);
+  const auto second = reader(deadline / 2);
+  const auto third = reader(deadline);
+  ASSERT_EQ(loads().size(), 1u) << "readers of one piece share its load";
+
+  loads().at(0).answer({ObjectAnswer::unfinished, {}, "past its deadline"});
+  ASSERT_TRUE(answered(first));
+  EXPECT_FALSE(got.at(first)->finished);
+  ASSERT_FALSE(got.at(second)) << "ended by another's limit: " << got.at(second)->why;
+  ASSERT_FALSE(got.at(third)) << "ended by another's limit: " << got.at(third)->why;
+  ASSERT_EQ(loads().size(), 2u);
+  EXPECT_GT(loads().at(1).given, deadline / 2);
+  EXPECT_LE(loads().at(1).given, deadline);
+
+  loads().at(1).answer({ObjectAnswer::found, bytes, {}});
+  expect_whole(second);
+  expect_whole(third);
+  EXPECT_EQ(loads().size(), 2u);
+}
+
+TEST_F(SharedPieceTest, ALoadNoReaderWaitsForIsCancelled) {
+  const auto first = reader(std::chrono::milliseconds(50));
+  const auto second = reader(std::chrono::milliseconds(100));
+  ASSERT_TRUE(answered(first));
+  ASSERT_EQ(loads().size(), 1u);
+  EXPECT_FALSE(cancelled(loads().at(0))) << "cancelled with a reader still waiting";
+  ASSERT_TRUE(answered(second));
+  EXPECT_TRUE(cancelled(loads().at(0)));
+
+  // Its end, whenever it comes, is nothing to the load a later reader began.
+  const auto later = reader(deadline);
+  ASSERT_EQ(loads().size(), 2u) << "joined a load that was cancelled";
+  loads().at(0).answer({ObjectAnswer::unfinished, {}, "cancelled"});
+  loads().at(1).answer({ObjectAnswer::found, bytes, {}});
+  expect_whole(later);
+  EXPECT_EQ(loads().size(), 2u);
 }
 
 TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {

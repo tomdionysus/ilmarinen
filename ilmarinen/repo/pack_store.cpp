@@ -440,7 +440,7 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
   // A read that could not begin ends its waiters too, or every later reader of
   // the piece would wait on a load that is not there.
   try {
-    _objects->read_piece(id, deadline, executor, std::move(loaded));
+    _objects->read_piece(id, deadline, nullptr, executor, std::move(loaded));
   } catch (const std::exception& error) {
     boost::asio::post(executor, [ended, why = "the piece " + text_of(id) + ": " + error.what()] { ended(nullptr, ObjectAnswer::unfinished, why); });
   }

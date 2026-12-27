@@ -13,15 +13,18 @@
 //
 // Contract. write_piece() and read_piece() answer once, on the executor
 // passed, never inline, by the deadline or a little after; either may throw
-// before it starts, and then does not answer. put_index() blocks its caller's
+// before it starts, and then does not answer. A read ends early, `unfinished`,
+// once `cancelled` is set; none, it cannot be cancelled. put_index() blocks its caller's
 // thread, bounded by the store itself, and throws only where the store does.
 // Thread-safe.
 
+#include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -67,8 +70,8 @@ class PackObjects {
   virtual ~PackObjects() = default;
   virtual void write_piece(std::vector<uint8_t> bytes, HeldOn held, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                            std::function<void(PieceWritten)> done) = 0;
-  virtual void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                          std::function<void(PieceRead)> done) = 0;
+  virtual void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, std::shared_ptr<std::atomic_bool> cancelled,
+                          boost::asio::any_io_executor executor, std::function<void(PieceRead)> done) = 0;
   virtual IndexPut put_index(const dagda::store::ObjectId& id, const std::vector<uint8_t>& bytes) = 0;
 };
 
@@ -80,8 +83,8 @@ class DagdaPackObjects final : public PackObjects {
   explicit DagdaPackObjects(dagda::Context& context) : _context(context) {}
   void write_piece(std::vector<uint8_t> bytes, HeldOn held, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                    std::function<void(PieceWritten)> done) override;
-  void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                  std::function<void(PieceRead)> done) override;
+  void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, std::shared_ptr<std::atomic_bool> cancelled,
+                  boost::asio::any_io_executor executor, std::function<void(PieceRead)> done) override;
   IndexPut put_index(const dagda::store::ObjectId& id, const std::vector<uint8_t>& bytes) override;
 
  private:

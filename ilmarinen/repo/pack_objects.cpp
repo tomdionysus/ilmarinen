@@ -61,9 +61,10 @@ void DagdaPackObjects::write_piece(std::vector<uint8_t> bytes, HeldOn held, std:
   });
 }
 
-void DagdaPackObjects::read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                                  std::function<void(PieceRead)> done) {
+void DagdaPackObjects::read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, std::shared_ptr<std::atomic_bool> cancelled,
+                                  boost::asio::any_io_executor executor, std::function<void(PieceRead)> done) {
   dagda::store::ReadOptions options;
+  options.cancelled = std::move(cancelled);
   options.frame = dannan::sched::FrameType::foreground;
   _context.objects().read(id, options, deadline, std::move(executor), [done = std::move(done)](dagda::store::ReadResult result) {
     PieceRead out;

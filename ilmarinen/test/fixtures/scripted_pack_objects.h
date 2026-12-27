@@ -10,6 +10,7 @@
 // The pack store's object port with answers a test gives: reads of the pieces
 // it names, and what every write reached. The rest goes to the real one.
 
+#include <atomic>
 #include <boost/asio/post.hpp>
 #include <map>
 #include <memory>
@@ -47,6 +48,7 @@ class ScriptedPackObjects final : public PackObjects {
   struct HeldRead {
     dagda::store::ObjectId id;
     std::chrono::milliseconds given;
+    std::shared_ptr<std::atomic_bool> cancelled;
     std::function<void(PieceRead)> answer;
   };
   // Every read from now is held; held_reads() are those begun, in order.
@@ -77,21 +79,21 @@ class ScriptedPackObjects final : public PackObjects {
       done(std::move(wrote));
     });
   }
-  void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                  std::function<void(PieceRead)> done) override {
+  void read_piece(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, std::shared_ptr<std::atomic_bool> cancelled,
+                  boost::asio::any_io_executor executor, std::function<void(PieceRead)> done) override {
     std::optional<ObjectAnswer> given;
     {
       dannan::contract::Lock lock(_mutex);
       if (_throws) throw std::runtime_error(*std::exchange(_throws, std::nullopt));
       if (const auto at = _given.find(id); at != _given.end()) given = at->second;
       if (_holds) {
-        _held.push_back({id, deadline, [executor, done = std::move(done)](PieceRead read) {
+        _held.push_back({id, deadline, std::move(cancelled), [executor, done = std::move(done)](PieceRead read) {
                            boost::asio::post(executor, [done, read = std::move(read)]() mutable { done(std::move(read)); });
                          }});
         return;
       }
     }
-    if (!given) return _real->read_piece(id, deadline, std::move(executor), std::move(done));
+    if (!given) return _real->read_piece(id, deadline, std::move(cancelled), std::move(executor), std::move(done));
     boost::asio::post(executor, [given = *given, done = std::move(done)] { done({given, {}, {}}); });
   }
   IndexPut put_index(const dagda::store::ObjectId& id, const std::vector<uint8_t>& bytes) override { return _real->put_index(id, bytes); }
