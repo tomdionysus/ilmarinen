@@ -792,11 +792,10 @@ necessary, interactive questions when one is needed.
   takes a new reader run by hand on a live node, one node at a time: it opens files only, asks no
   peer, writes ids only, and walks our values' index ids too (the multi-pack and reachability
   indexes), which Dagda does not see. **The live run waits on Tom's yes, through LDC.** The
-  reader is written on Dagda 0.7.0's own tree code and compiled against 0.1.3. Its proof is half
-  done: on head files made by Dagda's own `Replica` it named exactly the ids expected for a
-  proposal never accepted, two accepted heads and a truncated history (624, 938, 312). Left: two
-  throwaway 0.1.3 daemons, for the state directory unchanged byte for byte and a removed tree node
-  named as missing (`walkproof`, queued). Then the way to a second copy, which LDC puts to Tom.
+  reader is written on Dagda 0.7.0's own tree code and proven on a throwaway 0.1.3 cluster
+  (COMPLETED); the question is with LDC for Tom. The result comes in three groups, since a healthy
+  cluster has single-copy ids too: named by a newest commit (in use), by older commits only, by
+  none. Then the way to a second copy, which LDC puts to Tom.
   forge4 does not count as a full copy until it is closed. The bytes themselves are checked at the
   0.9.0 move with every node stopped (Dagda writes the compare tool); the six forge2 could not
   fetch are held on three nodes.

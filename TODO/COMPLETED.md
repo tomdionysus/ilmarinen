@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-27: the reader of what the heads name, proven on a throwaway cluster
+
+Two daemons of the installed 0.1.3 binary on loopback, 3 repositories, 9 pushes, and head files made
+by Dagda's own `Replica`. The state directories were the same before and after a walk with the
+service stopped (contents, times, modes). All 18 spaces whole on both nodes. A proposal never
+accepted, two accepted heads and a truncated history gave exactly the ids expected (624, 938, 312);
+a tree node removed from a copy of the store was named missing and the walk incomplete. Time and
+memory on a store of live size are not measured.
+
+Found by it: the first node alone held two directory tree nodes, of commits 2 and 3 of 9, since
+superseded; the second has no record of them. Most likely it joined after those commits (not
+traced). A single copy alone is no sign of a loss.
+
 ## 2026-12-27: what is out in Dagda ends at the stop, merged to develop
 
 feature/stop-calls 3f33e23 merged as a41c371; its tree differs from the one tested only by the CI
