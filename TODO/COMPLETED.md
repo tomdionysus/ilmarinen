@@ -32,7 +32,10 @@ feature/cluster-model a12b597, against the trial prefix, g++ Release, warnings a
 touch: 108 passed, 0 failed; the whole suite was not run again. Three of the eight were the
 product's: a lost pack was not named by an index build, a refused fetch or the README's 503.
 Five were the tests'. Every new test was seen to fail on a deliberate break; the last broken
-tree also crashed (signal 11) in the push-limit test after its check had failed, not traced.
+tree also crashed (signal 11) in the push-limit test after its check had failed. Traced since
+(gdb, one run): with the refusal broken, the test finished one push three times, and an earlier
+finish's end reset the spool a later one's check was reading. A push now refuses a second
+`finish`, so the mended code cannot meet it.
 A push limit that is not positive is refused as the caller's mistake, with its own test.
 
 ## 2026-12-27: the rewritten history is on the forge

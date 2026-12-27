@@ -62,15 +62,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      `asked` and `by_hand` also outlive the drain. Written on feature/live-fixes (a70c31d the
      part, `node/last_holder.h`: each service keeps a token told when it goes; e648b39 the
      daemon, both services, both fixtures, a push held across the stop); `tools/ci.sh check`
-     passed. `stop1` runs: red with the store stopped first and the git service's token
-     dropped, then green, then the whole suite. Then `walk1`'s green half.
+     passed. `stop1`'s red failed the three tests it had to, with the store stopped first and
+     the git service's token dropped, and its named green passed 8 of 8; the whole suite runs
+     now. Then `walk1`'s green half.
      The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
      to and each has its own break by hand, a step given the
      whole limit and not what is left (`breaks`, to run after `stop1`): `AUsersOwnRepositoriesAreListedInOneLimit`,
      `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model is committed** (2868cab to 0517cf1; not pushed), its
+- **feature/cluster-model is committed** (2868cab to d4de9d8; not pushed; the last two are
+  the stop order, picked from live-fixes without its held-push test, whose fixture is not
+  there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
+  through develop; `tools/ci.sh check` passed, first compiled by `index1`), its
   eight failures mended (COMPLETED, `model4`). The whole suite runs again
   on the committed tree before it leaves the branch (LDC).
 - **A push that ends early could end the node, on a path the daemon does not take today**
@@ -86,8 +90,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
   test that a push by one who may force reads nothing of its pack back. Next, in order:
   (a) proven red and green on live-fixes (`serve1`, COMPLETED); its whole suite is `stop1`'s;
-  (b) `model5` (running, on ac51425): cluster-model's whole suite on its committed tree;
-  (c) a merge of live-fixes into limit-warnings and clone-walk.
+  (b) `model5` (running, on ac51425): cluster-model's whole suite on its committed tree.
+  live-fixes is merged into limit-warnings and clone-walk, checked, not compiled since.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
   every read on a pool of several threads. LDC's condition for no 0.1.4 is met (Decisions,
@@ -104,12 +108,6 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `index1` runs it once `model5` has ended, red on the old `maintenance.cpp` (the first of the
   two tests must fail there; the size refusal holds on both), then the whole suite. Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
-- **The broken build's signal 11, traced** (gdb, one run, 2026-12-27): `Push::State`'s
-  `spool_reader` read a null `spool_in` on a pool thread, inside the pack's check, in
-  `PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`. That build had the refusal of
-  a zero limit taken out, so the test finished one push three times, and the end of an earlier
-  finish reset the file a later one's check was reading. The mended push refuses a second
-  `finish`, so no second end can begin. The `model` tree on that node may be built in again.
 - **Owed on feature/cluster-model, found by reading (2026-12-27): maintenance and a lost
   pack.** A snapshot sets aside a pack whose *index* is lost. A pack whose index is here and
   whose *bytes* are lost is still a source of a repack: `read_header` and `copy`
