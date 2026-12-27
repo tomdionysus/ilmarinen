@@ -175,6 +175,7 @@ std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 struct OwnTimes {
   std::optional<ilmarinen::testing::PassingTime> passing;
   std::optional<ilmarinen::testing::RecordedRegisters> recorder;
+  std::optional<ilmarinen::testing::RecordedShards> recorded_shards;
   dannan::test::SteppedTime stepped;
   boost::asio::io_context by_hand;
   // What a schedule's work runs on when only its test turns it.
@@ -405,10 +406,13 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     serve_of({passing_names, &time, blocking.get_executor(), std::move(change)});
   }
 
-  // The service, each round of whose directory's calls is recorded and takes `each`.
+  // The service, each round of whose directory's and shards' calls is recorded and takes `each`.
   void serve_recorded(std::chrono::milliseconds each, std::function<void(GitServiceOptions&)> change) {
     recorder.emplace(registers(0), each);
-    serve_of({std::make_shared<const directory::Directory>(*recorder, recorder->time(), names->space()), &time, blocking.get_executor(), std::move(change)});
+    recorded_shards.emplace(spaces_of(0), *recorder);
+    serve_of({std::make_shared<const directory::Directory>(*recorder, recorder->time(), names->space()), &time, blocking.get_executor(), std::move(change)},
+             false);
+    git->serve_repositories(repositories_on(0, *recorded_shards), maintenance);
   }
 
   // alice's sign-in and her access to secret, asked for within `lookup`, each
@@ -1248,15 +1252,33 @@ TEST_F(HttpLfsTest, AnObjectUploadedThroughABatchIsHeldVerifiedAndDownloaded) {
   EXPECT_EQ(got.body, content);
 }
 
-// Each look-up of a batch takes a second: one object's is inside the limit of
-// 20 s, thirty objects' are past it together.
+// A batch's limit is over the look at whether the shard is caught up and every
+// object's look-up after it, each here taking 5 s: every one ends where the
+// batch does, and with the limit used up the next is never begun.
 TEST_F(HttpLfsTest, ABatchsLookUpsHaveOneLimitTogether) {
-  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(1), [](GitServiceOptions& options) { options.lookup = std::chrono::seconds(20); }));
-  EXPECT_EQ(batch("public", "download", lfs_oid("one"), 3).status, 200u);
-  std::string objects;
-  for (int i = 0; i < 30; ++i) objects += (i ? "," : "") + (R"({"oid":")" + lfs_oid(std::to_string(i))) + R"(","size":3})";
-  const auto many = exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {lfs_type, {"Accept", "application/vnd.git-lfs+json"}},
-                             R"({"operation":"download","transfers":["basic"],"objects":[)" + objects + "]}");
+  std::chrono::seconds lookup(20);
+  ASSERT_NO_FATAL_FAILURE(serve_recorded(std::chrono::seconds(5), [&](GitServiceOptions& options) { options.lookup = lookup; }));
+  const auto ask = [&](int objects, const std::vector<std::string>& steps) {
+    const auto before = recorder->steps().size();
+    std::string listed;
+    for (int i = 0; i < objects; ++i) listed += (i ? "," : "") + (R"({"oid":")" + lfs_oid(std::to_string(i))) + R"(","size":3})";
+    auto answer = exchange(bhttp::verb::post, "/alice/public.git/info/lfs/objects/batch", {lfs_type, {"Accept", "application/vnd.git-lfs+json"}},
+                           R"({"operation":"download","transfers":["basic"],"objects":[)" + listed + "]}");
+    // Who may ask is settled first, in a limit of its own.
+    std::vector<std::string> made;
+    std::optional<dannan::contract::TimePoint> ends;
+    const auto all = recorder->steps();
+    for (size_t i = before; i < all.size(); ++i) {
+      if (!ends && all[i].what != "caught up") continue;
+      if (!ends) ends = all[i].began + lookup;
+      made.push_back(all[i].what);
+      EXPECT_EQ(all[i].ends(), *ends) << all[i].what << " was given " << all[i].given.count() << " ms";
+    }
+    EXPECT_EQ(made, steps);
+    return answer;
+  };
+  EXPECT_EQ(ask(3, {"caught up", "lookup lfs/", "lookup lfs/", "lookup lfs/"}).status, 200u);
+  const auto many = ask(4, {"caught up", "lookup lfs/", "lookup lfs/", "lookup lfs/"});
   EXPECT_EQ(many.status, 503u) << many.body;
   EXPECT_EQ(many.header("Retry-After"), "1");
 }

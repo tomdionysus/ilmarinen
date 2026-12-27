@@ -99,6 +99,12 @@ class SimRepositories : public ::testing::Test {
   // The port repositories reach node `i`'s shard spaces by, as the node now runs.
   ShardSpaces& spaces_of(size_t i) { return *shard_spaces.emplace_back(std::make_unique<DagdaShardSpaces>(stores.api(i))); }
 
+  // Node `i`'s repositories, their calls made through `store`: a node opens a
+  // shard's space once, so these read and write the spaces already open.
+  std::shared_ptr<const Repositories> repositories_on(size_t i, ShardSpaces& store) const {
+    return std::make_shared<const Repositories>(store, repositories.at(i)->spaces(), std::make_shared<const ShardOwner>());
+  }
+
   Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
     const auto done = call<Committed>(world, [&](auto executor, auto finish) { repositories.at(i)->commit(operations, atomic, deadline, executor, finish); });
     if (done) return *done;
