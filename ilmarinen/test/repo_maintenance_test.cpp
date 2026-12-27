@@ -399,8 +399,11 @@ TEST_F(MaintenanceTest, IndexesBehindAreToldByTheDailyWalksQuestionToo) {
     EXPECT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   };
   ask(a_repo());
-  ask(a_repo(2));
-  EXPECT_EQ(looks, (std::vector<std::pair<RepoId, PacksIndexed>>{{a_repo(), {2, 1}}, {a_repo(2), {0, 0}}})) << "one that is not there has none";
+  // In the same shard, so node 0 can say that it is not there.
+  uint8_t other = 2;
+  while (shard_of(a_repo(other), shards) != shard_of(a_repo(), shards)) ++other;
+  ask(a_repo(other));
+  EXPECT_EQ(looks, (std::vector<std::pair<RepoId, PacksIndexed>>{{a_repo(), {2, 1}}, {a_repo(other), {0, 0}}})) << "one that is not there has none";
 }
 
 TEST_F(MaintenanceTest, AMultiPackIndexOneNodeHoldsIsNotNamed) {

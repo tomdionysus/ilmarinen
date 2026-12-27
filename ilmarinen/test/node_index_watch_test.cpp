@@ -48,6 +48,13 @@ struct NodeIndexWatch : ::testing::Test {
   IndexWatch::Write write() {
     return [this](const std::string& line) { lines.push_back(line); };
   }
+  // What was told last; a failure of the test's, and nothing told, when
+  // nothing was.
+  Told last() const {
+    if (!told.empty()) return told.back();
+    ADD_FAILURE() << "nothing was told";
+    return {{}, Health::not_ready, {}};
+  }
   std::vector<Told> told;
   std::vector<std::string> lines;
 };
@@ -63,22 +70,22 @@ TEST_F(NodeIndexWatch, IndexesBehindPastFourTimesTheRuleAreSaidOnceAndDegradeThe
   for (const std::string& part : {to_string(numbered(1)), std::string("71"), std::string("65")})
     EXPECT_NE(lines.front().find(part), std::string::npos) << part << " in " << lines.front();
   ASSERT_FALSE(told.empty());
-  EXPECT_EQ(told.back().check, "ilmarinen.indexes");
-  EXPECT_EQ(told.back().health, Health::degraded) << "a repository behind is still served";
-  EXPECT_NE(told.back().reason.find(to_string(numbered(1))), std::string::npos) << told.back().reason;
+  EXPECT_EQ(last().check, "ilmarinen.indexes");
+  EXPECT_EQ(last().health, Health::degraded) << "a repository behind is still served";
+  EXPECT_NE(last().reason.find(to_string(numbered(1))), std::string::npos) << last().reason;
 }
 
 TEST_F(NodeIndexWatch, IndexesBehindAreLeftOnlyAtTheRule) {
   IndexWatch watch(16, set(), write());
   watch.look(numbered(1), {80, 65});
   watch.look(numbered(1), {80, 17});
-  EXPECT_EQ(told.back().health, Health::degraded) << "a build is still due";
+  EXPECT_EQ(last().health, Health::degraded) << "a build is still due";
   watch.look(numbered(1), {80, 16});
-  EXPECT_EQ(told.back().health, Health::ready);
-  EXPECT_TRUE(told.back().reason.empty()) << told.back().reason;
+  EXPECT_EQ(last().health, Health::ready);
+  EXPECT_TRUE(last().reason.empty()) << last().reason;
 
   watch.look(numbered(1), {80, 17});
-  EXPECT_EQ(told.back().health, Health::ready) << "between the two it is as it was";
+  EXPECT_EQ(last().health, Health::ready) << "between the two it is as it was";
   watch.look(numbered(1), {90, 65});
   EXPECT_EQ(lines.size(), 2u) << "it left, so it is entered again";
 }
@@ -87,7 +94,7 @@ TEST_F(NodeIndexWatch, IndexesBehindOfARepositoryThatHasGoneAreForgotten) {
   IndexWatch watch(16, set(), write());
   watch.look(numbered(1), {65, 65});
   watch.look(numbered(1), {0, 0});
-  EXPECT_EQ(told.back().health, Health::ready);
+  EXPECT_EQ(last().health, Health::ready);
 }
 
 TEST_F(NodeIndexWatch, IndexesBehindOfSeveralAreCountedAndTheWorstNamed) {
@@ -96,14 +103,14 @@ TEST_F(NodeIndexWatch, IndexesBehindOfSeveralAreCountedAndTheWorstNamed) {
   watch.look(numbered(2), {900, 800});
   watch.look(numbered(3), {99, 99});
   EXPECT_EQ(lines.size(), 3u);
-  EXPECT_NE(told.back().reason.find("3 repositories"), std::string::npos) << told.back().reason;
-  EXPECT_NE(told.back().reason.find(to_string(numbered(2))), std::string::npos) << told.back().reason;
-  EXPECT_NE(told.back().reason.find("800"), std::string::npos) << told.back().reason;
+  EXPECT_NE(last().reason.find("3 repositories"), std::string::npos) << last().reason;
+  EXPECT_NE(last().reason.find(to_string(numbered(2))), std::string::npos) << last().reason;
+  EXPECT_NE(last().reason.find("800"), std::string::npos) << last().reason;
 
   watch.look(numbered(2), {900, 0});
-  EXPECT_EQ(told.back().health, Health::degraded);
-  EXPECT_NE(told.back().reason.find("2 repositories"), std::string::npos) << told.back().reason;
-  EXPECT_NE(told.back().reason.find(to_string(numbered(3))), std::string::npos) << told.back().reason;
+  EXPECT_EQ(last().health, Health::degraded);
+  EXPECT_NE(last().reason.find("2 repositories"), std::string::npos) << last().reason;
+  EXPECT_NE(last().reason.find(to_string(numbered(3))), std::string::npos) << last().reason;
 }
 
 TEST_F(NodeIndexWatch, IndexesBehindUnderARuleOfNoneAreNotSaidAtEachPush) {
@@ -113,27 +120,27 @@ TEST_F(NodeIndexWatch, IndexesBehindUnderARuleOfNoneAreNotSaidAtEachPush) {
   watch.look(numbered(1), {5, 5});
   EXPECT_EQ(lines.size(), 1u);
   watch.look(numbered(1), {5, 0});
-  EXPECT_EQ(told.back().health, Health::ready);
+  EXPECT_EQ(last().health, Health::ready);
 }
 
 TEST_F(NodeIndexWatch, IndexesBehindPastTheMostRememberedAreAtLeastThatMany) {
   IndexWatch watch(16, set(), write());
   for (size_t n = 0; n < 1024; ++n) watch.look(numbered(n), {65, 65});
   EXPECT_EQ(lines.size(), 1024u);
-  EXPECT_NE(told.back().reason.find("1024 repositories"), std::string::npos) << told.back().reason;
-  EXPECT_EQ(told.back().reason.find("at least"), std::string::npos) << told.back().reason;
+  EXPECT_NE(last().reason.find("1024 repositories"), std::string::npos) << last().reason;
+  EXPECT_EQ(last().reason.find("at least"), std::string::npos) << last().reason;
 
   for (size_t n = 1024; n < 1100; ++n) watch.look(numbered(n), {65, 65});
   EXPECT_EQ(lines.size(), 1025u) << "one line for all that are not remembered";
-  EXPECT_NE(told.back().reason.find("at least 1024 repositories"), std::string::npos) << told.back().reason;
+  EXPECT_NE(last().reason.find("at least 1024 repositories"), std::string::npos) << last().reason;
 
   // The ones not remembered may still be behind while any of the others is.
   for (size_t n = 0; n < 1023; ++n) watch.look(numbered(n), {65, 0});
-  EXPECT_NE(told.back().reason.find("at least 1 "), std::string::npos) << told.back().reason;
+  EXPECT_NE(last().reason.find("at least 1 "), std::string::npos) << last().reason;
   watch.look(numbered(1023), {65, 0});
-  EXPECT_EQ(told.back().health, Health::ready);
+  EXPECT_EQ(last().health, Health::ready);
   watch.look(numbered(5), {65, 65});
-  EXPECT_EQ(told.back().reason.find("at least"), std::string::npos) << told.back().reason;
+  EXPECT_EQ(last().reason.find("at least"), std::string::npos) << last().reason;
 }
 
 }  // namespace
