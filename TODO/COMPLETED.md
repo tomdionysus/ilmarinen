@@ -2,6 +2,13 @@
 
 The record, newest first.
 
+## 2026-12-27: the stop of the directory's and shards' calls under ASan (`calls-asan`)
+
+feature/stop-calls 3f33e23, g++, RelWithDebInfo, ASan and UBSan, Dannan 0.14.2 and Dagda 0.8.6
+built instrumented from fresh clones: the 15 stop tests passed, no report from either
+sanitizer. Among them, in both classes, the store's answer heard once the store has gone
+(`WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`). Only these tests ran, not the suite.
+
 ## 2026-12-27: the live line's fixes on develop, each step's deadline proven (`limits1`)
 
 feature/live-fixes afe5fcd, merged to develop as af73d17 (the same tree), g++ Release: 1240

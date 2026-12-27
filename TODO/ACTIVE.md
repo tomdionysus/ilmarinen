@@ -39,8 +39,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
   from before the rewrite may name old commits.
 - **The 0.1.3 fixes are on develop** (af73d17, both remotes; `limits1`, COMPLETED), the limit
-  tests in the form LDC ruled. Its hosted runs (CI 52162126628, CodeQL 52162126673; clang and
-  the sanitizers) are to be read once ended and told to LDC; a red there stops the next landing. No test covers the limit of a branch looked for through many
+  tests in the form LDC ruled. Its hosted runs passed: check, release,
+  clang, coverage, admin and CodeQL. **No sanitizer runs there**: the hosted CI has no ASan or
+  TSan job, though the gates count on it for them, so develop has had neither on af73d17. Put
+  to LDC, with one local ASan run of the whole suite on develop recommended once stop-calls
+  has landed.
+  No test covers the limit of a branch looked for through many
   pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
@@ -53,17 +57,15 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Red first: a head read and a commit held by a silent peer, the service gone within the
   wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
   freed.
-  Written on feature/stop-calls (tests, then code), `tools/ci.sh check` passed, **not
-  compiled yet**: `limit::CallsOut` (`call`, `out`, `stop`); `Directory` keeps one shared
+  Written on feature/stop-calls (tests, then code), `tools/ci.sh check` passed, compiled
+  under ASan: `limit::CallsOut` (`call`, `out`, `stop`); `Directory` keeps one shared
   `Registers`, each step of a call ended by the stop and none begun after it;
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
   - `calls1` (queued for two cores): the new tests red with a stop that
     does nothing, green, then the whole suite.
-  - The stop tests once under ASan, for the answer heard after the store has gone (LDC):
-    `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. Building now
-    (`calls-asan`), from fresh clones of Dannan 0.14.2 and Dagda 0.8.6 at their rewritten tags.
+  - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
   - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
   stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
