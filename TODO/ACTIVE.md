@@ -947,6 +947,16 @@ AskUserQuestion.
 
 ## Decisions
 
+- **No 0.1.4 for the push's reads** (LDC, 2026-12-27): on 0.1.3 no push reads its pack back,
+  as whoever may push may force, so the shared-file race goes with the new-line release. Held
+  by a run, not only by reading: the may-force test passes on 0.1.3's code too (`live013`).
+  The changelog leaves the mend out (ours), as no user can meet the fault.
+- **A pack known lost is left out of one run's repack, not of the repository** (ours,
+  2026-12-27): its record stays, so pushing its objects again or a copy coming back mends it,
+  and the next run looks again. One only out of reach ends the run instead: leaving it out
+  would answer "cannot say" as "lost".
+- **`model5` was stopped seconds into its build and started again on the later commit** (ours,
+  2026-12-27), so one whole run covers the lost-pack mend too.
 - **A serving ends once, and last** (LDC and ours, 2026-12-27): `serve` answers only when every
   read it asked for is back; the first failure is the one told, and no range is asked for after
   it. A push's read holding its file is a second guard, not the mend. A push is finished once;
