@@ -82,10 +82,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   root, each test seen red. It takes in the two tests of `HttpLfsTest` and the shard half
   named under Decisions. Begun on feature/step-deadlines (build/wt-steps, from stop-calls, not
   pushed): `repo::ShardSpaces`, the port `Repositories` is handed, its adapter made in the
-  composition root (66bd43f; `tools/ci.sh check` passed, not compiled yet). Left, in order: the
-  shard's recorder, on one clock and one list of steps with the directory's; the three tests
-  and the README's last read by it, red, then green; the whole suite; the pack store's
-  recorder on feature/cluster-model, in front of `PackObjects`.
+  composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
+  list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
+  shard commit and the directory's after it, the README's first read of its shard.
+  `tools/ci.sh check` passed; **nothing of the branch is compiled yet**. Left, in order: those
+  tests red on code broken by hand, then green; the whole suite; the pack store's recorder on
+  feature/cluster-model, in front of `PackObjects`, and a download's reads by it.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
@@ -987,11 +989,14 @@ AskUserQuestion.
   clock, and wants what was left of the call's limit, never a fresh one. A test whose verdict
   hangs on how much of a limit the earlier steps used is a timing test, and is not kept: two
   such passed on code broken by hand.
-  Two of `HttpLfsTest` (a batch's look-ups, a download's reads) and the shard half of
+  On develop two of `HttpLfsTest` (a batch's look-ups, a download's reads) and the shard half of
   `ApiServiceTest.TheWritesOfARequestHaveOneLimitTogether` keep the clock that moves at every
-  look: their steps are the shard's and the pack store's, which the register port does not
-  see. They show only that a call past its limit is cut; the last also that the directory's
-  write is never begun.
+  look, and show only that a call past its limit is cut. feature/step-deadlines gives all but
+  the download the recorder; the download waits for the pack store's.
+- **The shard's calls are recorded only where a test asks** (2026-12-27): the other limit tests
+  name every round of a request exactly, and those rounds are the directory's. Of a README's
+  read of its shard only the first call is held to the request's end: those after it run inside
+  the limit that call's own operation was given, which is the shard's to divide.
 - **A test of a stop sets it before the callers' executor is run** (2026-12-27), not on a world
   held still: Dagda's own threads answer in real time whatever the simulated world does, but no
   answer reaches a caller until its executor runs, so the stop is always first.
