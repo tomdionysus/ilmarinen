@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-27: a stop waits for its requests before the store (`stop1`)
+
+feature/live-fixes e648b39, `tools/ci.sh release`, g++ Release: 1240 passed, 0 failed, 4
+disabled. The whole run before it (65d5826) ended on signal 11 after 607 passes, in
+`HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue`: a handler run in the
+store's closing drain let go of the git service, whose schedule stood on the test's own io
+context, already destroyed. The daemon could meet the like: its stop never waited for a
+request still open after the drain. The order now (LDC: reverse order of making): the
+listener closed, the open requests cut, the pack store stopped, a wait of at most 10 s until
+the last holder of the git and API services lets go, the store stopped, the pool joined, the
+store destroyed. Past the bound it logs what still holds on, stops the store, looks once
+more, and ends the process with a failure only if something is held still. Red with the store
+stopped first and the service's token dropped: `SlowPushTest.ARequestCutAtTheStop...`,
+`NodeLastHolder.TheStoreIsStoppedOnceTheServicesHaveGone` and
+`...AServiceThatOnlyTheStoresStopLetsGoIsWaitedForAgain`. No test drives the daemon's own
+`on_stop`: the rehearsal before the move does.
+
 ## 2026-12-27: the cluster model's whole suite, and a lost pack in a repack (`model5`)
 
 feature/cluster-model ac51425, against the trial prefix, g++ Release, warnings as errors:

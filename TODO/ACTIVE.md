@@ -43,34 +43,21 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. **`fixes1` (65d5826) built whole and then ended its suite on signal 11**, 607 passed, none
-     failed before it, in `HttpGitServiceTest.AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue`.
-     It crashes alone too. Traced (gdb): the listener's last handler, run in the store's
-     closing drain, lets go of the git service, which holds the maintenance schedule, whose
-     strand is on the test's own io context, destroyed before. The daemon's schedule stands on
-     the program's io context, which outlives all, so it cannot meet that crash; it can meet its
-     like (by reading, not forced): on_stop never waits for a request still open after the drain,
-     which holds the service and posts its next step to the blocking pool, by then destroyed.
-     0.1.3 has it too, after its store has stopped. **The mend** (LDC: reverse order of
-     making, in the composition root, the fixture the same; not a test-only change): the listener
-     closed; the open requests' connections closed, so that they end now; the pack store
-     stopped; a wait of at most 10 s until the git and API services' last holder lets go; the
-     store stopped; the pool joined and destroyed; the store destroyed. Past the bound: log what
-     still holds on, stop the store all the same (it answers what is in flight), look once more,
-     and end the process only if something is held still; that is a bug to see, not a path.
-     Red first for both: a request held open across the stop, and the fixture's order, where
-     `asked` and `by_hand` also outlive the drain. Written on feature/live-fixes (a70c31d the
-     part, `node/last_holder.h`: each service keeps a token told when it goes; e648b39 the
-     daemon, both services, both fixtures, a push held across the stop); `tools/ci.sh check`
-     passed. `stop1`'s red failed the three tests it had to, with the store stopped first and
-     the git service's token dropped, and its named green passed 8 of 8; the whole suite runs
-     now. Then `walk1`'s green half.
-     The red half: 13 failed on the old code, 9 passed. Three of the 9 were not expected
-     to and each has its own break by hand, a step given the
-     whole limit and not what is left (`breaks`, to run after `stop1`): `AUsersOwnRepositoriesAreListedInOneLimit`,
-     `ARepositoryIsReadByItsNameInOneLimit`, `AUserAndItsNameAreReadInOneLimit`. No
-     test covers the limit of a branch looked for through many pages of refs.
+  1. **`breaks`** (queued): three tests of a call's one limit passed on the old code too, so
+     each is run on code broken by hand, a step given the whole limit and not what is left:
+     `AUsersOwnRepositoriesAreListedInOneLimit`, `ARepositoryIsReadByItsNameInOneLimit`,
+     `AUserAndItsNameAreReadInOneLimit`. The whole suite passes on e648b39 (`stop1`,
+     COMPLETED). No test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
+- **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
+  in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
+  to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
+  ordinary running. The mend, ours: `Directory` and `Repositories` get a stop as the pack
+  store has, ending what is out through its own completion, a cut commit answered as not
+  known. Red first: a head read and a commit held by a silent peer, the service gone within
+  the wait. Whether it goes before live-fixes merges or just after is asked of LDC.
+  On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
+  to be compiled and its two tests run after `index1`.
 - **feature/cluster-model is committed** (2868cab to d4de9d8; not pushed; the last two are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
