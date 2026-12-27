@@ -27,6 +27,9 @@
 // says, told apart so the node reports it as such. So is a range whose every
 // copy is known to be lost, named by its pack: asking again cannot help, where
 // a range only out of reach may be read later. Thread-safe.
+//
+// However it ends, it completes only once every read it asked for is back,
+// each by its own deadline: what the source reads from may be let go then.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
