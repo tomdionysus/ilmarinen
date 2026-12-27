@@ -62,6 +62,28 @@ TEST_F(CallsOutTest, ACallMadeOnceStoppedIsAnsweredAsCut) {
   EXPECT_EQ(answers, std::vector<std::string>{"cut"});
 }
 
+TEST_F(CallsOutTest, TheStoreIsNotReachedOnceStopped) {
+  int reached = 0;
+  const auto make = [&] {
+    calls.call<std::string>(
+        io->get_executor(), [this](std::string answer) { answers.push_back(std::move(answer)); }, "cut",
+        [&](std::function<void(std::string)> store) {
+          ++reached;
+          store("answered");
+        });
+  };
+  make();
+  io->run();
+  EXPECT_EQ(answers, std::vector<std::string>{"answered"});
+  calls.stop();
+  make();
+  EXPECT_EQ(answers.size(), 1u) << "answered inline";
+  io->restart();
+  io->run();
+  EXPECT_EQ(answers, (std::vector<std::string>{"answered", "cut"}));
+  EXPECT_EQ(reached, 1);
+}
+
 TEST_F(CallsOutTest, AnAnswerAfterTheCutReachesNothingThatHasGone) {
   auto service = std::make_shared<std::string>("the service");
   const std::weak_ptr<std::string> held = service;
