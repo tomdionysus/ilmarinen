@@ -46,7 +46,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. One build and suite (`fixes1`, running), then the same build with the old directory and
+  1. One build and suite (`fixes1`, queued again at 65d5826 after two compile errors in
+     tests), then the same build with the old directory and
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
@@ -54,42 +55,33 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   errors, on the trial prefix): 1272 passed, 8 failed, 4 disabled. On the four broken trees
   each new test failed on at least one, except
   `NameClaimsTest.AClaimIsNotTakenBackBeforeTheLaterVersionIsDecided`, which needs its own
-  break. The eight, with the causes read in the code; nothing is mended yet:
-  - `MaintenanceTest.ABuildThatNeedsALostPackEndsShortNamingIt`: ours. `read_packs`
-    (repo/maintenance.cpp:208) does not name the lost pack when `ReachCommand` throws; :214
-    does.
-  - `HttpGitServiceTest.AFetchThatNeedsALostPackEndsNamingItAndTheOthersAreServed`: ours. The
-    client is told, but a fetch refused as its command is made (http/git_service.cpp:310,
-    :390, :410, :448) logs nothing. To log a warning there only when a pack is lost.
-  - `ApiReadmeTest.AnObjectInALostPackIs503NamingThePack`: ours. `unavailable` (api/service.cpp:103)
-    logs the pack and answers a fixed text; the README's two lost-pack answers (:544, :556)
-    are to carry it in the body.
-  - `HttpGitServiceTest.APushThatRunsOutOfTimeIs503WithRetryAfterAndCommitsNothing`: the
-    test's. It gives a limit of 0 ms, which `Push::finish` (repo/push.cpp:586) refuses as a
-    caller's defect. It is to run out of a positive limit: the pack store's
-    time jumps past it as the push opens its spool, so no thread's speed decides it.
-  - `NodeInitTest`, four (AFoundedPeer, ANodeThatJoined, OldStores, AnActThatDoesNotAnswer):
-    one shared check (node_init_test.cpp:110-112) reads the shard count of a space nobody has
-    written, and Dagda answers "no head of this space is decoded here yet". Nothing was made,
-    which is what they are to prove: the check is to ask that in a way that can fail.
+  break. All eight are mended in build/wt-model (uncommitted), and `model4` is running: the
+  suites they touch, then one tree with `model-break4.py`'s breaks. The mends:
+  - an index build and a fetch refused as their command is made name the lost pack, the fetch
+    with a warning only when a pack is lost (`naming_lost` in repo/maintenance.cpp,
+    `refuse_command` in http/git_service.cpp);
+  - the README's 503 for a lost pack names it in the body (`lost_pack` in api/service.cpp),
+    as docs/api.md says;
+  - the push out of time runs out of a positive limit: `late` (test/fixtures/jumping_time.h),
+    the pack store's time, jumps as the push closes its spool. A limit that is not positive
+    has its own test (`PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`; LDC);
+  - `NodeInitTest`'s "nothing was made" is asked by an init run after the refused one, which
+    must be the first to count and to make the administrator; `model4`'s red has an init that
+    writes after a refusal (LDC), and an older copy taken for a claim (the missing break).
 
-  LDC has the counts and the causes and agrees, with two conditions: the 0 ms limit keeps a
-  test of its own, that `Push::finish` refuses it; and the new "nothing was made" check is
-  seen to fail on an init that writes after a refusal.
-
-  Next: the mends; the missing break (`covers` in name_claims.cpp always true, alone); those
-  named tests once, green and broken; then each piece committed by itself and the counts to LDC.
+  Next: `model4`'s result; then each piece committed by itself and the counts to LDC.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
-  committed, tests first (a1312ba), not yet compiled; `tools/ci.sh check` passed there:
+  committed, tests first (a1312ba; 86d29bc with live-fixes' compile mend); `tools/ci.sh check` passed there:
   - the stores (`node/fill_watch`, `storage.warn_percent`, `storage.alarm_percent`, the
     figures in the counters line);
   - the packs outside the indexes (`node/index_watch`, `Snapshot::packs_indexed`, told by
     each run, each fetch, the daily walk and the purge);
   - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
 
-  The build, the named tests and one red are running (`build/scratch/warn1.sh`, which takes
+  The first build is running and will end on live-fixes' two compile errors, listing any of
+  its own; mend, refresh `warn-tree`, and queue it again (`build/scratch/warn1.sh`, which takes
   a1312ba from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
   exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
   small control stores filled by pushes. Next: the whole suite, then the merge, after
