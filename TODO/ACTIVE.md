@@ -48,7 +48,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model is committed** (2868cab to 7b302ec; not pushed), its
+- **feature/cluster-model is committed** (2868cab to ac51425; not pushed), its
   eight failures mended (COMPLETED, `model4`). The whole suite runs again
   on the committed tree before it leaves the branch (LDC).
 - **A push that ends early could end the node, on a path the daemon does not take today**
@@ -65,7 +65,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   test that a push by one who may force reads nothing of its pack back. Next, in order:
   (a) `serve1` (running): red on the old `serve.cpp` and `push.cpp`, green on the tip, then
   live-fixes' whole suite;
-  (b) `model5` (queued): cluster-model's whole suite on its committed tree;
+  (b) `model5` (running, on ac51425): cluster-model's whole suite on its committed tree;
   (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
@@ -86,8 +86,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   whose *bytes* are lost is still a source of a repack: `read_header` and `copy`
   (`repo/maintenance.cpp`) end the run at the failed read, with no word of which pack, so by
   reading that repository's repack fails at every run while the pack is lost. (Today's
-  adapter never answers "lost", so only the new line's can.) To do, tests first, before the
-  branch leaves for develop:
+  adapter never answers "lost", so only the new line's can.) Written on the branch, tests
+  1659d47 and mend ac51425; `model5` runs the whole suite on it, then the four new tests
+  on the old `maintenance.cpp`, where they must fail. What it holds:
   - `SimRepositories` gives each node's pack store a `ScriptedPackObjects`, as
     `repo_pack_store_test` does;
   - tests in `repo_repack_run_test`: a source's piece `gone`, then `not_found`, at its first
