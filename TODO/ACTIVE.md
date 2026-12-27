@@ -51,10 +51,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   to develop's own `stop` and `drain` (Decisions): 64f02f0 (f8154c8), fbd7b37, d7bf46c,
   0545a21; two of the stop tests were changed with the contract (no release after a stop; a
   run asked for after a stop is answered at once, since what waits is the schedule's).
-  Left, in order: 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d, 7baa166, 95f5cb2,
-  65f1f48, 555998c, 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
+  Then 49b33c7, d4a9cac, c5b39af, ce5a01b and de9739d (8bddb6d).
+  Left, in order: 7baa166 (in hand: conflicts in `http/git_service.cpp`, `repo/push.{h,cpp}`),
+  95f5cb2, 65f1f48, 555998c, 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
   (7ca8ecf, the Dannan pin, develop has).
   Nothing on the branch has been compiled yet.
+  Then one more fix, develop's own, test first: `Directory::named_repo`, `owned_by` and
+  `delete_user` still give each of their reads the whole deadline (the live line has none of
+  the three); each takes one `CallLimit`, as `named` and `repo_at_path` do.
   After the picks: the changelog, one build and suite on a claimed node, the merge.
 - **feature/cluster-model's whole suite** (`model3`) is running: two earlier runs ended at the
   compile, on shadowed names and a namespace in tests, all mended.
@@ -899,6 +903,10 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **`AwaitShards` is given its time source** (ours, 2026-12-27): on the live line it takes the
+  directory's; on develop it knows only a port over the heads and a count to call, so the
+  root passes the time. The peers' heads and the count are read in one limit.
 
 - **On develop a stopped run calls the store no more** (ours, 2026-12-27): 64f02f0 on the
   live line released the lease after a stop. develop drains first, with the store running,
