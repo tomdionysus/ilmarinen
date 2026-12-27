@@ -39,7 +39,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
   from before the rewrite may name old commits.
 - **The 0.1.3 fixes are on develop** (af73d17, both remotes; `limits1`, COMPLETED), the limit
-  tests in the form LDC ruled. No test covers the limit of a branch looked for through many
+  tests in the form LDC ruled. Its hosted runs (CI 52162126628, CodeQL 52162126673; clang and
+  the sanitizers) are to be read once ended and told to LDC; a red there stops the next landing. No test covers the limit of a branch looked for through many
   pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s

@@ -14,8 +14,9 @@ of 0.1.3 is in, its version commits left out.
   budget up first. The limit tests of the directory's calls now read the deadline each step
   was given, from a recorder in front of the store.
 - Red, every step after a call's first given its whole limit: 28 of 28 failed, each naming a
-  later step given too much or begun past the limit. Green: 29 passed, the 29th being about a
-  body's time and passing either way.
+  later step given too much or begun past the limit. Green: the same 28. The filter also caught
+  `ABodySentAByteAtATimeIsRefusedAfterItsLimit` by its name; it is no part of this proof (a
+  body trickling in is answered 408 at the body's own limit), and passes either way.
 - Not run on this commit: clang, ASan, TSan, fuzz. Three tests that touch the shard's and the
   pack store's calls still use a moving clock; their recorder is on the plan.
 
