@@ -66,15 +66,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     are to carry it in the body.
   - `HttpGitServiceTest.APushThatRunsOutOfTimeIs503WithRetryAfterAndCommitsNothing`: the
     test's. It gives a limit of 0 ms, which `Push::finish` (repo/push.cpp:586) refuses as a
-    caller's defect. It is to run out of a positive limit, by `PassingTime`, which comes with
-    feature/live-fixes.
+    caller's defect. It is to run out of a positive limit: the pack store's
+    time jumps past it as the push opens its spool, so no thread's speed decides it.
   - `NodeInitTest`, four (AFoundedPeer, ANodeThatJoined, OldStores, AnActThatDoesNotAnswer):
     one shared check (node_init_test.cpp:110-112) reads the shard count of a space nobody has
     written, and Dagda answers "no head of this space is decoded here yet". Nothing was made,
     which is what they are to prove: the check is to ask that in a way that can fail.
 
-  Next: the mends, the missing break, those named tests once, then each piece committed by
-  itself and the counts to LDC (with `Directory::open`'s unnamed `Registers::defaults()`).
+  LDC has the counts and the causes and agrees, with two conditions: the 0 ms limit keeps a
+  test of its own, that `Push::finish` refuses it; and the new "nothing was made" check is
+  seen to fail on an init that writes after a refusal.
+
+  Next: the mends; the missing break (`covers` in name_claims.cpp always true, alone); those
+  named tests once, green and broken; then each piece committed by itself and the counts to LDC.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
