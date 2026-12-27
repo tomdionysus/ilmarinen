@@ -61,6 +61,11 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
    - `storage.control.limit`: the most bytes of control objects (packs'
      indexes, repositories' trees) the store keeps under `cluster.state`;
      unset, `storage.data.limit`. A node that reaches it refuses pushes.
+   - `storage.warn_percent` and `.alarm_percent`: a store this full, in
+     percent of its limit, makes the node degraded with a warning in its log,
+     and then an error; 75 and 90 unless set. The node still serves and takes
+     pushes. The line names the store and the setting that raises its limit;
+     the counters line, once a minute, has both stores' bytes and limits.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
    - `https.public_url`: the cluster's URL as clients call it; the REST

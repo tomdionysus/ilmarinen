@@ -388,11 +388,23 @@ int main(int argc, char** argv) {
     maintenance = repo::Maintenance::make(
         store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
         maintenance_options);
+    // Set with no expiry: a check that lapses reads not ready, and a full store still serves.
+    auto store_watch = std::make_shared<node::StoreWatch>(
+        settings.fill,
+        [&context](const std::string& check, dannan::status::Health health, const std::string& reason) { context.readiness().set(check, health, reason); },
+        [store_log = program.logger("ilmarinen.store")](node::FillSeverity severity, const std::string& text) {
+          if (severity == node::FillSeverity::error)
+            store_log.error(text);
+          else
+            store_log.warn(text);
+        });
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
         node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); },
-                                   [&faults] { return faults.load(std::memory_order_relaxed); }, [&damage] { return damage.load(std::memory_order_relaxed); }},
-        [counters_log = program.logger("ilmarinen.counters")](std::string line) { counters_log.info(line); });
+                                   [&faults] { return faults.load(std::memory_order_relaxed); }, [&damage] { return damage.load(std::memory_order_relaxed); },
+                                   [&context] { return node::stores_fill(context.status().snapshot()); }},
+        [counters_log = program.logger("ilmarinen.counters")](std::string line) { counters_log.info(line); },
+        [store_watch](const node::StoresFill& fill) { store_watch->look(fill); });
     counters->start();
 
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");

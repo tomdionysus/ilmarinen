@@ -10,14 +10,19 @@
 #include <variant>
 
 namespace ilmarinen::node {
+namespace {
+
+Figure figure_of(const dannan::status::Surface::Snapshot& published, const std::string& key) {
+  const auto found = published.values.find("dagda." + key);
+  if (found == published.values.end()) return std::nullopt;
+  const auto* value = std::get_if<uint64_t>(&found->second);
+  return value ? Figure(*value) : std::nullopt;
+}
+
+}  // namespace
 
 Figures store_figures(const dannan::status::Surface::Snapshot& published, const std::vector<PublishedSpace>& spaces) {
-  const auto figure = [&](const std::string& key) -> Figure {
-    const auto found = published.values.find("dagda." + key);
-    if (found == published.values.end()) return std::nullopt;
-    const auto* value = std::get_if<uint64_t>(&found->second);
-    return value ? Figure(*value) : std::nullopt;
-  };
+  const auto figure = [&](const std::string& key) { return figure_of(published, key); };
   Figures out;
   out.history_truncations = figure("maintenance.history_truncations");
   for (const auto& space : spaces) {
@@ -36,6 +41,11 @@ Figures store_figures(const dannan::status::Surface::Snapshot& published, const 
     out.spaces.push_back(std::move(one));
   }
   return out;
+}
+
+StoresFill stores_fill(const dannan::status::Surface::Snapshot& published) {
+  const auto store = [&](const std::string& name) { return StoreFill{figure_of(published, name + ".used"), figure_of(published, name + ".limit")}; };
+  return {store("control"), store("storage")};
 }
 
 }  // namespace ilmarinen::node

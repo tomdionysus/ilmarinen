@@ -62,6 +62,10 @@ storage:
   # the store keeps under cluster.state. Unset: storage.data.limit.
   # control:
   #   limit: 107374182400
+  # How full either store is, in percent of its limit, when the node says it is
+  # degraded and warns, and when it logs an error.
+  # warn_percent: 75
+  # alarm_percent: 90
   blocking_threads: 4
 
 # When a repository's indexes are built again after pushes. Building them less

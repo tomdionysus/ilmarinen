@@ -14,6 +14,8 @@
 // register names, and nothing names a pack piece or an LFS one, so a repair
 // figure would say nothing of them.
 //
+// How full its stores are is read here too, for the warnings before a limit.
+//
 // The store's are those Dagda publishes on Dannan's status surface each
 // NodeOptions::status_interval, so they are as of its last publish. A figure
 // not published, or of another type than Dagda gives it, is absent, never
@@ -27,6 +29,7 @@
 #include <vector>
 
 #include "dannan/status/surface.h"
+#include "ilmarinen/node/fill_watch.h"
 
 namespace ilmarinen::node {
 
@@ -64,5 +67,8 @@ struct Figures {
 
 // The store's figures in `published`; the requests' are left absent.
 Figures store_figures(const dannan::status::Surface::Snapshot& published, const std::vector<PublishedSpace>& spaces);
+
+// How full this node's stores are.
+StoresFill stores_fill(const dannan::status::Surface::Snapshot& published);
 
 }  // namespace ilmarinen::node

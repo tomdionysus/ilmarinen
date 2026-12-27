@@ -17,6 +17,10 @@
 //   storage.data.path, storage.data.limit, storage.data.reserve_free: the
 //     node's Dagda store's DATA backend, where packs' bytes live (design
 //     4.1). Required: a node without one could hold no pack.
+//   storage.warn_percent, storage.alarm_percent: how full a store is, in
+//     percent of its limit, when the node says it is degraded and warns, and
+//     when it logs an error (node/fill_watch.h); 1 to 100, default 75 and 90,
+//     the first below the second.
 //   storage.spool.path: where a push's pack is spooled before its pieces are
 //     written; default `<cluster.state>/ilmarinen/spool`.
 //   storage.blocking_threads: the threads Dagda's blocking CONTROL calls and
@@ -82,6 +86,7 @@
 #include "dannan/listen/limits.h"
 #include "dannan/node.h"
 #include "dannan/supervise/node_program.h"
+#include "ilmarinen/node/fill_watch.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/repo/snapshot.h"
@@ -106,6 +111,7 @@ inline constexpr uint16_t https_default_port = 443;
 struct NodeSettings {
   std::filesystem::path spool;
   size_t blocking_threads = 4;
+  FillRule fill;
   uint32_t init_shards = repo::default_shards;
   std::string init_admin = "admin";
   HttpsSettings https;

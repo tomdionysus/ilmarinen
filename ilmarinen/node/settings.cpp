@@ -86,6 +86,8 @@ void add_settings(config::Reader& reader) {
            setting("storage.data.limit", Kind::value, "the most bytes the DATA directory holds"),
            setting("storage.data.reserve_free", Kind::value, "free bytes the DATA directory's filesystem keeps"),
            setting("storage.control.limit", Kind::value, "the most bytes of control objects the store holds; default storage.data.limit"),
+           setting("storage.warn_percent", Kind::value, "how full a store is, in percent of its limit, when the node warns, 1 to 100; default 75"),
+           setting("storage.alarm_percent", Kind::value, "how full it is when the node logs an error, 1 to 100, above storage.warn_percent; default 90"),
            setting("storage.spool.path", Kind::value, "where a push's pack is spooled before it is stored; default <cluster.state>/ilmarinen/spool"),
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
@@ -122,6 +124,11 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   else
     out.spool = node.state_path / "ilmarinen" / "spool";
   if (const auto threads = settings.number("storage.blocking_threads", 1, blocking_threads_max)) out.blocking_threads = static_cast<size_t>(*threads);
+  if (const auto warn = settings.number("storage.warn_percent", 1, 100)) out.fill.warn_percent = static_cast<uint32_t>(*warn);
+  if (const auto alarm = settings.number("storage.alarm_percent", 1, 100)) out.fill.alarm_percent = static_cast<uint32_t>(*alarm);
+  if (out.fill.warn_percent >= out.fill.alarm_percent)
+    throw config::ConfigError("storage.warn_percent (" + std::to_string(out.fill.warn_percent) + ") must be below storage.alarm_percent (" +
+                              std::to_string(out.fill.alarm_percent) + ")");
   out.init_shards = static_cast<uint32_t>(settings.number("init.shards", 1, directory::shards_max).value_or(repo::default_shards));
   if (const auto admin = settings.text("init.admin")) {
     if (!directory::valid_owner_name(*admin)) throw settings.refuse("init.admin", "a user name: letters, digits and single hyphens, 1 to 39");
