@@ -60,6 +60,22 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Red first: a head read and a commit held by a silent peer, the service gone within the
   wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
   freed.
+  Begun on feature/stop-calls: `limit/calls_out.h` (`CallsOut::out(executor, done, cut)`,
+  `stop()`; the first of the store's answer and the stop has the completion) and its four
+  tests, committed, not compiled. Left, in order:
+  - Tests first, on the caller's own io_context with the simulated world not moved, which is
+    a store that says nothing: every kind of read and a commit of `Directory` and of
+    `Repositories`, answered once by the stop; then the component dropped and the world moved,
+    so the store answers late; the same after the store's own stop, under ASan; and at the
+    service, a fetch and a push held in a directory or shard call, `services_gone()` within
+    the wait. Red with a `stop()` that does nothing.
+  - `Directory`: every call through one shared object holding the context, the space and the
+    calls out, wrapped step by step, so no later step reaches the store after the stop (the
+    class is copied by `index_owned`, so the object is shared).
+  - `Repositories`: wrapped at its own result, never at Dagda's evidence, since a cut commit
+    must not read the outcomes an attempt may still be writing. Its answer is
+    `Committed::Result::failed`, which a push reports as `push_reason::unconfirmed`.
+  - `tools/ilmarinend.cpp`: both stopped where the pack store is, before the wait.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   to be compiled and its two tests run after `index1`.
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
@@ -968,6 +984,9 @@ AskUserQuestion.
   the git service, which depends on the store, so each goes in the reverse order of making, and
   the wait for the services' last holder is bounded. Ours: past the bound the store is still
   stopped before the process ends, as a call to a silent peer may be answered only then.
+- **A call cut by the stop is ended by us, not by Dagda** (2026-12-27): its calls have a deadline
+  and no cancel, so the completion is taken from the store's answer and given to the caller;
+  what Dagda still holds is the call's own state.
 - **The new-line release does not go to Tom while a stop's fallback can be met in ordinary
   running** (LDC, 2026-12-27): `Directory` and `Repositories` get a stop of their own first.
   It does not hold live-fixes' merge, whose stop is already better than develop's.
