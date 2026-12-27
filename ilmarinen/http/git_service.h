@@ -162,6 +162,8 @@ struct GitServiceOptions {
   uint64_t lfs_read_bytes = uint64_t{1} << 20;
   // An LFS upload's storing, from the end of its body to its answer.
   std::chrono::milliseconds lfs_store{std::chrono::minutes(30)};
+  // Kept until the service has gone, whoever held it last (node/last_holder.h).
+  std::shared_ptr<void> held;
 };
 
 // The protocol version a Git-Protocol field asks for: its "version=<n>",
@@ -209,6 +211,8 @@ class GitService : public std::enable_shared_from_this<GitService> {
   std::shared_ptr<repo::MaintenanceSchedule> maintenance() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
+  // First, so that it goes after everything else here.
+  const std::shared_ptr<void> _held;
   const std::shared_ptr<const directory::Directory> _directory;
   const std::shared_ptr<repo::PackStore> _packs;
   const boost::asio::any_io_executor _executor;

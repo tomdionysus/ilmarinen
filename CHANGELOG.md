@@ -99,6 +99,9 @@ deletions; and a repack that every node takes part in.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
   acknowledged on one node's disk risks.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
+- A stop with a request still open past the drain no longer destroys the store
+  under it: the request is cut and waited for, up to 10 seconds, before the
+  store stops.
 
 ### Tests
 

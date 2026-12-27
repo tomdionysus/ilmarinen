@@ -51,7 +51,9 @@
 //   index whose entry for a thin push's base is not an entry, or names
 //   another object; an LFS commit refused) ends alone, answered 500, logged
 //   as an error and counted, and the node serves on; a push a client retries,
-//   resending a pack the repository holds, is taken as git takes it.
+//   resending a pack the repository holds, is taken as git takes it;
+// - a request cut with its work still queued holds the service until that work
+//   has run, and a stop can tell (node/last_holder.h).
 
 #include <gtest/gtest.h>
 
@@ -86,6 +88,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/maintenance_schedule.h"
@@ -166,11 +169,17 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
 
 std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 
-// The times a test moves itself. The fixture's first base, so they outlive the
-// stores' drain, where a timer a connection armed by one may still fire.
+// The times a test moves itself, and the contexts it turns. The fixture's first
+// base, so they outlive the stores' drain, where a timer a connection armed by
+// one may still fire, and a strand on the other still end.
 struct OwnTimes {
   std::optional<ilmarinen::testing::PassingTime> passing;
   dannan::test::SteppedTime stepped;
+  boost::asio::io_context by_hand;
+  // What a schedule's work runs on when only its test turns it.
+  boost::asio::io_context asked;
+  // Told when a service's last holder has let it go.
+  node::LastHolder services;
 };
 
 class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
@@ -220,6 +229,20 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     if (listener) listener->stop();
     server.reset();
     listener.reset();
+    // As the daemon stops: what serves is gone before what it stands on.
+    git.reset();
+    maintenance.reset();
+    EXPECT_TRUE(services_gone()) << "a request still holds the service";
+  }
+
+  // Whether the service has gone, all that was asked of either context run.
+  bool services_gone() {
+    return dagda::test::run_paced(world, [&] {
+      turn();
+      asked.restart();
+      asked.poll();
+      return services.wait(std::chrono::milliseconds(0)).empty();
+    });
   }
 
   template <class Start>
@@ -307,6 +330,7 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
     options.index = index_rule;
+    options.held = services.hold("git");
     if (parts.change) parts.change(options);
     git = GitService::make(parts.directory, packs.at(0), world.io.get_executor(), parts.blocking, options, dannan::status::ScopedLogger(log_sink, "http"),
                            faults, damaged, files, entropy, &wall);
@@ -516,7 +540,6 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
   }
 
   StoredRepository r;
-  boost::asio::io_context by_hand;
   FixedWall wall;
   std::shared_ptr<const directory::Directory> names;
   directory::User alice, bob, carol;
@@ -528,8 +551,6 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
   std::atomic<uint64_t> damaged{0};
-  // What a schedule's work runs on when only its test turns it; outlives it.
-  boost::asio::io_context asked;
   // Told of pushes and fetches when a test makes one before serve().
   std::shared_ptr<repo::MaintenanceSchedule> maintenance;
   std::shared_ptr<GitService> git;
@@ -1028,6 +1049,20 @@ class SlowPushTest : public HttpGitServiceTest {
   std::optional<Connection> connection;
   git::ObjectId c4 = null;
 };
+
+// The daemon's stop, with a push open whose finish is still queued.
+TEST_F(SlowPushTest, ARequestCutAtTheStopHoldsTheServiceUntilItsWorkHasRun) {
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  const auto sent = push_to_finish();
+  server->stop([] {});
+  listener->stop();
+  server.reset();
+  listener.reset();
+  git.reset();
+  settle();
+  EXPECT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{"git"});
+  EXPECT_TRUE(services_gone());
+}
 
 TEST_F(SlowPushTest, AFinishSlowerThanTheIdleLimitStillGetsItsAnswer) {
   ASSERT_NO_FATAL_FAILURE(serve_by_hand());
