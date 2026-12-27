@@ -2,6 +2,15 @@
 
 The record, newest first.
 
+## 2026-12-27: 0.1.3's code whole, its suite green
+
+The five branches (index tests, census, maintenance stop, pack store stop, whole-request
+limits) merged into feature/index-due-settings, 1fa6e90. `tools/ci.sh check` passes.
+`tools/ci.sh release` once (`suite013`; g++ 14.2.0, warnings as errors, Dannan 0.14.2,
+Dagda 0.7.0): 587 passed, 0 failed, 1 skipped (DirectoryTest.MembersAreListedInPages, as
+before: it waits for Dagda's clock in Registers::list). No sanitizer has run on the merged
+whole, only on the census and pack store stop tests alone. The number is still 0.1.2.
+
 ## 2026-12-27: one limit over each whole request
 
 feature/whole-deadlines, for 0.1.3: sign-in, access, a repository by its path, a user and

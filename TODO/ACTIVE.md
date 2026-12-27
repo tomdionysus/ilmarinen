@@ -68,8 +68,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   peer to metadata history (2500 ms) be counted in it too.
 
 - **In progress, 0.1.3:** its five branches are merged into feature/index-due-settings
-  (1fa6e90, the check step green, pushed). Running: `suite013`, the whole suite once,
-  through queued.sh, which releases its claim. The number is still 0.1.2: the change to
+  (1fa6e90, pushed); the check step and the whole suite are green (COMPLETED).
+  Running: `cost013`, the clone and fetch figures, through queued.sh. The number is still 0.1.2: the change to
   0.1.3 waits for Tom's own yes, asked through LDC, and goes in as its own commit. The
   release notes are drafted in `2026-12-26-release-0.1.3.md`.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
@@ -193,8 +193,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
-  1. `suite013` read, its findings mended;
-  2. the version, on Tom's yes; then (`cost013`, written, not run: AthenaSIP's history on one
+  1. the version, on Tom's yes (his own, not LDC's);
+  2. (`cost013`, running: AthenaSIP's history on one
      throwaway node, 0.1.3 then 0.1.2, using the suite's build) the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
