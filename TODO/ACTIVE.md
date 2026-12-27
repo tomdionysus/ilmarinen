@@ -44,14 +44,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), from develop, with
   feature/control-limit's commit for the storage setting. The live line's commits
   22644a2..620282c are picked in order, without its three version commits' numbers (83f5ad2,
-  cb05800, e4146f7). 7548861 (now 5d3ceed) and
-  7b19cdd are in; stopped in 695ceb3 (the two settings): conflicts in docs/install.md,
-  node/settings.{cpp,h}, node_settings_test.cpp and tools/ilmarinend.cpp. Keep both sides;
-  the root gives the rule to `MaintenanceOptions::index` and `GitServiceOptions::index`.
+  cb05800, e4146f7). In: 7548861 (5d3ceed), 7b19cdd, 695ceb3 (b26eeae) and cbcc19b. Skipped
+  as already there: dc92525 (develop's 9380994) and c594893 (folded into b26eeae). Next is
+  5dc7867, whose tests are to be fitted to `MaintenanceSchedule` and `MaintenanceRun`.
   Nothing on the branch has been compiled yet.
   After the picks: the changelog, one build and suite on a claimed node, the merge.
-- **feature/cluster-model's whole suite** (`model3`) is queued again: two runs ended at the
-  compile, on shadowed names and a namespace in tests, all mended; no test has run yet.
+- **feature/cluster-model's whole suite** (`model3`) is running: two earlier runs ended at the
+  compile, on shadowed names and a namespace in tests, all mended.
   After it, each piece is committed separately and the counts go to LDC.
 
 **Then, in order:** (g)'s tests and code (`2026-12-27-limit-warnings.md`, accepted) and the
