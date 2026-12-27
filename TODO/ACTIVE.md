@@ -28,76 +28,39 @@ gate on that build, sanitizers too; (f) the move, rehearsed on a copy, then one
 announced stop. SSH, the admin page, pack bounds, releases and issues wait behind
 these (Tom, 2026-12-26: "Yes, SSH waits").
 
-- **Limits:** every live node's control limit is 100 GiB (`storage.data.limit`,
-  as `storage.control.limit` is unset); 4.3 GB at most is used. No raise needed.
-- **Pushes are open** since about 20:39Z. This project's 32 refs match on both
-  remotes (CLEAR). LDC opens the others in two groups; this session watches the
-  live logs (build/first-cluster/settled.sh `<since>`) and tells LDC of a refusal.
-- **A repository that cannot be cloned** (found 2026-12-26 20:44Z): AthenaSIP,
-  "a chain past max_delta_depth", in a full clone, in one branch fetched alone and
-  in its index build; six others clone. The reader took a delta's base from
-  another pack, where it is a delta again; each stored pack is sound. Mended with
-  its test in cbcc19b (feature/index-due-settings), tested; develop
-  needs it too, and has the same fault. No pushes refused. Its users clone from
-  GitHub until 0.1.3 is live.
-- **The copies route crashes the node; call it on no live node before 0.1.3 is
-  there.** 2026-12-26 20:59Z: a count of the packs, asked of all four live nodes at
-  once, ended two daemons (SIGSEGV; back and ready within ten seconds; no push or
-  fetch seen cut off, though a session straight to the git port is in no proxy
-  log). Cause, by reading (repo/copy_census.cpp:83, :145): up to 8 copy counts are
-  out at once; one answered past the deadline ends the census and hands its list
-  away, and the next writes into the list that has gone. Mend and two tests on
-  feature/census-late-answer (build/wt-census, 72c03bb, pushed). `census1` (g++ Release):
-  each test crashed (SIGSEGV) in its own process on the live source; mended, 8 passed. `census2`:
-  the same two under ASan, red (a null pointer, SEGV at 0xd0) then green; no use-after-free.
-  Dagda 0.7.0 cannot
-  cancel a count; each ends at the census's own deadline. Tom: "Add it to
-  0.1.3". develop needs it too.
-- **LDC's rule for live nodes** (2026-12-26): a read goes to one node, one request
-  at a time, never to several at once.
-- **The 4096-pack refusal:** the live line cannot load a repository past 4096
-  packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
-  1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
-  these are the four with the most index builds. LDC has them. The other counts wait for the mended route.
-- **(g): design draft 1 accepted by LDC** (`2026-12-27-limit-warnings.md`): built with b, c
-  and d in the release that moves to the new line, not as a patch of its own. LDC asks
-  Dagda for the counter of slow answers. Until then the stores' sizes are read by hand,
-  one node at a time.
-- **0.1.3 is on all four live nodes** since 13:52Z 2026-12-27, proven, reverts disarmed
-  (COMPLETED). The copies route is safe to call again only by one node at a time.
-- **0.1.3 is tagged** on 620282c, main untouched (Tom, 2026-12-27: "Tag it, no merge"); on
-  GitHub, Lir told. The forge gets the tag with the rewritten history.
-- **In progress: the rewritten histories to the forge**, one repository at a time (LDC):
-  lir-develop-cluster, ilmarinen, dagda, dannan. Each repacks with `git repack -a -d -f`
-  first; the next goes on our word that the index build ended. Ours needs a forced push of
-  22 branches, so Tom's yes for the forge first (asked of LDC).
-- **Then:** the 0.1.3 fixes on develop, the fixture mend included, with its changelog.
-  Later, `ilmarinend.before-limit` (after 20:26Z) and `*.before-013` removed on each node.
-- **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
-  2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
-  push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
-  Asked again by LDC, 02:28Z: one full clone from the live forge still fails the same way,
-  at once. Its refs are sound: all 68 branches and tags on GitHub are the same here, and one
-  more is only here (a dependabot branch). The build that ended short named nothing (by
-  reading, repo/maintenance.cpp:147-194: both indexes are named in one commit, after both
-  are written) and released its lease. It left one multi-pack index object that nothing
-  names, for collection. A restart reads nothing of it, but forgets that the build failed,
-  so the next fetch tries once more and leaves another. 0.1.3 needs no repair step: with no
-  usable pair its rule builds one. Not yet proven on the live store's own packs: a whole
-  clone after the first node's install proves it. This goes to LDC with the ASan result.
-- **History rewrite: done on GitHub, 2026-12-27; the forge still has the old history.**
-  22 branches moved; main, the three tags and 0.1.3's branch did not (COMPLETED). **Push
-  nothing of this repository to the forge until LDC says**, and never push an old ref
-  again. Still to do: node trees cloned afresh; the forge's copy, after 0.1.3 is installed.
-  GitHub's refs for pull requests 1 and 2 (both merged) keep old commits, which only GitHub
-  removes. Commit ids quoted in these files from before the rewrite may name old commits.
-- **A clone just after a large push is slow until the index build ends** (`clone013`, in
-  COMPLETED; the cause of `whole013`'s 39 s). It does not hold the forge's forced pushes:
-  one repository at a time, `git repack -a -d -f` in the rewritten copy first and its pack size
-  compared with the old one's (a plain `git gc` does nothing here: COMPLETED), and our word
-  that its index build has ended before the next push or any mass clone. Adopted by
-  LDC, 2026-12-27. The walk
-  itself is mended with the clone-walk work on the new line.
+**In progress, 2026-12-27:**
+
+- **(a) is done:** 0.1.3 is on all four live nodes and tagged on 620282c, main untouched
+  (COMPLETED). LDC holds the notice for Lir, whose session is not running.
+- **The rewritten histories go to the forge**, one repository at a time, by LDC's order:
+  lir-develop-cluster and ilmarinen are there (COMPLETED); dagda, then dannan, are to come.
+  For each: `git repack -a -d -f`, the pack size compared, a leased push, then our word that
+  its index build ended (a "builds of its indexes" line in one node's log) before the next.
+  This repository pushes to GitHub only until LDC says the step is over. Then: node trees
+  cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
+  old commits, which only GitHub removes. An old commit still served by id on the forge is
+  a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
+- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), from develop, with
+  feature/control-limit's commit for the storage setting. The live line's commits
+  22644a2..620282c are picked in order, without its three version commits' numbers (83f5ad2,
+  cb05800, e4146f7). Stopped in the first, 7548861: conflicts in http/git_service.cpp and
+  repo/maintenance.{h,cpp}, where develop has the owed-maintenance work. Then the changelog.
+- **feature/cluster-model's whole suite** (`model3`) is queued again: two runs ended at the
+  compile, on shadowed names and a namespace in tests, all mended; no test has run yet.
+  After it, each piece is committed separately and the counts go to LDC.
+
+**Then, in order:** (g)'s tests and code (`2026-12-27-limit-warnings.md`, accepted) and the
+clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
+
+**Rules for the live nodes until then:**
+
+- A read goes to one node, one request at a time (LDC). The copies route no longer ends a
+  0.1.3 daemon, but is still asked of one node at a time.
+- Every node's control limit is 100 GiB; at most 4.7 GB is used. The stores' sizes are read
+  by hand; LDC asks Dagda for the counter of slow answers.
+- A clone just after a large push is slow until the index build ends.
+- On each node, to be removed: `ilmarinend.before-limit` after 20:26Z 2026-12-27, and
+  `*.before-013` once the install has settled.
 - **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
   whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.
 - **To look at: an idle daemon took about 15 s to stop** in `clone013`, `clone014` and
@@ -111,138 +74,17 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   read as progress but still fills the piece, so at (d) our own wait in `feed_object`
   must go, the route's idle limit doing its work, a test of a slow upload that keeps
   moving red first (LDC, 2026-12-27, who accepted it as a known gap of 0.1.3).
-- **Found by reading, 2026-12-26, told to LDC, not tested: the server's idle
-  limit is shorter than our own.** Dannan 0.14's `RouteOptions::idle` closes the
-  connection, with no answer, when no byte has moved for that long, and a handler at work
-  moves none.
-  - REST (`api/service.cpp:380`): `idle` is unset, so 30 s, under `write` and `census`
-    (60 s each): a call slower than 30 s is cut off, never told 503. And a body sent a
-    byte at a time is progress for ever: it has no bound of its own. Mended with the
-    deadlines (Decisions), each red first.
-  - git (`http/git_service.h:103`): `idle` is 120 s; a push's `finish` may take an hour and
-    an LFS store 30 min with nothing sent, so a push that takes longer than 120 s after its
-    last byte loses its answer though it may commit. **Both are mended in 0.1.3** (LDC,
-    2026-12-26: "Not a known gap"). A push: keepalives, as git's receive-pack sends them
-    (Decisions), test red first: a finish slower than `idle` still gets its answer. An LFS
-    upload: a longer `idle` and our own limit on each read of the body (Decisions).
-    Dannan 0.17's `handler_idle` splits the two bounds.
-- **Deploy fault: the live nodes do not load the same Dannan** (read on all four,
-  2026-12-26): two daemons load 0.14.1 and two 0.14.2, though the package on every node
-  is 0.14.2. Why: Ilmarinen is not installed there as a package. Its files were put under
-  `/opt/ilmarinen` by hand, with their own `libdannan.so.0.14`, and the unit sets
-  `LD_LIBRARY_PATH` to that directory, so an upgrade of the `libdannan0.14` package (there
-  for other programs) never reaches the daemon; the soname is the same, so nothing said so.
-  0.14.1's HTTP server keeps the place of an exchange that ended badly (256 of them, then
-  503 to all but `/health`, until a restart); mended in 0.14.2, same ABI. Not seen on the
-  forge. **0.1.3 pins 0.14.2** (LDC, 2026-12-26: yes, "installed with 0.1.3, not
-  before"): the install replaces that library too, with its way back, and reads the loaded
-  library's version on each node after. Ends for good when Ilmarinen is installed from its
-  package: 0.1.3's notes say that is later work (LDC).
-- **Found by reading, reproduced in the tests, not in the daemon: ilmarinend has the same
-  flaw at shutdown.**
-  `tools/ilmarinend.cpp:173-177` resets the maintenance, joins and destroys the
-  blocking pool, then stops the store. A run is owned only by its own callbacks
-  (`repo/maintenance.cpp:251`; the running one also keeps the Maintenance, :306).
-  Its pack store writes hold a timer on the pool, so `join()` waits for them; its
-  lease, load and commit calls (:49, :89, :98, :175, :183) go straight to the store
-  with the strand, which `join()` does not count. One of those out at `join()` may be
-  answered on a pool already destroyed. Also, nothing tells a run to stop, so
-  `join()` may wait out a build, and `next()` starts the next one waiting.
-  No repository is closed while the daemon runs, and a run holds its own.
-  Tom, through LDC, 21:33Z: "Add it to 0.1.3". On feature/maintenance-stop
-  (build/wt-stop, 64f02f0 and its five tests fbd7b37, pushed), proven by `stop1` (in
-  COMPLETED):
-  - `Maintenance::stop()` starts nothing new, drops what waits (each told), and the
-    run ends at its next step, releasing its lease; the run counts as work on the
-    pool, so `join()` waits for it;
-  - that wait is bounded (`MaintenanceOptions::stop`, 10 s): a stop never waits out
-    a silent peer (law 4), and the unit is killed after 90 s;
-  - ilmarinend: stop the maintenance, join the pool, stop the store, and only then
-    destroy the pool, as the store's stop may still post an answer to it.
-  Known and left: a pack store read or write has its own timer on the pool, and may
-  hold `join()` to its own deadline (an hour in a build) when a peer is silent. By
-  reading only. LDC, 2026-12-26: accepted the pool's order and the 10 s bound, the
-  second on one condition, and the pack store's wait is bounded in this same mend:
-  - "A run that is let go must touch nothing destroyed after it. Its callbacks may
-    reach only what they own, and the pool and store that outlive it." Test: a stop
-    lets a run go, the answer comes after the bound, no use-after-free under ASan
-    (SilentPeersHoldAStopNoLongerThanItsBound has that shape; it is to run under ASan).
-  - Test: silent peers, a build in the middle of a write, the stop ends inside the
-    bound. The goal: a stop with peers gone ends within systemd's 90 s, never a kill.
-  Written and proven (feature/pack-store-stop, build/wt-stop2, on fbd7b37, pushed): the stop, its two tests, and LDC's first test above, closed in the daemon's
-  order (AnAnswerAfterTheBoundTouchesNothingThatHasGone). `stop2` (build/scratch/stop2.sh,
-  stop2-break.py) ran them red (trees C, D; E under ASan) then green. LDC's second test, a build in the middle of a write,
-  is not written: the write is one of the blocking CONTROL calls below, so what ends it
-  waits on Dagda's bounded calls.
-  `PackStore::stop()` ends every operation out with "the node is stopping" (which
-  cancels its timer, the thing that holds `join()`), answers later calls the same way,
-  posted as ever, and a job still queued on `blocking` looks before it calls Dagda. The
-  daemon calls it straight after `maintenance->stop()`. What it cannot end is a thread
-  inside one of Dagda 0.7.0's blocking CONTROL calls, and those do not fit in 90 s (read
-  in its sources, 2026-12-26, not measured). Both go over the active peers one after
-  another, from a list taken at the start, and take no deadline or stop from the caller:
-  - `ensure_local`: a peer moving no byte is given up after 30 s, one still moving after
-    5 min. Three peers: 90 s silent, 15 min slow.
-  - `offer`: a 30 s probe, then, the probe failing, the object is sent anyway, 5 min with
-    no no-progress bound. Three peers: 16.5 min.
-  Closing the store before `join()` is no way out: `dagda::Node::stop()` ends `offer`'s
-  calls (`begin_stop`) but not `ensure_local`'s, then destroys the store under the thread.
-  **Tom's ruling** (2026-12-26, through LDC): "That shouldn't be possible at all. All
-  calls are bounded as per the laws. Rethink." The three options are withdrawn. Read
-  since, and sent to LDC:
-  - **Dagda 0.7.0's breach, shipped and recorded** (Tom, 2026-12-26, through LDC: "Ship,
-    gap recorded"). `Control::ensure_local` and `offer` take no deadline by any path;
-    `NodeOptions::store`'s limits are for one call to one peer. We call them at
-    `repo/pack_store.cpp:272`, `:317` and `:375`: our caller is answered on time, the pool
-    thread is not freed. Dagda's own `heads/control_node_store.cpp:33`, a head space
-    reading a tree node it lacks, uses the same pull. No 0.7.x patch; the fix comes with
-    the one new Dagda line (d). 0.1.3's release notes say all this, claim no stop inside
-    90 s, and ask that no index build runs before a stop. LDC's second test (silent
-    peers, a build in the middle of a write) is proven on the new line.
-  - **Our own breach, all of it mended in 0.1.3** (Tom, the same day: "All of them in
-    0.1.3"): one deadline handed afresh to each step of a chain. Each of these takes one
-    deadline at its start and gives each step what is left, a stepped-clock test red
-    first: sign-in (`auth/authenticate.cpp`), access (`access/access.cpp`),
-    `repo_at_path` and `named` (`directory/directory.cpp`), the REST handlers
-    (`api/service.cpp`), `node/init.cpp`, `node/await_shards.cpp`, and in
-    `http/git_service.cpp` the LFS view, batch and download (one limit over the whole
-    download). Push and LFS upload hold one over each phase and are right.
-  The daemon's order of stopping has no test of its own.
-- **What a read costs by pack count** (`packcost`, 2026-12-26, once, g++ Release, a
-  simulated cluster, packs of one object, no multi-pack index naming any): at 1, 1000,
-  4000 and 8000 packs a cached load takes 14, 23, 57 and 129 ms; a find in the oldest
-  pack 0.07, 26, 253 and 819 us; a fetch of 9 objects 0.8, 2.2, 13 and 27 ms. Nothing
-  here argues for the 4096 bound. A find is dear only while packs are unnamed, so (g)
-  watches the count of unnamed packs too. LDC has the figures.
-- `next1` (feature/index-due-settings cbcc19b, g++ Release, filtered) ended
-  2026-12-26: red, 97 passed and 4 failed: the reader's mend, the 4096-pack bound
-  and the settings each on its planted fault, and
-  MaintenanceTest.PacksHoldingMoreThanAQuarter... on its own wrong count; green, 100
-  passed and that one failed, its count mended in 9b9cb73 and green in next2.
-- `due1` (feature/index-due-live 7b19cdd, g++ Release, filtered) ended: 6 red, each on
-  its fault; without the faults 62 passed and 1 failed, that test's expected count:
-  the fixture's pack holds 14 objects, not 10, so the fourth push is past a quarter.
-- **0.1.2 can refuse pushes to such a repository too** (found by `cost013`, 2026-12-27:
-  55 of 56 pushes of AthenaSIP's refs, one ref a push, answered 500, "a chain past
-  max_delta_depth"). Not seen on the live forge; whether it happens there is not known.
-- An ordinary fetch of AthenaSIP by an up-to-date clone works (35 branches,
-  2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
-- **Next, in order:**
-  1. the version, on Tom's yes (his own, not LDC's);
-  2. LDC's go on the figures (2026-12-27, in the release notes). The one dear case, a
-     clone wanting a commit outside the indexes, costs about 1 s more CPU at 11000
-     objects. Proposed: release as it is, and after (g) do as git does, walk from the want
-     to the first commits inside the indexes, then use their bitmaps;
-  3. install node by node, the binary and libdannan 0.14.2, each with an armed revert; no
-     package. No index build may be running at a node's stop: 0.1.2 has the
-     shutdown flaw. The kept old binary of 0.1.2's install goes first (it may, a day
-     after 20:26Z 2026-12-26), as the install script refuses while it is there;
-  4. the same change on develop, with its changelog. The storage setting for
-     develop is on feature/control-limit (8af4a30), never compiled.
-- **LDC's terms for 0.1.3** (2026-12-26): design `2026-12-26-index-rewrites.md`,
-  draft 2, accepted; every reader test red against a stale pair, then green; the
-  two faults each red then green. Tom: "Live line and develop", "16 packs, a
-  quarter".
+- **The live nodes are not installed from a package.** Their files are under `/opt/ilmarinen`
+  by hand, with their own `libdannan.so.0.14` found by `LD_LIBRARY_PATH`, so a package upgrade
+  does not reach the daemon. All four load 0.14.2 since 0.1.3. Later work: install from the
+  package (LDC).
+- **A stop has no promised length on the live line** (Tom, 2026-12-26: "Ship, gap recorded").
+  Dagda 0.7.0's `ensure_local` and `offer` take no deadline, and hold a pool thread at
+  `repo/pack_store.cpp:272`, `:317` and `:375`. No node is stopped while an index build runs.
+  At (d): LDC's test, silent peers and a build in the middle of a write, the stop inside its
+  bound; and a test of the daemon's own order of stopping, which has none.
+- **develop has every fault 0.1.3 mended** until feature/live-fixes merges: the depth fault,
+  the copy census's crash, the shutdown flaw, the deadlines, the lost answers.
 - **The shrink** waits on Dagda's step 7, which reaches us with the whole 0.9.0
   line, not before it (Tom, 2026-12-26, through LDC: there is one release); then
   all four nodes move in one announced stop, which needs Tom's fresh yes. Tom's
@@ -254,8 +96,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   commit that never landed, waits 30 days. Ours is in Open items, "Collection".
 - **To measure the shrink from,** `du -sb` of `metadata-objects` on 2026-12-26,
   in the order installed: 4295318852, 4293330055, 4293602334, 2286032964.
-- **Never delete** the owed-copies file on a live node; its warning on 0.7.0 is
-  harmless (mended since 0.8.5).
+- **Never delete** the owed-copies file on a live node; its "compaction failed" warning on
+  0.7.0 is harmless (mended since 0.8.5). Seen on forge3 at 0.1.3's install.
 
 Ilmarinen may go on with development (Tom, that evening); Dannan and Dagda are
 ahead of it in the queue for cores.
@@ -1093,6 +935,9 @@ AskUserQuestion.
   sending cannot use the longer one. Refused: an early 200 with padding (it claims a store
   not made), and waiting for Dannan 0.17.
 
+- 2026-12-27 (Tom, here and through LDC): 0.1.3 is tagged on the commit installed and main
+  is left alone, as 0.1.2 was: main and the live line parted before 0.1.0. The fixes reach
+  main through develop. A tag of the live line is never merged to main.
 - 2026-12-26 (Tom, through LDC: "No need for CLEAR. Dannan, Dagda and Ilmarinen
   are to continue until there is no work to do."): the list a to g is worked
   through without stopping. Live installs and tags are not covered by it.

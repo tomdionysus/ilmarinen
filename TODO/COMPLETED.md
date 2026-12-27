@@ -2,6 +2,28 @@
 
 The record, newest first.
 
+## 2026-12-27: the rewritten history is on the forge
+
+One atomic push, 14:14:28Z to 14:14:31Z, each ref leased against what the forge held: 22
+branches forced, one moved forward, the tag 0.1.3 new; nothing deleted, and the forge had no
+ref that GitHub lacked. 21 of the 22 stood at the old ids recorded at the rewrite, the last
+at an ancestor of its own. Tom's choice, through LDC: "GitHub now, forge after 0.1.3". The
+pack was 3821 KB after `git repack -a -d -f`, against 3828 KB for the old history. All 38
+refs read back equal; the index build ended 5 s after the push; a fresh mirror clone has 38
+refs and 7698 objects, and git fsck is clean. Each node's control store grew by about 0.87 MB.
+
+lir-develop-cluster went first (LDC's push, 14 refs): its index build ended 3 s after it, and
+each store grew by about 1.03 MB.
+
+## 2026-12-26: what a read costs by pack count
+
+**What a read costs by pack count** (`packcost`, 2026-12-26, once, g++ Release, a
+simulated cluster, packs of one object, no multi-pack index naming any): at 1, 1000,
+4000 and 8000 packs a cached load takes 14, 23, 57 and 129 ms; a find in the oldest
+pack 0.07, 26, 253 and 819 us; a fetch of 9 objects 0.8, 2.2, 13 and 27 ms. Nothing
+here argues for the 4096 bound. A find is dear only while packs are unnamed, so (g)
+watches the count of unnamed packs too. LDC has the figures.
+
 ## 2026-12-27: 0.1.3 tagged
 
 Annotated tag 0.1.3 (dc59109) on 620282c, the commit installed, pushed to GitHub. It is not
@@ -19,9 +41,7 @@ load Dannan 0.14.2; two had loaded 0.14.1.
 
 Seen in the logs, neither new: slow-answer lines between nodes for some seconds after a
 restart; and on forge3 "owed copies: compaction failed, the journal kept", which 0.1.2 logged
-there too. By Dagda 0.7.0's `ledger/owed_copies.cpp:106`, it looks to come when nothing is
-owed, so no new file is made to rename; the old journal is kept and is right. Told to LDC
-for Dagda.
+there too. It is known, harmless (the old journal is kept) and mended since Dagda 0.8.5.
 
 ## 2026-12-27: AthenaSIP clones whole from the live forge
 
