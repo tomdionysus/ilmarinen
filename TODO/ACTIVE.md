@@ -33,12 +33,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **(a) is done:** 0.1.3 is on all four live nodes and tagged on 620282c, main untouched
   (COMPLETED). LDC holds the notice for Lir, whose session is not running.
 - **The rewritten histories go to the forge**, one repository at a time, by LDC's order:
-  lir-develop-cluster and ilmarinen are there (COMPLETED); dannan is next, then dagda after our
-  index word for dannan (order changed 2026-12-27). We push nothing to the forge in between.
+  lir-develop-cluster, ilmarinen and dannan are there (dannan 16:16Z 2026-12-27, no index
+  build running after it, word given); dagda is next. We push nothing to the forge in between.
   For each: `git repack -a -d -f`, the pack size compared, a leased push, then our word that
   its index build ended (a "builds of its indexes" line in one node's log) before the next.
   This repository may push to the forge again (LDC), fast-forward only, and never between
-  dagda's or dannan's push and our word on its index build. After the step: node trees
+  dagda's push and our word on its index build. After the step: node trees
   cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
   old commits, which only GitHub removes. An old commit still served by id on the forge is
   a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
@@ -47,13 +47,37 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting; the three version commits are left
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
-  1. One build and suite (`fixes1`, queued again at 65d5826 after two compile errors in
-     tests), then the same build with the old directory and
+  1. One build and suite (`fixes1`, running on 65d5826, so before the push's mend: the
+     suite runs once more on the tip), then the same build with the old directory and
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
 - **feature/cluster-model is committed** (2868cab, 46de4ab, 97fd091, a12b597; not pushed), its
-  eight failures mended (COMPLETED, `model4`). The whole suite runs again at its next merge.
+  eight failures mended (COMPLETED, `model4`). The whole suite runs again
+  on the committed tree before it leaves the branch (LDC).
+- **A push that ends early can end the node** (found by reading, 2026-12-27, tracing
+  `model4`'s signal 11). `serve` answered at the first read that failed or was late with other
+  reads still out; the push then dropped its new pack's file, and a queued read of it went
+  through a null pointer. Law 1. On **feature/live-fixes**, committed, not yet compiled:
+  81f07b4 (three `ServeReadsTest` tests), df2ffb0 (the mend: `serve` answers only once every
+  read it asked for is back, LDC's root; each read of the new pack holds the file itself).
+  f673ad7 adds a push-level test on an executor held by hand (`test/fixtures/held_executor.h`),
+  with one of two queued reads made to fail, and a test that a second `finish` is refused by
+  name; 71b628f is that refusal. Next, in order:
+  (a) all of them red on the old `serve.cpp` and `push.cpp`, then green, then the suite;
+  (b) the same commits on feature/cluster-model (`serve.cpp` there also names a lost pack in
+  `arrived`), then that branch's whole suite; they reach limit-warnings and clone-walk by a
+  merge of live-fixes.
+  live-fixes does not merge before the mend is proven, whatever `fixes1` says.
+- **The same on live 0.1.3** (LDC's order): there the file is a std::ifstream of the push's
+  own, closed by one thread as another may be reading. Force it on 620282c with one thread held
+  inside the read while the other closes (not by repeated runs), once plainly and once under
+  TSan. A crash, a use after close or a damaged pack makes it a candidate for a patch, which
+  LDC puts to Tom; proven harmless, it goes with the new line. Tell LDC which, with evidence.
+  The broken build's own crash: its accepted zero limits call `finish` three times on one
+  push, against its contract, so two ends overlap. The site is to be confirmed with gdb
+  (on the node, the `model` tree there, whose binary is still the broken one: run
+  that before anything is built there) under a claim of one core.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
@@ -64,19 +88,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     each run, each fetch, the daily walk and the purge);
   - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
 
-  The first build is running and will end on live-fixes' two compile errors, listing any of
-  its own; mend, refresh `warn-tree`, and queue it again (`build/scratch/warn1.sh`, which takes
-  a1312ba from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
-  exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
+  The named tests ran: 44 passed, 1 failed, a test's own fault (it asked a node about a
+  shard nobody had written, which rightly answers that it cannot say). The code that never
+  warns failed as it must, then crashed in a test that read the last of an empty list. Both
+  tests are mended (cc74f6d) and the job runs again (`build/scratch/warn1.sh`, log
+  `warn1.log`; exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
   small control stores filled by pushes. Next: the whole suite, then the merge, after
   feature/live-fixes.
 
 - **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
   (build/wt-walk, from feature/live-fixes 65d5826, not pushed): tests b69d652, code 2fc946e,
-  not yet compiled. `build/scratch/walk1.sh` runs the new tests on the old selection (red,
-  from `walk-old`), then the fetch suites on the mended one. It is queued once `fixes1` has
-  its cores (one place in the queue for each session). Left after it: the figure on a history
-  of 100,000 commits (the design's test 8), the changelog, the merge after live-fixes. It
+  first compile and run now under way (`build/scratch/walk1.sh`: the new tests on the old
+  selection, red, then the fetch suites on the mended one). Left after it: the figure on a history
+  of 100,000 commits (the design's test 8), the merge after live-fixes. It
   ships in the release that moves to the new line, with (b), (c) and (d).
 
 **Rules for the live nodes until then:**
@@ -903,6 +927,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- **A serving ends once, and last** (LDC and ours, 2026-12-27): `serve` answers only when every
+  read it asked for is back; the first failure is the one told, and no range is asked for after
+  it. A push's read holding its file is a second guard, not the mend. A push is finished once;
+  a second `finish` is the caller's mistake and throws std::logic_error, so it cannot start a
+  second end beside the first.
 - **How the packs outside the indexes are watched** (ours, 2026-12-27):
   - `repo::PacksIndexed{packs, outside}`, from `Snapshot::packs_indexed()`: outside is the
     fewest any multi-pack index naming only present packs leaves out, as `build_due` judges;
