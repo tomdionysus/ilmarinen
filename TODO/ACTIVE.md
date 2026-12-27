@@ -33,7 +33,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **(a) is done:** 0.1.3 is on all four live nodes and tagged on 620282c, main untouched
   (COMPLETED). LDC holds the notice for Lir, whose session is not running.
 - **The rewritten histories go to the forge**, one repository at a time, by LDC's order:
-  lir-develop-cluster and ilmarinen are there (COMPLETED); dagda, then dannan, are to come.
+  lir-develop-cluster and ilmarinen are there (COMPLETED); dannan is next, then dagda after our
+  index word for dannan (order changed 2026-12-27). We push nothing to the forge in between.
   For each: `git repack -a -d -f`, the pack size compared, a leased push, then our word that
   its index build ended (a "builds of its indexes" line in one node's log) before the next.
   This repository may push to the forge again (LDC), fast-forward only, and never between
