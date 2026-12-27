@@ -2,6 +2,40 @@
 
 The record, newest first.
 
+## 2026-12-27: this repository's history rewritten on GitHub
+
+Machine and node names, private addresses and home paths are out of every branch and
+commit message, by `git filter-repo --preserve-commit-hashes` on a fresh mirror. 1297
+commits before and after; a scan of every ref's changes and messages finds none left. 22
+branches moved, each pushed with a lease on its old id; main, 0.1.0, 0.1.1, 0.1.2 and the
+other 11 branches did not. GitHub's 37 branches and tags match the mirror. On develop only
+this file, ACTIVE.md and one example address in `admin/test/stand.ts` differ. The admin's
+step passed once from the rewritten develop: 9 tests. The C++ suite was not run again, as
+no C++ file differs there. Without that flag filter-repo also rewrites ids quoted in
+messages, which moved seven clean branches in a first, local try.
+
+## 2026-12-27: 0.1.3's first sanitizer run failed, and its mend
+
+`asan013` on e4146f7 stopped at test 186 of 588, by UBSan, in
+HttpLfsTest.BoundsContentTypesAndTheLocksApi's teardown: a connection's timer looked at
+the fixture's own time after it was destroyed. develop's mend (c694959) had not been
+brought over, and three more fixtures' times had the same fault. 620282c puts them in a
+first base, destroyed last. Test files only. Its whole run is `asan013b`.
+
+## 2026-12-27: 0.1.3 takes whole repositories and forced rewrites
+
+`whole013`, once, on one throwaway node; every ref right, fsck whole, no warning logged.
+
+| | AthenaSIP, 56 refs | Dagda, 206 refs |
+|---|---|---|
+| old history pushed | 5814 ms | 8462 ms |
+| rewritten, one forced push | 2806 ms | 16615 ms |
+| full clone after it | 6263 ms | 39206 ms |
+| an old clone's fetch | 2176 ms | 17296 ms |
+
+Peak memory 365 MB. The same node took both, so Dagda's stores start from AthenaSIP's: data
+140.5 MB and control 5.4 MB at the end. An old commit was still served by its id in both.
+
 ## 2026-12-27: 0.1.3's clone and fetch figures
 
 `cost013`, once for each version on a throwaway node: 0.1.3 took all 56 of AthenaSIP's

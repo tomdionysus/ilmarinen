@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-26. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-27. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -63,11 +63,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   and d in the release that moves to the new line, not as a patch of its own. LDC asks
   Dagda for the counter of slow answers. Until then the stores' sizes are read by hand,
   one node at a time.
-- **In progress, 0.1.3:** numbered (e4146f7 on feature/index-due-settings, pushed; Tom's yes,
-  2026-12-27). Its whole suite runs once under ASan and UBSan on that commit
-  (`build/scratch/asan013.sh`, log `asan013.log`): LDC's condition before it asks Tom for
-  the install. LDC accepts the figures. Next: that result to LDC, the numbered binary,
-  then the install, node by node, and the tag, each on Tom's yes.
+- **In progress, 0.1.3:** numbered (Tom's yes, 2026-12-27), now at 620282c on
+  feature/index-due-settings, on GitHub only. The first sanitizer run failed in a test
+  fixture's teardown and is mended there (COMPLETED). `asan013b` runs release, then ASan and
+  UBSan, on 620282c (`build/scratch/asan013b.log`). Next: its counts to LDC, who then asks
+  Tom for the install; the numbered binary; the install, node by node; the tag, each on
+  Tom's yes. develop lacks that fixture mend, like the other 0.1.3 fixes.
 - **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
   2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
   push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
@@ -80,16 +81,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   so the next fetch tries once more and leaves another. 0.1.3 needs no repair step: with no
   usable pair its rule builds one. Not yet proven on the live store's own packs: a whole
   clone after the first node's install proves it. This goes to LDC with the ASan result.
-- **History rewrite of the public repository** (Tom's order, relayed by LDC, 2026-12-27: machine
-  and node names, private addresses and home paths out of every ref; GitHub now, the forge
-  after 0.1.3). A backup bundle of every ref is made and verified, outside the repository.
-  Nothing is rewritten or pushed: a forced push is asked of Tom directly first. The names
-  are in this plan, COMPLETED, one admin test and a few commit messages, in no product code.
-  Before it: 90 uncommitted files in three worktrees are to be committed locally and
-  replayed. GitHub's two pull request refs keep old commits, which only GitHub removes.
-- **`whole013` runs or waits** (`build/scratch/whole013.sh`, log beside it): 0.1.3's code takes
-  AthenaSIP and Dagda whole, then a rewritten history of each in one forced push; the
-  time, both stores' sizes, and whether an old commit is still served by its id. LDC asked.
+- **History rewrite: done on GitHub, 2026-12-27; the forge still has the old history.**
+  22 branches moved; main, the three tags and 0.1.3's branch did not (COMPLETED). **Push
+  nothing of this repository to the forge until LDC says**, and never push an old ref
+  again. Still to do: node trees cloned afresh; the forge's copy, after 0.1.3 is installed.
+  GitHub's refs for pull requests 1 and 2 (both merged) keep old commits, which only GitHub
+  removes. Commit ids quoted in these files from before the rewrite may name old commits.
+- **Next: why Dagda's full clone took 39 s after its forced rewrite** (32 s of it the daemon's
+  CPU; `whole013`), and whether that should hold the forced pushes to the forge (LDC asked).
+  The clone before the rewrite was not measured, so it may have been as slow. To do: each
+  measured once on a throwaway node, and whether the clone walks history or uses the bitmaps.
+- **An old commit is still served by its id after a forced push** (`whole013`, both
+  repositories). LDC takes it to Tom as a gap until Dagda's step 7 collects.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
@@ -1032,6 +1035,12 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **The history rewrite moves only what holds a hit** (2026-12-27). Tom, asked directly:
+  "Yes, those 23 branches", GitHub only; 22 had one, the 23rd was a miscount. Clean tags,
+  main and clean branches keep their ids, so nobody who pins them changes anything. Tracked
+  text names machines builda to buildf and forge1 to forge4 (LDC's words for them); the
+  real names live in untracked files only.
 
 - **The clone walk is mended in the release after 0.1.3** (LDC, 2026-12-27): its price is
   accepted for 0.1.3 and stated in the notes. The mend walks to the first commits inside
