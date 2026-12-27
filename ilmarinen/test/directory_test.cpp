@@ -13,8 +13,9 @@
 // its path, at one head; a key is held by one user; a register that is not
 // its kind's record fails the read, naming it. The cluster's shard count is
 // written once (design 4.2: fixed after `ilmarinend init`) and read on every
-// node. Every call is the
-// asynchronous form, the world stepped until it completes (Dagda's guide,
+// node. A stop ends every call out, a later step's too, though the store says
+// nothing, and what the store answers later reaches nobody (law 4). Every call
+// is the asynchronous form, the world stepped until it completes (Dagda's guide,
 // "Testing on simulated nodes").
 
 #include "ilmarinen/directory/directory.h"
@@ -22,7 +23,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/io_context.hpp>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -1092,6 +1095,145 @@ TEST_F(DirectoryTest, ARegisterThatIsNotItsKindsRecordFailsTheRead) {
   ASSERT_TRUE(read);
   EXPECT_FALSE(read->finished);
   EXPECT_NE(read->why.find(user_key(id)), std::string::npos) << read->why;
+}
+
+// The callers' own executor and what each was told: first, so that both outlive
+// whatever the store still holds as the nodes go.
+struct Callers {
+  // What `name` was told, each time.
+  template <class T>
+  std::function<void(T)> tells(std::string name) {
+    return [this, name = std::move(name)](T answer) {
+      EXPECT_FALSE(answer.finished) << name;
+      told[name].push_back(answer.why);
+    };
+  }
+
+  // Runs what waits on the callers' executor; the world stands still.
+  void turn() {
+    asked.restart();
+    asked.poll();
+  }
+
+  boost::asio::io_context asked;
+  std::map<std::string, std::vector<std::string>> told;
+};
+
+// A world that is not moved is a store that says nothing.
+class DirectoryStopTest : protected Callers, public DirectoryTest {
+ protected:
+  // A user with a repository and a token, on node 0.
+  void SetUp() override {
+    user = user_named("ada");
+    repo.id = RepoId::random();
+    repo.owner = Owner::of(user.id);
+    repo.name = "engine";
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(user, deadline, executor, done); }).done());
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.add_token(token_of(user.id, "ci"), deadline, executor, done); }).done());
+  }
+
+  Directory::Wrote tells_written(std::string name) {
+    return [this, name = std::move(name)](Written answer) {
+      EXPECT_EQ(answer.outcome, Written::Outcome::failed) << name;
+      told[name].push_back(answer.why);
+    };
+  }
+
+  // One call of each kind.
+  void ask_all() {
+    const auto executor = asked.get_executor();
+    const auto& directory = at(0);
+    directory.user(user.id, deadline, executor, tells<Found<Named<User>>>("user"));
+    directory.owner("ada", deadline, executor, tells<Found<Owner>>("owner"));
+    directory.repo(repo.id, deadline, executor, tells<Found<Entry<Repo>>>("repo"));
+    directory.repo_at_path("ada", "engine", deadline, executor, tells<Found<Entry<Repo>>>("repo_at_path"));
+    directory.users(std::nullopt, 10, deadline, executor, tells<Listed<Named<User>>>("users"));
+    directory.repos(std::nullopt, 10, deadline, executor, tells<Listed<Entry<Repo>>>("repos"));
+    directory.repos_of(repo.owner, std::nullopt, 10, deadline, executor, tells<Listed<Entry<Repo>>>("repos_of"));
+    directory.tokens_of(user.id, std::nullopt, 10, deadline, executor, tells<Listed<Entry<Token>>>("tokens_of"));
+    directory.shards(deadline, executor, tells<Found<Shards>>("shards"));
+    directory.index_owned(Owned::token, std::nullopt, 10, deadline, executor, tells<Indexed>("index_owned"));
+    directory.add_token(token_of(user.id, "late"), deadline, executor, tells_written("add_token"));
+  }
+
+  void expect_each_told_once() {
+    EXPECT_EQ(told.size(), 11u);
+    for (const auto& [name, whys] : told) {
+      const std::string why = name == "add_token" ? "the node is stopping: whether the write was made is not known" : "the node is stopping";
+      EXPECT_EQ(whys, std::vector<std::string>{why}) << name;
+    }
+  }
+
+  // Moves the world until the first step of a call is answered and has run,
+  // which leaves its next step out in the store.
+  void answer_one_step() {
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+      asked.restart();
+      return asked.poll_one() != 0;
+    }));
+    ASSERT_TRUE(told.empty()) << "the call had one step only";
+  }
+
+  // The world past every call's deadline, so all the store still holds is answered.
+  void pass_deadlines() {
+    dagda::test::run_paced(world, [] { return false; }, deadline + std::chrono::seconds(5));
+    turn();
+  }
+
+  User user;
+  Repo repo;
+};
+
+TEST_F(DirectoryStopTest, AStopEndsEveryCallOutThoughTheStoreSaysNothing) {
+  ask_all();
+  turn();
+  ASSERT_TRUE(told.empty());
+  at(0).stop();
+  EXPECT_TRUE(told.empty()) << "answered inline";
+  turn();
+  expect_each_told_once();
+}
+
+TEST_F(DirectoryStopTest, ACallMadeAfterTheStopIsAnsweredWithoutTheStore) {
+  at(0).stop();
+  ask_all();
+  EXPECT_TRUE(told.empty()) << "answered inline";
+  turn();
+  expect_each_told_once();
+}
+
+TEST_F(DirectoryStopTest, AStopEndsALaterStepOfACall) {
+  const auto executor = asked.get_executor();
+  const std::map<std::string, std::function<void()>> calls{
+      {"user", [&] { at(0).user(user.id, deadline, executor, tells<Found<Named<User>>>("user")); }},
+      {"repo_at_path", [&] { at(1).repo_at_path("ada", "engine", deadline, executor, tells<Found<Entry<Repo>>>("repo_at_path")); }},
+      {"tokens_of", [&] { at(2).tokens_of(user.id, std::nullopt, 10, deadline, executor, tells<Listed<Entry<Token>>>("tokens_of")); }},
+  };
+  for (size_t i = 1; i < 3; ++i) {
+    const auto there = eventually<Named<User>>(
+        i, [&](auto on, auto done) { at(i).user(user.id, deadline, on, done); }, [](const auto& found) { return found.value.has_value(); });
+    ASSERT_TRUE(there && there->value) << "node " << i;
+  }
+  size_t node = 0;
+  for (const auto& name : {"user", "repo_at_path", "tokens_of"}) {
+    told.clear();
+    calls.at(name)();
+    answer_one_step();
+    at(node++).stop();
+    turn();
+    EXPECT_EQ(told[name], (std::vector<std::string>{"the node is stopping"})) << name;
+  }
+}
+
+TEST_F(DirectoryStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
+  ask_all();
+  at(0).stop();
+  turn();
+  expect_each_told_once();
+  directories.clear();
+  pass_deadlines();
+  expect_each_told_once();
 }
 
 }  // namespace

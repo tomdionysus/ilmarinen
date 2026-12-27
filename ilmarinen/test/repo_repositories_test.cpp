@@ -14,14 +14,17 @@
 // side's push is acknowledged, the side alone's too (design 4.4), and the
 // two pushes fold into a conflicted ref on every node, which a later push
 // from one of its candidates resolves. A commit of two repositories is
-// refused before anything starts. Every call is the asynchronous form, the
+// refused before anything starts. A stop ends every call out though the store
+// says nothing, and what the store answers later reaches nobody (law 4). Every call is the asynchronous form, the
 // world stepped until it completes (Dagda's guide, "Testing on simulated
 // nodes").
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/io_context.hpp>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -359,6 +362,90 @@ TEST_F(RepositoriesTest, ACommitOfTwoRepositoriesIsRefusedBeforeAnythingStarts) 
                    false, deadline, world.io.get_executor(), [](Committed) {}),
       std::invalid_argument);
   EXPECT_THROW(at(0).commit({}, false, deadline, world.io.get_executor(), [](Committed) {}), std::invalid_argument);
+}
+
+// The callers' own executor and what each was told: first, so that both outlive
+// whatever the store still holds as the nodes go.
+struct Callers {
+  // What `name` was told, each time.
+  template <class T>
+  std::function<void(T)> tells(std::string name) {
+    return [this, name = std::move(name)](T answer) {
+      EXPECT_FALSE(answer.finished) << name;
+      told[name].push_back(answer.why);
+    };
+  }
+
+  // Runs what waits on the callers' executor; the world stands still.
+  void turn() {
+    asked.restart();
+    asked.poll();
+  }
+
+  boost::asio::io_context asked;
+  std::map<std::string, std::vector<std::string>> told;
+};
+
+// A world that is not moved is a store that says nothing.
+class RepositoriesStopTest : protected Callers, public RepositoriesTest {
+ protected:
+  void SetUp() override { make(); }
+
+  // One call of each kind.
+  void ask_all() {
+    const auto executor = asked.get_executor();
+    const auto& repositories = at(0);
+    repositories.meta(a_repo(), std::nullopt, deadline, executor, tells<Found<MetaSlot>>("meta"));
+    repositories.ref(a_repo(), "refs/heads/main", std::nullopt, deadline, executor, tells<Found<RefSlot>>("ref"));
+    repositories.refs(a_repo(), std::nullopt, 10, std::nullopt, deadline, executor, tells<Listing<std::pair<std::string, RefSlot>>>("refs"));
+    repositories.packs(a_repo(), std::nullopt, 10, std::nullopt, deadline, executor, tells<Listing<std::pair<PackId, PackSlot>>>("packs"));
+    repositories.live_keys(a_repo(), std::nullopt, 10, std::nullopt, deadline, executor, tells<Listing<std::string>>("live_keys"));
+    repositories.caught_up(a_repo(), deadline, executor, tells<dagda::CaughtUp>("caught_up"));
+    repositories.converge(a_repo(), deadline, executor, tells<Found<bool>>("converge"));
+    repositories.commit({UpdateRef{a_repo(), "refs/heads/late", null, commit_id(2)}}, false, deadline, executor, [this](Committed answer) {
+      // Not refused: it may yet land, and says so.
+      EXPECT_EQ(answer.result, Committed::Result::failed);
+      EXPECT_TRUE(answer.outcomes.empty());
+      told["commit"].push_back(answer.why);
+    });
+  }
+
+  void expect_each_told_once() {
+    EXPECT_EQ(told.size(), 8u);
+    for (const auto& [name, whys] : told) {
+      const std::string why = name == "commit" ? "the node is stopping: whether the commit was made is not known" : "the node is stopping";
+      EXPECT_EQ(whys, std::vector<std::string>{why}) << name;
+    }
+  }
+};
+
+TEST_F(RepositoriesStopTest, AStopEndsEveryCallOutThoughTheStoreSaysNothing) {
+  ask_all();
+  turn();
+  ASSERT_TRUE(told.empty());
+  at(0).stop();
+  EXPECT_TRUE(told.empty()) << "answered inline";
+  turn();
+  expect_each_told_once();
+}
+
+TEST_F(RepositoriesStopTest, ACallMadeAfterTheStopIsAnsweredWithoutTheStore) {
+  at(0).stop();
+  ask_all();
+  EXPECT_TRUE(told.empty()) << "answered inline";
+  turn();
+  expect_each_told_once();
+}
+
+TEST_F(RepositoriesStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
+  ask_all();
+  at(0).stop();
+  turn();
+  expect_each_told_once();
+  all.clear();
+  dagda::test::run_paced(world, [] { return false; }, deadline + std::chrono::seconds(5));
+  turn();
+  expect_each_told_once();
 }
 
 }  // namespace
