@@ -18,7 +18,9 @@
 // more than 4096 loads and is cloned (capability principle). Serving's
 // deadline is measured by the time it is handed, never the machine's
 // clock: a read that returns after that time has passed the deadline ends
-// it.
+// it. However a serving ends, it is answered only once every read it asked
+// for is back, the first end being the one told: whoever asked then lets go
+// of what the reads use.
 
 #include <gtest/gtest.h>
 
