@@ -36,7 +36,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   lir-develop-cluster and ilmarinen are there (COMPLETED); dagda, then dannan, are to come.
   For each: `git repack -a -d -f`, the pack size compared, a leased push, then our word that
   its index build ended (a "builds of its indexes" line in one node's log) before the next.
-  This repository pushes to GitHub only until LDC says the step is over. Then: node trees
+  This repository may push to the forge again (LDC), fast-forward only, and never between
+  dagda's or dannan's push and our word on its index build. After the step: node trees
   cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
   old commits, which only GitHub removes. An old commit still served by id on the forge is
   a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
@@ -44,7 +45,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   feature/control-limit's commit for the storage setting. The live line's commits
   22644a2..620282c are picked in order, without its three version commits' numbers (83f5ad2,
   cb05800, e4146f7). Stopped in the first, 7548861: conflicts in http/git_service.cpp and
-  repo/maintenance.{h,cpp}, where develop has the owed-maintenance work. Then the changelog.
+  repo/maintenance.{h,cpp}, where develop has the owed-maintenance work. To resolve it:
+  - keep develop's side (`MaintenanceRun`, `owed`, `drain`, the schedule); `after_push`,
+    `after_fetch` and `waiting` stay the schedule's; `MaintenanceOptions` gains `index`;
+  - `covered()` goes: `load`, `skip_repack` (merged without a conflict, still calling
+    `covered` and `uncovered`) and `owed` all ask `Snapshot::build_due`, then `due()`;
+  - a fetch asks by the same rule: `GitServiceOptions` gains `index` (Decisions), and
+    `Maintenance::due` is dropped, its tests asking the snapshot;
+  - the test's `with_rule` takes develop's `make` (roster, spool);
+  - 695ceb3's setting is then given to both options in tools/ilmarinend.cpp.
+  After the picks: the changelog, one build and suite on a claimed node, the merge.
 - **feature/cluster-model's whole suite** (`model3`) is queued again: two runs ended at the
   compile, on shadowed names and a namespace in tests, all mended; no test has run yet.
   After it, each piece is committed separately and the counts go to LDC.
@@ -935,6 +945,10 @@ AskUserQuestion.
   sending cannot use the longer one. Refused: an early 200 with padding (it claims a store
   not made), and waiting for Dannan 0.17.
 
+- 2026-12-27: on develop the index rule reaches a fetch through `GitServiceOptions`, the
+  same value the composition root gives `Maintenance`: the git service there holds only the
+  schedule, which knows no rule, and a fetch that asked by another rule than the run's
+  would start runs that build nothing.
 - 2026-12-27 (Tom, here and through LDC): 0.1.3 is tagged on the commit installed and main
   is left alone, as 0.1.2 was: main and the live line parted before 0.1.0. The fixes reach
   main through develop. A tag of the live line is never merged to main.
