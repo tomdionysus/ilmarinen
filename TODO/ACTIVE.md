@@ -47,12 +47,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   cb05800, e4146f7). In, in order: 7548861 (5d3ceed), 7b19cdd, 695ceb3 (b26eeae), cbcc19b,
   5dc7867 (23402f9), 9b9cb73, 5b03c76, b897aad, 72c03bb. Skipped as already there: dc92525
   (develop's 9380994), c594893 (in b26eeae), 3a8bfea (in 23402f9: the fetch test drives a
-  `MaintenanceSchedule` on a context of its own, and ends what runs there first). Next is
-  64f02f0, maintenance's bounded stop, fitted to develop's own `stop` and `drain` (Decisions);
-  its tests, fbd7b37 and 0545a21, are to be fitted the same way; then
-  fbd7b37, d7bf46c, 0545a21, 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d, 7baa166, 95f5cb2,
-  7ca8ecf (the Dannan pin develop has), 65f1f48, 555998c, 46e7976, 66c412e, bf5da51,
-  5fa84d8, 6698b7a, 1fa6e90, 620282c.
+  `MaintenanceSchedule` on a context of its own, and ends what runs there first). Then, fitted
+  to develop's own `stop` and `drain` (Decisions): 64f02f0 (f8154c8), fbd7b37, d7bf46c,
+  0545a21; two of the stop tests were changed with the contract (no release after a stop; a
+  run asked for after a stop is answered at once, since what waits is the schedule's).
+  Left, in order: 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d, 7baa166, 95f5cb2,
+  65f1f48, 555998c, 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
+  (7ca8ecf, the Dannan pin, develop has).
   Nothing on the branch has been compiled yet.
   After the picks: the changelog, one build and suite on a claimed node, the merge.
 - **feature/cluster-model's whole suite** (`model3`) is running: two earlier runs ended at the
