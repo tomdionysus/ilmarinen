@@ -210,10 +210,12 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   }
 
   // Node 0's repositories, their shards' calls recorded beside the last
-  // `recorded` directory's: what the next service serves by.
+  // `recorded` directory's, and its packs by the same clock, which a load's
+  // limit runs on: what the next service serves by.
   void record_shards() {
     recorded_shards.push_back(std::make_unique<ilmarinen::testing::RecordedShards>(spaces_of(0), *recorders.back()));
     served = repositories_on(0, *recorded_shards.back());
+    served_packs = pack_store_on(0, recorders.back()->time());
   }
 
   // The calls a round of a request made to the directory, by kind; its rounds, in order.
@@ -280,7 +282,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
-      api->serve_repositories(served ? served : repositories.at(0), packs.at(0),
+      api->serve_repositories(served ? served : repositories.at(0), served_packs ? served_packs : packs.at(0),
                               std::make_shared<const repo::CopyCensus>(
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
@@ -494,8 +496,9 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   OwedCopies owed;
   node::Figures figures;
   std::shared_ptr<const directory::Directory> names;
-  // The repositories served, node 0's own when none.
+  // The repositories and the pack store served, node 0's own when none.
   std::shared_ptr<const repo::Repositories> served;
+  std::shared_ptr<repo::PackStore> served_packs;
   std::shared_ptr<ApiService> api;
   std::shared_ptr<http::GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;

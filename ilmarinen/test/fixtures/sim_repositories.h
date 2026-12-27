@@ -69,9 +69,7 @@ class SimRepositories : public ::testing::Test {
       });
       if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
       repositories.push_back(opened->value_or(nullptr));
-      PackStoreOptions pack_options;
-      pack_options.piece_bytes = piece_bytes;
-      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options));
+      packs.push_back(pack_store_on(i, time));
     }
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
@@ -103,6 +101,14 @@ class SimRepositories : public ::testing::Test {
   // shard's space once, so these read and write the spaces already open.
   std::shared_ptr<const Repositories> repositories_on(size_t i, ShardSpaces& store) const {
     return std::make_shared<const Repositories>(store, repositories.at(i)->spaces(), std::make_shared<const ShardOwner>());
+  }
+
+  // A pack store of node `i`'s by a clock of the test's, which outlives it: a
+  // repository's load is limited by its pack store's clock.
+  std::shared_ptr<PackStore> pack_store_on(size_t i, const dannan::contract::TimeSource& clock) {
+    PackStoreOptions options;
+    options.piece_bytes = piece_bytes;
+    return std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), clock, blocking.get_executor(), options);
   }
 
   Committed commit(size_t i, std::vector<Operation> operations, bool atomic = false) {
