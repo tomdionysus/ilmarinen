@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-27: an index is written only once its packs are read (`index1`)
+
+feature/cluster-model 12b4158, against the trial prefix, g++ Release, warnings as errors:
+1299 passed, 0 failed, 4 disabled. A build wrote its multi-pack index into the control store
+before reading the packs, so one that then failed left an index there that nothing names. It
+now reads the packs, then writes both indexes. `ABuildThatCannotReadItsPacksWritesNoIndex`
+failed on the old `maintenance.cpp`, on all three nodes, for that reason. Two more tests hold
+that an index only one node holds is not named. On develop the old order stands until this
+branch merges.
+
 ## 2026-12-27: a stop waits for its requests before the store (`stop1`)
 
 feature/live-fixes e648b39, `tools/ci.sh release`, g++ Release: 1240 passed, 0 failed, 4

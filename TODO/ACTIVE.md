@@ -80,13 +80,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     fresh Dannan and Dagda clones on the node.
   - The merge after live-fixes; then into feature/cluster-model.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  to be compiled and its two tests run after `index1`.
+  its two tests running (`index2`), the suites around it after them.
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
-  through develop; `tools/ci.sh check` passed, first compiled by `index1`), its
-  eight failures mended (COMPLETED, `model4`), its whole suite green on ac51425 (`model5`).
-  `index1` (running) runs it once more, on 12b4158.
+  through develop), its eight failures mended (COMPLETED, `model4`), its whole suite green on
+  12b4158 (`index1`); 0d396bc since has passed `tools/ci.sh check` only.
 - **A push that ends early could end the node, on a path the daemon does not take today**
   (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
   to check a fast-forward for someone who may not force; the daemon starts a push only with
@@ -111,10 +110,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   build that then fails leaves one there that nothing names, until step 7. The live journals,
   read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
   on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
-  written only once the packs are read, red test first, with the new-line release. Written on
-  feature/cluster-model (tests 2506f92, mend 0517cf1), `tools/ci.sh check` passed:
-  `index1`: on the old `maintenance.cpp` `ABuildThatCannotReadItsPacksWritesNoIndex` failed on
-  all three nodes, an index held that nothing names; its whole suite is running. Wanted when
+  written only once the packs are read, red test first, with the new-line release. Done on
+  feature/cluster-model (COMPLETED, `index1`). Wanted when
   quiet, read only: how many such indexes lie in the control stores, and their bytes.
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
@@ -979,9 +976,6 @@ AskUserQuestion.
 - **A test of a stop sets it before the callers' executor is run** (2026-12-27), not on a world
   held still: Dagda's own threads answer in real time whatever the simulated world does, but no
   answer reaches a caller until its executor runs, so the stop is always first.
-- **A call the stop ends is ended by us, step by step** (2026-12-27): Dagda's calls have a deadline
-  and no cancel, and a completion wrapped only at the outside would let a later step reach the
-  store after the stop.
 - **An index build reads the packs, then writes both indexes** (2026-12-27). The reachability
   index names the multi-pack index by its hash, known before it is written. One too large is
   refused before the read, which may take hours. A write that fails between the two still leaves
@@ -995,7 +989,8 @@ AskUserQuestion.
   stopped before the process ends, as a call to a silent peer may be answered only then.
 - **A call cut by the stop is ended by us, not by Dagda** (2026-12-27): its calls have a deadline
   and no cancel, so the completion is taken from the store's answer and given to the caller;
-  what Dagda still holds is the call's own state.
+  what Dagda still holds is the call's own state. Each step of a call is wrapped, not only its
+  end, or a later step would reach the store after the stop.
 - **The new-line release does not go to Tom while a stop's fallback can be met in ordinary
   running** (LDC, 2026-12-27): `Directory` and `Repositories` get a stop of their own first.
   It does not hold live-fixes' merge, whose stop is already better than develop's.
