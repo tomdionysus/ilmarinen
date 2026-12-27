@@ -48,17 +48,20 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      `AUsersOwnRepositoriesAreListedInOneLimit`, `ARepositoryIsReadByItsNameInOneLimit`,
      `AUserAndItsNameAreReadInOneLimit`. The whole suite passes on e648b39 (`stop1`,
      COMPLETED). No test covers the limit of a branch looked for through many pages of refs.
-  2. The merge to develop; the push to both remotes.
+  2. The merge to develop once those three are seen red (LDC); the push to both remotes.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
   to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
   ordinary running. The mend, ours: `Directory` and `Repositories` get a stop as the pack
   store has, ending what is out through its own completion, a cut commit answered as not
-  known. Red first: a head read and a commit held by a silent peer, the service gone within
-  the wait. Whether it goes before live-fixes merges or just after is asked of LDC.
+  known, never as failed; Dagda's late answer reaches only state the call owns. The next
+  commit on develop after live-fixes merges, and a condition of the new-line release (LDC).
+  Red first: a head read and a commit held by a silent peer, the service gone within the
+  wait; and Dagda answering after its store has stopped, run under ASan, touching nothing
+  freed.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   to be compiled and its two tests run after `index1`.
-- **feature/cluster-model is committed** (2868cab to d4de9d8; not pushed; the last two are
+- **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
   through develop; `tools/ci.sh check` passed, first compiled by `index1`), its
@@ -966,6 +969,9 @@ AskUserQuestion.
   the git service, which depends on the store, so each goes in the reverse order of making, and
   the wait for the services' last holder is bounded. Ours: past the bound the store is still
   stopped before the process ends, as a call to a silent peer may be answered only then.
+- **The new-line release does not go to Tom while a stop's fallback can be met in ordinary
+  running** (LDC, 2026-12-27): `Directory` and `Repositories` get a stop of their own first.
+  It does not hold live-fixes' merge, whose stop is already better than develop's.
 - **No 0.1.4 for the stop order** (LDC, 2026-12-27): the fault needs a request open past the
   drain, and comes after the store has stopped; the move's steps empty each node first.
 - **The multi-pack index is written only once the packs are read** (LDC, 2026-12-27), with the
