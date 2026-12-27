@@ -47,7 +47,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      judged by how much of a budget the earlier steps used. `breaks` had shown why: with the
      last step given the whole limit, `AUserAndItsNameAreReadInOneLimit` failed as it must,
      and `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
-     passed. Written, **none of it compiled yet**:
+     passed. Written, compiled, each test seen red and then green (`limits1`):
      - the port, `directory/registers.{h,cpp}` (`DirectoryRegisters`,
        `DagdaDirectoryRegisters`), wired in the composition root, and its callers;
      - the recorder, `test/fixtures/recorded_registers.h`: each call's kind, start and
@@ -56,9 +56,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
        ends at the call's start plus its limit, and one whose time is gone is never begun;
      - `ApiServiceTest`'s and `HttpGitServiceTest`'s sign-in and access tests on it (e863362,
        afe5fcd), `tools/ci.sh check` passed.
-     Left: `limits1` (queued for two cores on the node with the warm tree): red on code broken
-     by hand (every step after a call's first given its whole limit), judged by each test's
-     last step being named as given too much; green; then the whole suite, the IoC check in it.
+     Red on code broken by hand (every step after a call's first given its whole limit): 28
+     of 28 failed, each naming a later step given too much or begun past the limit; the 29th
+     in the filter, `ABodySentAByteAtATimeIsRefusedAfterItsLimit`, is about a body's time and
+     passes either way. Green: 29 passed. Left: the whole suite, the IoC check in it, running.
      The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
      the limit of a branch looked for through many pages of refs.
   2. The merge to develop after that (LDC); the push to both remotes; then into
@@ -84,8 +85,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   - `calls1` (script ready, after the limit tests' run, in its tree): the new tests red with a stop that
     does nothing, green, then the whole suite.
   - The stop tests once under ASan, for the answer heard after the store has gone (LDC):
-    `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. It needs
-    fresh Dannan and Dagda clones on the node.
+    `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. Building now
+    (`calls-asan`), from fresh clones of Dannan 0.14.2 and Dagda 0.8.6 at their rewritten tags.
   - The merge after live-fixes; then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
   stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
@@ -94,7 +95,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   store has one on feature/cluster-model (`PackObjects`) and none on develop. It takes in the
   two tests of `HttpLfsTest` and the shard half named under Decisions.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  its two tests green (`index2`, COMPLETED); the suites around it are still to run.
+  its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
