@@ -48,29 +48,29 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
   The changelog and docs are written. Left, in order:
   1. One build and suite (`fixes1`, running on 65d5826, so before the push's mend: the
-     suite runs once more on the tip), then the same build with the old directory and
+     suite runs once more on the tip, in `serve1`), then the same build with the old directory and
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model is committed** (2868cab, 46de4ab, 97fd091, a12b597; not pushed), its
+- **feature/cluster-model is committed** (2868cab to 7b302ec; not pushed), its
   eight failures mended (COMPLETED, `model4`). The whole suite runs again
   on the committed tree before it leaves the branch (LDC).
 - **A push that ends early could end the node, on a path the daemon does not take today**
   (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
   to check a fast-forward for someone who may not force; the daemon starts a push only with
   write access and passes that as leave to force, so nothing is read. It becomes live with a
-  protected branch or a level that may not force. LDC told. `serve` answered at the first read that failed or was late with other
-  reads still out; the push then dropped its new pack's file, and a queued read of it went
-  through a null pointer. Law 1. On **feature/live-fixes**, committed, not yet compiled:
-  81f07b4 (three `ServeReadsTest` tests), df2ffb0 (the mend: `serve` answers only once every
-  read it asked for is back, LDC's root; each read of the new pack holds the file itself).
-  f673ad7 adds a push-level test on an executor held by hand (`test/fixtures/held_executor.h`),
-  with one of two queued reads made to fail, and a test that a second `finish` is refused by
-  name; 71b628f is that refusal. Next, in order:
-  (a) all of them red on the old `serve.cpp` and `push.cpp`, then green, then the suite;
-  (b) the same commits on feature/cluster-model (`serve.cpp` there also names a lost pack in
-  `arrived`), then that branch's whole suite; they reach limit-warnings and clone-walk by a
-  merge of live-fixes.
+  protected branch or a level that may not force. LDC told. `serve` answered at the first
+  read that failed or was late with other reads still out; the push then dropped its new
+  pack's file, and a queued read of it went through a null pointer. Law 1. On
+  **feature/live-fixes** and, the same commits, **feature/cluster-model**, not yet compiled:
+  three `ServeReadsTest` tests and the mend (`serve` answers only once every read it asked for
+  is back; each read of the new pack holds the file itself), a push-level test on an executor
+  held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
+  test that a push by one who may force reads nothing of its pack back. Next, in order:
+  (a) `serve1` (queued): red on the old `serve.cpp` and `push.cpp`, green on the tip, then
+  live-fixes' whole suite;
+  (b) `model5`: cluster-model's whole suite on its committed tree;
+  (c) a merge of live-fixes into limit-warnings and clone-walk.
   live-fixes does not merge before the mend is proven, whatever `fixes1` says.
 - **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
   every read on a pool of several threads, closed by one as another may be reading. LDC ordered
