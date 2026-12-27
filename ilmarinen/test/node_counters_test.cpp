@@ -40,15 +40,20 @@ struct Rig {
   std::optional<dannan::net::ClientStats> client;
   uint64_t faults = 0;
   uint64_t damage = 0;
+  StoresFill stores;
+  std::vector<StoresFill> seen;
 
   CountersLog::Sources sources() {
-    return {[this] { return memory; }, [this] { return client; }, [this] { return faults; }, [this] { return damage; }};
+    return {[this] { return memory; }, [this] { return client; }, [this] { return faults; }, [this] { return damage; }, [this] { return stores; }};
   }
   CountersLog::After after() {
     return [this](std::chrono::milliseconds delay, std::function<void()> fn) { scheduled.push_back({delay, std::move(fn)}); };
   }
   CountersLog::Write write() {
     return [this](std::string line) { written.push_back(std::move(line)); };
+  }
+  CountersLog::Seen saw() {
+    return [this](const StoresFill& fill) { seen.push_back(fill); };
   }
   // Runs the one pending call, as the node's timer would.
   void fire() {
@@ -76,22 +81,42 @@ TEST(NodeCounters, LineNamesEveryFigureDannanAskedFor) {
   client.canonical_connections = 4;
   client.retired = 12;
   client.dial_failures = 1;
-  const auto line = counters_line(memory, client, 2, 5);
-  for (const char* part : {"faults=2", "damage=5", "used=10", "peak=900", "capacity=1000", "reclaimable=7", "shed=3", "cancelled=2", "waits=1/4/5/6",
-                           "release_waiters=2", "release_waits=9", "dials=16", "connections_created=15", "canonical=4", "retired=12", "dial_failures=1"})
+  const auto line = counters_line(memory, client, 2, 5, {{31, 40}, {52, 60}});
+  for (const char* part : {"faults=2", "damage=5", "control used=31 limit=40", "data used=52 limit=60", "used=10", "peak=900", "capacity=1000", "reclaimable=7",
+                           "shed=3", "cancelled=2", "waits=1/4/5/6", "release_waiters=2", "release_waits=9", "dials=16", "connections_created=15",
+                           "canonical=4", "retired=12", "dial_failures=1"})
     EXPECT_NE(line.find(part), std::string::npos) << part << " in " << line;
 }
 
 TEST(NodeCounters, LineSaysWhenTheNodeHasNoClient) {
-  const auto line = counters_line({}, std::nullopt, 0, 0);
+  const auto line = counters_line({}, std::nullopt, 0, 0, {});
   EXPECT_NE(line.find("client none"), std::string::npos) << line;
   EXPECT_NE(line.find("faults=0"), std::string::npos) << line;
   EXPECT_NE(line.find("damage=0"), std::string::npos) << line;
 }
 
+TEST(NodeCounters, LineSaysWhichOfAStoresFiguresAreNotKnown) {
+  const auto line = counters_line({}, std::nullopt, 0, 0, {{std::nullopt, 40}, {}});
+  EXPECT_NE(line.find("control used=unknown limit=40"), std::string::npos) << line;
+  EXPECT_NE(line.find("data used=unknown limit=unknown"), std::string::npos) << line;
+}
+
+TEST(NodeCounters, TheStoresFiguresWrittenAreTheOnesLookedAt) {
+  Rig rig;
+  rig.stores = {{3, 4}, {5, 6}};
+  CountersLog log(rig.after(), 60s, rig.sources(), rig.write(), rig.saw());
+  log.start();
+  EXPECT_TRUE(rig.seen.empty());
+  rig.fire();
+  ASSERT_EQ(rig.seen.size(), 1u);
+  EXPECT_EQ(rig.seen.front().control.used, 3u);
+  EXPECT_EQ(rig.seen.front().data.limit, 6u);
+  EXPECT_NE(rig.written.back().find("control used=3 limit=4"), std::string::npos) << rig.written.back();
+}
+
 TEST(NodeCounters, WritesOncePerPeriodFromAPeriodAfterStart) {
   Rig rig;
-  CountersLog log(rig.after(), 60s, rig.sources(), rig.write());
+  CountersLog log(rig.after(), 60s, rig.sources(), rig.write(), rig.saw());
   log.start();
   ASSERT_EQ(rig.scheduled.size(), 1u);
   EXPECT_EQ(rig.scheduled.front().delay, 60s);
@@ -117,7 +142,7 @@ TEST(NodeCounters, WritesOncePerPeriodFromAPeriodAfterStart) {
 
 TEST(NodeCounters, StopEndsTheLines) {
   Rig rig;
-  CountersLog log(rig.after(), 60s, rig.sources(), rig.write());
+  CountersLog log(rig.after(), 60s, rig.sources(), rig.write(), rig.saw());
   log.start();
   log.stop();
   rig.fire();
@@ -128,7 +153,7 @@ TEST(NodeCounters, StopEndsTheLines) {
 TEST(NodeCounters, APendingCallOutlivesTheLogHarmlessly) {
   Rig rig;
   {
-    CountersLog log(rig.after(), 60s, rig.sources(), rig.write());
+    CountersLog log(rig.after(), 60s, rig.sources(), rig.write(), rig.saw());
     log.start();
   }
   rig.fire();
@@ -138,7 +163,7 @@ TEST(NodeCounters, APendingCallOutlivesTheLogHarmlessly) {
 
 TEST(NodeCounters, RefusesAPeriodOfZero) {
   Rig rig;
-  EXPECT_THROW(CountersLog(rig.after(), 0ms, rig.sources(), rig.write()), std::invalid_argument);
+  EXPECT_THROW(CountersLog(rig.after(), 0ms, rig.sources(), rig.write(), rig.saw()), std::invalid_argument);
 }
 
 }  // namespace

@@ -159,6 +159,28 @@ TEST(NodeSettings, HowFarTheIndexesMayFallBehindIsBounded) {
     EXPECT_THROW((void)node_settings(read({"--maintenance-index-growth-divisor", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, TheWarningsBeforeAStoresLimitAreBoundedAndInOrder) {
+  const auto defaults = node_settings(read({}), a_node()).fill;
+  EXPECT_EQ(defaults.warn_percent, 75u);
+  EXPECT_EQ(defaults.alarm_percent, 90u);
+  const auto set = node_settings(read({"--storage-warn-percent", "1", "--storage-alarm-percent", "100"}), a_node()).fill;
+  EXPECT_EQ(set.warn_percent, 1u);
+  EXPECT_EQ(set.alarm_percent, 100u);
+  for (const char* bad : {"0", "101", "-1", "most"}) {
+    EXPECT_THROW((void)node_settings(read({"--storage-warn-percent", bad}), a_node()), config::ConfigError) << bad;
+    EXPECT_THROW((void)node_settings(read({"--storage-alarm-percent", bad}), a_node()), config::ConfigError) << bad;
+  }
+  // The warning comes first, and the refusal names the setting.
+  for (const char* late : {"90", "95"}) {
+    try {
+      (void)node_settings(read({"--storage-warn-percent", late}), a_node());
+      ADD_FAILURE() << late << " is not below the alarm's 90";
+    } catch (const config::ConfigError& refused) {
+      EXPECT_NE(std::string(refused.what()).find("storage.warn_percent"), std::string::npos) << refused.what();
+    }
+  }
+}
+
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {
   // The default is (fall + 1) x inter of HAProxy's check, (2 + 1) x 5 s, under
   // Dannan's node.drain_ms default of 30 s.

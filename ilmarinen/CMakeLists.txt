@@ -68,6 +68,7 @@ add_library(ilmarinen STATIC
   node/caught_up_gate.cpp
   node/counters.cpp
   node/figures.cpp
+  node/fill_watch.cpp
   node/init.cpp
   node/peer_check.cpp
   node/refusals_log.cpp
