@@ -46,6 +46,9 @@ class RecordedRegisters final : public directory::DirectoryRegisters {
   // The clock the directory under test is given.
   const dannan::contract::TimeSource& time() const { return _time; }
 
+  // Time taken by a step that is no call of the directory's.
+  void pass(std::chrono::milliseconds taken) { _time.advance(taken); }
+
   std::vector<Step> steps() const {
     dannan::contract::Lock lock(_mutex);
     return _steps;
