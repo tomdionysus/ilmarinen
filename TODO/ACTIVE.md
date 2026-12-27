@@ -57,14 +57,17 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
-  committed, tests first (190c7e1), not yet compiled: the stores' part, `node/fill_watch`,
-  `storage.warn_percent` and `storage.alarm_percent`, the figures in the counters line, the
-  wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog. Its build,
-  named tests and one red are queued (`build/scratch/warn1.sh`, which takes 190c7e1 from
-  `warn-tree`; log `warn1.log`; exit 9 = build failed). Next: the packs outside the
-  indexes (`ilmarinen.indexes`, tests 6 and 7; designed, under Decisions), its
-  tests committed (ccc017c, never compiled), the code next; then the design's test 5 (a simulated node's small control limit
-  filled by pushes); then the whole suite.
+  committed, tests first (0a1837b), not yet compiled; `tools/ci.sh check` passed there:
+  - the stores (`node/fill_watch`, `storage.warn_percent`, `storage.alarm_percent`, the
+    figures in the counters line);
+  - the packs outside the indexes (`node/index_watch`, `Snapshot::packs_indexed`, told by
+    each run, each fetch, the daily walk and the purge);
+  - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
+
+  The build, the named tests and one red are queued (`build/scratch/warn1.sh`, which takes
+  0a1837b from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
+  exit 9 = build failed). Next: the design's test 5 (a simulated node's small control limit
+  filled by pushes), then the whole suite, then the merge, after feature/live-fixes.
 
 **Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
 
@@ -914,7 +917,8 @@ AskUserQuestion.
   - `PurgeOptions::marked(repo)`, called once a marker is read: a deleted repository gets no
     more runs or fetches, so without it the node would stay degraded until a restart.
   - `node::IndexWatch(max_unnamed_packs, Set, Write)` in `node/index_watch.{h,cpp}`, under
-    one lock, since runs and fetches come from several threads. Behind past
+    one lock, since runs and fetches come from several threads. It is Dannan's `IoMutex`,
+    since it is held across the log's write, to keep the lines in the order of the looks. Behind past
     `4 x max(max_unnamed_packs, 1)`, so a setting of 0 does not warn at each push; cleared at
     or below the setting; between the two, as it was. Past 1024 remembered: one line for all
     the rest, the count says "at least", until the set empties. No expiry; leaving is not
