@@ -52,25 +52,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model compiled and ran** (`model3`, 2026-12-27; g++ Release, warnings as
-  errors, on the trial prefix): 1272 passed, 8 failed, 4 disabled. On the four broken trees
-  each new test failed on at least one, except
-  `NameClaimsTest.AClaimIsNotTakenBackBeforeTheLaterVersionIsDecided`, which needs its own
-  break. All eight are mended in build/wt-model (uncommitted), and `model4` is running: the
-  suites they touch, then one tree with `model-break4.py`'s breaks. The mends:
-  - an index build and a fetch refused as their command is made name the lost pack, the fetch
-    with a warning only when a pack is lost (`naming_lost` in repo/maintenance.cpp,
-    `refuse_command` in http/git_service.cpp);
-  - the README's 503 for a lost pack names it in the body (`lost_pack` in api/service.cpp),
-    as docs/api.md says;
-  - the push out of time runs out of a positive limit: `late` (test/fixtures/jumping_time.h),
-    the pack store's time, jumps as the push closes its spool. A limit that is not positive
-    has its own test (`PushTest.ALimitThatIsNotPositiveIsRefusedAsTheCallersMistake`; LDC);
-  - `NodeInitTest`'s "nothing was made" is asked by an init run after the refused one, which
-    must be the first to count and to make the administrator; `model4`'s red has an init that
-    writes after a refusal (LDC), and an older copy taken for a claim (the missing break).
-
-  Next: `model4`'s result; then each piece committed by itself and the counts to LDC.
+- **feature/cluster-model is committed** (2868cab, 46de4ab, 97fd091, a12b597; not pushed), its
+  eight failures mended (COMPLETED, `model4`). The whole suite runs again at its next merge.
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
@@ -150,8 +133,8 @@ through you ... All work that can be got on with must happen contonuosly
 until, something blocks it"). All work was stopped from 2026-12-25 until then.
 1. **Conform to the cluster model**, designed in `2026-12-26-cluster-model.md`
    (draft 1, not reviewed), on feature/cluster-model (build/wt-model, from
-   feature/plugin-api's e24a7b1). Written there, all uncommitted and **never
-   compiled**, each with its fake and tests:
+   feature/plugin-api's e24a7b1). Committed there (a12b597), built and tested, each
+   with its fake and tests:
    - faults 1, 2, 3 and 5 of that file: 503 for a push that ran out of time or
      could not read, the store's answer carried on every read, `missing_objects`
      with an `answer`;
@@ -176,10 +159,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    and 4 tests.
    **A lost pack** ("A lost pack, as it is built" in the design) is written
    with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
-   (3), the git service (1), the README (1). The code came before them, so each
-   is to be seen red by a deliberate break in `model-break.py`.
-   **Next, in order:** (a) `model3`'s findings ("In progress", above), then each piece
-   committed by itself; (b) `heard1` the same way, on 0.8.6's
+   (3), the git service (1), the README (1). Each was seen red by a
+   deliberate break.
+   **Next, in order:** (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,
    the sign-in refusal and the docs, their tests seen green and red in `model3`. The

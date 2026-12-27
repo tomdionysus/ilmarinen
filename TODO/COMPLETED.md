@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2026-12-27: the cluster model's branch, built and committed
+
+feature/cluster-model a12b597, against the trial prefix, g++ Release, warnings as errors.
+`model3`, the whole suite: 1272 passed, 8 failed, 4 disabled. `model4`, the suites the mends
+touch: 108 passed, 0 failed; the whole suite was not run again. Three of the eight were the
+product's: a lost pack was not named by an index build, a refused fetch or the README's 503.
+Five were the tests'. Every new test was seen to fail on a deliberate break; the last broken
+tree also crashed (signal 11) in the push-limit test after its check had failed, not traced.
+A push limit that is not positive is refused as the caller's mistake, with its own test.
+
 ## 2026-12-27: the rewritten history is on the forge
 
 One atomic push, 14:14:28Z to 14:14:31Z, each ref leased against what the forge held: 22
