@@ -89,8 +89,14 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   removes. Commit ids quoted in these files from before the rewrite may name old commits.
 - **A clone just after a large push is slow until the index build ends** (`clone013`, in
   COMPLETED; the cause of `whole013`'s 39 s). It does not hold the forge's forced pushes:
-  one repository at a time, repacked first, its index build ended before the next. The walk
+  one repository at a time, `git gc` in the rewritten copy first, and our word that its index
+  build has ended before the next push or any mass clone (adopted by LDC). The walk
   itself is mended with the clone-walk work on the new line.
+- **After `asan013b`'s counts: `clone014`** (LDC's ask). The rewritten Dagda gc'd, then
+  force-pushed: the store's growth, and the clone with the index ready. If that stays well
+  above 4.2 s, there is a second cause to find before the forge's forced pushes.
+- **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
+  whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.
 - **An old commit is still served by its id after a forced push** (`whole013`, both
   repositories). LDC takes it to Tom as a gap until Dagda's step 7 collects.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
