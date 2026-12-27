@@ -45,10 +45,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   (its call): stop-calls lands on its own whole suite and that green hosted run; the whole suite
   under ASan on develop straight after, on a build node, and a report there stops the next
   landing; TSan waits for the Dagda repin.
-- **Hosted CI gets an ASan job** (LDC, its own change): feature/hosted-asan (build/wt-hosted),
-  `asan` added to the workflow's steps, UBSan with it. Run by hand on the branch before it
-  merges to develop: the job must build, run the suite and pass. The run is out (GitHub
-  Actions 52168384676), its result not read yet.
+- Hosted CI has an ASan and UBSan job (3ca0de1, COMPLETED); each push to develop has its run
+  read once and told to LDC, and a red there stops the next landing.
 - No test covers the limit of a branch looked for through many pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
@@ -68,7 +66,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
   - Every stop test has been seen red (`calls1`, `calls2`; COMPLETED) but one, which ends by
-    signal 11 on one build node and by its assertions on another. `stopasan` (running): that
+    signal 11 on one build node and by its assertions on another. `stopasan` (its build being
+    finished): that
     test on the stop that does nothing, under ASan, to say whether it is the old code's known
     late answer or something new. LDC wants that answer before the merge.
   - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
@@ -112,7 +111,10 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's speculative share is 64 MiB (448 MiB on the others, which have no cancelled wait). An
   extent of 16 MiB fits only while at most 48 MiB is so held. All 171 minutes of rising waits
   had at least 52 MiB of memory not reclaimable; no minute below that had any. LDC has taken
-  the pool to Dannan, for 0.16.0. No live change is proposed.
+  the pool to Dannan, for 0.16.0. The small node (forge3) was drained and restarted once at
+  22:19Z on 2026-12-27 (Tom's yes), same 0.1.3: 179419 cancelled waits and 443904 kB resident
+  before, 0 and 139904 kB after, a push and a fetch proven through it. That resets the pool and
+  mends nothing; the counter is read again an hour later.
   Dagda's and LDC's other questions are answered (Decisions); 0.1.3 publishes no Dagda status,
   so whether that node is short of copies, and the size of each space's clock, are not known.
 - On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
