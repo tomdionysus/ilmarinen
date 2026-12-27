@@ -38,33 +38,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   GitHub's refs for pull requests 1 and 2 keep old commits, which only GitHub removes. An
   old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
   from before the rewrite may name old commits.
-- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), on
-  develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
-  feature/control-limit's commit for the storage setting; the three version commits are left
-  out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
-  The changelog and docs are written. Left, in order:
-  1. The limit tests in the form LDC ruled (Decisions): each step's deadline recorded, none
-     judged by how much of a budget the earlier steps used. `breaks` had shown why: with the
-     last step given the whole limit, `AUserAndItsNameAreReadInOneLimit` failed as it must,
-     and `AUsersOwnRepositoriesAreListedInOneLimit` and `ARepositoryIsReadByItsNameInOneLimit`
-     passed. Written, compiled, each test seen red and then green (`limits1`):
-     - the port, `directory/registers.{h,cpp}` (`DirectoryRegisters`,
-       `DagdaDirectoryRegisters`), wired in the composition root, and its callers;
-     - the recorder, `test/fixtures/recorded_registers.h`: each call's kind, start and
-       deadline, on a clock that moves only as a round of calls is answered;
-     - `CallLimitsTest` on it (3a41915): the rounds expected are named, every call in them
-       ends at the call's start plus its limit, and one whose time is gone is never begun;
-     - `ApiServiceTest`'s and `HttpGitServiceTest`'s sign-in and access tests on it (e863362,
-       afe5fcd), `tools/ci.sh check` passed.
-     Red on code broken by hand (every step after a call's first given its whole limit): 28
-     of 28 failed, each naming a later step given too much or begun past the limit; the 29th
-     in the filter, `ABodySentAByteAtATimeIsRefusedAfterItsLimit`, is about a body's time and
-     passes either way. Green: 29 passed. Left: the whole suite, the IoC check in it, running.
-     The whole suite passes on e648b39 (`stop1`, COMPLETED), before this change. No test covers
-     the limit of a branch looked for through many pages of refs.
-  2. The merge to develop after that (LDC); the push to both remotes; then into
-     feature/stop-calls (merged ahead of that at afe5fcd, whose `Registers` is now behind the
-     same port; what `limits1` changes is merged again before `calls1` runs).
+- **The 0.1.3 fixes are on develop** (af73d17, both remotes; `limits1`, COMPLETED), the limit
+  tests in the form LDC ruled. No test covers the limit of a branch looked for through many
+  pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
   to 1 h, past the stop's 10 s wait, so with a silent peer the logged fallback can be met in
@@ -82,12 +58,12 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
-  - `calls1` (script ready, after the limit tests' run, in its tree): the new tests red with a stop that
+  - `calls1` (queued for two cores): the new tests red with a stop that
     does nothing, green, then the whole suite.
   - The stop tests once under ASan, for the answer heard after the store has gone (LDC):
     `WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`, of both classes. Building now
     (`calls-asan`), from fresh clones of Dannan 0.14.2 and Dagda 0.8.6 at their rewritten tags.
-  - The merge after live-fixes; then into feature/cluster-model.
+  - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
   stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
   is the same fault. A recorder in front of each, their real adapters wired in the composition

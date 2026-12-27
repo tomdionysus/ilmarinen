@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-27: the live line's fixes on develop, each step's deadline proven (`limits1`)
+
+feature/live-fixes afe5fcd, merged to develop as af73d17 (the same tree), g++ Release: 1240
+passed, 0 failed, 4 disabled, the IoC check among them; `tools/ci.sh check` passes. Every fix
+of 0.1.3 is in, its version commits left out.
+- The directory's register calls go through a port, `DirectoryRegisters`, with Dagda's adapter
+  `DagdaDirectoryRegisters`, wired in the composition root.
+- The first break run (`breaks`) had shown two of the three limit tests tried insensitive:
+  they passed with the last step given a fresh whole limit, because an earlier step used the
+  budget up first. The limit tests of the directory's calls now read the deadline each step
+  was given, from a recorder in front of the store.
+- Red, every step after a call's first given its whole limit: 28 of 28 failed, each naming a
+  later step given too much or begun past the limit. Green: 29 passed, the 29th being about a
+  body's time and passing either way.
+- Not run on this commit: clang, ASan, TSan, fuzz. Three tests that touch the shard's and the
+  pack store's calls still use a moving clock; their recorder is on the plan.
+
 ## 2026-12-27: the pack store's stop on the cluster model (`index2`)
 
 feature/cluster-model 0d396bc, against the trial prefix, g++ Release: the two named tests,
