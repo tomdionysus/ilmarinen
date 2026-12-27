@@ -41,28 +41,21 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   cloned afresh, the untouched mirror let go. GitHub's refs for pull requests 1 and 2 keep
   old commits, which only GitHub removes. An old commit still served by id on the forge is
   a gap until step 7. Commit ids quoted here from before the rewrite may name old commits.
-- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), from develop, with
-  feature/control-limit's commit for the storage setting. The live line's commits
-  22644a2..620282c are picked in order, without its three version commits' numbers (83f5ad2,
-  cb05800, e4146f7). In, in order: 7548861 (5d3ceed), 7b19cdd, 695ceb3 (b26eeae), cbcc19b,
-  5dc7867 (23402f9), 9b9cb73, 5b03c76, b897aad, 72c03bb. Skipped as already there: dc92525
-  (develop's 9380994), c594893 (in b26eeae), 3a8bfea (in 23402f9: the fetch test drives a
-  `MaintenanceSchedule` on a context of its own, and ends what runs there first). Then, fitted
-  to develop's own `stop` and `drain` (Decisions): 64f02f0 (f8154c8), fbd7b37, d7bf46c,
-  0545a21; two of the stop tests were changed with the contract (no release after a stop; a
-  run asked for after a stop is answered at once, since what waits is the schedule's).
-  Then 49b33c7, d4a9cac, c5b39af, ce5a01b, de9739d (8bddb6d), 7baa166, 95f5cb2 and 65f1f48.
-  Left, in order: 555998c (in hand: conflicts in `test/api_service_test.cpp`), 46e7976, 66c412e, bf5da51, 5fa84d8, 6698b7a, 1fa6e90, 620282c
-  (7ca8ecf, the Dannan pin, develop has).
-  Nothing on the branch has been compiled yet.
-  Then one more fix, develop's own, test first: `Directory::named_repo`, `owned_by` and
-  `delete_user` still give each of their reads the whole deadline (the live line has none of
-  the three); each takes one `CallLimit`, as `named` and `repo_at_path` do.
-  The same for the API's handlers only develop has (Decisions, "The REST API's limits").
-  After the picks: the changelog, one build and suite on a claimed node, the merge.
-- **feature/cluster-model's whole suite** (`model3`) is running: two earlier runs ended at the
-  compile, on shadowed names and a namespace in tests, all mended.
-  After it, each piece is committed separately and the counts go to LDC.
+- **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes) at 60d313e, 29 commits
+  on develop's 5ea9f32, not pushed. Every fix of the live line's 22644a2..620282c is in, with
+  feature/control-limit's commit for the storage setting; the three version commits are left
+  out, and dc92525, c594893, 3a8bfea, 7ca8ecf and 1fa6e90 were already there.
+  **Nothing on the branch has been compiled or run.** Left, in order:
+  1. One fix more, develop's own, tests first: `Directory::named_repo`, `owned_by` and
+     `delete_user` (`directory/directory.cpp`:442, :177, :318) give each of their reads the
+     whole deadline; each takes one `CallLimit`, as `named` does. The same for the API's
+     handlers only develop has (Decisions, "The REST API's limits").
+  2. The changelog and the docs touched; one build and suite on a claimed node, from trees
+     cloned afresh; the merge to develop; the push to both remotes.
+- **feature/cluster-model's whole suite** (`model3`) is running again: two earlier runs ended at
+  the compile (mended), the third with its connection, before a test ran. The whole suite,
+  then its four broken trees. After it, each piece is committed separately and the counts go
+  to LDC.
 
 **Then, in order:** (g)'s tests and code (`2026-12-27-limit-warnings.md`, accepted) and the
 clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
@@ -76,8 +69,6 @@ clone-walk mend, in the release that moves to the new line, with (b), (c) and (d
 - A clone just after a large push is slow until the index build ends.
 - On each node, to be removed: `ilmarinend.before-limit` after 20:26Z 2026-12-27, and
   `*.before-013` once the install has settled.
-- **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
-  whole suite, then its four broken trees. Its counts go to LDC, then each piece is committed.
 - **To look at: an idle daemon took about 15 s to stop** in `clone013`, `clone014` and
   `clone015`. Not traced. It is inside the unit's 90 s; allow for it in each restart.
 - **An old commit is still served by its id after a forced push** (`whole013`, both
