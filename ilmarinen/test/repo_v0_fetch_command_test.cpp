@@ -18,7 +18,8 @@
 // unless no-progress. With the reachability index (design, section 4.5),
 // the pack is what the wants reach less what the haves reach, a bitmapped
 // have's trees and blobs unread; without it, the walk's pack, which may
-// hold more of what the client has.
+// hold more of what the client has. Over an index built before the last push,
+// a want is served or refused as without one.
 
 #include <gtest/gtest.h>
 
@@ -305,6 +306,20 @@ TEST(V0FetchCommandTest, WithTheIndexThePackIsWhatTheClientLacksAndABitmappedHav
     EXPECT_EQ(with.lines, without.lines);
     EXPECT_EQ(ids_in(with.pack), ids_in(without.pack));
   }
+}
+
+// The advertised c3 and its tags are outside the index: c2 and c1 are inside
+// it, but only c3 reaches them. `old` has a bitmap in it and no ref; `late`
+// is outside it with no ref.
+TEST(V0FetchCommandTest, AnIndexBuiltBeforeTheLastPushServesAndRefusesTheSameWants) {
+  Repository r;
+  const auto stale = r.stale_reach();
+  ASSERT_FALSE(stale->position(r.c3));
+  ASSERT_TRUE(stale->position(r.old));
+  EXPECT_EQ(ids_in(fetch(r, {{want(r.c2, detailed)}, {"done"}}, {}, stale).pack), (std::set<ObjectId>{r.c2, r.c1, r.t2, r.t1, r.blob1, r.blob2}));
+  EXPECT_EQ(ids_in(fetch(r, {{want(r.c1, detailed)}, {"done"}}, {}, stale).pack), (std::set<ObjectId>{r.c1, r.t1, r.blob1}));
+  for (const auto& refused : {r.old, r.late, stranger})
+    EXPECT_THROW(fetch(r, {{want(refused, detailed)}, {"done"}}, {}, stale), protocol::ProtocolError) << refused.hex();
 }
 
 }  // namespace

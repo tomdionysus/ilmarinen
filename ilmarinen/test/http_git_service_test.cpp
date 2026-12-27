@@ -27,6 +27,8 @@
 //   401;
 // - smart HTTP only (no service is 403); the wrong content type is 415;
 // - until the shard spaces are open, 503 with Retry-After;
+// - a fetch asks for the repository's indexes to be built when a build is due,
+//   and otherwise asks for nothing;
 // - Git LFS (design 6.5; git-lfs's docs/api): a batch names, per object, its
 //   upload or download action at the repository's info/lfs/objects, with the
 //   batch's Authorization; an upload PUT is stored once its SHA-256 and
@@ -39,9 +41,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/beast/core/flat_buffer.hpp>
 #include <boost/beast/http.hpp>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -62,6 +67,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/maintenance.h"
 #include "ilmarinen/repo/shard.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -79,6 +85,16 @@ const git::ObjectId null = git::ObjectId::null(sha1);
 class FixedWall final : public dannan::contract::WallClock {
  public:
   uint64_t unix_ms() const noexcept override { return 1'800'000'000'000; }
+};
+
+// Counts the builds a Maintenance logs.
+class BuildsLogged final : public dannan::status::LogSink {
+ public:
+  bool enabled(dannan::status::LogLevel) const noexcept override { return true; }
+  void write(dannan::status::LogLevel, std::string_view, std::string_view message) override {
+    if (message.find("builds of its indexes") != std::string_view::npos) ++builds;
+  }
+  std::atomic<int> builds{0};
 };
 
 struct Answer {
@@ -223,7 +239,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
     git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options,
-                           dannan::status::ScopedLogger(dannan::status::null_sink(), "http"), &wall);
+                           dannan::status::ScopedLogger(dannan::status::null_sink(), "http"), &wall, maintenance);
     if (open) git->serve_repositories(repositories.at(0));
     dannan::http::Router router;
     git->route(router);
@@ -315,6 +331,8 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
   uint64_t lfs_max = uint64_t{2} << 30;
+  // Told of pushes and fetches when a test makes one before serve().
+  std::shared_ptr<repo::Maintenance> maintenance;
   std::shared_ptr<GitService> git;
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
@@ -360,6 +378,79 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(lines[0], "packfile");
   EXPECT_EQ(lines.back(), "<flush>");
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
+// Maintenance runs on an io context only this test turns, so what a fetch
+// asked for is there to be counted when the fetch has its answer.
+TEST_F(HttpGitServiceTest, AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue) {
+  boost::asio::io_context asked;
+  const auto logged = std::make_shared<BuildsLogged>();
+  repo::MaintenanceOptions options;
+  options.index = {.max_unnamed_packs = 2, .growth_divisor = 0};
+  maintenance = repo::Maintenance::make(stores.api(0), packs.at(0), asked.get_executor(), dannan::status::ScopedLogger(logged, "maint"), options);
+  serve();
+  const auto turn = [&] {
+    asked.restart();
+    return asked.poll();
+  };
+  // However the test ends, a build under way ends before the context it runs
+  // on: a push's is run after all that was asked before it.
+  struct AtEnd {
+    std::function<void()> run;
+    ~AtEnd() { run(); }
+  } const drained{[&] {
+    const auto ended = std::make_shared<bool>(false);
+    EXPECT_TRUE(maintenance->after_push(repositories.at(0), open_repo, [ended](repo::Maintained) { *ended = true; }));
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] {
+      turn();
+      return *ended;
+    })) << "maintenance never ended";
+  }};
+  const auto fetch = [&](const git::ObjectId& want) {
+    const auto got =
+        post("public", "git-upload-pack",
+             pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + want.hex() + "\n") + pkt("done\n") + protocol::encode_flush(), {v2});
+    EXPECT_EQ(got.status, 200u) << got.body;
+  };
+  const auto built = [&](int builds) {
+    return dagda::test::run_paced(world, [&] {
+      turn();
+      return logged->builds == builds;
+    });
+  };
+  auto tip = r.c3;
+  const auto push_one = [&](int64_t when) {
+    const auto content = StoredRepository::commit(r.t3, tip, when);
+    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+    std::vector<uint8_t> pack;
+    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    writer.add_object(git::ObjectType::commit, bytes);
+    writer.finish();
+    const auto now = git::object_id(sha1, git::ObjectType::commit, bytes);
+    const auto added = store_pack(0, open_repo, pack);
+    ASSERT_TRUE(added);
+    ASSERT_TRUE(commit(0, {*added, repo::UpdateRef{open_repo, "refs/heads/main", tip, now}}, true).done());
+    tip = now;
+  };
+
+  // No indexes yet: one build.
+  fetch(tip);
+  ASSERT_TRUE(built(1));
+
+  // One pack and then two the indexes leave out: within the rule.
+  for (const int64_t when : {1700000600, 1700000700}) {
+    push_one(when);
+    fetch(tip);
+    EXPECT_EQ(turn(), 0u) << "a fetch asked for a build that is not due";
+  }
+
+  // The third is past it: one build, and the next fetch asks for none.
+  push_one(1700000800);
+  fetch(tip);
+  ASSERT_TRUE(built(2));
+  fetch(tip);
+  EXPECT_EQ(turn(), 0u);
+  EXPECT_EQ(logged->builds, 2);
 }
 
 // git keeps its connection alive through a clone: info/refs, ls-refs and

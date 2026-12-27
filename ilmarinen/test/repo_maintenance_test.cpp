@@ -26,6 +26,10 @@
 // removed pack, or one whose bytes are no index, is not used, and the load
 // still finishes, the walk running without it. A snapshot's indexes are
 // behind its packs before a build and after a push, never with no packs.
+//
+// What equal pushes cost: every pair built over them, together, is under six
+// times the last (the growth rule alone; a pair for each push would be the
+// sum of them all).
 
 #include <gtest/gtest.h>
 
@@ -76,16 +80,19 @@ class MaintenanceTest : public testing::SimRepositories {
   // A second pack on node `i`: c4 on c3, its tree t3, main moved to it.
   git::ObjectId push_c4(size_t i) { return push_commit(i, r.c3, 1700000600); }
 
-  // A pack of one object on node `i`: a commit on `parent`, main's tip, with
-  // the tree t3; main is moved to it.
-  git::ObjectId push_commit(size_t i, const git::ObjectId& parent, int64_t when) {
-    const auto content = testing::StoredRepository::commit(r.t3, parent, when);
-    const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+  // A pack of `count` objects on node `i`: commits, one on the other from
+  // `parent`, main's tip, with the tree t3; main is moved to the last.
+  git::ObjectId push_commit(size_t i, const git::ObjectId& parent, int64_t when, uint32_t count = 1) {
     std::vector<uint8_t> pack;
-    git::PackWriter writer(sha1, 1, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
-    writer.add_object(git::ObjectType::commit, bytes);
+    git::PackWriter writer(sha1, count, [&](std::span<const uint8_t> b) { pack.insert(pack.end(), b.begin(), b.end()); });
+    auto c4 = parent;
+    for (uint32_t n = 0; n < count; ++n) {
+      const auto content = testing::StoredRepository::commit(r.t3, c4, when + n);
+      const std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(content.data()), content.size());
+      writer.add_object(git::ObjectType::commit, bytes);
+      c4 = git::object_id(sha1, git::ObjectType::commit, bytes);
+    }
     writer.finish();
-    const auto c4 = git::object_id(sha1, git::ObjectType::commit, bytes);
     const auto added = store_pack(i, a_repo(), pack);
     EXPECT_TRUE(added);
     if (!added) return c4;
@@ -131,6 +138,25 @@ class MaintenanceTest : public testing::SimRepositories {
     const auto bytes = stores.api(i).control().get(id);
     if (!bytes) return std::nullopt;
     return parse_reach_index(*bytes);
+  }
+
+  // The bytes of the pair node 0 names: both indexes, as stored.
+  size_t pair_bytes() {
+    const auto midx =
+        call<Found<MidxSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->multi_pack_index(a_repo(), std::nullopt, deadline, executor, done); });
+    const auto reach =
+        call<Found<ReachSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->reach_index(a_repo(), std::nullopt, deadline, executor, done); });
+    if (!midx || !midx->value || !reach || !reach->value) {
+      ADD_FAILURE() << "no pair is named";
+      return 0;
+    }
+    const auto midx_bytes = stores.api(0).control().get(values(*midx->value).front());
+    const auto reach_bytes = stores.api(0).control().get(values(*reach->value).front().index);
+    if (!midx_bytes || !reach_bytes) {
+      ADD_FAILURE() << "the pair is not held";
+      return 0;
+    }
+    return midx_bytes->size() + reach_bytes->size();
   }
 
   testing::StoredRepository r;
@@ -225,13 +251,34 @@ TEST_F(MaintenanceTest, PacksAreLeftUnnamedUpToTheBoundAndTheNextIsBuiltFor) {
 }
 
 TEST_F(MaintenanceTest, PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor) {
-  make();  // ten objects
+  make();
+  ASSERT_EQ(r.objects.size(), 14u);  // a quarter is three and a half
   ASSERT_EQ(maintain(0)->built, 1u);
   const auto one = push_commit(0, r.c3, 1700000601);
   const auto two = push_commit(0, one, 1700000602);
+  const auto three = push_commit(0, two, 1700000603);
   EXPECT_EQ(built_under({}), 0u);
-  push_commit(0, two, 1700000603);
+  push_commit(0, three, 1700000604);
   EXPECT_EQ(built_under({}), 1u);
+}
+
+TEST_F(MaintenanceTest, EqualPushesWriteUnderSixTimesTheLastPair) {
+  make();  // ten objects
+  const IndexRule by_growth{.max_unnamed_packs = 1000};
+  ASSERT_EQ(built_under(by_growth), 1u);
+  size_t last = pair_bytes();
+  size_t written = last;
+  auto tip = r.c3;
+  for (int n = 1; n <= 40; ++n) {
+    tip = push_commit(0, tip, 1700000600 + 100 * n, 10);
+    if (built_under(by_growth) == 0) continue;
+    last = pair_bytes();
+    written += last;
+  }
+  const auto after = loaded(0);
+  ASSERT_TRUE(after && after->reach) << (after ? after->reach_why : "not loaded");
+  EXPECT_GT(after->reach->objects(), 300u) << "the pair was not kept up";
+  EXPECT_LT(written, 6 * last);
 }
 
 TEST_F(MaintenanceTest, ANamedPackWithdrawnIsBuiltFor) {
