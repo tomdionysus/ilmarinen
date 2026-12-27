@@ -1,6 +1,6 @@
 # A node warns well before a limit
 
-Draft 1. Item (g) of the forge's order. Not built.
+Draft 1, accepted by LDC on 2026-12-27. Item (g) of the forge's order. Not built.
 
 ## Why
 
@@ -60,8 +60,8 @@ indexes, and in a healthy node the index rule keeps them at 16 or fewer.
 ## Slow answers from a peer
 
 Dagda 0.7.0 publishes no count of answers to metadata history that ran out of time (2500
-ms); it only logs them. Reading our own log for it would be a stopgap. Proposed: ask Dagda
-for a counter on the new line, and add it to the counters line there.
+ms); it only logs them. Reading our own log for it would be a stopgap. LDC asks Dagda for a
+counter on the new line, and it joins the counters line there.
 
 ## Limits this design imposes
 
@@ -83,4 +83,4 @@ None on the user. The 1024 bounds memory and only makes a count read "at least".
 
 ## Where
 
-On the live line after 0.1.3, and on develop.
+In the release that moves to the new Dannan and Dagda line, with items b, c and d.

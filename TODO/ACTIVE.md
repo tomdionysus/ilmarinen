@@ -37,7 +37,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   "a chain past max_delta_depth", in a full clone, in one branch fetched alone and
   in its index build; six others clone. The reader took a delta's base from
   another pack, where it is a delta again; each stored pack is sound. Mended with
-  its test in cbcc19b (feature/index-due-settings), not yet compiled; develop
+  its test in cbcc19b (feature/index-due-settings), tested; develop
   needs it too, and has the same fault. No pushes refused. Its users clone from
   GitHub until 0.1.3 is live.
 - **The copies route crashes the node; call it on no live node before 0.1.3 is
@@ -59,17 +59,18 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   packs. Real counts, 2026-12-26, incomplete (the count was stopped by the crash):
   1333 packs in the busiest seen (33 percent; 2763 left), then 1155, 700 and 648;
   these are the four with the most index builds. LDC has them. The other counts wait for the mended route.
-- **(g): design draft 1, `2026-12-27-limit-warnings.md`, with LDC for review.** To be built
-  on the live line after 0.1.3 (from feature/index-due-settings), tests red first. No
-  Dannan work is needed. Dagda 0.7.0 counts no slow answers to metadata history, so a
-  counter is to be asked of Dagda for the new line. The look is made in `CountersLog`,
-  wired at `tools/ilmarinend.cpp:194`.
-
-- **In progress, 0.1.3:** its five branches are merged into feature/index-due-settings
-  (1fa6e90, pushed); the check step and the whole suite are green (COMPLETED).
-  The clone and fetch figures are taken and in the release notes; LDC has them. The number is still 0.1.2: the change to
-  0.1.3 waits for Tom's own yes, asked through LDC, and goes in as its own commit. The
-  release notes are drafted in `2026-12-26-release-0.1.3.md`.
+- **(g): design draft 1 accepted by LDC** (`2026-12-27-limit-warnings.md`): built with b, c
+  and d in the release that moves to the new line, not as a patch of its own. LDC asks
+  Dagda for the counter of slow answers. Until then the stores' sizes are read by hand,
+  one node at a time.
+- **In progress, 0.1.3:** numbered (e4146f7 on feature/index-due-settings, pushed; Tom's yes,
+  2026-12-27). Its whole suite runs once under ASan and UBSan on that commit
+  (`build/scratch/asan013.sh`, log `asan013.log`): LDC's condition before it asks Tom for
+  the install. LDC accepts the figures. Next: that result to LDC, the numbered binary,
+  then the install, node by node, and the tag, each on Tom's yes.
+- **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
+  2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
+  push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
 - **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
   0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
   then, so an LFS object or a push slower than about 550 bytes a second is ended at the
@@ -1013,6 +1014,11 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The clone walk is mended in the release after 0.1.3** (LDC, 2026-12-27): its price is
+  accepted for 0.1.3 and stated in the notes. The mend walks to the first commits inside
+  the indexes and then uses the bitmaps, as git does, with a figure on a larger history.
+- **0.1.3 is run whole under ASan and UBSan once, numbered, before its install** (LDC,
+  2026-12-27): no sanitizer had run on the merged code, and a release is a milestone.
 - **0.1.3's whole suite runs before its number changes** (ours, 2026-12-27): the
   number waits for Tom's own yes and changes one line, so the code need not wait
   for it. The binary to be installed is built after it.
