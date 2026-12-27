@@ -11,6 +11,7 @@
 #include <boost/asio/post.hpp>
 #include <cstdint>
 #include <exception>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -246,12 +247,13 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   // on as before.
   bool repack(std::shared_ptr<const Snapshot> snapshot) {
     const auto& options = _options.repack;
-    if (snapshot->packs.size() <= options.auto_packs) return false;
+    if (snapshot->packs.size() - _lost.size() <= options.auto_packs) return false;
     std::vector<PackWeight> weights;
     std::map<PackId, size_t> at;
     for (size_t i = 0; i < snapshot->packs.size(); ++i) {
       const auto& pack = snapshot->packs[i];
       if (!pack.index) return false;
+      if (_lost.contains(object_of(pack.name))) continue;
       weights.push_back({object_of(pack.name), pack.index->size()});
       at[weights.back().pack] = i;
     }
@@ -290,7 +292,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     if (halted()) return;
     if (source == _sources.size()) return trim_count();
     _packs->read(_roll_snapshot->bytes_of(_sources[source].name), 0, 12, _options.build, _strand, [self = shared_from_this(), source](RangeRead read) {
-      if (!read.finished) return self->failed(Phase::holding, "a pack's header could not be read for the repack: " + read.why);
+      if (!read.finished) return self->source_unread(source, read);
       const auto& b = read.bytes;
       if (b.size() != 12 || b[0] != 'P' || b[1] != 'A' || b[2] != 'C' || b[3] != 'K' || b[4] != 0 || b[5] != 0 || b[6] != 0 || (b[7] != 2 && b[7] != 3))
         return self->failed(Phase::holding, "a stored pack of " + repo_hex(self->_repo) + " has no pack header");
@@ -384,7 +386,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     const auto length = std::min(copy_chunk, end - offset);
     _packs->read(_roll_snapshot->bytes_of(_sources[source].name), offset, length, _options.build, _strand,
                  [self = shared_from_this(), source, offset, length](RangeRead read) {
-                   if (!read.finished) return self->copy_failed("a pack could not be read for the repack: " + read.why);
+                   if (!read.finished) return self->source_unread(source, read);
                    if (read.bytes.size() != length) return self->copy_failed("a pack read for the repack came back short");
                    try {
                      self->_roll->feed(read.bytes);
@@ -457,11 +459,28 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     });
   }
 
+  // A source's bytes did not come. A pack known lost can never be rolled: it
+  // is left out, its record kept, and the choice made again without it, so
+  // each time round has one pack fewer. One only out of reach ends the run.
+  void source_unread(size_t source, const RangeRead& read) {
+    const auto pack = object_of(_sources[source].name);
+    const auto why = "the pack " + dagda::store::to_string(pack) + " could not be read: " + read.why;
+    if (!is_lost(read.answer)) return copy_failed("the repack failed: " + why);
+    _log.warn("repack of " + repo_hex(_repo) + " leaves out a lost pack: " + why);
+    _lost.insert(pack);
+    drop_copy();
+    if (!repack(_roll_snapshot)) skip_repack();
+  }
+
   void copy_failed(std::string why) {
+    drop_copy();
+    failed(Phase::holding, std::move(why));
+  }
+
+  void drop_copy() {
     _roll.reset();
     _file.reset();
     remove_spool();
-    failed(Phase::holding, std::move(why));
   }
 
   void remove_spool() {
@@ -555,6 +574,8 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
   bool _repack_tried = false;
   std::shared_ptr<const Snapshot> _roll_snapshot;
   std::vector<Source> _sources;
+  // The packs this run found lost, left out of its repack.
+  std::set<PackId> _lost;
   std::optional<std::filesystem::path> _spool_path;
   std::unique_ptr<SpoolFile> _file;
   std::optional<RollWriter> _roll;

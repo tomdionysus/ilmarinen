@@ -50,6 +50,7 @@ deletions; and a repack that every node takes part in.
 - A pack whose index every node has lost no longer takes its repository with it:
   the other packs are served, and a fetch, push or README that needs what was
   lost is told which pack it was in. Pushing the lost objects again mends it.
+  Maintenance leaves such a pack out of its repack, and says which.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
 
