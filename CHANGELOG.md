@@ -31,6 +31,13 @@ deletions; and a repack that every node takes part in.
   disk space is not given back yet.
 - `GET /api/v1/user`, the token's own user and scopes, and a repository's
   README.
+- Every request has one limit over all of its steps, 160 s at worst; a walk of
+  a node's claims and its refill, 340 s. A body that stops arriving is answered
+  408 (`docs/api.md`).
+- A repository that was made is answered 201 even when its owner's name could
+  not be read afterwards; it was 503.
+- `GET /api/v1/repos/{id}/copies` could end the daemon when an answer came
+  after the census had ended.
 
 ### Git
 
@@ -42,6 +49,16 @@ deletions; and a repack that every node takes part in.
   no push can meet it while one of more than 1,048,576 objects is refused, as
   it still is.
 - A push's commands and its pack are named in one commit.
+- A repository whose pack holds a delta on an object that another pack also
+  holds could be neither cloned whole nor pushed to. A delta's base is now read
+  from its own pack first; nothing stored was damaged.
+- A repository's indexes are built again only when they are missing or name a
+  pack that is gone, or leave out more than 16 packs, or packs holding more
+  than a quarter of the objects they name. They were built at every push.
+  `maintenance.index.max_unnamed_packs` and `.growth_divisor` set both.
+- A push or a Git LFS upload slower to finish than `https.idle_ms` was stored
+  but lost its answer. The client of a push is sent an empty side-band packet
+  every 5 s, as git's `receive-pack` does.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
 
@@ -67,6 +84,10 @@ deletions; and a repack that every node takes part in.
 - `storage.control.limit`: the most bytes of packs' indexes and repositories'
   trees a node keeps. Unset, it is `storage.data.limit`; it was a fixed 4 GiB
   that no setting changed, and a node that reached it refused every push.
+- A stop tells maintenance and the pack store to end, waits at most 10 s for a
+  build of indexes, and ignores an answer that comes later.
+- Sign-in, `init` and the wait for the shard count each have one limit over
+  all of their steps.
 - Damaged stored objects are answered `damaged` and counted apart from other
   failures.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
@@ -94,10 +115,27 @@ deletions; and a repack that every node takes part in.
 - Indexes and trees that newer ones replace are not removed yet, so what
   `storage.control.limit` counts only grows.
 - Until a repository's indexes are built, clones and fetches are served without
-  them, more slowly.
+  them, more slowly. So is one that wants a commit pushed since they were.
+- An upload that sends less than 64 KiB in `https.idle_ms` (120 s) is ended,
+  though it still moves.
 - That work, and the removal of a deleted repository's records, is done one
   repository at a time on each node: no faster when the node is idle or many
   wait, and with no setting for its share of the node.
+
+## 0.1.3
+
+Mends on the release line of 0.1.2, and no successor to 0.1.1 either: it runs
+on Dagda 0.7.0 and Dannan 0.14.2 and has no package. All of them are in 0.2.0,
+described above.
+
+- The delta read from its own pack; the copy census that could end the daemon;
+  the stop of maintenance and the pack store; the answers of slow pushes and
+  Git LFS uploads; the 201 for a repository made; one limit over each call's
+  steps.
+- Indexes built only when they fall behind, by the same two settings.
+- A repository may have more than 4096 packs.
+- Known: a stop has no promised length, as Dagda 0.7.0 waits without a limit in
+  two of its calls. Before stopping a node, see that it builds no indexes.
 
 ## 0.1.2
 

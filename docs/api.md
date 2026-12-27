@@ -176,3 +176,5 @@ Every request is bounded. At worst it takes the sum of these, 160 s, or
 
 A read, a write or a census past its limit is answered 503. A 503 to a write
 does not say that nothing was written: the answer, not the write, was missed.
+The limit is over all the steps of its part, so a list of many pages of records
+or a change of several writes has no more time than one of a single step.
