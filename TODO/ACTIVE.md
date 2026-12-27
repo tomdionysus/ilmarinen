@@ -93,9 +93,9 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **A reader of a pack piece could fail by another reader's limit** (found by reading; on
   develop, on feature/cluster-model and in 0.1.3). One load served every reader of a piece,
   was given the first reader's time, and its end was everyone's. Mended on
-  feature/cluster-model (0efefca; tests 6532b70; `tools/ci.sh check` passed), **not compiled
-  yet**: `piece1` is queued, the three `SharedPieceTest` tests red on 6532b70, each alone,
-  then green, then the whole suite, which is also the one owed on that branch. It ships with
+  feature/cluster-model (0efefca; tests 6532b70; `tools/ci.sh check` passed), proven by
+  `piece1`: the three `SharedPieceTest` tests red on 6532b70, each alone, then green (21 tests) on
+  2716ba1; the whole suite, the one owed on that branch, is running. It ships with
   the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
   say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
   maintenance's reachability index builds, none beside a restart, and no line of a lost peer
@@ -810,15 +810,12 @@ necessary, interactive questions when one is needed.
 
 ## Open items
 
-- **Six control objects one node could not fetch, not closed** (LDC, 2026-12-27; forge2, one on
-  2026-12-06, five on 2026-12-10). It asked two peers with 2.5 s to answer: one answered that it
-  could not, the other was not answering its calls at those times, so it probably held them;
-  the line does not say. Not known: which repositories they belong to (the log carries only the
-  content id) and **whether they can be read now**. No sign of loss since: no such line after
-  that day there, and no git request refused for state it could not read. A read-only look for
-  the ids in the stores' pack headers was refused by this session's permission check: it waits
-  on Tom, and no other session is to do it for us. Dagda is asked for a read-only call that
-  tells whether an id is held.
+- **The six control objects forge2 could not fetch are held** (COMPLETED, 2026-12-27), each on
+  forge1, forge2 and forge3; closed by LDC. Left: whether their bytes are good (headers
+  only were read), for the count at the 0.9.0 move with every node stopped, which covers CONTROL
+  too (Tom's choice of when, through LDC; Dagda writes the compare tool); and whether forge4,
+  which has none of them and 32 control packs against about 62 elsewhere, should have
+  (LDC and we asked Dagda; if it needs the CONTROL object counts on each node, we read them).
 - **Law 2's new text is not yet met: three gaps**, each designed first and
   each test red first (LDC, 2026-12-25; found by reading, nothing measured).
   The first goes in 0.2.0, the others in the minor that moves to Dannan

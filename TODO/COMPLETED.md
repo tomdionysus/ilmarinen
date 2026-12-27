@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-27: the small node restarted, drained; the six control objects found
+
+- forge3 out of its own proxy and the others' backup lists, no request open, restarted once at
+  22:19Z on the same 0.1.3, healthy 23 s after, a push and a fetch proven straight to it and by its
+  public address, then put back (Tom's yes in the console). Before: 179419 cancelled speculative
+  waits, 443904 kB resident, 88288 kB in swap. After: 0, 139904 kB, 0.
+- The six CONTROL ids forge2 could not fetch on 2026-12-06 and 2026-12-10: the record headers of
+  every control store pack read on each node, read only (Tom allowed it, through LDC). Each id has
+  one put record on forge1, forge2 and forge3 and no removal; forge4 has none. Every pack read to its
+  end, every header's checksum good (62, 63, 62 and 32 packs on forge2, 1, 3, 4). The bytes
+  themselves were not opened. No loss.
+
 ## 2026-12-27: hosted CI runs the suite under ASan and UBSan
 
 feature/hosted-asan ad89b58, merged to develop as 3ca0de1. Its own hosted run passed whole:
