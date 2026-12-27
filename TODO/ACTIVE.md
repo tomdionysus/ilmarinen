@@ -50,10 +50,31 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
      REST API, on which the tests of one limit for each call must fail. No
      test covers the limit of a branch looked for through many pages of refs.
   2. The merge to develop; the push to both remotes.
-- **feature/cluster-model's whole suite** (`model3`) is running again: three earlier runs ended at
-  the compile (mended), one with its connection, before a test ran. The whole suite,
-  then its four broken trees. After it, each piece is committed separately and the counts go
-  to LDC.
+- **feature/cluster-model compiled and ran** (`model3`, 2026-12-27; g++ Release, warnings as
+  errors, on the trial prefix): 1272 passed, 8 failed, 4 disabled. On the four broken trees
+  each new test failed on at least one, except
+  `NameClaimsTest.AClaimIsNotTakenBackBeforeTheLaterVersionIsDecided`, which needs its own
+  break. The eight, with the causes read in the code; nothing is mended yet:
+  - `MaintenanceTest.ABuildThatNeedsALostPackEndsShortNamingIt`: ours. `read_packs`
+    (repo/maintenance.cpp:208) does not name the lost pack when `ReachCommand` throws; :214
+    does.
+  - `HttpGitServiceTest.AFetchThatNeedsALostPackEndsNamingItAndTheOthersAreServed`: ours. The
+    client is told, but a fetch refused as its command is made (http/git_service.cpp:310,
+    :390, :410, :448) logs nothing. To log a warning there only when a pack is lost.
+  - `ApiReadmeTest.AnObjectInALostPackIs503NamingThePack`: ours. `unavailable` (api/service.cpp:103)
+    logs the pack and answers a fixed text; the README's two lost-pack answers (:544, :556)
+    are to carry it in the body.
+  - `HttpGitServiceTest.APushThatRunsOutOfTimeIs503WithRetryAfterAndCommitsNothing`: the
+    test's. It gives a limit of 0 ms, which `Push::finish` (repo/push.cpp:586) refuses as a
+    caller's defect. It is to run out of a positive limit, by `PassingTime`, which comes with
+    feature/live-fixes.
+  - `NodeInitTest`, four (AFoundedPeer, ANodeThatJoined, OldStores, AnActThatDoesNotAnswer):
+    one shared check (node_init_test.cpp:110-112) reads the shard count of a space nobody has
+    written, and Dagda answers "no head of this space is decoded here yet". Nothing was made,
+    which is what they are to prove: the check is to ask that in a way that can fail.
+
+  Next: the mends, the missing break, those named tests once, then each piece committed by
+  itself and the counts to LDC (with `Directory::open`'s unnamed `Registers::defaults()`).
 
 - **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
   feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
@@ -64,7 +85,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
     each run, each fetch, the daily walk and the purge);
   - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
 
-  The build, the named tests and one red are queued (`build/scratch/warn1.sh`, which takes
+  The build, the named tests and one red are running (`build/scratch/warn1.sh`, which takes
   a1312ba from `warn-tree` and the code that never warns from `warn-old`; log `warn1.log`;
   exit 9 = build failed). The design's test 5 is `NodeStoreLimit` (node_store_limit_test.cpp):
   small control stores filled by pushes. Next: the whole suite, then the merge, after
@@ -155,21 +176,11 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
    (3), the git service (1), the README (1). The code came before them, so each
    is to be seen red by a deliberate break in `model-break.py`.
-   **Next, in order:** (a) **`model3`**: the first compile (`model2`,
-   2026-12-26, g++ Release, warnings as errors) found one fault, a `RangeRead`
-   made with its members out of order in `http/outbox.cpp`; no test has run.
-   The deliberate breaks failed to compile under the same warnings, so the
-   broken tree now switches those warnings off. `model3` is the same run with
-   the marked names in it: the whole suite, then every new test on its break.
-   Everything for it is written (`model3.sh`: the suite, then four broken trees,
-   each applied to a copy without a fault). Its first run, 2026-12-27, stopped at one
-   shadowed name in `api/service.cpp`, mended; no test ran. It runs again, on
-   the frozen tree.
-   Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
+   **Next, in order:** (a) `model3`'s findings ("In progress", above), then each piece
+   committed by itself; (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,
-   the sign-in refusal and the docs, never compiled; their tests are written and
-   go in `model3`. The
+   the sign-in refusal and the docs, their tests seen green and red in `model3`. The
    administrator role's callers move to the grants, which waits on
    nothing, and the hand-over is wired after them.
    **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
