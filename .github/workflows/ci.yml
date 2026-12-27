@@ -6,11 +6,12 @@
 #
 # tools/ci.sh's steps on Debian 13 arm64, as the nodes have it, on develop and
 # main: the header and format check; the release build and its suite; clang with
-# its thread-safety analysis and the suite; the suite's coverage; and the admin
-# frontend's typecheck and build. Dannan and Dagda are linked from their
-# packages in the tomcully.com apt repository, published for arm64, at the
-# pinned releases. The sanitizers and the fuzzing, which build both from
-# source, stay on the build nodes, and no release waits for this.
+# its thread-safety analysis and the suite; the suite's coverage; the suite under
+# ASan and UBSan; and the admin frontend's typecheck and build. Dannan and Dagda
+# are linked from their packages in the tomcully.com apt repository, published
+# for arm64, at the pinned releases, except by asan, which builds both from
+# their public repositories, instrumented, at the same tags. TSan and the
+# fuzzing stay on the build nodes, and no release waits for this.
 name: CI
 
 on:
@@ -31,11 +32,12 @@ jobs:
   linux:
     name: ${{ matrix.step }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    # asan builds Dannan and Dagda too, and its suite runs instrumented.
+    timeout-minutes: ${{ matrix.step == 'asan' && 240 || 90 }}
     strategy:
       fail-fast: false
       matrix:
-        step: [check, release, clang, coverage]
+        step: [check, release, clang, coverage, asan]
     container:
       image: debian:trixie
     steps:

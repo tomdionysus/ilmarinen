@@ -87,8 +87,10 @@ and once a week.
 The project's own sessions build and test on the shared build servers only,
 never on the workstation: claim cores on the board, run `tools/ci.sh <step>`
 with `ILMARINEN_CI_JOBS` no more than the cores claimed, under `nice 19`, and
-release the claim when the job ends. Sanitizers run at the release gate, or
-to hunt a bug that cannot be pinned any other way. What hosted CI cannot
+release the claim when the job ends. Hosted CI runs the suite under ASan and
+UBSan on each push to `develop` and `main`; on the build servers sanitizers run
+at the release gate, or to hunt a bug that cannot be pinned any other way, and
+TSan runs nowhere else. What hosted CI cannot
 reach (a cluster of real machines serving the real git client) is a gate run
 by hand.
 
