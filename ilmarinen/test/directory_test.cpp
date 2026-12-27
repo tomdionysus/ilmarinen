@@ -101,10 +101,11 @@ class DirectoryTest : public ::testing::Test {
     for (size_t i = 0; i < size; ++i) {
       auto opened = std::make_shared<std::optional<std::shared_ptr<const Directory>>>();
       auto why = std::make_shared<std::string>();
-      Directory::open(stores.api(i), time, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Directory> directory, std::string reason) {
-        *opened = std::move(directory);
-        *why = std::move(reason);
-      });
+      Directory::open(*directory_registers.emplace_back(std::make_unique<DagdaDirectoryRegisters>(stores.api(i))), time, deadline, world.io.get_executor(),
+                      [opened, why](std::shared_ptr<const Directory> directory, std::string reason) {
+                        *opened = std::move(directory);
+                        *why = std::move(reason);
+                      });
       if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) {
         ADD_FAILURE() << "node " << i << "'s directory did not open: " << *why;
         directories.push_back(nullptr);
@@ -220,6 +221,8 @@ class DirectoryTest : public ::testing::Test {
 
   World world;
   dannan::test::sim::Time time{world};
+  // Declared before the stores: a call that their drain ends goes on by one of these.
+  std::vector<std::unique_ptr<DagdaDirectoryRegisters>> directory_registers;
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::vector<std::shared_ptr<const Directory>> directories;

@@ -76,7 +76,7 @@ class CallLimitsTest : public repo::testing::SimRepositories {
   std::shared_ptr<const directory::Directory> open(size_t node) {
     using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
     const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(node), time, deadline, executor,
+      directory::Directory::open(registers(node), time, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (opened && opened->first) return opened->first;
@@ -101,7 +101,7 @@ class CallLimitsTest : public repo::testing::SimRepositories {
   // The same space, by a time that moves on by `each` at every look.
   std::shared_ptr<const directory::Directory> passing(std::chrono::milliseconds each) {
     times.push_back(std::make_unique<PassingTime>(each));
-    return std::make_shared<const directory::Directory>(stores.api(0), *times.back(), names->space());
+    return std::make_shared<const directory::Directory>(registers(0), *times.back(), names->space());
   }
 
   // A token of `user`, in the directory.

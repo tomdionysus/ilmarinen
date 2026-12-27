@@ -70,7 +70,8 @@ class NodeInitTest : public ::testing::Test {
     if (auto& held = directories[i]) return held;
     using Opened = std::pair<std::shared_ptr<const directory::Directory>, std::string>;
     const auto opened = call<Opened>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(i), time, deadline, executor,
+      directory::Directory::open(*directory_registers.emplace_back(std::make_unique<directory::DagdaDirectoryRegisters>(stores.api(i))), time, deadline,
+                                 executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) ADD_FAILURE() << "node " << i << "'s directory did not open: " << (opened ? opened->second : "never answered");
@@ -129,6 +130,8 @@ class NodeInitTest : public ::testing::Test {
 
   World world;
   dannan::test::sim::Time time{world};
+  // Declared before the stores: a call that their drain ends goes on by one of these.
+  std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
   SimNodes nodes;
   dagda::test::SimStore stores;
   std::map<size_t, std::shared_ptr<const directory::Directory>> directories;

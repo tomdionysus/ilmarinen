@@ -130,7 +130,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
  protected:
   ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), time, deadline, executor,
+      directory::Directory::open(registers(0), time, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) {
@@ -204,7 +204,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   // The same directory, by a time that moves on by `each` at every look.
   std::shared_ptr<const directory::Directory> passing(std::chrono::milliseconds each) {
     times.push_back(std::make_unique<ilmarinen::testing::PassingTime>(each));
-    return std::make_shared<const directory::Directory>(stores.api(0), *times.back(), names->space());
+    return std::make_shared<const directory::Directory>(registers(0), *times.back(), names->space());
   }
 
   // `ask` is answered `status` when all its reads have the time they take, and

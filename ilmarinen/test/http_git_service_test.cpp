@@ -188,9 +188,9 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
   // The directory of node 0, its calls' limits by `clock`. A node opens the
   // directory's space once, so each after the first reads through that one.
   std::shared_ptr<const directory::Directory> directory_on(const dannan::contract::TimeSource& clock) {
-    if (names) return std::make_shared<const directory::Directory>(stores.api(0), clock, names->space());
+    if (names) return std::make_shared<const directory::Directory>(registers(0), clock, names->space());
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
-      directory::Directory::open(stores.api(0), clock, deadline, executor,
+      directory::Directory::open(registers(0), clock, deadline, executor,
                                  [done](std::shared_ptr<const directory::Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
     });
     if (!opened || !opened->first) {
