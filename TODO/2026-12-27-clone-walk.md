@@ -1,6 +1,7 @@
 # The clone walk stops at the indexes
 
-Draft 2, 2026-12-27: the three checks in the code are done (below). Not reviewed; no code. Ships with the new line's release (LDC's word:
+Draft 2, 2026-12-27: the three checks in the code are done (below). Not reviewed. Code
+on feature/clone-walk, not yet run. Ships with the new line's release (LDC's word:
 "the git-style walk-to-indexed-commits mend goes in the next release, with a figure on a
 larger history").
 
@@ -63,6 +64,15 @@ What is outside is remembered per request: an id and a type each, bounded by the
   For a have both are skipped today, which errs on the side of sending. For a want that would
   leave out an object the client lacks: there each is read or listed by its id. Such a commit
   is read whole, since the graph does not say which parent it is.
+
+## As built
+
+- Two passes, haves then wants, one set of rules. In each, commits and tags are read before
+  any tree, so a bitmap reached by a commit saves the reading of its trees. The cost is one
+  round trip for each generation of commits outside, which the index rule keeps few.
+- A have tag with no bitmap is now read for what it tags, where it gave only itself.
+- Two tests changed with the design: a have the repository lacks was left to the walk and is
+  now passed over; a want with no bitmap was left to the walk and is now answered.
 
 ## Tests, each red first
 

@@ -87,8 +87,13 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   small control stores filled by pushes. Next: the whole suite, then the merge, after
   feature/live-fixes.
 
-**Then, in order:** the clone-walk mend (`2026-12-27-clone-walk.md`, draft 2, its
-checks in the code done; its tests come next, red first), in the release that moves to the new line, with (b), (c) and (d).
+- **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
+  (build/wt-walk, from feature/live-fixes 65d5826, not pushed): tests b69d652, code 2fc946e,
+  not yet compiled. `build/scratch/walk1.sh` runs the new tests on the old selection (red,
+  from `walk-old`), then the fetch suites on the mended one. It is queued once `fixes1` has
+  its cores (one place in the queue for each session). Left after it: the figure on a history
+  of 100,000 commits (the design's test 8), the changelog, the merge after live-fixes. It
+  ships in the release that moves to the new line, with (b), (c) and (d).
 
 **Rules for the live nodes until then:**
 
