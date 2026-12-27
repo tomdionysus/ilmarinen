@@ -55,16 +55,16 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   then its four broken trees. After it, each piece is committed separately and the counts go
   to LDC.
 
-- **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), begun on
-  feature/limit-warnings (build/wt-warn, from feature/live-fixes): the code around it is
-  read, nothing is written. The order: `test/node_fill_watch_test.cpp` red, then
-  `node/fill_watch.{h,cpp}`; the two settings in `node/settings.cpp` with their test beside
-  `HowFarTheIndexesMayFallBehindIsBounded`; the stores' figures through
-  `CountersLog::Sources` and `counters_line`; the wiring at `tools/ilmarinend.cpp:392`, on
-  `context.readiness()` and the status surface; then the packs outside the indexes. To
-  prove first: that Dagda 0.8.6 publishes `dagda.control.used` and `.limit`, which the
-  design read in 0.7.0 (a search of Dagda for the whole names finds only `dagda.storage.*`,
-  in its `test/node_test.cpp:434`).
+- **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
+  feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
+  committed, tests first (190c7e1), not yet compiled: the stores' part, `node/fill_watch`,
+  `storage.warn_percent` and `storage.alarm_percent`, the figures in the counters line, the
+  wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog. Its build,
+  named tests and one red are queued (`build/scratch/warn1.sh`, which takes 190c7e1 from
+  `warn-tree`; log `warn1.log`; exit 9 = build failed). Next: the design's test 5 (a
+  simulated node's small control limit filled by pushes), then the packs outside the
+  indexes (`ilmarinen.indexes`, tests 6 and 7; the count is taken where
+  `repo/snapshot.cpp:353` applies the rule), then the whole suite.
 
 **Then, in order:** the clone-walk mend, in the release that moves to the new line, with (b), (c) and (d).
 
@@ -902,6 +902,11 @@ and Tom's fresh yes. Questions go by
 AskUserQuestion.
 
 ## Decisions
+
+- **The store checks are set with no expiry** (ours, 2026-12-27): Dannan reads a check not
+  set again in its `valid_for` as not ready, and a full store still serves every fetch. A
+  figure that stops being published leaves the last health standing and is logged once.
+  Leaving a level is not logged, as the design has it.
 
 - **The REST API's limits cover develop's own calls too** (ours, 2026-12-27): the live
   line's commit 95f5cb2 bounds only the calls that line has. In a commit after the
