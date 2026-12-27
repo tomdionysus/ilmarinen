@@ -1037,8 +1037,11 @@ AskUserQuestion.
   sealed under the cluster's key, and the key does not leave the live nodes.
   The walk reader opens a sealed copy of the heads files in /dev/shm there, never the live
   directory: Dagda 0.7.0's `Replica` cuts torn tails and rewrites its files as it opens. It
-  starts from the tips of `history.log`, since `heads.meta` is under the node's own key; Dagda
-  is asked whether an accepted head can be missing from those tips.
+  walks every entry of `history.log` and the record in `checkpoint.meta`, never the tips alone:
+  a commit stored and never accepted names the accepted head as its parent and hides it
+  (Dagda, by reading). That names too much and never too little, so "no entry names it" is
+  the strong answer; it is still no proof of garbage until the claims are checked too. A tree
+  node missing on a node makes its walk incomplete, and all four nodes are walked.
 - 2026-12-27: a test that records a request's shard calls serves it a pack store on the recorder's
   clock, since a repository's load is limited by the pack store's: one clock, as the daemon has.
 - 2026-12-27, told to LDC: no code of ours, on any branch, calls Dagda's remove or release, or
