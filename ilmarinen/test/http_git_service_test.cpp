@@ -1215,11 +1215,13 @@ TEST_F(HttpLfsTest, AnUploadSlowerToStoreThanTheIdleLimitIsAnswered) {
   EXPECT_EQ(get("public", oid).body, content);
 }
 
-// Slow and moving is taken for as long as it moves; stopped for 120 s is told
-// so, and nothing is held.
+// Taken for as long as a whole piece (GitServiceOptions::body_piece) comes in
+// each 120 s; stopped for that long is told so, and nothing is held. A piece
+// is known to be full by the bytes after it, so each send is past its end.
 TEST_F(HttpLfsTest, AnUploadWhoseBodyStopsIsToldAfterTheIdleLimit) {
   ASSERT_NO_FATAL_FAILURE(serve_by_hand());
-  const auto content = lfs_content(1500);
+  const size_t piece = GitServiceOptions{}.body_piece;
+  const auto content = lfs_content(3 * piece);
   const auto oid = lfs_oid(content);
   auto connection = connect();
   const auto send = [&](std::string bytes) {
@@ -1231,9 +1233,9 @@ TEST_F(HttpLfsTest, AnUploadWhoseBodyStopsIsToldAfterTheIdleLimit) {
   const auto sent = std::make_shared<Sent>();
   receive(connection, sent);
   send("PUT /alice/public.git/info/lfs/objects/" + oid + " HTTP/1.1\r\nHost: git.example.org\r\nAuthorization: " + alice_token +
-       "\r\nContent-Type: application/octet-stream\r\nContent-Length: 1500\r\n\r\n" + content.substr(0, 700));
+       "\r\nContent-Type: application/octet-stream\r\nContent-Length: " + std::to_string(content.size()) + "\r\n\r\n" + content.substr(0, piece + 100));
   pass(std::chrono::seconds(100));
-  send(content.substr(700, 100));
+  send(content.substr(piece + 100, piece));
   pass(std::chrono::seconds(100));
   EXPECT_FALSE(sent->done) << "cut while it still moved: " << *sent->done;
   pass(std::chrono::seconds(25));

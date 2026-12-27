@@ -707,14 +707,16 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   // The route's own idle limit waits out the store, so each read of the body
-  // has `idle` here, and a client that stops sending is told 408.
+  // has `idle` here, and a client that stops sending is told 408. Dannan 0.14
+  // answers a read once its piece is full or the body is over, so what must
+  // come within `idle` is a whole piece (64 KiB), not a byte.
   void feed_object(std::shared_ptr<BodyReader> reader, std::shared_ptr<repo::LfsUpload> upload) {
     const auto& time = service->_directory->time();
     auto over = std::make_shared<bool>(false);
     auto wait = dannan::contract::TimeWait::start(strand, time, time.now() + options().idle, guard([self = shared_from_this(), over] {
                                                     if (std::exchange(*over, true)) return;
                                                     respond_lfs(self->exchange, Status::request_timeout,
-                                                                lfs::encode_batch_error("no byte of the object came within the limit"));
+                                                                lfs::encode_batch_error("the object stopped, or came too slowly"));
                                                   }));
     reader->next(guard([self = shared_from_this(), reader, upload, over, wait](BodyPiece piece) {
       if (std::exchange(*over, true)) return;
