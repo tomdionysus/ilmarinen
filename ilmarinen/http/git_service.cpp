@@ -719,7 +719,8 @@ GitService::GitService(std::shared_ptr<const directory::Directory> directory, st
                        boost::asio::any_io_executor blocking, GitServiceOptions options, dannan::status::ScopedLogger log, std::atomic<uint64_t>& faults,
                        std::atomic<uint64_t>& damage, repo::Spool& spool, const repo::Entropy& entropy, const dannan::contract::WallClock* wall,
                        std::shared_ptr<repo::Maintenance> maintenance)
-    : _directory(std::move(directory)),
+    : _held(options.held),
+      _directory(std::move(directory)),
       _packs(std::move(packs)),
       _executor(std::move(executor)),
       _blocking(std::move(blocking)),

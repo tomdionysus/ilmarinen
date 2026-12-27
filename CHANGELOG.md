@@ -71,6 +71,9 @@ deletions; and a repack that every node takes part in.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
 - An index build reads a repository's packs before it writes either index, so
   one that fails leaves nothing in the control store that no repository names.
+- A stop with a request still open past the drain no longer destroys the store
+  under it: the request is cut and waited for, up to 10 seconds, before the
+  store stops.
 
 ### Tests
 

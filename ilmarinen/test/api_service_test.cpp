@@ -70,6 +70,7 @@
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/repo/control_claims.h"
 #include "ilmarinen/repo/refill.h"
@@ -108,7 +109,13 @@ struct Answer {
   }
 };
 
-class ApiServiceTest : public repo::testing::SimRepositories {
+// Told when a service's last holder has let it go. The fixture's first base, so it
+// outlives the stores' drain, where a request may still end.
+struct OwnServices {
+  node::LastHolder services;
+};
+
+class ApiServiceTest : protected OwnServices, public repo::testing::SimRepositories {
  protected:
   ApiServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
@@ -129,7 +136,14 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     root_write = token_for(root, {"repo:write"});
   }
 
+  // As the daemon stops: what serves is gone before what it stands on.
   void TearDown() override {
+    stop_serving();
+    api.reset();
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0)).empty(); })) << "a request still holds a service";
+  }
+
+  void stop_serving() {
     if (server) {
       bool stopped = false;
       server->stop([&] { stopped = true; });
@@ -172,6 +186,7 @@ class ApiServiceTest : public repo::testing::SimRepositories {
     options.write = deadline;
     options.public_url = "https://git.example.org";
     options.readme_content = readme_content;
+    options.held = services.hold("api");
     api = ApiService::make(names, world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();

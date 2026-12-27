@@ -71,6 +71,7 @@
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/push_command.h"
 #include "ilmarinen/repo/shard.h"
@@ -138,7 +139,13 @@ std::set<git::ObjectId> ids_in(const std::vector<uint8_t>& pack) {
 
 std::string pkt(const std::string& line) { return protocol::encode_data(line); }
 
-class HttpGitServiceTest : public repo::testing::SimRepositories {
+// Told when a service's last holder has let it go. The fixture's first base, so it
+// outlives the stores' drain, where a request may still end.
+struct OwnServices {
+  node::LastHolder services;
+};
+
+class HttpGitServiceTest : protected OwnServices, public repo::testing::SimRepositories {
  protected:
   HttpGitServiceTest() {
     auto opened = call<std::pair<std::shared_ptr<const directory::Directory>, std::string>>(world, [&](auto executor, auto done) {
@@ -176,6 +183,14 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     if (listener) listener->stop();
     server.reset();
     listener.reset();
+    // As the daemon stops: what serves is gone before what it stands on.
+    git.reset();
+    EXPECT_TRUE(services_gone()) << "a request still holds the service";
+  }
+
+  // Whether the service has gone.
+  bool services_gone() {
+    return dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0)).empty(); });
   }
 
   template <class Start>
@@ -250,6 +265,7 @@ class HttpGitServiceTest : public repo::testing::SimRepositories {
     options.fetch = std::chrono::milliseconds(60000);
     options.push = push_deadline;
     options.lfs_max_object_bytes = lfs_max;
+    options.held = services.hold("git");
     git = GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
                            faults, damaged, files, entropy, &wall);
     if (open) git->serve_repositories(repositories.at(0));

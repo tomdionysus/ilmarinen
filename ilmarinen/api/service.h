@@ -109,6 +109,8 @@ struct ApiOptions {
   std::optional<std::string> public_url;
   // What a 503 tells the client to wait.
   std::chrono::seconds retry_after{1};
+  // Kept until the service has gone, whoever held it last (node/last_holder.h).
+  std::shared_ptr<void> held;
 };
 
 // What the /node paths ask, over every space this node serves. `time` and what
@@ -168,6 +170,8 @@ class ApiService : public std::enable_shared_from_this<ApiService> {
   int64_t now_ns() const;
   void faulted(const dannan::http::Exchange& exchange, const std::string& what);
 
+  // First, so that it goes after everything else here.
+  const std::shared_ptr<void> _held;
   const std::shared_ptr<const directory::Directory> _directory;
   const boost::asio::any_io_executor _executor;
   const ApiOptions _options;

@@ -244,6 +244,10 @@ ever pushed.
   not load leaves the old one serving.
 - `systemctl stop ilmarinen` drains: the node leaves the load balancer's
   rotation, the transfers in flight end, then it stops.
+  A transfer still open once the drain has ended is cut, and waited for up to
+  10 seconds before the store stops and as long after it. If one is held even
+  then, the daemon logs an error naming the service and exits with a failure;
+  the store has been stopped by then.
 - Removing the package keeps `/etc/ilmarinen`; purging it removes
   `/etc/ilmarinen` and keeps `/var/lib/ilmarinen`, the node's identity and
   store.
