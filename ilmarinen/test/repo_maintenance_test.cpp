@@ -28,7 +28,9 @@
 //
 // Neither index is named before a majority of the agreed roster holds it: a
 // build on a node cut off from the others ends short, naming nothing, and the
-// next build after the heal names both. A multi-pack index that cannot be used
+// next build after the heal names both. A build that cannot read its packs has
+// written no index, and one whose multi-pack index is too large for another
+// node says so before it reads them. A multi-pack index that cannot be used
 // (no index, a pack's index, one no node holds, one not read in time) is
 // skipped as a reachability index is: every node still loads the repository
 // from its packs' own indexes. The next build makes both again, unless the
@@ -318,6 +320,52 @@ TEST_F(MaintenanceTest, AReachabilityIndexOneNodeHoldsIsNotNamed) {
   EXPECT_NE(ran.why.find("the reachability index could not be written"), std::string::npos) << ran.why;
   EXPECT_NE(ran.why.find("short of 2"), std::string::npos) << ran.why;
   expect_nothing_named_then_built();
+}
+
+// Control objects nothing names stay until collection, so a build that cannot
+// read its packs must not have written one.
+TEST_F(MaintenanceTest, ABuildThatCannotReadItsPacksWritesNoIndex) {
+  make();
+  const auto snapshot = loaded(1);
+  ASSERT_TRUE(snapshot);
+  const auto midx = dagda::store::object_id(git::multi_pack_index_of(sha1, snapshot->packs));
+  const auto pieces = snapshot->packs.front().index->pack_bytes().pieces;
+  ASSERT_FALSE(pieces.empty());
+  for (const auto& piece : pieces) pack_objects.at(1)->answer(object_of(piece), ObjectAnswer::unreachable);
+
+  const auto short_run = maintain(1);
+  ASSERT_TRUE(short_run) << "never answered";
+  EXPECT_FALSE(short_run->finished);
+  EXPECT_NE(short_run->why.find("the reachability index could not be built"), std::string::npos) << short_run->why;
+  for (size_t i = 0; i < nodes.size(); ++i) EXPECT_FALSE(stores.api(i).control().has(midx)) << "node " << i << " holds an index nothing names";
+
+  for (const auto& piece : pieces) pack_objects.at(1)->forget(object_of(piece));
+  const auto ran = maintain(1);
+  ASSERT_TRUE(ran && ran->finished) << (ran ? ran->why : "never answered");
+  EXPECT_EQ(ran->built, 1u);
+  EXPECT_TRUE(stores.api(1).control().has(midx));
+}
+
+// An index no other node would take is refused before the packs are read, which
+// here they could not be.
+TEST_F(MaintenanceTest, AMultiPackIndexTooLargeIsRefusedBeforeThePacksAreRead) {
+  make();
+  const auto snapshot = loaded(1);
+  ASSERT_TRUE(snapshot);
+  const auto bytes = git::multi_pack_index_of(sha1, snapshot->packs);
+  for (const auto& piece : snapshot->packs.front().index->pack_bytes().pieces) pack_objects.at(1)->answer(object_of(piece), ObjectAnswer::unreachable);
+  PackStoreOptions options;
+  options.piece_bytes = piece_bytes;
+  options.max_index_bytes = bytes.size() - 1;
+  const auto small = std::make_shared<PackStore>(pack_objects.at(1), control_reads.at(1), nodes.node(1).memory(), time, blocking.get_executor(), options);
+  const auto limited = Maintenance::make(
+      std::make_shared<DagdaWorkLeases>(stores.api(1), maintenance_scope), [this] { return members(1); }, small, files, world.io.get_executor(),
+      dannan::status::ScopedLogger(std::make_shared<dannan::status::NullSink>(), "maint"));
+  const auto ran = call<Maintained>(world, [&](auto executor, auto done) { limited->maintain(repositories.at(1), a_repo(), executor, done); });
+  ASSERT_TRUE(ran) << "never answered";
+  EXPECT_FALSE(ran->finished);
+  EXPECT_NE(ran->why.find("the multi-pack index could not be written"), std::string::npos) << ran->why;
+  EXPECT_NE(ran->why.find("another node takes in one object"), std::string::npos) << ran->why;
 }
 
 TEST_F(MaintenanceTest, AMultiPackIndexThatIsNoIndexIsSkipped) {
