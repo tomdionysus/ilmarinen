@@ -223,9 +223,10 @@ A push past one of these is refused, and nothing of it is kept:
 | A Git LFS object | `lfs.max_object_bytes`, 2 GiB unless set, 64 GiB at most |
 
 They are fixed, all but the last. A file past 256 MiB goes in Git LFS. A
-transfer that stops moving is closed after `https.idle_ms`; one that keeps
-moving has 6 hours for a fetch, and a push has an hour from the end of its
-upload to its answer. The REST API's own limits are in `docs/api.md`.
+transfer that stops moving is closed after `https.idle_ms`, and so is an upload
+that sends less than 64 KiB in that time. One that keeps moving has 6 hours for
+a fetch, and a push has an hour from the end of its upload to its answer. The
+REST API's own limits are in `docs/api.md`.
 
 Deleting a repository or a Git LFS file does not give its disk space back:
 this version frees none of it, on any node. Size the disks for all that is
