@@ -498,7 +498,7 @@
       },
       "User": {
         "type": "object",
-        "required": ["id", "name", "full_name", "email", "admin", "state", "needs_rename", "created_at"],
+        "required": ["id", "name", "full_name", "email", "admin", "state", "needs_rename", "marked_name", "created_at"],
         "properties": {
           "id": {"$ref": "#/components/schemas/Id"},
           "name": {"type": "string"},
@@ -507,6 +507,7 @@
           "admin": {"type": "boolean"},
           "state": {"type": "string", "enum": ["active", "suspended"]},
           "needs_rename": {"type": "boolean", "description": "Its name was given twice across a split and is held by another: it signs in only once renamed."},
+          "marked_name": {"type": ["string", "null"], "description": "What a user that needs a rename is known as: its name, `~` and the first 12 digits of its id. Null while it holds its name."},
           "created_at": {"$ref": "#/components/schemas/Time"}
         }
       },
@@ -564,7 +565,7 @@
       },
       "Repo": {
         "type": "object",
-        "required": ["id", "owner", "name", "full_name", "visibility", "description", "default_branch", "object_format", "created_at", "clone_url"],
+        "required": ["id", "owner", "name", "full_name", "needs_rename", "marked_name", "visibility", "description", "default_branch", "object_format", "created_at", "clone_url"],
         "properties": {
           "id": {"$ref": "#/components/schemas/Id"},
           "owner": {
@@ -573,13 +574,15 @@
             "properties": {"kind": {"type": "string", "enum": ["user", "org"]}, "id": {"$ref": "#/components/schemas/Id"}, "name": {"type": "string"}}
           },
           "name": {"type": "string"},
-          "full_name": {"type": "string"},
+          "full_name": {"type": "string", "description": "`<owner>/<name>`, by the marked name of whichever of them does not hold its name."},
+          "needs_rename": {"type": "boolean", "description": "Its name was given twice across a split and is held by another of its owner's repositories: no path leads to it until it is renamed."},
+          "marked_name": {"type": ["string", "null"], "description": "What a repository that needs a rename is known as: its name, `~` and the first 12 digits of its id. Null while it holds its name."},
           "visibility": {"type": "string", "enum": ["private", "public"]},
           "description": {"type": "string"},
           "default_branch": {"type": "string"},
           "object_format": {"type": "string", "enum": ["sha1", "sha256"]},
           "created_at": {"$ref": "#/components/schemas/Time"},
-          "clone_url": {"type": ["string", "null"], "description": "https.public_url/<owner>/<name>.git; null when the cluster has no public URL."}
+          "clone_url": {"type": ["string", "null"], "description": "https.public_url/<owner>/<name>.git; null when the cluster has no public URL, or when the repository or its owner needs a rename."}
         }
       },
       "NodeId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
@@ -708,10 +711,11 @@
                   "description": "Every one of them.",
                   "items": {
                     "type": "object",
-                    "required": ["id", "store"],
+                    "required": ["id", "store", "answer"],
                     "properties": {
                       "id": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                      "store": {"type": "string", "enum": ["control", "data"]}
+                      "store": {"type": "string", "enum": ["control", "data"]},
+                      "answer": {"type": "string", "enum": ["unreachable", "not_found", "gone", "unfinished"], "description": "unreachable: on no node this one can reach. not_found: held by no node. gone: every copy is lost. unfinished: the fetch failed."}
                     }
                   }
                 },

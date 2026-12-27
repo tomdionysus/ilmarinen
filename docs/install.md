@@ -322,8 +322,8 @@ Then `POST /api/v1/node/refill` at the restored node, again until `complete`
 is true. It fetches to the node's own stores each index, tree node, pack piece
 and Git LFS piece they do not hold. It fetches copies and makes no claim, so
 it is no replacement for the step before it. An object it lists under
-`missing_objects` was supplied by no node: look for it on a node that is down
-or in a backup before anything else is replaced.
+`missing_objects` as `unreachable` was supplied by no node this one can reach:
+look for it on a node that is down or in a backup before anything else is replaced.
 An object the cluster was placing on the node at the same moment is counted
 under `held`, not `fetched`; nothing else in the answer changes.
 

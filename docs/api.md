@@ -96,7 +96,9 @@ fetches each one this node's own stores do not hold. It fetches copies and
 makes no claim. `complete` is true only when every one of them is in this
 node's own stores. Otherwise each space names what is not: `missing_objects`
 are those no peer supplied, all of them, each with its store (`control` or
-`data`); `unvisited` counts those the time allowed, four minutes, did not
+`data`) and its `answer`: `unreachable` when no node this one can reach has
+it, though one out of reach may; `not_found` when no node holds it; `gone`
+when every copy is lost; `unfinished` when the fetch failed. `unvisited` counts those the time allowed, four minutes, did not
 reach; `unlisted_packs` are packs whose index could not be read, so whose
 pieces are not known. Ask again until `complete` is true: what is held is
 passed over. The answer can take the whole four minutes, so the client and
@@ -110,7 +112,9 @@ always leads to a repository that is there.
 A README is found as GitHub finds it: in `.github`, then the root, then
 `docs`, `README.md` before other names. The answer has GitHub's members, the
 content in base64. One larger than 8 MiB is answered with `encoding` `none`
-and no content. `404` when there is no such ref or no README.
+and no content. `404` when there is no such ref or no README. `503`,
+naming the pack, when what it needs is not there and the repository has lost a
+pack.
 
 ## Lists
 
@@ -150,4 +154,20 @@ Every error is `{"error": {"code": "...", "message": "..."}}`:
 A body past 64 KiB is refused 413 by the HTTP server before it is read.
 
 A repository's `clone_url` is `https.public_url` followed by
-`/<owner>/<name>.git`; it is null when the node has no `https.public_url`.
+`/<owner>/<name>.git`; it is null when the node has no `https.public_url`, and
+when the repository or its owner does not hold its name.
+
+## A name given twice
+
+Two sides of a split cluster can give one name to two users, or to two
+repositories of one owner. One keeps it. The other keeps everything else it
+has, shows `needs_rename` true, and is known by its `marked_name`: the name,
+`~`, and the first 12 digits of its id. Nobody can be given such a name. It is
+null for all that hold their names.
+
+- A user that lost its name cannot sign in; the refusal gives the marked name.
+  An administrator renames it with `PATCH /api/v1/users/{id}`.
+- A repository that lost its name is reached by its id and by no path. It is
+  renamed with `PATCH /api/v1/repos/{id}`. Its `full_name` has the marked name.
+- An owner's repositories are listed by name, and after them, by id, those
+  that lost their names.

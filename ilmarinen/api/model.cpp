@@ -278,6 +278,7 @@ json::value user_json(const directory::User& user, bool holds_name) {
                       {"admin", user.admin},
                       {"state", user.state == directory::UserState::active ? "active" : "suspended"},
                       {"needs_rename", !holds_name},
+                      {"marked_name", holds_name ? json::value(nullptr) : json::value(directory::marked_name(user.name, user.id.bytes))},
                       {"created_at", rfc3339(user.created_ns)}};
 }
 
@@ -292,20 +293,22 @@ json::value token_json(const directory::Token& token) {
                       {"created_at", rfc3339(token.created_ns)}};
 }
 
-json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url) {
-  const std::string full_name = std::string(owner_name) + "/" + repo.name;
-  json::object out{{"id", dannan::identity::to_string(repo.id)},
-                   {"owner", json::object{{"kind", repo.owner.kind == directory::OwnerKind::user ? "user" : "org"},
-                                          {"id", id_text(repo.owner.id)},
-                                          {"name", std::string(owner_name)}}},
-                   {"name", repo.name},
-                   {"full_name", full_name},
-                   {"visibility", repo.visibility == directory::Visibility::public_ ? "public" : "private"},
-                   {"description", repo.description},
-                   {"default_branch", repo.default_branch},
-                   {"object_format", repo.format == git::ObjectFormat::sha1 ? "sha1" : "sha256"},
-                   {"created_at", rfc3339(repo.created_ns)}};
-  out["clone_url"] = public_url ? json::value(*public_url + "/" + full_name + ".git") : json::value(nullptr);
+json::value repo_json(const directory::Repo& repo, bool holds_name, const OwnerShown& owner, const std::optional<std::string>& public_url) {
+  const std::string shown_name = holds_name ? repo.name : directory::marked_name(repo.name, repo.id.bytes);
+  const std::string full_name = (owner.holds_name ? owner.name : directory::marked_name(owner.name, repo.owner.id)) + "/" + shown_name;
+  json::object out{
+      {"id", dannan::identity::to_string(repo.id)},
+      {"owner", json::object{{"kind", repo.owner.kind == directory::OwnerKind::user ? "user" : "org"}, {"id", id_text(repo.owner.id)}, {"name", owner.name}}},
+      {"name", repo.name},
+      {"full_name", full_name},
+      {"needs_rename", !holds_name},
+      {"marked_name", holds_name ? json::value(nullptr) : json::value(shown_name)},
+      {"visibility", repo.visibility == directory::Visibility::public_ ? "public" : "private"},
+      {"description", repo.description},
+      {"default_branch", repo.default_branch},
+      {"object_format", repo.format == git::ObjectFormat::sha1 ? "sha1" : "sha256"},
+      {"created_at", rfc3339(repo.created_ns)}};
+  out["clone_url"] = public_url && holds_name && owner.holds_name ? json::value(*public_url + "/" + full_name + ".git") : json::value(nullptr);
   return out;
 }
 
@@ -415,6 +418,21 @@ json::value claims_json(const dannan::identity::NodeId& node, const std::vector<
       {"node", dannan::identity::to_string(node)}, {"complete", complete}, {"named", named}, {"unclaimed", unclaimed}, {"spaces", std::move(out)}};
 }
 
+static const char* missing_word(repo::ObjectAnswer answer) {
+  switch (answer) {
+    case repo::ObjectAnswer::unreachable:
+      return "unreachable";
+    case repo::ObjectAnswer::not_found:
+      return "not_found";
+    case repo::ObjectAnswer::gone:
+      return "gone";
+    case repo::ObjectAnswer::found:
+    case repo::ObjectAnswer::unfinished:
+      break;
+  }
+  return "unfinished";
+}
+
 json::value refill_json(const dannan::identity::NodeId& node, const std::vector<SpaceRefill>& spaces) {
   struct Counts {
     uint64_t named = 0, held = 0, fetched = 0, missing = 0, unvisited = 0, unlisted = 0;
@@ -441,7 +459,9 @@ json::value refill_json(const dannan::identity::NodeId& node, const std::vector<
     all.unlisted += counts.unlisted;
     json::array missing, unlisted;
     for (const auto& object : report.missing)
-      missing.emplace_back(json::object{{"id", dagda::store::to_string(object.id)}, {"store", object.store == repo::StoreClass::control ? "control" : "data"}});
+      missing.emplace_back(json::object{{"id", dagda::store::to_string(object.id)},
+                                        {"store", object.store == repo::StoreClass::control ? "control" : "data"},
+                                        {"answer", missing_word(object.answer)}});
     for (const auto& pack : report.unlisted) unlisted.emplace_back(dagda::store::to_string(pack));
     json::object space{{"name", name}, {"finished", report.finished}};
     counts.put_in(space);

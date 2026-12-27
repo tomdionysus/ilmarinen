@@ -52,6 +52,9 @@ add_library(ilmarinen STATIC
   cli/timefmt.cpp
   directory/directory.cpp
   directory/index_walk.cpp
+  directory/late_records.cpp
+  directory/name_claims.cpp
+  directory/name_keeping.cpp
   directory/records.cpp
   git/commit.cpp
   git/delta.cpp
@@ -67,6 +70,7 @@ add_library(ilmarinen STATIC
   http/route_guard.cpp
   http/tls.cpp
   lfs/batch.cpp
+  node/await_opening.cpp
   node/await_shards.cpp
   node/caught_up_gate.cpp
   node/counters.cpp
@@ -83,6 +87,7 @@ add_library(ilmarinen STATIC
   repo/advertisement.cpp
   repo/bitmap.cpp
   repo/control_claims.cpp
+  repo/control_reads.cpp
   repo/copy_census.cpp
   repo/fetch_command.cpp
   repo/fetch_pack.cpp
@@ -92,6 +97,7 @@ add_library(ilmarinen STATIC
   repo/maintenance.cpp
   repo/object_reader.cpp
   repo/pack_sender.cpp
+  repo/pack_objects.cpp
   repo/pack_store.cpp
   repo/progress.cpp
   repo/purge.cpp
@@ -115,7 +121,9 @@ add_library(ilmarinen STATIC
   repo/spool.cpp
   repo/spool_files.cpp
   repo/v0_fetch_command.cpp
+  repo/term_leases.cpp
   repo/walk.cpp
+  repo/work_leases.cpp
   version.cpp
 )
 # The Unicode categories and scripts of `--jq`'s regular expressions

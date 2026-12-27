@@ -100,11 +100,17 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void problem(Status status, std::string_view code, std::string message, Headers headers = {}) {
     send(status, error_json({std::string(code), std::move(message)}), std::move(headers));
   }
-  void unavailable(const std::string& why) {
+  void unavailable(const std::string& why, std::string message = "this node cannot answer now; try again") {
     log().warn(std::string(exchange->head().method_string()) + " " + exchange->path() + " answered 503: " + why);
     Headers headers;
     headers.set(bhttp::field::retry_after, std::to_string(options().retry_after.count()));
-    problem(Status::service_unavailable, code_unavailable, "this node cannot answer now; try again", std::move(headers));
+    problem(Status::service_unavailable, code_unavailable, std::move(message), std::move(headers));
+  }
+  // What was asked for may be in a pack the repository has lost: the caller is
+  // told which, for trying again will not bring it back.
+  void lost_pack(const repo::Snapshot& snapshot) {
+    const auto lost = snapshot.lost_text();
+    unavailable(lost, lost);
   }
   void unauthenticated() {
     Headers headers;
@@ -175,12 +181,12 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 
   bool is_self(const directory::UserId& id) const { return user && user->id == id; }
 
-  // The owner's name: none when the owner is gone. `then` is told of a
-  // read that failed, and answers it.
-  void find_owner_name(const directory::Owner& owner, std::function<void(directory::Found<std::string>)> then) {
+  // The owner's name and whether it holds it: none when the owner is gone.
+  // `then` is told of a read that failed, and answers it.
+  void find_owner_name(const directory::Owner& owner, std::function<void(directory::Found<OwnerShown>)> then) {
     const auto name_of = [](auto found) {
-      directory::Found<std::string> out{found.finished, std::nullopt, std::move(found.why)};
-      if (found.value) out.value = std::move(found.value->entry.record.name);
+      directory::Found<OwnerShown> out{found.finished, std::nullopt, std::move(found.why)};
+      if (found.value) out.value = OwnerShown{std::move(found.value->entry.record.name), found.value->holds_name};
       return out;
     };
     if (owner.kind == directory::OwnerKind::user) {
@@ -196,8 +202,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                  guard([name_of, then = std::move(then)](directory::Found<directory::Named<directory::Org>> found) { then(name_of(std::move(found))); }));
   }
   // The same, a read that failed answered here.
-  void owner_name(const directory::Owner& owner, std::function<void(std::optional<std::string>)> then) {
-    find_owner_name(owner, [self = shared_from_this(), then = std::move(then)](directory::Found<std::string> found) {
+  void owner_name(const directory::Owner& owner, std::function<void(std::optional<OwnerShown>)> then) {
+    find_owner_name(owner, [self = shared_from_this(), then = std::move(then)](directory::Found<OwnerShown> found) {
       if (!found.finished) return self->unavailable("the owner could not be read: " + found.why);
       then(std::move(found.value));
     });
@@ -441,11 +447,11 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                              if (written.outcome == directory::Written::Outcome::conflict)
                                return self->problem(Status::conflict, code_conflict, "the owner already has a repository named " + made.name);
                              if (!written.done()) return self->unavailable("the repository could not be named: " + written.why);
-                             self->owner_name(made.owner, [self, made](std::optional<std::string> name) {
-                               self->log().info("repository " + name.value_or("?") + "/" + made.name + " made");
+                             self->owner_name(made.owner, [self, made](std::optional<OwnerShown> shown) {
+                               self->log().info("repository " + (shown ? shown->name : "?") + "/" + made.name + " made");
                                Headers headers;
                                headers.set(bhttp::field::location, "/api/v1/repos/" + dannan::identity::to_string(made.id));
-                               self->send(Status::created, repo_json(made, name.value_or(""), self->options().public_url), std::move(headers));
+                               self->send(Status::created, repo_json(made, true, shown.value_or(OwnerShown{}), self->options().public_url), std::move(headers));
                              });
                            }));
                          }));
@@ -474,9 +480,11 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     show(resolved.repo->record);
   }
   void show(const directory::Repo& made) {
-    owner_name(made.owner, [self = shared_from_this(), made](std::optional<std::string> owner) {
+    owner_name(made.owner, [self = shared_from_this(), made](std::optional<OwnerShown> owner) {
       if (!owner) return self->not_found("repository");
-      self->send(Status::ok, repo_json(made, *owner, self->options().public_url));
+      self->read_named(made.id, [self, made, owner = std::move(*owner)](NamedRepo read) {
+        self->send(Status::ok, repo_json(made, read.holds_name, owner, self->options().public_url));
+      });
     });
   }
 
@@ -538,6 +546,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   void find_readme(const std::shared_ptr<ReadmeRead>& reading) {
     if (const auto wanted = reading->search.wanted())
       return read_object(reading, wanted->first, wanted->second, [self = shared_from_this(), reading](const std::optional<repo::Looked>& looked) {
+        // It may be in a lost pack: not there now, which is no damage.
+        if (!looked && !reading->snapshot->lost.empty()) return self->lost_pack(*reading->snapshot);
         try {
           reading->search.supply(looked);
         } catch (const repo::StoredPackError& error) {
@@ -549,6 +559,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!readme) return readme_missing();
     if (readme->size > options().readme_content) return send(Status::ok, readme_json(*readme, std::nullopt));
     read_object(reading, readme->id, true, [self = shared_from_this(), reading](const std::optional<repo::Looked>& looked) {
+      if (!looked && !reading->snapshot->lost.empty()) return self->lost_pack(*reading->snapshot);
       if (!looked) return self->damaged(reading->id, "a README's content is not there");
       self->send(Status::ok, readme_json(*reading->search.found(), looked->content));
     });
@@ -829,22 +840,20 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     }
   };
 
-  using RepoEntry = directory::Entry<directory::Repo>;
-
   // Every repository, each under its owner's name; one whose owner is gone is not shown.
   void list_repositories() {
     if (!administer) return forbidden("only an administrator lists every repository");
     auto page = page_asked([](const std::string& after) { return id_in_path<directory::RepoId>(after).has_value(); });
     if (!page) return;
-    auto list = std::make_shared<List<RepoEntry>>();
-    list->read = [this](std::optional<std::string> after, size_t limit, std::function<void(directory::Listed<RepoEntry>)> then) {
+    auto list = std::make_shared<List<NamedRepo>>();
+    list->read = [this](std::optional<std::string> after, size_t limit, std::function<void(directory::Listed<NamedRepo>)> then) {
       names()->repos(after ? id_in_path<directory::RepoId>(*after) : std::nullopt, limit, options().lookup, strand, std::move(then));
     };
-    list->show = [this](std::vector<RepoEntry> repos, std::function<void(std::vector<Shown>, std::optional<std::string>)> then) {
+    list->show = [this](std::vector<NamedRepo> repos, std::function<void(std::vector<Shown>, std::optional<std::string>)> then) {
       using OwnerKey = std::pair<directory::OwnerKind, std::array<uint8_t, 16>>;
       const auto key_of = [](const directory::Owner& owner) { return OwnerKey{owner.kind, owner.id}; };
-      auto owners = std::make_shared<std::map<OwnerKey, std::optional<std::string>>>();
-      for (const auto& repo : repos) owners->emplace(key_of(repo.record.owner), std::nullopt);
+      auto owners = std::make_shared<std::map<OwnerKey, std::optional<OwnerShown>>>();
+      for (const auto& repo : repos) owners->emplace(key_of(repo.entry.record.owner), std::nullopt);
       if (owners->empty()) return then({}, std::nullopt);
       auto reads = std::make_shared<Reads>();
       reads->left = owners->size();
@@ -852,29 +861,39 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         std::vector<Shown> shown;
         shown.reserve(repos.size());
         for (const auto& repo : repos) {
-          const auto& owner = owners->at(key_of(repo.record.owner));
+          const auto& record = repo.entry.record;
+          const auto& owner = owners->at(key_of(record.owner));
           shown.push_back(
-              {dannan::identity::to_string(repo.record.id), owner ? std::optional(repo_json(repo.record, *owner, options().public_url)) : std::nullopt});
+              {dannan::identity::to_string(record.id), owner ? std::optional(repo_json(record, repo.holds_name, *owner, options().public_url)) : std::nullopt});
         }
         then(std::move(shown), std::move(failed));
       };
       for (auto& [key, name] : *owners) {
         // `owners` holds still: no key is added once the reads begin.
-        find_owner_name({key.first, key.second}, [owners, reads, &name](directory::Found<std::string> found) {
+        find_owner_name({key.first, key.second}, [owners, reads, &name](directory::Found<OwnerShown> found) {
           name = std::move(found.value);
           reads->ended(found.finished, found.why);
         });
       }
     };
     list->done = [this](std::shared_ptr<Page> filled, bool more) { send_page(filled, more); };
-    fill<RepoEntry>(std::move(list), std::move(page));
+    fill<NamedRepo>(std::move(list), std::move(page));
   }
 
   void list_own_repos() {
-    if (auto page = owner_page_asked()) list_repos_of(std::move(page), directory::Owner::of(user->id), user->name, std::nullopt);
+    if (auto page = owner_page_asked()) list_repos_of(std::move(page), directory::Owner::of(user->id), {user->name}, std::nullopt);
   }
   std::shared_ptr<Page> owner_page_asked() {
-    return page_asked([](const std::string& after) { return directory::valid_repo_name(after) && directory::fold_name(after) == after; });
+    return page_asked([](const std::string& after) {
+      if (after.starts_with(directory::name_mark)) return id_in_path<directory::RepoId>(after.substr(1)).has_value();
+      return directory::valid_repo_name(after) && directory::fold_name(after) == after;
+    });
+  }
+  // Where an owner's list goes on after `repo`: those that hold their names
+  // are listed by name, and after them the others by id.
+  static std::string owner_page_cursor(const NamedRepo& repo) {
+    const auto& record = repo.entry.record;
+    return repo.holds_name ? directory::fold_name(record.name) : directory::name_mark + dannan::identity::to_string(record.id);
   }
 
   // An owner with nothing the asker may read is answered as an owner that is
@@ -889,7 +908,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                      if (!found.finished) return self->unavailable("the owner could not be read: " + found.why);
                      if (!found.value) return self->no_owner();
                      const auto owner = *found.value;
-                     self->owner_name(owner, [self, page, owner](std::optional<std::string> held) {
+                     self->owner_name(owner, [self, page, owner](std::optional<OwnerShown> held) {
                        if (!held) return self->no_owner();
                        if (!self->user || owner.kind == directory::OwnerKind::user) return self->list_repos_of(page, owner, *held, std::nullopt);
                        directory::OrgId org;
@@ -904,21 +923,22 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   }
   void no_owner() { user ? not_found("owner") : unauthenticated(); }
 
-  void list_repos_of(std::shared_ptr<Page> page, const directory::Owner& owner, const std::string& owner_name, std::optional<directory::Member> membership) {
-    auto list = std::make_shared<List<RepoEntry>>();
-    list->read = [this, owner](std::optional<std::string> after, size_t limit, std::function<void(directory::Listed<RepoEntry>)> then) {
+  void list_repos_of(std::shared_ptr<Page> page, const directory::Owner& owner, const OwnerShown& owner_shown, std::optional<directory::Member> membership) {
+    auto list = std::make_shared<List<NamedRepo>>();
+    list->read = [this, owner](std::optional<std::string> after, size_t limit, std::function<void(directory::Listed<NamedRepo>)> then) {
       names()->repos_of(owner, std::move(after), limit, options().lookup, strand, std::move(then));
     };
-    list->show = [this, owner_name, membership](std::vector<RepoEntry> repos, std::function<void(std::vector<Shown>, std::optional<std::string>)> then) {
-      readable(std::move(repos), membership,
-               [this, owner_name, then = std::move(then)](const std::vector<RepoEntry>& all, const std::vector<char>& may, std::optional<std::string> failed) {
-                 std::vector<Shown> shown;
-                 shown.reserve(all.size());
-                 for (size_t i = 0; i < all.size(); ++i)
-                   shown.push_back({directory::fold_name(all[i].record.name),
-                                    may[i] ? std::optional(repo_json(all[i].record, owner_name, options().public_url)) : std::nullopt});
-                 then(std::move(shown), std::move(failed));
-               });
+    list->show = [this, owner_shown, membership](std::vector<NamedRepo> repos, std::function<void(std::vector<Shown>, std::optional<std::string>)> then) {
+      readable(
+          std::move(repos), membership,
+          [this, owner_shown, then = std::move(then)](const std::vector<NamedRepo>& all, const std::vector<char>& may, std::optional<std::string> failed) {
+            std::vector<Shown> shown;
+            shown.reserve(all.size());
+            for (size_t i = 0; i < all.size(); ++i)
+              shown.push_back({owner_page_cursor(all[i]),
+                               may[i] ? std::optional(repo_json(all[i].entry.record, all[i].holds_name, owner_shown, options().public_url)) : std::nullopt});
+            then(std::move(shown), std::move(failed));
+          });
     };
     const bool known = user && (user->admin || owner == directory::Owner::of(user->id) || membership);
     list->done = [this, known, list = std::weak_ptr(list)](std::shared_ptr<Page> filled, bool more) {
@@ -928,22 +948,22 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
       // which answer this is, so that a cursor does not tell the owner is there.
       auto probe = std::make_shared<Page>();
       probe->asked.per_page = 1;
-      auto looks = std::make_shared<List<RepoEntry>>(*list.lock());
+      auto looks = std::make_shared<List<NamedRepo>>(*list.lock());
       looks->done = [this, filled](std::shared_ptr<Page> first, bool) { first->items.empty() ? no_owner() : send_page(filled, false); };
-      fill<RepoEntry>(std::move(looks), std::move(probe));
+      fill<NamedRepo>(std::move(looks), std::move(probe));
     };
-    fill<RepoEntry>(std::move(list), std::move(page));
+    fill<NamedRepo>(std::move(list), std::move(page));
   }
 
   // Which of one owner's repositories the asker may read, in their places.
   // What ownership, membership and visibility do not settle, the
   // repository's own grant does, read for each.
-  void readable(std::vector<RepoEntry> repos, std::optional<directory::Member> membership,
-                std::function<void(const std::vector<RepoEntry>&, const std::vector<char>&, std::optional<std::string>)> then) {
-    auto all = std::make_shared<const std::vector<RepoEntry>>(std::move(repos));
+  void readable(std::vector<NamedRepo> repos, std::optional<directory::Member> membership,
+                std::function<void(const std::vector<NamedRepo>&, const std::vector<char>&, std::optional<std::string>)> then) {
+    auto all = std::make_shared<const std::vector<NamedRepo>>(std::move(repos));
     auto may = std::make_shared<std::vector<char>>(all->size(), 0);
     const auto level_of = [this, all, membership](size_t i, std::optional<directory::Access> grant) {
-      return access::level({&(*all)[i].record, user ? &*user : nullptr, std::move(grant), membership, user ? reads_at() : std::nullopt}).has_value();
+      return access::level({&(*all)[i].entry.record, user ? &*user : nullptr, std::move(grant), membership, user ? reads_at() : std::nullopt}).has_value();
     };
     std::vector<size_t> unsettled;
     for (size_t i = 0; i < all->size(); ++i) {
@@ -956,7 +976,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     reads->left = unsettled.size();
     reads->then = [all, may, then = std::move(then)](std::optional<std::string> failed) { then(*all, *may, std::move(failed)); };
     for (const size_t i : unsettled)
-      names()->access((*all)[i].record.id, user->id, options().lookup, strand, guard([level_of, may, reads, i](directory::Found<directory::Access> grant) {
+      names()->access((*all)[i].entry.record.id, user->id, options().lookup, strand,
+                      guard([level_of, may, reads, i](directory::Found<directory::Access> grant) {
                         (*may)[i] = level_of(i, grant.value);
                         reads->ended(grant.finished, grant.why);
                       }));

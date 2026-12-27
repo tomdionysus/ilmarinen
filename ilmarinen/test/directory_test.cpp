@@ -150,6 +150,32 @@ class DirectoryTest : public ::testing::Test {
     return call<Found<Named<User>>>(world, [&](auto executor, auto done) { at(i).user(id, deadline, executor, done); });
   }
 
+  Written give(size_t i, const UserId& user, const GrantId& grant = GrantId::random()) {
+    return write(i, [&](const Directory& d, auto executor, auto done) { d.give_administrator(user, grant, deadline, executor, done); });
+  }
+  Written end(size_t i, const UserId& user) {
+    return write(i, [&](const Directory& d, auto executor, auto done) { d.end_administrator(user, deadline, executor, done); });
+  }
+  // Whether node `i` holds the user to be an administrator; none when it cannot say.
+  std::optional<bool> administers(size_t i, const UserId& user) {
+    const auto got = call<Found<bool>>(world, [&](auto executor, auto done) { at(i).is_administrator(user, deadline, executor, done); });
+    return got && got->finished ? got->value : std::nullopt;
+  }
+  // The same once node `i` has heard what makes it `expected`.
+  std::optional<bool> administers_in_time(size_t i, const UserId& user, bool expected) {
+    const auto got = eventually<bool>(
+        i, [&](auto executor, auto done) { at(i).is_administrator(user, deadline, executor, done); }, [&](const auto& read) { return read.value == expected; });
+    return got && got->finished ? got->value : std::nullopt;
+  }
+  // The space is past its founding on every node, so that a split's commits ask no peer.
+  void found_everywhere() {
+    for (size_t i = 0; i < directories.size(); ++i) {
+      const auto seeded =
+          write(i, [&](const Directory& d, auto executor, auto done) { d.create_user(user_named("founder-" + std::to_string(i)), deadline, executor, done); });
+      ASSERT_TRUE(seeded.done()) << seeded.why;
+    }
+  }
+
   // Registers as another build, or the fold of a split, leaves them.
   void put_raw(std::vector<dagda::heads::RegisterOp> ops) {
     const auto wrote = call<dagda::RegisterEvidence>(
@@ -198,6 +224,19 @@ class DirectoryTest : public ::testing::Test {
              world, limit, [&](const auto& after, size_t most, auto executor, auto done) { at(0).keys_of(user, after, most, deadline, executor, done); }))
       out.push_back(std::move(entry.record));
     return out;
+  }
+
+  static Repo repo_of(const Owner& owner, std::string name) {
+    Repo repo;
+    repo.id = RepoId::random();
+    repo.owner = owner;
+    repo.name = std::move(name);
+    return repo;
+  }
+
+  std::vector<Named<Repo>> repos_of(const Owner& owner, size_t limit) {
+    return every_page<Named<Repo>>(
+        world, limit, [&](const auto& after, size_t most, auto executor, auto done) { at(0).repos_of(owner, after, most, deadline, executor, done); });
   }
 
   // Every page of the walk over `what`: how many entries it wrote.
@@ -277,6 +316,38 @@ TEST_F(DirectoryTest, ANameIsGivenOnceInAnyCase) {
   const Org org{OrgId::random(), "Ada", "", 0};
   const auto org_refused = write(0, [&](const Directory& d, auto executor, auto done) { d.create_org(org, ada.id, deadline, executor, done); });
   EXPECT_EQ(org_refused.outcome, Written::Outcome::conflict);
+}
+
+// Design, section 5: the last writer's record stands. A space that kept both writes
+// would hold the other beside it for a settling that nothing here does.
+TEST_F(DirectoryTest, OfTwoWritesASplitKeptApartOneIsKept) {
+  found_everywhere();
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  const auto known = eventually<Named<User>>(
+      2, [&](auto executor, auto done) { at(2).user(ada.id, deadline, executor, done); }, [](const auto& got) { return got.value.has_value(); });
+  ASSERT_TRUE(known && known->value);
+  nodes.network().partition({{0}, {1, 2}});
+  std::vector<User> edits;
+  for (const size_t i : {0u, 2u}) {
+    const auto read = read_user(i, ada.id);
+    ASSERT_TRUE(read && read->value);
+    edits.push_back(read->value->entry.record);
+    edits.back().full_name = "Edited on " + std::to_string(i);
+    ASSERT_TRUE(write(i, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, edits.back(), deadline, executor, done); }).done());
+  }
+  nodes.network().heal();
+  // Something only node 2 wrote says that node 0 has its head.
+  const auto marker = user_named("marker");
+  ASSERT_TRUE(write(2, [&](const Directory& d, auto executor, auto done) { d.create_user(marker, deadline, executor, done); }).done());
+  const auto heard = eventually<Named<User>>(
+      0, [&](auto executor, auto done) { at(0).user(marker.id, deadline, executor, done); }, [](const auto& got) { return got.value.has_value(); });
+  ASSERT_TRUE(heard && heard->value);
+  const auto stands = call<dagda::RegisterRead>(
+      world, [&](auto executor, auto done) { stores.api(0).registers().get(at(0).space(), user_key(ada.id), deadline, executor, done); });
+  ASSERT_TRUE(stands && stands->finished && stands->value);
+  EXPECT_TRUE(stands->value->siblings.empty());
+  EXPECT_TRUE(stands->value->value == encode(edits[0]) || stands->value->value == encode(edits[1]));
 }
 
 TEST_F(DirectoryTest, ANameGivenTwiceAcrossASplitIsHeldByOneAfterTheFold) {
@@ -860,26 +931,29 @@ TEST_F(DirectoryTest, RepositoriesAreListedByIdAndAnOwnersByName) {
   make(forge, "bellows");
 
   for (const size_t limit : {1u, 2u, 100u}) {
-    const auto of_ada = every_page<Entry<Repo>>(
+    const auto of_ada = every_page<Named<Repo>>(
         world, limit, [&](const auto& after, size_t most, auto executor, auto done) { at(0).repos_of(ada, after, most, deadline, executor, done); });
     ASSERT_EQ(of_ada.size(), 3u) << "in pages of " << limit;
-    EXPECT_EQ(of_ada[0].record.name, "Anvil");
-    EXPECT_EQ(of_ada[1].record.name, "hammer");
-    EXPECT_EQ(of_ada[2].record.name, "zinc");
-    EXPECT_EQ(of_ada[1].record, made[2]);
+    EXPECT_EQ(of_ada[0].entry.record.name, "Anvil");
+    EXPECT_EQ(of_ada[1].entry.record.name, "hammer");
+    EXPECT_EQ(of_ada[2].entry.record.name, "zinc");
+    EXPECT_EQ(of_ada[1].entry.record, made[2]);
   }
-  const auto of_nobody = every_page<Entry<Repo>>(world, 100, [&](const auto& after, size_t most, auto executor, auto done) {
+  const auto of_nobody = every_page<Named<Repo>>(world, 100, [&](const auto& after, size_t most, auto executor, auto done) {
     at(0).repos_of(Owner::of(UserId::random()), after, most, deadline, executor, done);
   });
   EXPECT_TRUE(of_nobody.empty());
 
   std::sort(made.begin(), made.end(), [](const Repo& a, const Repo& b) { return repo_key(a.id) < repo_key(b.id); });
   for (const size_t limit : {1u, 3u, 100u}) {
-    const auto all = every_page<Entry<Repo>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
+    const auto all = every_page<Named<Repo>>(world, limit, [&](const auto& after, size_t most, auto executor, auto done) {
       at(0).repos(after ? RepoId::parse(*after) : std::nullopt, most, deadline, executor, done);
     });
     ASSERT_EQ(all.size(), made.size()) << "in pages of " << limit;
-    for (size_t i = 0; i < made.size(); ++i) EXPECT_EQ(all[i].record, made[i]);
+    for (size_t i = 0; i < made.size(); ++i) {
+      EXPECT_EQ(all[i].entry.record, made[i]);
+      EXPECT_TRUE(all[i].holds_name);
+    }
   }
 }
 
@@ -899,10 +973,10 @@ TEST_F(DirectoryTest, ANameWhoseRepositoryIsGoneIsNotListed) {
   });
   ASSERT_TRUE(gone && gone->mutation.finished);
   // One at a time, the first page is empty and still leads to the second.
-  const auto all = every_page<Entry<Repo>>(
+  const auto all = every_page<Named<Repo>>(
       world, 1, [&](const auto& after, size_t most, auto executor, auto done) { at(0).repos_of(owner, after, most, deadline, executor, done); });
   ASSERT_EQ(all.size(), 1u);
-  EXPECT_EQ(all[0].record, made[1]);
+  EXPECT_EQ(all[0].entry.record, made[1]);
 }
 
 TEST_F(DirectoryTest, AListingWithARegisterThatIsNotItsKindsRecordFails) {
@@ -1008,8 +1082,8 @@ TEST_F(DirectoryTest, AnIndexEntryWithoutItsRecordIsPassedOver) {
   EXPECT_TRUE(keys_of(user, 100).empty());
 }
 
-// A node of 0.1.1 writes no index: the walk gives its tokens and keys theirs,
-// in pages, writes nothing that is there, and answers how many it wrote.
+// A node of 0.1.1 writes no index: the walk gives its tokens, keys and
+// repositories theirs, in pages, writes nothing that is there, and answers how many it wrote.
 TEST_F(DirectoryTest, TheWalkIndexesWhatHasNoEntry) {
   const auto user = UserId::random();
   const auto indexed = token_of(user, "new");
@@ -1035,6 +1109,122 @@ TEST_F(DirectoryTest, TheWalkIndexesWhatHasNoEntry) {
   EXPECT_EQ(keys_of(user, 100), keys);
   EXPECT_EQ(walk(Owned::token, 100), 0u);
   EXPECT_EQ(walk(Owned::ssh_key, 100), 0u);
+}
+
+// Repositories of a build that wrote no index: found by their owner without
+// their names once the walk has passed, and it writes nothing twice.
+TEST_F(DirectoryTest, TheWalkIndexesRepositoriesUnderTheirOwner) {
+  const auto owner = Owner::of(UserId::random());
+  const std::vector<Repo> repos{repo_of(owner, "anvil"), repo_of(owner, "bellows"), repo_of(owner, "forge")};
+  std::vector<dagda::heads::RegisterOp> old;
+  for (const auto& repo : repos) old.push_back(dagda::heads::RegisterOp::put(repo_key(repo.id), encode(repo)));
+  put_raw(std::move(old));
+  EXPECT_TRUE(repos_of(owner, 100).empty());
+  EXPECT_EQ(walk(Owned::repo, 2), 3u);
+  EXPECT_EQ(repos_of(owner, 100).size(), 3u);
+  EXPECT_EQ(walk(Owned::repo, 100), 0u);
+}
+
+// Cluster design, 3.7: the loser is kept whole. Its owner sees it, once, after
+// those that hold their names, and so does the list of all.
+TEST_F(DirectoryTest, ARepositoryThatLostItsNameIsInItsOwnersList) {
+  const auto owner = Owner::of(UserId::random());
+  const auto holder = repo_of(owner, "forge"), other = repo_of(owner, "zinc"), loser = repo_of(owner, "forge");
+  for (const auto& repo : {holder, other})
+    ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(repo, deadline, executor, done); }).done());
+  put_raw(
+      {dagda::heads::RegisterOp::put(repo_key(loser.id), encode(loser)), dagda::heads::RegisterOp::put(owner_repo_key(owner, loser.id), encode(OwnedEntry{}))});
+  for (const size_t limit : {1u, 2u, 100u}) {
+    const auto listed = repos_of(owner, limit);
+    ASSERT_EQ(listed.size(), 3u) << "in pages of " << limit;
+    EXPECT_EQ(listed[0].entry.record, holder);
+    EXPECT_EQ(listed[1].entry.record, other);
+    EXPECT_EQ(listed[2].entry.record, loser);
+    EXPECT_TRUE(listed[0].holds_name);
+    EXPECT_TRUE(listed[1].holds_name);
+    EXPECT_FALSE(listed[2].holds_name);
+  }
+  const auto all = every_page<Named<Repo>>(world, 2, [&](const auto& after, size_t most, auto executor, auto done) {
+    at(0).repos(after ? RepoId::parse(*after) : std::nullopt, most, deadline, executor, done);
+  });
+  ASSERT_EQ(all.size(), 3u);
+  for (const auto& repo : all) EXPECT_EQ(repo.holds_name, repo.entry.record.id != loser.id);
+}
+
+// What lost its name still has an owner, who is not deleted from over it;
+// deleted, it leaves nothing behind in its owner's index.
+TEST_F(DirectoryTest, TheOwnerOfARepositoryThatLostItsNameIsNotDeletedBeforeIt) {
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  const auto lost = repo_of(Owner::of(ada.id), "forge");
+  put_raw({dagda::heads::RegisterOp::put(repo_key(lost.id), encode(lost)),
+           dagda::heads::RegisterOp::put(owner_repo_key(lost.owner, lost.id), encode(OwnedEntry{}))});
+  const auto remove_ada = [&] {
+    const auto read = read_user(0, ada.id);
+    if (!read || !read->value) return Written{Written::Outcome::failed, {}, "the user was not read"};
+    return write(0, [&](const Directory& d, auto executor, auto done) { d.delete_user(*read->value, deadline, executor, done); });
+  };
+  EXPECT_EQ(remove_ada().outcome, Written::Outcome::conflict);
+
+  const auto read = call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(lost.id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value) << (read ? read->why : "never answered");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_repo(*read->value, 3, deadline, executor, done); }).done());
+  const auto entry = call<dagda::RegisterRead>(
+      world, [&](auto executor, auto done) { stores.api(0).registers().get(at(0).space(), owner_repo_key(lost.owner, lost.id), deadline, executor, done); });
+  ASSERT_TRUE(entry && entry->finished);
+  EXPECT_FALSE(entry->value);
+  EXPECT_TRUE(remove_ada().done());
+}
+
+// Cluster design, 3.7: a claim is given up when "the thing is removed", which
+// an absent record does not say. A delete says so of every name still owed.
+TEST_F(DirectoryTest, ADeleteMarksEveryNameStillOwedAsRemoved) {
+  const auto owed = [&](const std::string& prefix) {
+    std::vector<std::pair<std::string, bool>> out;
+    const auto all = every_page<Entry<OwedName>>(
+        world, 100, [&](const auto& after, size_t most, auto executor, auto done) { at(0).owed_names(after, most, deadline, executor, done); });
+    for (const auto& item : all)
+      if (item.record.name.starts_with(prefix)) out.emplace_back(item.record.name, item.record.removed);
+    std::sort(out.begin(), out.end());
+    return out;
+  };
+  using Owed = std::vector<std::pair<std::string, bool>>;
+  const auto ada = user_named("ada");
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  const auto named = read_user(0, ada.id);
+  ASSERT_TRUE(named && named->value);
+  auto lovelace = ada;
+  lovelace.name = "lovelace";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.change_user(*named->value, lovelace, deadline, executor, done); }).done());
+
+  const auto forge = repo_of(Owner::of(ada.id), "forge");
+  const auto read_forge = [&] {
+    return call<Found<Named<Repo>>>(world, [&](auto executor, auto done) { at(0).named_repo(forge.id, deadline, executor, done); });
+  };
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_repo(forge, deadline, executor, done); }).done());
+  const auto made = read_forge();
+  ASSERT_TRUE(made && made->value);
+  auto mill = forge;
+  mill.name = "mill";
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.update_repo(*made->value, mill, deadline, executor, done); }).done());
+
+  const auto prefix = repo_name_prefix(forge.owner);
+  const Owed repo_standing{{prefix + "forge", false}, {prefix + "mill", false}}, repo_gone{{prefix + "forge", true}, {prefix + "mill", true}};
+  const Owed user_standing{{owner_name_key("ada"), false}, {owner_name_key("lovelace"), false}},
+      user_gone{{owner_name_key("ada"), true}, {owner_name_key("lovelace"), true}};
+  EXPECT_EQ(owed(prefix), repo_standing);
+  EXPECT_EQ(owed("owner-name/"), user_standing);
+
+  const auto last = read_forge();
+  ASSERT_TRUE(last && last->value);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_repo(*last->value, 3, deadline, executor, done); }).done());
+  EXPECT_EQ(owed(prefix), repo_gone);
+  EXPECT_EQ(owed("owner-name/"), user_standing) << "another thing's names were marked";
+
+  const auto now = read_user(0, ada.id);
+  ASSERT_TRUE(now && now->value);
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.delete_user(*now->value, deadline, executor, done); }).done());
+  EXPECT_EQ(owed("owner-name/"), user_gone);
 }
 
 TEST_F(DirectoryTest, TheWalkNamesARegisterThatIsNotItsKindsRecord) {
@@ -1091,6 +1281,93 @@ TEST_F(DirectoryTest, ARegisterThatIsNotItsKindsRecordFailsTheRead) {
   ASSERT_TRUE(read);
   EXPECT_FALSE(read->finished);
   EXPECT_NE(read->why.find(user_key(id)), std::string::npos) << read->why;
+}
+
+// Administrators (cluster design, 3.8; Tom, 2026-12-26): taking one away is
+// final against any later edit of that id, and giving the role again is a new id.
+TEST_F(DirectoryTest, TheAdministratorRoleIsGivenAndTakenAway) {
+  const auto ada = user_named("ada").id;
+  const auto bob = user_named("bob").id;
+  found_everywhere();
+  EXPECT_EQ(administers(0, ada), false);
+  ASSERT_TRUE(give(0, ada).done());
+  EXPECT_EQ(administers(0, ada), true);
+  EXPECT_EQ(administers(0, bob), false) << "one user's role was read as another's";
+  EXPECT_EQ(administers_in_time(2, ada, true), true);
+
+  ASSERT_TRUE(end(0, ada).done());
+  EXPECT_EQ(administers(0, ada), false);
+  EXPECT_TRUE(end(0, ada).done()) << "there is nothing left to take away";
+  ASSERT_TRUE(give(0, ada).done()) << "the role is given again by a new grant";
+  EXPECT_EQ(administers(0, ada), true);
+}
+
+TEST_F(DirectoryTest, EveryStandingGrantIsEndedAndAnEndedOneIsNotGivenAgain) {
+  const auto ada = user_named("ada").id;
+  const auto grant = GrantId::random();
+  found_everywhere();
+  ASSERT_TRUE(give(0, ada, grant).done());
+  ASSERT_TRUE(give(0, ada).done());
+  ASSERT_TRUE(end(0, ada).done());
+  EXPECT_EQ(administers(0, ada), false) << "a second grant was left standing";
+  EXPECT_EQ(give(0, ada, grant).outcome, Written::Outcome::conflict) << "an ended grant was written as standing";
+  EXPECT_EQ(administers(0, ada), false);
+}
+
+TEST_F(DirectoryTest, ANodeAloneGivesAndTakesTheAdministratorRole) {
+  const auto ada = user_named("ada").id;
+  const auto bob = user_named("bob").id;
+  found_everywhere();
+  ASSERT_TRUE(give(0, ada).done());
+  ASSERT_EQ(administers_in_time(2, ada, true), true);
+  nodes.network().partition({{0, 1}, {2}});
+  EXPECT_EQ(administers(2, ada), true) << "a node cut off forgot who administers";
+  ASSERT_TRUE(give(2, bob).done());
+  EXPECT_EQ(administers(2, bob), true);
+  ASSERT_TRUE(end(2, ada).done());
+  EXPECT_EQ(administers(2, ada), false);
+  nodes.network().heal();
+  EXPECT_EQ(administers_in_time(0, ada, false), false);
+  EXPECT_EQ(administers_in_time(0, bob, true), true);
+}
+
+TEST_F(DirectoryTest, NoLaterWriteOfACutOffNodeBringsTheAdministratorRoleBack) {
+  const auto ada = user_named("ada");
+  found_everywhere();
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.create_user(ada, deadline, executor, done); }).done());
+  const auto grant = GrantId::random();
+  ASSERT_TRUE(give(0, ada.id, grant).done());
+  ASSERT_EQ(administers_in_time(2, ada.id, true), true);
+  nodes.network().partition({{0, 1}, {2}});
+  ASSERT_TRUE(end(0, ada.id).done());
+  // After it, on the node that has not heard: her details changed, and the grant given again.
+  const auto read = read_user(2, ada.id);
+  ASSERT_TRUE(read && read->value);
+  auto changed = read->value->entry.record;
+  changed.full_name = "Ada Again";
+  ASSERT_TRUE(write(2, [&](const Directory& d, auto executor, auto done) { d.change_user(*read->value, changed, deadline, executor, done); }).done());
+  EXPECT_EQ(give(2, ada.id, grant).outcome, Written::Outcome::conflict);
+  nodes.network().heal();
+
+  const auto heard = eventually<Named<User>>(
+      0, [&](auto executor, auto done) { at(0).user(ada.id, deadline, executor, done); },
+      [](const auto& got) { return got.value && got.value->entry.record.full_name == "Ada Again"; });
+  ASSERT_TRUE(heard && heard->value && heard->value->entry.record.full_name == "Ada Again") << "node 0 never heard node 2's write";
+  EXPECT_EQ(administers(0, ada.id), false);
+  EXPECT_EQ(administers_in_time(2, ada.id, false), false);
+}
+
+TEST_F(DirectoryTest, AGrantThatCannotBeReadMakesNobodyAnAdministrator) {
+  const auto ada = user_named("ada").id;
+  EXPECT_EQ(administers(0, ada), std::nullopt) << "nothing can be read yet";
+  found_everywhere();
+  const auto key = administrator_key(ada, GrantId::random());
+  put_raw({dagda::heads::RegisterOp::put(key, {1, 14, 2})});
+  const auto got = call<Found<bool>>(world, [&](auto executor, auto done) { at(0).is_administrator(ada, deadline, executor, done); });
+  ASSERT_TRUE(got);
+  EXPECT_FALSE(got->finished);
+  EXPECT_FALSE(got->value);
+  EXPECT_NE(got->why.find(key), std::string::npos) << got->why;
 }
 
 }  // namespace

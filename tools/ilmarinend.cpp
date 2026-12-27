@@ -154,9 +154,9 @@ std::shared_ptr<repo::Refill> make_refill(dagda::Node& store, std::shared_ptr<re
                                           const dannan::contract::TimeSource& time, boost::asio::any_io_executor blocking) {
   auto& context = store.context();
   const repo::LocalStore control{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
-                                 [&context](const dagda::store::ObjectId& id) { return context.control().ensure_local(id); }};
+                                 [&context](const dagda::store::ObjectId& id) { return repo::answer_of_local(context.control().ensure_local(id)); }};
   const repo::LocalStore data{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
-                              [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }};
+                              [&context](const dagda::store::ObjectId& id) { return repo::answer_of_local(context.objects().ensure_local(id)); }};
   return std::make_shared<repo::Refill>(*store.spaces(), std::make_shared<const repo::ShardOwner>(), shards, std::move(packs), control, data, time,
                                         std::move(blocking));
 }
@@ -351,12 +351,14 @@ int main(int argc, char** argv) {
                (swept.left > 0 ? "; " + std::to_string(swept.left) + " could not be removed" : ""));
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
-    packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    packs = std::make_shared<repo::PackStore>(std::make_shared<repo::DagdaPackObjects>(store->context()),
+                                              std::make_shared<repo::DagdaControlReads>(store->context()), dannan_node.memory(), steady_time,
+                                              blocking->get_executor(), pack_options);
     repo::MaintenanceOptions maintenance_options;
     maintenance_options.repack.spool = settings.spool;
     maintenance = repo::Maintenance::make(
-        store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
-        maintenance_options);
+        std::make_shared<repo::DagdaWorkLeases>(store->context(), repo::maintenance_scope), [&context] { return context.nodes().members().size(); }, packs,
+        spool, blocking->get_executor(), program.logger("ilmarinen.maint"), maintenance_options);
     counters = std::make_unique<node::CountersLog>(
         [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); }, counters_period,
         node::CountersLog::Sources{[&context] { return context.budget().stats(); }, [&dannan_node] { return dannan_node.client_stats(); },

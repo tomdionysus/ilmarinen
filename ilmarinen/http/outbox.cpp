@@ -147,13 +147,15 @@ repo::RangeSource Outbox::gated(repo::RangeSource source, std::shared_ptr<Outbox
                                                                   boost::asio::any_io_executor executor, std::function<void(repo::RangeRead)> done) {
     outbox->when_room([source, range, deadline, executor, done = std::move(done)](bool ok) mutable {
       if (!ok) {
-        boost::asio::post(executor, [done = std::move(done)] { done(repo::RangeRead{false, {}, "the client is no longer reading"}); });
+        boost::asio::post(executor,
+                          [done = std::move(done)] { done(repo::RangeRead{false, repo::ObjectAnswer::unfinished, {}, "the client is no longer reading"}); });
         return;
       }
       try {
         source(range, deadline, executor, done);
       } catch (const std::exception& error) {
-        boost::asio::post(executor, [done = std::move(done), why = std::string(error.what())] { done(repo::RangeRead{false, {}, why}); });
+        boost::asio::post(executor,
+                          [done = std::move(done), why = std::string(error.what())] { done(repo::RangeRead{false, repo::ObjectAnswer::unfinished, {}, why}); });
       }
     });
   };

@@ -178,6 +178,8 @@ TEST(ApiModel, RecordsAreShownWithHexIdsAndATokenNeverWithItsSecret) {
   const auto shown = parsed(user_json(user, false));
   EXPECT_EQ(shown.at("id").as_string(), "abababababababababababababababab");
   EXPECT_EQ(shown.at("needs_rename").as_bool(), true);
+  EXPECT_EQ(shown.at("marked_name").as_string(), "ada~abababababab");
+  EXPECT_TRUE(parsed(user_json(user, true)).at("marked_name").is_null());
   EXPECT_EQ(shown.at("state").as_string(), "active");
   EXPECT_EQ(shown.at("created_at").as_string(), "1970-01-01T00:00:00Z");
 
@@ -197,13 +199,40 @@ TEST(ApiModel, ARepositoryIsShownUnderItsOwnersNameWithItsCloneUrl) {
   repo.owner.kind = directory::OwnerKind::org;
   repo.name = "engine";
   repo.visibility = directory::Visibility::public_;
-  const auto with = parsed(repo_json(repo, "forge", std::string("https://git.example.org")));
+  const auto with = parsed(repo_json(repo, true, {"forge"}, std::string("https://git.example.org")));
   EXPECT_EQ(with.at("full_name").as_string(), "forge/engine");
   EXPECT_EQ(with.at("owner").at("kind").as_string(), "org");
   EXPECT_EQ(with.at("clone_url").as_string(), "https://git.example.org/forge/engine.git");
   EXPECT_EQ(with.at("visibility").as_string(), "public");
-  EXPECT_TRUE(parsed(repo_json(repo, "forge", std::nullopt)).at("clone_url").is_null());
+  EXPECT_TRUE(parsed(repo_json(repo, true, {"forge"}, std::nullopt)).at("clone_url").is_null());
   EXPECT_EQ(parsed(error_json({"conflict", "taken"})).at("error").at("code").as_string(), "conflict");
+}
+
+// Cluster design, 3.7: what lost its name is shown under a marked one. The path
+// of either loser leads to the other thing, so no address is given.
+TEST(ApiModel, ARepositoryWhoseNameOrOwnersNameIsLostIsShownUnderTheMarkedName) {
+  directory::Repo repo;
+  repo.id.bytes.fill(0xcd);
+  repo.owner = directory::Owner::of(directory::UserId{});
+  repo.owner.id.fill(0xab);
+  repo.name = "engine";
+  const std::string at = "https://git.example.org";
+
+  const auto held = parsed(repo_json(repo, true, {"ada"}, at));
+  EXPECT_FALSE(held.at("needs_rename").as_bool());
+  EXPECT_TRUE(held.at("marked_name").is_null());
+
+  const auto lost = parsed(repo_json(repo, false, {"ada"}, at));
+  EXPECT_TRUE(lost.at("needs_rename").as_bool());
+  EXPECT_EQ(lost.at("name").as_string(), "engine");
+  EXPECT_EQ(lost.at("marked_name").as_string(), "engine~cdcdcdcdcdcd");
+  EXPECT_EQ(lost.at("full_name").as_string(), "ada/engine~cdcdcdcdcdcd");
+  EXPECT_TRUE(lost.at("clone_url").is_null());
+
+  const auto owner_lost = parsed(repo_json(repo, true, {"ada", false}, at));
+  EXPECT_FALSE(owner_lost.at("needs_rename").as_bool());
+  EXPECT_EQ(owner_lost.at("full_name").as_string(), "ada~abababababab/engine");
+  EXPECT_TRUE(owner_lost.at("clone_url").is_null());
 }
 
 TEST(ApiModel, ARefillNamesEveryMissingObjectAndIsCompleteOnlyWhenEverySpaceIsWhole) {
@@ -243,7 +272,19 @@ TEST(ApiModel, ARefillNamesEveryMissingObjectAndIsCompleteOnlyWhenEverySpaceIsWh
   ASSERT_EQ(missing.size(), 1000u) << "none left out";
   EXPECT_EQ(missing.front().at("store").as_string(), "control");
   EXPECT_EQ(missing.back().at("store").as_string(), "data");
+  EXPECT_EQ(missing.back().at("answer").as_string(), "unreachable");
   EXPECT_EQ(missing.back().at("id").as_string(), dagda::store::to_string(object(999)));
+
+  auto told = whole;
+  using repo::ObjectAnswer;
+  for (const auto answer : {ObjectAnswer::not_found, ObjectAnswer::gone, ObjectAnswer::unfinished})
+    told.report.missing.push_back({object(1), repo::StoreClass::data, answer});
+  const auto answers = parsed(refill_json(node, {told}));
+  const auto& each = answers.at("spaces").as_array().front().at("missing_objects").as_array();
+  ASSERT_EQ(each.size(), 3u);
+  EXPECT_EQ(each.at(0).at("answer").as_string(), "not_found");
+  EXPECT_EQ(each.at(1).at("answer").as_string(), "gone");
+  EXPECT_EQ(each.at(2).at("answer").as_string(), "unfinished");
 
   auto unvisited = whole;
   unvisited.report.unvisited = 1;

@@ -26,6 +26,11 @@ deletions; and a repack that every node takes part in.
 
 - Lists, in pages with a `Link` to the next, of users, repositories, an
   owner's repositories and a user's tokens.
+- `needs_rename` and `marked_name` on users and repositories: of two that were
+  given one name while their nodes were cut off from each other, one holds it
+  and the other is kept whole, shown as `<name>~<12 digits of its id>`, until it
+  is renamed. Such a user cannot sign in, and such a repository has no clone
+  URL.
 - Users changed and deleted. Repositories read by owner and name, changed,
   renamed and deleted. A deleted one's records are removed afterwards; its
   disk space is not given back yet.
@@ -42,6 +47,9 @@ deletions; and a repack that every node takes part in.
   no push can meet it while one of more than 1,048,576 objects is refused, as
   it still is.
 - A push's commands and its pack are named in one commit.
+- A pack whose index every node has lost no longer takes its repository with it:
+  the other packs are served, and a fetch, push or README that needs what was
+  lost is told which pack it was in. Pushing the lost objects again mends it.
 - A snapshot is no longer bounded at 4096 packs, and a listing that names more
   ref prefixes than `ls_refs.max_prefixes` gets every ref, as git answers it.
 
@@ -103,8 +111,9 @@ answers (`docs/api.md`).
   holds no claim on, and those claims made again on every node.
 - `POST /api/v1/node/refill`: every object the repositories name, the packs'
   and the Git LFS objects' pieces included, fetched to this node's own stores
-  when they do not hold it. It names every object no node could supply and
-  says it is complete only when nothing is missing. It fetches copies and
+  when they do not hold it. It names every object it could not fetch, says of
+  each whether it is out of reach, held by no node, lost or not answered, and
+  is complete only when nothing is missing. It fetches copies and
   makes no claim.
 - A request the HTTP server answers with 503 by itself is in the node's log:
   the first at once, and those after it as one count a minute.

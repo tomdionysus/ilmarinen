@@ -136,12 +136,20 @@ Read<NewRepo> read_new_repo(std::string_view body);
 // read_new_repo takes it, none required.
 Read<RepoChange> read_repo_change(std::string_view body);
 
-// A user as the API shows it; `holds_name` false shows it needs a rename.
+// A user as the API shows it; one that does not hold its name shows that it
+// needs a rename, and its marked name.
 json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
-// A repository, under its owner's name; with a public URL, its clone URL.
-json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
+// The owner a repository is shown under.
+struct OwnerShown {
+  std::string name;
+  bool holds_name = true;
+};
+// A repository, under its owner's name; with a public URL, its clone URL. A
+// repository or an owner that does not hold its name is in `full_name` by its
+// marked name, and there is no clone URL: the path is another's.
+json::value repo_json(const directory::Repo& repo, bool holds_name, const OwnerShown& owner, const std::optional<std::string>& public_url);
 // A repository's README with the members GitHub gives it: {"type": "file",
 // "name", "path", "sha", "size", "encoding", "content"}. Its content is in
 // base64; left out, `encoding` is "none" and `content` empty.
@@ -189,7 +197,7 @@ struct SpaceRefill {
 };
 // This node's stores filled again: {"node", "complete", "named", "held",
 // "fetched", "missing", "unvisited", "unlisted", "spaces": [{"name",
-// "finished", the same six counts, "missing_objects": [{"id", "store"}],
+// "finished", the same six counts, "missing_objects": [{"id", "store", "answer"}],
 // "unlisted_packs", "head", "why"}]}. Every missing object and unlisted pack
 // is listed, however many; `complete`: every space whole (repo/refill.h).
 json::value refill_json(const dannan::identity::NodeId& node, const std::vector<SpaceRefill>& spaces);

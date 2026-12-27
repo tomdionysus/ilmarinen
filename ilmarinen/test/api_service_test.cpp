@@ -219,13 +219,13 @@ class ApiServiceTest : public repo::testing::SimRepositories {
         },
         [&context](const dagda::store::ObjectId& id) { return context.claims().retained(dagda::contract::RetentionClass::control, id); }, time,
         blocking.get_executor());
-    auto refill =
-        std::make_shared<const repo::Refill>(*stores.node(0).spaces(), std::make_shared<const repo::ShardOwner>(), repositories.at(0)->spaces(), packs.at(0),
-                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
-                                                              [&context](const dagda::store::ObjectId& id) { return context.control().ensure_local(id); }},
-                                             repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
-                                                              [&context](const dagda::store::ObjectId& id) { return context.objects().ensure_local(id); }},
-                                             time, blocking.get_executor());
+    auto refill = std::make_shared<const repo::Refill>(
+        *stores.node(0).spaces(), std::make_shared<const repo::ShardOwner>(), repositories.at(0)->spaces(), packs.at(0),
+        repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.control().has(id); },
+                         [&context](const dagda::store::ObjectId& id) { return repo::answer_of_local(context.control().ensure_local(id)); }},
+        repo::LocalStore{[&context](const dagda::store::ObjectId& id) { return context.objects().has(id); },
+                         [&context](const dagda::store::ObjectId& id) { return repo::answer_of_local(context.objects().ensure_local(id)); }},
+        time, blocking.get_executor());
     api->serve_node(std::make_shared<const NodeChecks>(NodeChecks{nodes.id(0), std::move(spaces), std::move(peers), [this] { return owed; },
                                                                   [this] { return figures; }, std::move(claims), std::move(refill), time}));
   }
@@ -404,6 +404,7 @@ TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsReposi
   EXPECT_EQ(user.at("name").as_string(), "Ada");
   EXPECT_FALSE(user.at("admin").as_bool());
   EXPECT_FALSE(user.at("needs_rename").as_bool());
+  EXPECT_TRUE(user.at("marked_name").is_null());
   EXPECT_EQ(user.at("created_at").as_string(), "2027-01-15T08:00:00Z");
 
   const auto token = post("/api/v1/users/" + id + "/tokens", root_admin, R"({"name":"laptop","scopes":["repo:write"],"expires_at":"2027-06-01T00:00:00Z"})");
@@ -424,6 +425,8 @@ TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsReposi
   EXPECT_EQ(record.at("full_name").as_string(), "Ada/engine");
   EXPECT_EQ(record.at("clone_url").as_string(), "https://git.example.org/Ada/engine.git");
   EXPECT_EQ(record.at("visibility").as_string(), "private");
+  EXPECT_FALSE(record.at("needs_rename").as_bool());
+  EXPECT_TRUE(record.at("marked_name").is_null());
   EXPECT_EQ(repo.header("Location"), "/api/v1/repos/" + repo_id);
 
   // Founded in its shard, HEAD at its default branch; named in the directory at its path.
@@ -1102,6 +1105,40 @@ TEST_F(ApiReadmeTest, AMissingStoredObjectIsDamageAndTheNextRequestIsServed) {
   EXPECT_EQ(get(readme("ada/engine")).status, 200u);
 }
 
+// What a lost pack held may stand again: 503 naming the pack, neither "not
+// found" nor damage, whether the ref's commit or only the README was in it.
+TEST_F(ApiReadmeTest, AnObjectInALostPackIs503NamingThePack) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine", "public");
+  ReadmeCommits first;
+  const auto text = first.add(git::ObjectType::blob, "in the lost pack");
+  const auto old = first.commit("README", "old");
+  const auto lost = store_pack(0, id, first.pack());
+  ASSERT_TRUE(lost);
+  ReadmeCommits second;
+  const auto half = second.commit_naming("README", text);
+  const auto main = second.commit("README", "x");
+  const auto kept = store_pack(0, id, second.pack());
+  ASSERT_TRUE(kept);
+  const auto none = git::ObjectId::null(git::ObjectFormat::sha1);
+  const auto pushed = commit(0,
+                             {*lost, *kept, repo::UpdateRef{id, "refs/heads/main", none, main}, repo::UpdateRef{id, "refs/heads/half", none, half},
+                              repo::UpdateRef{id, "refs/heads/old", none, old}},
+                             true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  control_reads.at(0)->answer(lost->pack, repo::ObjectAnswer::gone);
+  for (const std::string ref : {"half", "old"}) {
+    SCOPED_TRACE(ref);
+    const auto answer = get(readme("ada/engine", ref));
+    EXPECT_EQ(answer.status, 503u) << answer.body;
+    EXPECT_NE(answer.body.find("the repository has lost pack " + dagda::store::to_string(lost->pack)), std::string::npos) << answer.body;
+  }
+  EXPECT_EQ(get(readme("ada/engine")).status, 200u) << "a README in the packs left is served";
+  EXPECT_EQ(damage.load(), 0u);
+  EXPECT_EQ(faults.load(), 0u);
+}
+
 TEST_F(ApiReadmeTest, UntilTheShardSpacesAreOpenIs503) {
   serve(false);
   const auto ada = make_user("ada");
@@ -1384,6 +1421,79 @@ TEST_F(ApiServiceTest, AUsersRepositoriesAreListedByNameAsTheAskerMayReadThem) {
   EXPECT_EQ(get("/api/v1/users/ada/repos").value().at(0), get("/api/v1/repos/ada/anvil").value());
   EXPECT_EQ(listed("/api/v1/user/repos", "name", bob_reads), std::vector<std::string>{}) << "bob owns none";
   EXPECT_EQ(get("/api/v1/user/repos").status, 401u);
+}
+
+// Cluster design, 3.7: what lost its name is kept whole. The list goes on past
+// the names, and shows it by the name it is marked with.
+TEST_F(ApiServiceTest, ARepositoryThatLostItsNameIsListedAfterThoseThatHoldTheirs) {
+  serve();
+  using dagda::heads::RegisterOp;
+  using directory::Visibility;
+  const auto ada = make_user("ada");
+  const auto owner = directory::Owner::of(ada.id);
+  const auto id_of = [](const directory::Repo& repo) { return dannan::identity::to_string(repo.id); };
+  std::vector<std::string> open{id_of(make_repo(owner, "anvil", Visibility::public_)), id_of(make_repo(owner, "zinc", Visibility::public_))};
+  directory::Repo lost;
+  lost.id = directory::RepoId::random();
+  lost.owner = owner;
+  lost.name = "anvil";
+  lost.visibility = Visibility::public_;
+  auto hidden = lost;
+  hidden.id = directory::RepoId::random();
+  hidden.visibility = Visibility::private_;
+  std::vector<RegisterOp> arrived;
+  for (const auto& repo : {lost, hidden}) {
+    arrived.push_back(RegisterOp::put(directory::repo_key(repo.id), encode(repo)));
+    arrived.push_back(RegisterOp::put(directory::owner_repo_key(owner, repo.id), encode(directory::OwnedEntry{})));
+  }
+  const auto left = call<dagda::RegisterEvidence>(
+      world, [&](auto executor, auto done) { stores.api(0).registers().commit(names->space(), arrived, deadline, executor, done); });
+  ASSERT_TRUE(left && left->mutation.finished);
+
+  auto all = open;
+  all.push_back(std::min(id_of(lost), id_of(hidden)));
+  all.push_back(std::max(id_of(lost), id_of(hidden)));
+  open.push_back(id_of(lost));
+  const auto ada_reads = token_for(ada, {"repo:read"});
+  for (const size_t per_page : {1u, 2u, 3u, 100u}) {
+    EXPECT_EQ(listed("/api/v1/user/repos", "id", ada_reads, per_page), all) << per_page;
+    EXPECT_EQ(listed("/api/v1/users/ada/repos", "id", std::nullopt, per_page), open) << per_page;
+  }
+  const auto shown = get("/api/v1/users/ada/repos").value().at(2);
+  const auto marked = "anvil~" + id_of(lost).substr(0, 12);
+  EXPECT_TRUE(shown.at("needs_rename").as_bool());
+  EXPECT_EQ(shown.at("name").as_string(), "anvil");
+  EXPECT_EQ(shown.at("marked_name").as_string(), marked);
+  EXPECT_EQ(shown.at("full_name").as_string(), "ada/" + marked);
+  EXPECT_TRUE(shown.at("clone_url").is_null());
+
+  const auto wrong = get("/api/v1/users/ada/repos?after=a%2Fb").status;
+  EXPECT_NE(wrong, 200u);
+  EXPECT_EQ(get("/api/v1/users/ada/repos?after=~").status, wrong);
+  EXPECT_EQ(get("/api/v1/users/ada/repos?after=~zz").status, wrong);
+}
+
+// 3.7 as Tom ruled it: the loser of a name is kept whole and cannot sign in
+// until it is renamed. The log says which name to look for.
+TEST_F(ApiServiceTest, AUserThatLostItsNameSignsInOnceItIsRenamed) {
+  serve();
+  make_user("ada");
+  directory::User lost;
+  lost.id = directory::UserId::random();
+  lost.name = "ada";
+  const auto left = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(names->space(), {dagda::heads::RegisterOp::put(directory::user_key(lost.id), encode(lost))}, deadline, executor, done);
+  });
+  ASSERT_TRUE(left && left->mutation.finished);
+  const auto theirs = token_for(lost, {"repo:write"});
+  const auto id = dannan::identity::to_string(lost.id);
+
+  EXPECT_EQ(get("/api/v1/user", theirs).status, 401u);
+  EXPECT_NE(log_sink->text().find("the token's user, now ada~" + id.substr(0, 12) + ", must be renamed"), std::string::npos) << log_sink->text();
+  const auto renamed = patch("/api/v1/users/" + id, root_admin, R"({"name":"ada-2"})");
+  ASSERT_EQ(renamed.status, 200u) << renamed.body;
+  EXPECT_FALSE(renamed.value().at("needs_rename").as_bool());
+  EXPECT_EQ(get("/api/v1/user", theirs).status, 200u);
 }
 
 // What the asker may not read leaves no trace: no short page, no link to one
