@@ -99,8 +99,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   was given the first reader's time, and its end was everyone's. Mended on
   feature/cluster-model (0efefca; tests 6532b70; `tools/ci.sh check` passed), proven by
   `piece1`: the three `SharedPieceTest` tests red on 6532b70, each alone, then green (21 tests) on
-  2716ba1; the whole suite, the one owed on that branch, is running. It ships with
-  the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
+  2716ba1, and that branch's whole suite with it (COMPLETED). It ships with the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
   say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
   maintenance's reachability index builds, none beside a restart, and no line of a lost peer
   was found; slow-answer warnings stood beside the eight looked at. **Cause open**, kept
@@ -122,7 +121,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Dagda's and LDC's other questions are answered (Decisions); 0.1.3 publishes no Dagda status,
   so whether that node is short of copies, and the size of each space's clock, are not known.
 - On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  its two tests green (`index2`, COMPLETED); the whole suite on the tip is still owed (LDC).
+  its two tests green (`index2`) and the whole suite on the tip since (`piece1`; COMPLETED).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
   the stop order, picked from live-fixes without its held-push test, whose fixture is not
   there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it

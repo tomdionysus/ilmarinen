@@ -2,6 +2,12 @@
 
 The record, newest first.
 
+## 2026-12-27: each reader of a pack piece has its own limit, on feature/cluster-model
+
+`piece1`, g++ Release: the three `SharedPieceTest` tests red on 6532b70, one process each; on
+2716ba1 those and their neighbours green (21), then the whole suite: 1304 passed, 0 failed, 4
+disabled. The pack store's stop (0d396bc) is in that run too. Sanitizers not run on this branch.
+
 ## 2026-12-27: the CONTROL ids of every live node counted
 
 Read only, one node at a time, 22:32Z (LDC's order): the record headers of every control store
