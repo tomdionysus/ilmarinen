@@ -44,16 +44,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
 - **The 0.1.3 fixes onto develop:** feature/live-fixes (build/wt-fixes), from develop, with
   feature/control-limit's commit for the storage setting. The live line's commits
   22644a2..620282c are picked in order, without its three version commits' numbers (83f5ad2,
-  cb05800, e4146f7). Stopped in the first, 7548861: conflicts in http/git_service.cpp and
-  repo/maintenance.{h,cpp}, where develop has the owed-maintenance work. To resolve it:
-  - keep develop's side (`MaintenanceRun`, `owed`, `drain`, the schedule); `after_push`,
-    `after_fetch` and `waiting` stay the schedule's; `MaintenanceOptions` gains `index`;
-  - `covered()` goes: `load`, `skip_repack` (merged without a conflict, still calling
-    `covered` and `uncovered`) and `owed` all ask `Snapshot::build_due`, then `due()`;
-  - a fetch asks by the same rule: `GitServiceOptions` gains `index` (Decisions), and
-    `Maintenance::due` is dropped, its tests asking the snapshot;
-  - the test's `with_rule` takes develop's `make` (roster, spool);
-  - 695ceb3's setting is then given to both options in tools/ilmarinend.cpp.
+  cb05800, e4146f7). 7548861 (now 5d3ceed) and
+  7b19cdd are in; stopped in 695ceb3 (the two settings): conflicts in docs/install.md,
+  node/settings.{cpp,h}, node_settings_test.cpp and tools/ilmarinend.cpp. Keep both sides;
+  the root gives the rule to `MaintenanceOptions::index` and `GitServiceOptions::index`.
+  Nothing on the branch has been compiled yet.
   After the picks: the changelog, one build and suite on a claimed node, the merge.
 - **feature/cluster-model's whole suite** (`model3`) is queued again: two runs ended at the
   compile, on shadowed names and a namespace in tests, all mended; no test has run yet.
