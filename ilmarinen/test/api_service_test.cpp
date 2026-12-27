@@ -1630,7 +1630,9 @@ TEST_F(ApiServiceTest, AnOwnersRepositoriesAreListedInOneLimit) {
   const auto asks = token_for(make_user("bob"), {"repo:read"});
   expect_one_limit(200, [&] {
     const auto answer = get("/api/v1/users/ada/repos?per_page=1", asks);
-    if (answer.status == 200) EXPECT_EQ(answer.value().as_array().size(), 1u) << answer.body;
+    if (answer.status == 200) {
+      EXPECT_EQ(answer.value().as_array().size(), 1u) << answer.body;
+    }
     return answer;
   });
 }
