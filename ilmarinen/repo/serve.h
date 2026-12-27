@@ -25,6 +25,9 @@
 // error on side-band 3 once its pack has begun). What it threw as a
 // StoredPackError is damage: stored bytes that are not what their index
 // says, told apart so the node reports it as such. Thread-safe.
+//
+// However it ends, it completes only once every read it asked for is back,
+// each by its own deadline: what the source reads from may be let go then.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
