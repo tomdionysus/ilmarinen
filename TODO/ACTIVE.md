@@ -193,7 +193,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   2026-12-26 20:47Z); only full clones and one branch fetched alone fail.
 - **Next, in order:**
   1. `suite013` read, its findings mended;
-  2. the version, on Tom's yes; then the cost of a clone and a fetch
+  2. the version, on Tom's yes; then (`cost013`, written, not run: AthenaSIP's history on one
+     throwaway node, 0.1.3 then 0.1.2, using the suite's build) the cost of a clone and a fetch
      with 16 unnamed packs, measured once. The figures go to LDC before any
      install. If the clone is dear: git's own way, a walk from a want outside the
      pair to the first commits inside it, then their bitmaps;
@@ -479,10 +480,12 @@ too"):
       suite is green at e24a7b1, develop merged in (1157 passed, 4 disabled;
       Release, g++, warnings as errors; 2026-12-25); no clang or sanitizer
       run on it. Open from it: after a split on Dannan 0.16.0's simulated
-      nodes a late push comes back 27.6 s after the heal, likely because
-      calls lost in the split are waited out (`exchange_budget`, 30 s). Not
-      proved; whether a real transport waits as long is not known. Dannan has
-      it as its (g6), a possible 0.16.0 regression. At the Dagda 0.9.0 repin a
+      nodes a late push comes back 27.6 s after the heal, likely a fault
+      of the simulated network and not of the library: Dannan found theirs left
+      calls waiting on a closed route until the 30 s budget ran out, and mended
+      it on develop (5c3ff092; 27.3 to 27.5 s became 567 to 594 ms). Ours is not
+      measured again yet: do so when the new line's fixtures are taken (d), and
+      send Dannan the case if it stays slow. At the Dagda 0.9.0 repin a
       read is whole only when `view->short_why` and `view->unheard` are both
       empty: check what of ours reads `why` alone.
    2. The wiring in the root, now for the trial (the order above): Api, Common, DannanRoutes, the version advert,
@@ -1009,6 +1012,9 @@ AskUserQuestion.
 
 ## Decisions
 
+- **0.1.3's whole suite runs before its number changes** (ours, 2026-12-27): the
+  number waits for Tom's own yes and changes one line, so the code need not wait
+  for it. The binary to be installed is built after it.
 - 2026-12-26 (answered to LDC): the forge needs no call that waits for a spread by ids. A
   push commits its refs once its pack is persisted on the node that took it (design 4.4),
   and Dagda spreads it from there; only a repack waits, by writing at `spread`, and one
