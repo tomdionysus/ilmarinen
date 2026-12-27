@@ -65,10 +65,11 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   one node at a time.
 - **In progress, 0.1.3:** numbered (Tom's yes, 2026-12-27), now at 620282c on
   feature/index-due-settings, on GitHub only. The first sanitizer run failed in a test
-  fixture's teardown and is mended there (COMPLETED). `asan013b` runs release, then ASan and
-  UBSan, on 620282c (`build/scratch/asan013b.log`). Next: its counts to LDC, who then asks
-  Tom for the install; the numbered binary; the install, node by node; the tag, each on
-  Tom's yes. develop lacks that fixture mend, like the other 0.1.3 fixes.
+  fixture's teardown and is mended there (COMPLETED). 620282c passed release, then ASan and
+  UBSan (COMPLETED); LDC has the counts and asks Tom for the install. The binary and Dannan
+  0.14.2's library are kept in `build/first-cluster/bin-0.1.3`; the install script there,
+  `install-013.sh`, has never been run. Next: the install, node by node, then the tag, each
+  on Tom's yes. develop lacks that fixture mend, like the other 0.1.3 fixes.
 - **The depth fault on the live nodes**, logs read from 20:21Z 2026-12-26 to 02:25Z
   2026-12-27: three lines on one node, all AthenaSIP (two fetches, one index build); no
   push refused on any. 0.1.2 can refuse one until 0.1.3 is in.
@@ -92,7 +93,7 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   one repository at a time, `git gc` in the rewritten copy first, and our word that its index
   build has ended before the next push or any mass clone (adopted by LDC). The walk
   itself is mended with the clone-walk work on the new line.
-- **After `asan013b`'s counts: `clone014`** (LDC's ask). The rewritten Dagda gc'd, then
+- **`clone014` runs or waits for one core** (LDC's ask). The rewritten Dagda gc'd, then
   force-pushed: the store's growth, and the clone with the index ready. If that stays well
   above 4.2 s, there is a second cause to find before the forge's forced pushes.
 - **`model3` runs or waits for two cores** (`build/scratch/model3.sh`): feature/cluster-model's
@@ -296,9 +297,9 @@ until, something blocks it"). All work was stopped from 2026-12-25 until then.
    broken tree now switches those warnings off. `model3` is the same run with
    the marked names in it: the whole suite, then every new test on its break.
    Everything for it is written (`model3.sh`: the suite, then four broken trees,
-   each applied to a copy without a fault); it is queued after
-   0.1.3,
-   after `model-send.sh` freezes the tree.
+   each applied to a copy without a fault). Its first run, 2026-12-27, stopped at one
+   shadowed name in `api/service.cpp`, mended; no test ran. It runs again, on
+   the frozen tree.
    Then each piece committed by itself; (b) `heard1` the same way, on 0.8.6's
    prefix (it is from develop); (c) **marked names** (the design,
    "Marked names"): written in `directory/`, the API,

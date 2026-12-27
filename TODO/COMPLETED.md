@@ -2,6 +2,19 @@
 
 The record, newest first.
 
+## 2026-12-27: 0.1.3's whole suite, release and sanitized
+
+620282c, on a build node, g++. Each run: 588 tests from 91 suites, 587 passed, 0 failed, 1
+skipped (`DirectoryTest.MembersAreListedInPages`).
+
+| Build | exit | test time | sanitizer reports |
+|---|---|---|---|
+| release | 0 | 688 s | - |
+| ASan and UBSan, Dannan and Dagda instrumented too | 0 | 875 s | 0 |
+
+Not run: ThreadSanitizer, clang, fuzz. Not proven: a stop during an index build that is
+mid-write, and the daemon's own order of stopping.
+
 ## 2026-12-27: why a clone after a forced rewrite is slow
 
 `clone013`, once, on one throwaway node, 0.1.3's code, Dagda's 206 refs (20648 objects,
