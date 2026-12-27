@@ -67,8 +67,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   node's status, so nothing is needed from it. LDC asks that the slow answers of a
   peer to metadata history (2500 ms) be counted in it too.
 
-- **In progress:** `stop2` (the pack store's stop, below) and `deadline1` (the
-  whole-request limits, red then green, their first compile), both running, each on 2 cores through queued.sh, which releases their claims. The chained
+- **In progress:** `stop2` (the pack store's stop, below) and `deadline2` (the
+  whole-request limits), both running, each on 2 cores through queued.sh, which releases their claims. The chained
   deadlines (below) are being written on feature/whole-deadlines (build/wt-deadlines,
   from 3a8bfea): one small value holding the instant a call ends, taken once from the
   injected time source, in place of the five private copies; its shape and each site's
@@ -81,9 +81,20 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   Then the answer for a repository made, with no null field (65f1f48), its clone URL
   fetched from in the test (555998c), and the last private copies of the limit replaced,
   so a push's finish and an LFS object's storing run on the injected time (46e7976).
-  None is compiled, none pushed. Its run, `deadline1` (the new tests over the old code,
-  then over the new, then every test of the files touched), is in the queue for cores, from
-  frozen copies at 46e7976. Next there, in order: that run read, its findings mended, the
+  `deadline1` (g++ Release -Werror) was its first compile, 2026-12-27:
+  - over the old code, red on what they test: the REST API's reads, writes and body, and
+    five of call_limits_test's (user, path, sign-in, access, init). The two in-time cases
+    that ran passed, as they should;
+  - red for nothing, so not counted: the git service's eight tests (the fixture opened the
+    directory's space twice on one node, which is refused) and the shard count's (a write
+    through a node that had not opened it). Fixtures mended;
+  - the made repository's test went red on the name's spelling, not on the 503 it is for:
+    on the old code each step has its own whole limit, so the read never ran out. It is to
+    be seen red over a planted 503 instead;
+  - the mended code did not compile: four locals of api/service.cpp shadowed another.
+    Renamed (66c412e). Whether the rest compiles is not known yet.
+  Not pushed. Its next run, `deadline2`, is started: the mended code green first, then
+  every test of the files touched, then the ten reds still owed. Next there, in order: that run read, its findings mended, the
   branch pushed. To watch in it: `AFinishThatFailsAfterAKeepaliveIsReportedAsFailed` fails
   its push by a 1 ms limit, now measured by the simulated time. The five branches of 0.1.3
   merge without a conflict in the order given below (tried in memory only), and the release
