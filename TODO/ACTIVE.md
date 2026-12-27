@@ -47,7 +47,8 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   landing; TSan waits for the Dagda repin.
 - **Hosted CI gets an ASan job** (LDC, its own change): feature/hosted-asan (build/wt-hosted),
   `asan` added to the workflow's steps, UBSan with it. Run by hand on the branch before it
-  merges to develop: the job must build, run the suite and pass.
+  merges to develop: the job must build, run the suite and pass. The run is out (GitHub
+  Actions 52168384676), its result not read yet.
 - No test covers the limit of a branch looked for through many pages of refs.
 - **The stop's remaining holder** (by reading, asked by LDC): a directory or shard call out
   in Dagda (a head read, a commit) holds its service until Dagda answers, by limits of 20 s
@@ -66,16 +67,25 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   `Repositories` ends each call at its own result, a cut commit `Committed::Result::failed`
   with no outcomes, which a push reports as unconfirmed; the daemon stops both before the pack
   store. Left, in order:
-  - `calls1` (queued for two cores): the new tests red with a stop that
-    does nothing, green, then the whole suite.
+  - `calls1` (running): red with a stop that does nothing, then green, then the whole suite.
+    Its red half ended early, by signal 11 in
+    `DirectoryStopTest.WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesNobody`: the tests
+    after it (`RepositoriesStopTest`, the held request of `HttpGitServiceTest`) have not been
+    seen red.
+  - `calls2`, once `calls1` has ended (they share a tree): those tests red, each in a process
+    of its own, and the signal's place read, before the merge.
   - The stop tests under ASan and UBSan: done, 15 passed, no report (`calls-asan`, COMPLETED).
   - The merge to develop (the branch already holds all of it); then into feature/cluster-model.
 - **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
   stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
   is the same fault. A recorder in front of each, their real adapters wired in the composition
-  root, each test seen red. The shard's calls need a port as the directory's have; the pack
-  store has one on feature/cluster-model (`PackObjects`) and none on develop. It takes in the
-  two tests of `HttpLfsTest` and the shard half named under Decisions.
+  root, each test seen red. It takes in the two tests of `HttpLfsTest` and the shard half
+  named under Decisions. Begun on feature/step-deadlines (build/wt-steps, from stop-calls, not
+  pushed): `repo::ShardSpaces`, the port `Repositories` is handed, its adapter made in the
+  composition root (66bd43f; `tools/ci.sh check` passed, not compiled yet). Left, in order: the
+  shard's recorder, on one clock and one list of steps with the directory's; the three tests
+  and the README's last read by it, red, then green; the whole suite; the pack store's
+  recorder on feature/cluster-model, in front of `PackObjects`.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
@@ -970,6 +980,9 @@ AskUserQuestion.
 
 ## Decisions
 
+- **The shard's port is made on develop's line, the pack store's recorder on
+  feature/cluster-model** (2026-12-27): `PackObjects` is already the pack store's port there,
+  and a second one written on develop would only conflict with it at the merge.
 - **A limit's test records the deadline each step was given** (LDC, 2026-12-27), on a stepped
   clock, and wants what was left of the call's limit, never a fresh one. A test whose verdict
   hangs on how much of a limit the earlier steps used is a timing test, and is not kept: two
