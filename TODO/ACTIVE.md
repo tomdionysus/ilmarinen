@@ -85,9 +85,19 @@ these (Tom, 2026-12-26: "Yes, SSH waits").
   composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
   list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
   shard commit and the directory's after it, the README's first read of its shard.
-  `tools/ci.sh check` passed; **nothing of the branch is compiled yet**. Left, in order: those
-  tests red on code broken by hand, then green; the whole suite; the pack store's recorder on
-  feature/cluster-model, in front of `PackObjects`, and a download's reads by it.
+  `tools/ci.sh check` passed; **nothing of the branch is compiled yet**: `shards1` is out, those
+  tests red on code broken by hand, then green, then the whole suite. Left after it: the
+  recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
+  `PackObjects`, and a download's reads by it.
+- **Finding, by reading, not yet shown by a test: a reader of a pack piece can fail by another
+  reader's limit.** `PackStore::piece` loads a piece once for all who want it, and gives the
+  store the first reader's remaining time. When that read ends for want of time, every reader
+  waiting on it is told so, whatever it has left itself: a clone with hours to go can end
+  because a request beside it had a second. On develop (repo/pack_store.cpp:428) and on
+  feature/cluster-model (:399). The index loads take no caller's deadline and are free of it.
+  No test covers it. The proposed mend: a load ended unfinished answers the reader it was made
+  for, and is made again for the others with the longest time left among them. Test first: two
+  readers of one piece, the first with little time.
   On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
   its two tests green (`index2`, COMPLETED); the whole suite on that commit is still owed (LDC).
 - **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
