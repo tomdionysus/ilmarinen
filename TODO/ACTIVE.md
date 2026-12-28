@@ -31,9 +31,16 @@ with git's equivalents; what is open for Tom.
 **In progress, 2026-12-28: draft 3.** Tom, after the cold reading of draft 2:
 "Iterate on the plan until you are SURE it is valid." Every claim of draft 2
 is being checked against this repository and against Dannan's and Dagda's own
-trees. The plan's file is not edited yet. Next: the readings of Dannan's and
-Dagda's trees (sub-agents of the session, read-only; asked again if lost),
-then draft 3, then a cold reading of draft 3, until nothing fails.
+trees. The plan's file is not edited yet. Done: our own code and branches,
+and Dagda (its plan, guide, collection note and v10 header). Next, in order:
+Dannan's tree (a sub-agent is reading it; if its report is lost, read
+`/Users/tom/devroot/dannan/build/wt-develop/TODO/ACTIVE.md` and its design
+again for section 3's Dannan half, gate 3's lone node and the "message"
+items); then draft 3, mending every finding below; then a cold reading of
+draft 3, and again, until nothing fails; then "Waiting on Tom" here, a handoff
+at the top of `COMPLETED.md`, and the commit. This block goes when draft 3
+lands. No product code is written, and nothing is pushed or sent to another
+session, without Tom's word.
 
 Found, each to be mended in draft 3. Read in code or git unless marked.
 
@@ -47,10 +54,10 @@ Found, each to be mended in draft 3. Read in code or git unless marked.
    page (`man/ilmarinend.8`). The IoC breaches themselves are not checked.
    Section 6's row "maintenance waiting, the rest dropped" is stale: past
    1,024 a walk is made (`repo/maintenance_schedule.h:66`).
-3. `feature/cluster-model` holds `feature/plugin-api` (15c4e8d) and with it
-   00d8988, "Port to Dannan 0.16.0 and Dagda's develop". Merged at step 2 it
-   would put untagged pins on `develop`, against the plan's own "a pin moves
-   only at a release". By commit subject; the pins are still to be read.
+3. `feature/cluster-model` holds `feature/plugin-api` (15c4e8d), whose
+   `CMakeLists.txt:68` pins Dannan 0.16.0 and says "Not tagged yet: this
+   branch merges only once it is". So it cannot be merged at step 2, before
+   Dannan 0.16.0 is out, without taking that pin back out.
 4. R3's figure is backwards: the fourth node held 47,605 and lacked 45,101 of
    92,706.
 5. `develop` against 0.1.3: 274 files differ, and 0.1.3 has six that `develop`
@@ -100,6 +107,73 @@ Found, each to be mended in draft 3. Read in code or git unless marked.
     `feature/limit-warnings`, `feature/step-deadlines` (no remote branch),
     `feature/cluster-model` (23), this branch, `main` (1); and step 0's
     archive would be on the same disk. A push is Tom's to order.
+
+*Dagda, from its `TODO/ACTIVE.md` at 98e7f507 (a sub-agent's reading; its
+guide, v10 header and two design notes are still to be read)*
+
+20. The collection design was agreed in direction by the coordinator on
+    2026-12-27, with five conditions before product code; the facts file is
+    committed (b71fa277). The plan quotes the sentence it overtook.
+21. The object that can stay on its author alone (0.7.0) is in Dagda's plan
+    (line 71), "by reading, not reproduced"; not "message only".
+22. "All four agreed": three are the coordinator's decisions; item 8 is
+    Dagda's own addition, its (c) "not promised". Red tests exist for the
+    joiner's CONTROL (91def661) and the owed lanes; no product code.
+23. Its steps 2 to 5 are written on branches, not only step 1; step 7 is ahead
+    of step 6. The last whole suite there was not green.
+24. The 0.9.0 gate now holds a joint upgrade run with Dannan, so the release
+    waits on Dannan's step 9 and its model. No date.
+25. "A copy owed under a claim is never paid": a fault Dagda found on
+    2026-12-28; its mend (abf19c3a) is not compiled or run. The plan's
+    "built" for durable debts must say so.
+
+*Dagda, from its guide (6af0af4d) and collection note (d8002804), read here*
+
+26. Confirmed in the guide: a DATA debt is on disk before the write answers,
+    paid at a join or return and every 30 s, ended only by retirement; repair
+    copies only what a provider or an open space names ("a fault, to be
+    removed in a later release"); the limits of 64 KiB, 4,096 refs, 262,144
+    claims and about 29 spaces a node; every DATA object waits the grace; a
+    put without a hold has the grace and no more.
+27. A per-node figure is partly there: `dagda.repair.pulls_listed` ("what this
+    node should hold and lacks") and the claim walks' per-mille. Step 3 is to
+    be written against these, and item 8(a) asked as what they lack.
+28. The agreed collection rule: removal asks only the claims; a space not yet
+    caught up holds back its own objects only; stores shrink within the grace
+    with no operator act. It has no sooner way for DATA, so our stores are
+    sized for the grace (N4 stays a question).
+
+*Dagda's v10 header (450e14d0, `context_v10.h`), read here*
+
+29. A class's name is fixed at the domain's birth, but "save the classes'
+    settings" (line 218): copies and spread can change later. Open item 4 says
+    they cannot. A class has a count of copies and a capability, and no way
+    seen to say "every member": how `control` is declared is a question for
+    Dagda, not a given.
+30. A put with neither a hold nor `grace_only` is refused `no_space_named`
+    (line 163); "has the grace and no more" is the present guide's rule.
+31. `one_node` leaves "the class's other copies owed" (line 149): this is the
+    call section 1 says is to be named.
+32. The CONTROL store's 4 GiB and 256 MiB kept free are still the defaults
+    (`dagda/store/control_store.h:31-37`, 6af0af4d).
+33. The eight figures "Dagda asked for" are in no document of either project:
+    grade "message". The quoted reason for the repair decision is in Dagda's
+    `TODO/ACTIVE.md:2049`; the decision is the coordinator's.
+
+*Branches, by content (section 2's table is wrong)*
+
+34. `feature/ilm-rest` is not "the largest work not on develop". It went in as
+    one commit, be4e1c1; no file of it is absent and `develop` is ahead of it
+    in the 34 files that differ. Not merged: archived. `feature/ilm-readme` is
+    within it.
+35. Also on `develop` under other hashes: `feature/admin-plugin` (e9b5bd3),
+    `feature/deps` (3dee0e2), `feature/control-limit` (2c119d8),
+    `feature/dagda-086` (f45dd9b). Archived, nothing to take.
+36. Really outstanding, by patch: `pack-bounds` 3, `plugin-api` 2 (within
+    `cluster-model`), `returned-peer` 3 (one by its subject on `develop`),
+    `step-deadlines` 6, `limit-warnings` 8, `clone-walk` 4, `cluster-model`
+    21 (15 by subject), `ssh`'s own part. Still to check by content before
+    draft 3: the live line's mends, and `upgrade-claims` 31.
 
 **The cause, in one paragraph.** Accepting a write on one node and copying it
 later is the design and stays. On the live nodes (Dagda 0.7.0) the copying was
