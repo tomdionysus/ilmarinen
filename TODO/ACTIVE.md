@@ -59,6 +59,51 @@ parted from `develop`.
   cluster that was small at the write, repair of what nothing names, and a
   joiner's CONTROL objects. None is filled here.
 
+**The plan read coldly** (Tom's ask, 2026-12-28; findings given to him in the
+session, the plan itself unchanged until he rules). Checked against the tree,
+the record and Dannan's and Dagda's own plans, by reading; nothing built.
+What draft 2 owes:
+
+1. Step 0 names `feature/spool-sweep` for removal, and it alone holds `TODO/`
+   (27 files; `develop` has 12, `main` none). Say where the plan files land
+   first. "Archived as tags" breaks the tag rule; 0.1.2 and 0.1.3 are not on
+   `main` and the plan does not say what becomes of them or the next number.
+2. R5 and step 3 need calls Dagda has not promised (what a node should hold;
+   a batched count), yet step 3 is said not to wait. A fourth wait, unlisted.
+3. "92,706 index objects" is the count of all CONTROL ids, contents unopened.
+   Only CONTROL was ever counted; no figure in the record says how many copies
+   the packs had. Dagda asked for eight figures; step 1 gives three.
+4. Section 3, Dannan: contract 2's headers have landed and hosts are told to
+   write ports and fakes against them now (omitted); "not to be built on 0.15"
+   is Dannan's rule for its own step 1, not for hosts; steps 2 and 3 owe their
+   suites too; ten events are missing (`objects_due`, `incarnation`, `hold`
+   among them); "read the list, then follow" is the reverse of Dannan's order;
+   the dial-out rule and the stop bound are in no Dannan document.
+5. Section 6 lists no limit; several are in play (the control store's limit,
+   the 30 day grace, 4096 writers a key, the lease's term). R6 accepts a store
+   limit that refuses a push.
+6. Gate 7 cannot run for a first release (contract 2 is founded anew). R7 and
+   R8 name no test. Gates 4 and 5 do not say what the design's 4.4 gives up.
+7. Section 2: `feature/ilm-rest` (49 commits) and `feature/repo-store` are
+   left out; the live line's mends have no numbered step; the tests of what is
+   dropped or written again are not spoken for.
+8. `2026-12-26-cluster-model.md` "stands" too widely: the live cluster's move,
+   G8 and refill's rows lapse, and its "copies sought" repeats the `wanted`
+   reading the plan warns against.
+   Dagda's own, by its branch's guide: an object of one extent (16 MiB, to
+   128), 262,144 claims owed before commits are refused, about 29 spaces a
+   node with adverts, 64 KiB a register value.
+10. Section 3, Dagda, by its branch's guide and plan (one reading, not yet put
+   to its session): any DATA object always waits the grace, so "superseded
+   packs gone within a day" holds for CONTROL only, and indexes leave that
+   rule when they become DATA; "`held` against 3" is wrong for CONTROL and
+   for a class with another count; `copies()` takes an object, not a node, so
+   "no drain" has no list to ask with; objects want a hold passed to their
+   commit; v10 is declared only (`context_version` is 9).
+9. Step 5 is four nouns, the open items unsifted; step 7 leaves out the
+   designs of 2026-12-24 (issues, workflows, releases). This file says steps 0
+   to 6; the plan has 0 to 7. The worktrees under `build/` are 35, not four.
+
 **Where things are.** `develop` a41c371 (both remotes; 1255 passed, 0 failed,
 4 disabled). `main` has a local commit ebd3087 that strips the plan files, not
 pushed. The live line's last tag is 0.1.3 (620282c), not an ancestor of
