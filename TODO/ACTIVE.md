@@ -20,11 +20,13 @@ complete the project with Dannan and Dagda as they will be after the rewrite.
 Talk to their agents." No code until he says so.
 
 **The plan** is [`2026-12-28-recovery-and-completion.md`](2026-12-28-recovery-and-completion.md),
-draft 1, awaiting Tom. It holds: why the forge failed, as eight
-requirements (R1 to R8); what is recovered and what is dropped, branch by
-branch; what Dannan 0.16.0 and Dagda 0.9.0 will and will not give, from their
-sessions and checked by them; the order of work (steps 0 to 6); the gates
-before any real repository; what is open for Tom.
+draft 2, awaiting Tom. Draft 1 was read coldly at his ask and reworked the same
+day. It holds: why the forge failed, as eight requirements (R1 to R8), each
+with its check; what is recovered and what is dropped, branch by branch; what
+Dannan 0.16.0 and Dagda 0.9.0 give, read from their own plans, guides and
+headers and marked built, agreed, asked or known only from a message; the
+order of work (steps 0 to 8); the gates before any real repository; the limits,
+with git's equivalents; what is open for Tom.
 
 **The cause, in one paragraph.** Accepting a write on one node and copying it
 later is the design and stays. On the live nodes (Dagda 0.7.0) the copying was
@@ -37,80 +39,44 @@ parted from `develop`.
 
 **Next, in order, each on Tom's word:**
 
-1. Tom reads the plan and gives the word to start. Nothing starts before it.
-2. Step 0: one list of the live line's mends that `develop` lacks (by reading);
-   the live line's branches and worktrees archived; one line of development.
-3. Step 1: the statement of needs and the red cases to Dannan and Dagda (what
-   each asked for is in the plan, section 3 and step 1).
-4. Steps 2 and 3: the ports and the copy evidence, on today's pins, on the
-   build nodes (which need a fresh sync and a cold build).
-5. Step 4 waits for Dannan 0.16.0 and Dagda's release on it.
+1. Tom reads draft 2 and gives the word to start. Nothing starts before it.
+2. Step 0: `feature/spool-sweep` (which alone holds `TODO/`) merged into
+   `develop`; the other branches bundled, not tagged; the live line's mends
+   listed by reading; the tests of rewritten and dropped parts listed; the
+   open items below sifted into an inventory.
+3. Step 1: the statement of needs, the figures and the red cases to Dannan
+   and Dagda, with the Dagda half of the plan's section 3 for its check.
+4. Steps 2 to 4: the ports and fakes against the landed headers, the part of
+   the copy figure that waits on nothing, and the product work that needs
+   nothing of the rewrite (SSH among it), on today's pins, on the build nodes
+   (which need a fresh sync and a cold build).
+5. Step 5, the pin move, waits for Dannan 0.16.0 and Dagda 0.9.0; step 6,
+   collection, also for a design of Dagda's not yet agreed.
 
 **Who waits on what.**
 
-- Tom: the plan, and the questions below.
-- Dannan: our statement of needs (the stop bound split between our drain and
-  theirs, the dial-out-only member, a set's move) and the real figures for its
-  two ledger faults. Sent when Tom gives the word.
-- Dagda: our needs in figures, which question readiness asks, and one red case
-  (write on one node alone, join two empty nodes, no reads, stop the writer,
-  read everything). The same.
-- We wait on Dagda for three things 0.9.0 does not yet have: copies for a
-  cluster that was small at the write, repair of what nothing names, and a
-  joiner's CONTROL objects. None is filled here.
-
-**The plan read coldly** (Tom's ask, 2026-12-28; findings given to him in the
-session, the plan itself unchanged until he rules). Checked against the tree,
-the record and Dannan's and Dagda's own plans, by reading; nothing built.
-What draft 2 owes:
-
-1. Step 0 names `feature/spool-sweep` for removal, and it alone holds `TODO/`
-   (27 files; `develop` has 12, `main` none). Say where the plan files land
-   first. "Archived as tags" breaks the tag rule; 0.1.2 and 0.1.3 are not on
-   `main` and the plan does not say what becomes of them or the next number.
-2. R5 and step 3 need calls Dagda has not promised (what a node should hold;
-   a batched count), yet step 3 is said not to wait. A fourth wait, unlisted.
-3. "92,706 index objects" is the count of all CONTROL ids, contents unopened.
-   Only CONTROL was ever counted; no figure in the record says how many copies
-   the packs had. Dagda asked for eight figures; step 1 gives three.
-4. Section 3, Dannan: contract 2's headers have landed and hosts are told to
-   write ports and fakes against them now (omitted); "not to be built on 0.15"
-   is Dannan's rule for its own step 1, not for hosts; steps 2 and 3 owe their
-   suites too; ten events are missing (`objects_due`, `incarnation`, `hold`
-   among them); "read the list, then follow" is the reverse of Dannan's order;
-   the dial-out rule and the stop bound are in no Dannan document.
-5. Section 6 lists no limit; several are in play (the control store's limit,
-   the 30 day grace, 4096 writers a key, the lease's term). R6 accepts a store
-   limit that refuses a push.
-6. Gate 7 cannot run for a first release (contract 2 is founded anew). R7 and
-   R8 name no test. Gates 4 and 5 do not say what the design's 4.4 gives up.
-7. Section 2: `feature/ilm-rest` (49 commits) and `feature/repo-store` are
-   left out; the live line's mends have no numbered step; the tests of what is
-   dropped or written again are not spoken for.
-8. `2026-12-26-cluster-model.md` "stands" too widely: the live cluster's move,
-   G8 and refill's rows lapse, and its "copies sought" repeats the `wanted`
-   reading the plan warns against.
-   Dagda's own, by its branch's guide: an object of one extent (16 MiB, to
-   128), 262,144 claims owed before commits are refused, about 29 spaces a
-   node with adverts, 64 KiB a register value.
-10. Section 3, Dagda, by its branch's guide and plan (one reading, not yet put
-   to its session): any DATA object always waits the grace, so "superseded
-   packs gone within a day" holds for CONTROL only, and indexes leave that
-   rule when they become DATA; "`held` against 3" is wrong for CONTROL and
-   for a class with another count; `copies()` takes an object, not a node, so
-   "no drain" has no list to ask with; objects want a hold passed to their
-   commit; v10 is declared only (`context_version` is 9).
-9. Step 5 is four nouns, the open items unsifted; step 7 leaves out the
-   designs of 2026-12-24 (issues, workflows, releases). This file says steps 0
-   to 6; the plan has 0 to 7. The worktrees under `build/` are 35, not four.
+- Tom: draft 2, and the plan's section 7 (the word to start; tags 0.1.2 and
+  0.1.3 and the next number; the archive and the remote's branches; the
+  classes and copies at founding; the soak and the next cluster).
+- Dannan and Dagda: our statement of needs, figures and red cases. Dagda also
+  expects its half of section 3 for a check. Sent when Tom gives the word.
+- We wait on Dagda 0.9.0 for copies for a cluster small at the write, repair
+  of what nothing names, a joiner's CONTROL objects, one lane a peer in the
+  owed pass, the per-node figure and the configured count beside `wanted`
+  (its item 8), all agreed and none written; and on its collection design,
+  reopened. A batched `copies()` is asked, not promised. On Dannan 0.16.0 for
+  its steps 4 to 9. None is filled here.
+- Not confirmed in any document, to be put to Dannan: the dial-out-only
+  member, a bound on a node's stop.
 
 **Where things are.** `develop` a41c371 (both remotes; 1255 passed, 0 failed,
 4 disabled). `main` has a local commit ebd3087 that strips the plan files, not
 pushed. The live line's last tag is 0.1.3 (620282c), not an ancestor of
 `develop`. `feature/cluster-model` is 25 commits ahead of `develop`, 23 of them not
 pushed (1304 passed, 0 failed, 4 disabled). This file and the dated designs are on
-`feature/spool-sweep`. Worktrees under `build/`: `wt-develop` (this),
-`wt-main`, `wt-strip`, `wt-steps`.
+`feature/spool-sweep`, which is `develop`'s line plus the plan's commits (one
+file outside `TODO/` differs). 35 worktrees under `build/`; this is
+`wt-develop`. Drafts 1 and 2 of the plan are committed here, not pushed.
 
 **Below this point** "Open items" and most of "Decisions" predate the
 take-down and speak of the live nodes; they are sifted at step 0, not before.
@@ -427,10 +393,16 @@ they should, now"):
 
 ## Waiting on Tom
 
-- The word to start the plan, and from which step. He reads it first
-  (2026-12-28: "Nothing yet").
-- The soak period before a repository lives on the forge alone, and where the
-  next cluster is.
+The plan's section 7, each with its recommendation:
+
+- The word to start, and from which step (2026-12-28: "Nothing yet"; he reads
+  draft 2 first). Recommended: steps 0 to 4.
+- Tags 0.1.2 and 0.1.3, not on `main`: recommended left as a withdrawn line,
+  the next release 0.2.0, on his yes.
+- The archive: verified bundles and no tags; nothing deleted on the remote.
+- The classes and copies named at founding, which cannot be changed later.
+- The soak period before a repository lives on the forge alone, where the
+  next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
 
