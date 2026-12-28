@@ -17,6 +17,7 @@ unless it says measured. Nothing was built or run for it. The largest changes:
   without them the scale gate cannot pass;
 - the limits a user meets are listed;
 - the branch table is by content, not by commit counts;
+- Dagda's change of object ids, in the release after 0.9.0, is planned for;
 - section 3 is regraded, and Dagda's collection design, which draft 2 said did
   not exist, is taken into account.
 
@@ -102,7 +103,8 @@ admin files and `tools/fetch-admin-ui.sh`.
 received pack.
 
 **Kept, moved onto the new contract.** The logic stays, the calls change, and
-the stored forms take the new object id: `repo/records`, `repo/shard`,
+the stored forms change where the index move and R4 need it (object ids do not
+change at 0.9.0; section 3): `repo/records`, `repo/shard`,
 `repo/repositories`, `directory/`, `repo/push`, `push_command`, `maintenance`,
 `repack`, `purge`, `lfs_store`, `node/settings` and the composition root. Much
 of this is already done on `feature/cluster-model`.
@@ -242,7 +244,24 @@ What it makes us do:
 - **Size stores for the grace.** Every DATA object waits `garbage_grace`, 30
   days by default, before removal, and the agreed collection rule has no
   shorter way. With indexes as DATA that holds for indexes too.
-- Answer late data and the hand-over explicitly, even when empty.
+- Answer late data and the hand-over explicitly, even when empty. The header
+  now lets a host read a brought head and merge it by the space's own merge,
+  which closes the gap our model records for shards.
+- **Set the grace no shorter than the longest time a node may be away.** Its
+  guide says so and nothing enforces it. A node away for longer is stood down
+  and joins anew; the operator's document says this.
+- Treat a hold as gone after a restart: it is in memory only. A push or repack
+  cut short by one is begun again, never resumed at its commit.
+
+**After 0.9.0: ids of 48 bytes.** Dagda's next minor moves every object id from
+SHA-256 to SHA-384. Our records name objects by id, so a cluster founded on
+0.9.0 must have its packs' records, indexes and shards rewritten at that move
+(the procedure agreed with Dagda is in `ACTIVE.md`, "Dagda v20"). It is the
+first upgrade of a store with data in it, and so the first real run of gate 7.
+Three things follow: every record we write from step 3 on states its id's
+length; the move is rehearsed on a copy of a mirror's store before any node
+takes it; and Dagda is asked (N8) whether the move can come before repositories
+live on the forge alone. If it cannot, item 7 of section 7 is Tom's.
 
 Cautions on evidence: `wanted` is the set that can be formed from the nodes
 known now, so one node alone answers held 1, wanted 1; we compare `held` with
@@ -297,8 +316,9 @@ is one line with one long branch, and the branch ends at step 4.
      superseded DATA can go sooner than the grace; N5 a way to learn that a
      node holds the only copy of something; N6 how a class says "every
      member", and whether a class can be added later; N7 the limits of section
-     6 that are theirs.
-   - To Dannan: the three items marked **message**, as questions.
+     6 that are theirs; N8 when the 48-byte ids come.
+   - To Dannan: the three items marked **message**, as questions; and whether
+     0.16.0 keeps the bound of 4,096 names on a slot that moves (section 6).
 2. **On `develop`: what needs neither release.** In this order:
    - `step-deadlines`, `limit-warnings`, `clone-walk`, each run and merged;
    - the pack bounds (`2026-12-25-pack-bounds.md`), its steps 1 to 3. Its
@@ -330,7 +350,8 @@ is one line with one long branch, and the branch ends at step 4.
      what is known, and "not known" is shown and does not hold a node back
      **until step 4**.
 4. **The pin move**, when both releases exist: the adapters for contract 2 and
-   version 10; the found act with the classes named; the declaration; holds
+   version 10; the found act with the classes named and the slot count of the
+   decided spaces at its most; the declaration; holds
    over every put; events, late data and the hand-over; the directory's reads
    (`2026-12-25-directory-reads.md`); token records to SHA-384, in the same
    change of form; the memory owner. "Not known" now means not ready. The red
@@ -338,7 +359,7 @@ is one line with one long branch, and the branch ends at step 4.
    Tir Admin plugin's server side in it, merges into `develop`.
 5. **Collection and repack** on Dagda's rule: superseded packs and indexes
    released; the repack's commit fenced by the lease; a fetch's and a write's
-   longest time checked at start against the grace; index building and purge
+   longest time checked at start to be under the grace; index building and purge
    on Dannan's shares (law 2); the admin screens for it.
 6. **Prove it** (section 5). The release checks of R7 first; then the full
    local matrix and the 0.2.0 tag on Tom's yes; then an install, founded anew;
@@ -415,7 +436,8 @@ before it is fixed (N7).
 | Refs changed in one push | 4,096: one push is one commit of the shard (`repo/shard.h:50`) | none | defect; designed in step 3. Until then a mirror of a repository with more is pushed in parts |
 | Refs of a repository | 2^20 | none | defect; verdict and step in the inventory |
 | Length of a ref name | 1,024 bytes | the filesystem's, 4,096 in practice | defect; step 3, within the 8 KiB key |
-| Wants; haves and shallows of a fetch | 16,384; 65,536 | none | protective; to be settings, set past legitimate use |
+| Wants; haves and shallows of a fetch; excluded refs of a shallow fetch | 16,384; 65,536; 256 | none | protective; to be settings, set past legitimate use (step 2) |
+| Push options; bytes in one; shallows of a push | 64; 4,096; 65,536 | none | the same |
 | A fetch; a push's work after its upload | 6 h; 1 h, constants | none | settings (step 2), refused at start if not under the grace |
 | An LFS object | 64 GiB by setting (2 GiB default), 128 GiB by record | none | the default becomes none (step 2); the record's bound goes with the index move |
 | LFS objects in one batch call | 100 | the client's own batch is 100 | kept |
@@ -441,6 +463,7 @@ before it is fixed (N7).
 | Spaces a node | about 29, from Dannan's 64 adverts | past it a missed commit is learnt of later. `init.shards` defaults to 16, and other hosted systems share the count |
 | A value; its references; a key | 64 KiB; 4,096; 8 KiB | the index move makes a record's size independent of content; the rest checked in the inventory |
 | Classes of a domain | names fixed at its birth | chosen before founding; N6 |
+| Names in one slot of a decided space | past 4,096 the slot cannot be moved to another member (Dannan's guide, `admission.md`) | a space has 256 slots by default and 8,192 at most, fixed for life: about 1 million names, or 33 million, on average. Every user, organisation and repository name is one. Founded at the most; to Dannan as a defect |
 
 ## 7. Tom's answers (2026-12-28) and what is open
 
@@ -468,4 +491,10 @@ Open, each with a recommendation:
    copies, spread 2. Recommended as stated. Only the names are for good.
    Needed by step 4.
 6. **The soak's length, the next cluster's place**, and whether a member only
-   connects out. Needed by step 6.
+   connects out. Recommended: the collection grace and a week more (37 days at
+   the default), so that collection runs once at its real setting; three nodes
+   that all accept connections, a fourth that only connects out joining after
+   gate 9. Needed by step 6.
+7. **If the 48-byte ids come after the soak**: whether repositories may live on
+   the forge alone before that move is done. Recommended: no; they stay
+   mirrored until it has passed on every node. Needed by the end of step 6.

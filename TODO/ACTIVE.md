@@ -60,7 +60,7 @@ parted from `develop`.
 - Tom: the plan's section 7. The word to start (steps 0 to 3 recommended);
   pushing the work that has one copy (urgent, recommended); tags 0.1.2 and
   0.1.3; the archive and the `forge` remote; the classes at founding; the
-  soak and the next cluster.
+  soak and the next cluster; mirroring until Dagda's 48-byte ids are in.
 - Dannan and Dagda: our needs, figures and red cases, sent on Tom's word.
 - We wait on Dagda 0.9.0 for copies for a cluster small at the write, repair of
   what nothing names, a joiner's CONTROL, one lane a peer, a node's own figure
@@ -68,6 +68,8 @@ parted from `develop`.
   collection. On Dannan 0.16.0 for its steps 1 to 9; its step 2 is stopped by a
   failing test whose cause is not known. Dagda's gate needs Dannan's step 9. No
   dates. None of it is filled here.
+- Dagda's minor after 0.9.0 makes object ids 48 bytes: a migration of any
+  cluster founded on 0.9.0 (plan, section 3).
 - In no document, to be asked of Dannan: a bound on a node's stop, a mend of
   `try_acquire()`, two dial-out members needing a reachable third.
 
