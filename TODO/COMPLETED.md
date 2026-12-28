@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2026-12-28: the recovery plan, draft 3
+
+Draft 2 of `2026-12-28-recovery-and-completion.md` was checked against its
+sources and rewritten. No product code; no build or test was run, so there are
+no gate counts. What the check changed most: `feature/cluster-model` cannot
+merge before Dannan 0.16.0 is tagged, so work is divided by whether it needs
+the new contracts; `feature/ilm-rest` and five others were already on `develop`
+under other commits; the accepted index and pack-bounds designs were in no
+step, and the scale gate needed them; the limits a user meets were missing;
+Dagda's collection design exists. The findings, 36 of them, are in
+`ACTIVE.md` at 340aabf.
+
 ## 2026-12-27: the reader of what the heads name, proven on a throwaway cluster
 
 Two daemons of the installed 0.1.3 binary on loopback, 3 repositories, 9 pushes, and head files made

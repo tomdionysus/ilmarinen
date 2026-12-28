@@ -20,160 +20,15 @@ complete the project with Dannan and Dagda as they will be after the rewrite.
 Talk to their agents." No code until he says so.
 
 **The plan** is [`2026-12-28-recovery-and-completion.md`](2026-12-28-recovery-and-completion.md),
-draft 2, awaiting Tom. Draft 1 was read coldly at his ask and reworked the same
-day. It holds: why the forge failed, as eight requirements (R1 to R8), each
-with its check; what is recovered and what is dropped, branch by branch; what
-Dannan 0.16.0 and Dagda 0.9.0 give, read from their own plans, guides and
-headers and marked built, agreed, asked or known only from a message; the
-order of work (steps 0 to 8); the gates before any real repository; the limits,
-with git's equivalents; what is open for Tom.
-
-**In progress, 2026-12-28: draft 3.** Tom, after the cold reading of draft 2:
-"Iterate on the plan until you are SURE it is valid." Every claim of draft 2
-is being checked against this repository and against Dannan's and Dagda's own
-trees. The plan's file is not edited yet. Done: our own code and branches,
-and Dagda (its plan, guide, collection note and v10 header). Next, in order:
-Dannan's tree (a sub-agent is reading it; if its report is lost, read
-`/Users/tom/devroot/dannan/build/wt-develop/TODO/ACTIVE.md` and its design
-again for section 3's Dannan half, gate 3's lone node and the "message"
-items); then draft 3, mending every finding below; then a cold reading of
-draft 3, and again, until nothing fails; then "Waiting on Tom" here, a handoff
-at the top of `COMPLETED.md`, and the commit. This block goes when draft 3
-lands. No product code is written, and nothing is pushed or sent to another
-session, without Tom's word.
-
-Found, each to be mended in draft 3. Read in code or git unless marked.
-
-*What the plan has wrong about our own code*
-
-1. `repo/ready_check` is git's fetch negotiation (`ok_to_give_up`), not a
-   node's readiness. It and its tests are kept as they are; the plan has it
-   written again. Readiness is `node/caught_up_gate` and `await_shards`.
-2. Step 4 lists work that is on `develop`: owed maintenance (5e642f2, first
-   386cde4), the IoC check test (`test/node_ioc_check_test.cpp`), the manual
-   page (`man/ilmarinend.8`). The IoC breaches themselves are not checked.
-   Section 6's row "maintenance waiting, the rest dropped" is stale: past
-   1,024 a walk is made (`repo/maintenance_schedule.h:66`).
-3. `feature/cluster-model` holds `feature/plugin-api` (15c4e8d), whose
-   `CMakeLists.txt:68` pins Dannan 0.16.0 and says "Not tagged yet: this
-   branch merges only once it is". So it cannot be merged at step 2, before
-   Dannan 0.16.0 is out, without taking that pin back out.
-4. R3's figure is backwards: the fourth node held 47,605 and lacked 45,101 of
-   92,706.
-5. `develop` against 0.1.3: 274 files differ, and 0.1.3 has six that `develop`
-   lacks (five under `admin/`, `tools/fetch-admin-ui.sh`); not 255 and none.
-6. `develop` calls itself 0.2.0 already (Tom, 2026-12-25); open item 2 asks
-   for the number again. What needs his yes is the tag.
-7. Small: 22 fuzz sources, `api/` 3,219 lines, `piece_cache_owner` at
-   `repo/pack_store.h:148`, this branch 553 ahead; "item 8" and "item 11" are
-   of another Dagda list than its build order.
-
-*Limits: section 6 misses the ones a user meets*
-
-8. A push is refused past 4 GiB, 1,048,576 objects, 256 MiB for one object,
-   50 deltas in a chain (`git/pack.h:103-108`) or 4,096 refs
-   (`protocol/receive_pack.h:77`); `docs/install.md`, "Limits". Also: 256 MiB
-   of outside bases; a walk of 2^24 objects (`repo/walk.h:120`); 2^20 refs a
-   repository (`repo/snapshot.h:74`); a pack of 65,536 pieces; an LFS object
-   of 128 GiB (`lfs_pieces_max`), 64 GiB by setting; a ref name of 1,024
-   (`repo/records.h:78`); wants 16,384, haves and shallows 65,536
-   (`protocol/v2.h:152`); the bounds of `directory/records.h:55-65`.
-9. An index is one object, so "one object: not the user's" is wrong: past
-   128 MiB, about 3.27 million git objects, no other node can hold it
-   (`2026-12-24-pack-indexes.md`).
-10. The fetch's 6 h and the push's 1 h are constants
-    (`http/git_service.h:125`), not configurable as the plan says.
-11. The accepted designs that lift these are in no step:
-    `2026-12-24-pack-indexes.md` and `2026-12-25-pack-bounds.md` (one step
-    built, on `feature/pack-bounds`). So gate 9 (git's upper scale) cannot
-    pass as ordered. Also placed nowhere: `2026-12-25-directory-reads.md`,
-    the post-quantum items, the Tir Admin plugin, webhooks, the Lugh plugin,
-    the fenced repack commit (E9).
-
-*The order of work against itself*
-
-12. Dagda's collection design exists (`2026-12-27-collection-rethink.md`,
-    draft 3, agreed in direction with conditions); the plan says it does not.
-13. Step 3's ready check would leave no node ready until step 5.
-14. Steps 2, 3 and 5 disagree on what is built on 0.8.6, and "callers change
-    once" cannot be promised while the headers still move.
-15. Step 1 needs a machine that open item 5 defers to step 7.
-16. R4 has no check of ours that every value names all it keeps alive (today
-    `references` returns nothing, `repo/shard.cpp:81`), and gate 6 does not
-    check that every repository still clones whole after collection.
-17. R7's one line has no check, and 0.1.2 and 0.1.3 would fail one.
-18. Gate 3 assumes a lone node of three serves a clone; Dannan's rule unread.
-19. Work with one copy, on this Mac: `feature/clone-walk`,
-    `feature/limit-warnings`, `feature/step-deadlines` (no remote branch),
-    `feature/cluster-model` (23), this branch, `main` (1); and step 0's
-    archive would be on the same disk. A push is Tom's to order.
-
-*Dagda, from its `TODO/ACTIVE.md` at 98e7f507 (a sub-agent's reading; its
-guide, v10 header and two design notes are still to be read)*
-
-20. The collection design was agreed in direction by the coordinator on
-    2026-12-27, with five conditions before product code; the facts file is
-    committed (b71fa277). The plan quotes the sentence it overtook.
-21. The object that can stay on its author alone (0.7.0) is in Dagda's plan
-    (line 71), "by reading, not reproduced"; not "message only".
-22. "All four agreed": three are the coordinator's decisions; item 8 is
-    Dagda's own addition, its (c) "not promised". Red tests exist for the
-    joiner's CONTROL (91def661) and the owed lanes; no product code.
-23. Its steps 2 to 5 are written on branches, not only step 1; step 7 is ahead
-    of step 6. The last whole suite there was not green.
-24. The 0.9.0 gate now holds a joint upgrade run with Dannan, so the release
-    waits on Dannan's step 9 and its model. No date.
-25. "A copy owed under a claim is never paid": a fault Dagda found on
-    2026-12-28; its mend (abf19c3a) is not compiled or run. The plan's
-    "built" for durable debts must say so.
-
-*Dagda, from its guide (6af0af4d) and collection note (d8002804), read here*
-
-26. Confirmed in the guide: a DATA debt is on disk before the write answers,
-    paid at a join or return and every 30 s, ended only by retirement; repair
-    copies only what a provider or an open space names ("a fault, to be
-    removed in a later release"); the limits of 64 KiB, 4,096 refs, 262,144
-    claims and about 29 spaces a node; every DATA object waits the grace; a
-    put without a hold has the grace and no more.
-27. A per-node figure is partly there: `dagda.repair.pulls_listed` ("what this
-    node should hold and lacks") and the claim walks' per-mille. Step 3 is to
-    be written against these, and item 8(a) asked as what they lack.
-28. The agreed collection rule: removal asks only the claims; a space not yet
-    caught up holds back its own objects only; stores shrink within the grace
-    with no operator act. It has no sooner way for DATA, so our stores are
-    sized for the grace (N4 stays a question).
-
-*Dagda's v10 header (450e14d0, `context_v10.h`), read here*
-
-29. A class's name is fixed at the domain's birth, but "save the classes'
-    settings" (line 218): copies and spread can change later. Open item 4 says
-    they cannot. A class has a count of copies and a capability, and no way
-    seen to say "every member": how `control` is declared is a question for
-    Dagda, not a given.
-30. A put with neither a hold nor `grace_only` is refused `no_space_named`
-    (line 163); "has the grace and no more" is the present guide's rule.
-31. `one_node` leaves "the class's other copies owed" (line 149): this is the
-    call section 1 says is to be named.
-32. The CONTROL store's 4 GiB and 256 MiB kept free are still the defaults
-    (`dagda/store/control_store.h:31-37`, 6af0af4d).
-33. The eight figures "Dagda asked for" are in no document of either project:
-    grade "message". The quoted reason for the repair decision is in Dagda's
-    `TODO/ACTIVE.md:2049`; the decision is the coordinator's.
-
-*Branches, by content (section 2's table is wrong)*
-
-34. `feature/ilm-rest` is not "the largest work not on develop". It went in as
-    one commit, be4e1c1; no file of it is absent and `develop` is ahead of it
-    in the 34 files that differ. Not merged: archived. `feature/ilm-readme` is
-    within it.
-35. Also on `develop` under other hashes: `feature/admin-plugin` (e9b5bd3),
-    `feature/deps` (3dee0e2), `feature/control-limit` (2c119d8),
-    `feature/dagda-086` (f45dd9b). Archived, nothing to take.
-36. Really outstanding, by patch: `pack-bounds` 3, `plugin-api` 2 (within
-    `cluster-model`), `returned-peer` 3 (one by its subject on `develop`),
-    `step-deadlines` 6, `limit-warnings` 8, `clone-walk` 4, `cluster-model`
-    21 (15 by subject), `ssh`'s own part. Still to check by content before
-    draft 3: the live line's mends, and `upgrade-claims` 31.
+draft 3, awaiting Tom. Draft 2 was checked claim by claim against this
+repository, Dannan's `develop` (5630502f) and Dagda's (d8002804, with its guide
+and version 10 header), at his order: "Iterate on the plan until you are SURE
+it is valid." The 36 findings are in this file's history at 340aabf, and what
+changed is at the plan's head. It was all by reading; nothing was built or run.
+Two things it leaves open as work, not as claims: whether each mend of the live
+line is on `develop` (step 0), and the limits not yet judged (step 0's
+inventory). Its Dagda and Dannan sections move as those projects do; they are
+read again before step 1 is sent.
 
 **The cause, in one paragraph.** Accepting a write on one node and copying it
 later is the design and stays. On the live nodes (Dagda 0.7.0) the copying was
@@ -186,35 +41,35 @@ parted from `develop`.
 
 **Next, in order, each on Tom's word:**
 
-1. Tom reads draft 2 and gives the word to start. Nothing starts before it.
-2. Step 0: `feature/spool-sweep` (which alone holds `TODO/`) merged into
-   `develop`; the other branches bundled, not tagged; the live line's mends
-   listed by reading; the tests of rewritten and dropped parts listed; the
-   open items below sifted into an inventory.
-3. Step 1: the statement of needs, the figures and the red cases to Dannan
-   and Dagda, with the Dagda half of the plan's section 3 for its check.
-4. Steps 2 to 4: the ports and fakes against the landed headers, the part of
-   the copy figure that waits on nothing, and the product work that needs
-   nothing of the rewrite (SSH among it), on today's pins, on the build nodes
-   (which need a fresh sync and a cold build).
-5. Step 5, the pin move, waits for Dannan 0.16.0 and Dagda 0.9.0; step 6,
-   collection, also for a design of Dagda's not yet agreed.
+1. Tom reads draft 3 and gives the word to start. Nothing starts before it.
+2. Step 0: the work that is only on this Mac pushed, if he says so;
+   `feature/spool-sweep` merged into `develop`; the live line's mends read; the
+   tests of rewritten parts listed; the inventory; the archive.
+3. Step 1: needs, sizing figures and red cases to Dannan and Dagda, with the
+   plan's section 3 for their check.
+4. Step 2, on `develop` and today's pins: the three finished branches, the pack
+   bounds' steps 1 to 3, the limits that are settings, SSH, the live line's
+   mends, the IoC breaches.
+5. Step 3, on `feature/cluster-model`: the ports, the index move, every value
+   naming what it keeps alive, the copy figure.
+6. Step 4, the pin move, waits for Dannan 0.16.0 and Dagda 0.9.0; then
+   collection, the proof on real nodes, the rest of the git server, the forge.
 
 **Who waits on what.**
 
-- Tom: draft 2, and the plan's section 7 (the word to start; tags 0.1.2 and
-  0.1.3 and the next number; the archive and the remote's branches; the
-  classes and copies at founding; the soak and the next cluster).
-- Dannan and Dagda: our statement of needs, figures and red cases. Dagda also
-  expects its half of section 3 for a check. Sent when Tom gives the word.
-- We wait on Dagda 0.9.0 for copies for a cluster small at the write, repair
-  of what nothing names, a joiner's CONTROL objects, one lane a peer in the
-  owed pass, the per-node figure and the configured count beside `wanted`
-  (its item 8), all agreed and none written; and on its collection design,
-  reopened. A batched `copies()` is asked, not promised. On Dannan 0.16.0 for
-  its steps 4 to 9. None is filled here.
-- Not confirmed in any document, to be put to Dannan: the dial-out-only
-  member, a bound on a node's stop.
+- Tom: the plan's section 7. The word to start (steps 0 to 3 recommended);
+  pushing the work that has one copy (urgent, recommended); tags 0.1.2 and
+  0.1.3; the archive and the `forge` remote; the classes at founding; the
+  soak and the next cluster.
+- Dannan and Dagda: our needs, figures and red cases, sent on Tom's word.
+- We wait on Dagda 0.9.0 for copies for a cluster small at the write, repair of
+  what nothing names, a joiner's CONTROL, one lane a peer, a node's own figure
+  and the configured count, the mend of a copy owed under a claim, and
+  collection. On Dannan 0.16.0 for its steps 1 to 9; its step 2 is stopped by a
+  failing test whose cause is not known. Dagda's gate needs Dannan's step 9. No
+  dates. None of it is filled here.
+- In no document, to be asked of Dannan: a bound on a node's stop, a mend of
+  `try_acquire()`, two dial-out members needing a reachable third.
 
 **Where things are.** `develop` a41c371 (both remotes; 1255 passed, 0 failed,
 4 disabled). `main` has a local commit ebd3087 that strips the plan files, not
@@ -223,7 +78,8 @@ pushed. The live line's last tag is 0.1.3 (620282c), not an ancestor of
 pushed (1304 passed, 0 failed, 4 disabled). This file and the dated designs are on
 `feature/spool-sweep`, which is `develop`'s line plus the plan's commits (one
 file outside `TODO/` differs). 35 worktrees under `build/`; this is
-`wt-develop`. Drafts 1 and 2 of the plan are committed here, not pushed.
+`wt-develop`. The plan's drafts are committed here, not pushed. `feature/clone-walk`,
+`feature/limit-warnings` and `feature/step-deadlines` have no copy off this Mac.
 
 **Below this point** "Open items" and most of "Decisions" predate the
 take-down and speak of the live nodes; they are sifted at step 0, not before.
