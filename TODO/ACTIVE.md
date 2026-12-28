@@ -1,523 +1,75 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-27. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-28. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
-The goal (Tom, 2026-12-01): a working cluster on the three live
-nodes behind their HAProxy, the real `git` cloning, pushing and fetching
-through any node, any node down. It runs today on smart HTTP; SSH is next.
-The nodes, their addresses and Tom's answers are in `CLAUDE.local.md`.
+The goal (Tom, 2026-12-01): a working cluster of real nodes, the real `git`
+cloning, pushing and fetching through any node, any node down. The first
+cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
 
-**First: the forge's control store** (its fault found 2026-12-26, 18:56Z; the
-record is in COMPLETED). Pushes work again through all four live nodes since
-20:26Z that day, on 0.1.2. **There is no all-clear.** Tom, directly: "I'll want
-to see that 4GiB shrinking before you tell cluster it's fixed", and, asked how:
-"Wait for step 7". 0.1.2 raises the cap and 0.1.3 slows the growth; neither
-frees a byte.
+**State, 2026-12-28.** Tom: "It is a complete failure. All code was stored on
+one node, nothing was replicated, state was mismanaged." The live nodes and the
+build nodes hold nothing of Ilmarinen any more (LDC's record). No release, no
+install and no code is in hand.
 
-**Tom's order** (2026-12-26, through LDC): "just install 0.1.2 and raise limits,
-get everyone to push, then work on exclusively with dannan, dagda, and ilmarinen
-until we have a stable, working, long term forge." The order to it, accepted by
-LDC: (a) 0.1.3; (g) a node warns, and shows in its health, well before a store or
-pack limit is reached, with a test; (b) repack on the live nodes; (c) references
-declared, with Dagda's step 7; (d) the new Dannan and Dagda line; (e) the whole
-gate on that build, sanitizers too; (f) the move, rehearsed on a copy, then one
-announced stop. SSH, the admin page, pack bounds, releases and issues wait behind
-these (Tom, 2026-12-26: "Yes, SSH waits").
+**Tom's order** (2026-12-28): "Plan to recover any reusable code, and to
+complete the project with Dannan and Dagda as they will be after the rewrite.
+Talk to their agents." No code until he says so.
 
-**In progress, 2026-12-27:**
+**The plan** is [`2026-12-28-recovery-and-completion.md`](2026-12-28-recovery-and-completion.md),
+draft 1, awaiting Tom. It holds: why the forge failed, as eight
+requirements (R1 to R8); what is recovered and what is dropped, branch by
+branch; what Dannan 0.16.0 and Dagda 0.9.0 will and will not give, from their
+sessions and checked by them; the order of work (steps 0 to 6); the gates
+before any real repository; what is open for Tom.
 
-- **(a) is done:** 0.1.3 is on all four live nodes and tagged on 620282c, main untouched
-  (COMPLETED). LDC holds the notice for Lir, whose session is not running.
-- **The rewritten histories are on the forge**, all four repositories (COMPLETED); no push
-  is held back any more, fast-forward only. Left: node trees cloned afresh before the next
-  build that fetches from their `.git`, and the untouched mirror let go when LDC agrees.
-  GitHub's refs for pull requests 1 and 2 keep old commits, which only GitHub removes. An
-  old commit still served by id on the forge is a gap until step 7. Commit ids quoted here
-  from before the rewrite may name old commits.
-- **The 0.1.3 fixes are on develop** (af73d17), hosted CI has an ASan and UBSan job (3ca0de1,
-  its hosted run green in all six jobs), and **the stop of the directory's and shards' calls is
-  merged** (a41c371, both remotes; COMPLETED). LDC wants the whole suite under ASan on develop
-  straight after that merge: a41c371's hosted run does it (Decisions). It is read once when ended
-  and told to LDC; a red there stops the next landing. TSan waits for the Dagda repin.
-- No test covers the limit of a branch looked for through many pages of refs.
-- stop-calls goes next into feature/cluster-model, with step-deadlines.
-- **The shard's and pack store's calls get the recorded-deadline proof too** (LDC, after
-  stop-calls, a condition of the new-line release): a step of theirs given a fresh whole limit
-  is the same fault. A recorder in front of each, their real adapters wired in the composition
-  root, each test seen red. It takes in the two tests of `HttpLfsTest` and the shard half
-  named under Decisions. Begun on feature/step-deadlines (build/wt-steps, from stop-calls, not
-  pushed): `repo::ShardSpaces`, the port `Repositories` is handed, its adapter made in the
-  composition root (66bd43f), and `RecordedShards`, the shard's recorder, on one clock and one
-  list of steps with the directory's (a509da1). By it now: a batch's look-ups, a creation's
-  shard commit and the directory's after it, the README's first read of its shard.
-  `tools/ci.sh check` passed. All three tests are seen red and green (`shards1`, `readme1`;
-  COMPLETED); the branch lands on develop once a41c371's hosted run is green. Left after it: the
-  recorder merged into feature/cluster-model with stop-calls, then the pack store's in front of
-  `PackObjects`, and a download's reads by it.
-- **A reader of a pack piece could fail by another reader's limit** (found by reading; on
-  develop, on feature/cluster-model and in 0.1.3). One load served every reader of a piece,
-  was given the first reader's time, and its end was everyone's. Mended on
-  feature/cluster-model (0efefca; tests 6532b70; `tools/ci.sh check` passed), proven by
-  `piece1`: the three `SharedPieceTest` tests red on 6532b70, each alone, then green (21 tests) on
-  2716ba1, and that branch's whole suite with it (COMPLETED). It ships with the new line. No 0.1.4: of 47 failed piece reads in the live journals since 2026-12-25 all
-  say "unavailable" and none "past its deadline"; the last was before 0.1.3 went on. All 47 are
-  maintenance's reachability index builds, none beside a restart, and no line of a lost peer
-  was found; slow-answer warnings stood beside the eight looked at. **Cause open**, kept
-  beside the slow-answer finding (LDC). The small node's count of cancelled memory waits is
-  a second finding, Dagda's and Dannan's: it rises one per 25 ms for 300 s at a time, at
-  irregular gaps. That is `DistributedStore::read_memory` of Dagda 0.7.0
-  (distributed_store.cpp:2488): a read with no deadline waits `call_no_progress` in 25 ms
-  slices. They are speculative reads (the owed-copy pass or the catch-up, says Dagda), so not
-  our pack reads.
-  **Probable cause, not proven** (the counters do not name the holder): Dannan's transfer
-  buffer pool charges idle buffers as speculative and not reclaimable, up to 256 MiB, and that
-  node's speculative share is 64 MiB (448 MiB on the others, which have no cancelled wait). An
-  extent of 16 MiB fits only while at most 48 MiB is so held. All 171 minutes of rising waits
-  had at least 52 MiB of memory not reclaimable; no minute below that had any. LDC has taken
-  the pool to Dannan, for 0.16.0. The small node (forge3) was drained and restarted once at
-  22:19Z on 2026-12-27 (Tom's yes), same 0.1.3: 179419 cancelled waits and 443904 kB resident
-  before, 0 and 139904 kB after, a push and a fetch proven through it. That resets the pool and
-  mends nothing. An hour later (23:20Z) still 0, with 26 MiB not reclaimable, half of what the
-  waits need (COMPLETED).
-  Dagda's and LDC's other questions are answered (Decisions); 0.1.3 publishes no Dagda status,
-  so whether that node is short of copies, and the size of each space's clock, are not known.
-- On feature/cluster-model the pack store was not stopped first either: picked as 0d396bc,
-  its two tests green (`index2`) and the whole suite on the tip since (`piece1`; COMPLETED).
-- **feature/cluster-model is committed** (2868cab to 0d396bc; not pushed; 35dfbdb and d4de9d8 are
-  the stop order, picked from live-fixes without its held-push test, whose fixture is not
-  there: the daemon's order is held there by `NodeLastHolder` alone until live-fixes reaches it
-  through develop), its eight failures mended (COMPLETED, `model4`), its whole suite green on
-  12b4158 (`index1`); 0d396bc since has passed `tools/ci.sh check` and its own two tests.
-- **A push that ends early could end the node, on a path the daemon does not take today**
-  (found by reading, 2026-12-27, tracing `model4`'s signal 11). A push reads objects back only
-  to check a fast-forward for someone who may not force; the daemon starts a push only with
-  write access and passes that as leave to force, so nothing is read. It becomes live with a
-  protected branch or a level that may not force. LDC told. `serve` answered at the first
-  read that failed or was late with other reads still out; the push then dropped its new
-  pack's file, and a queued read of it went through a null pointer. Law 1. On
-  **feature/live-fixes** and, the same commits, **feature/cluster-model**:
-  three `ServeReadsTest` tests and the mend (`serve` answers only once every read it asked for
-  is back; each read of the new pack holds the file itself), a push-level test on an executor
-  held by hand (`test/fixtures/held_executor.h`), a second `finish` refused by name, and a
-  test that a push by one who may force reads nothing of its pack back. Proven red and green
-  (`serve1`), with both branches' whole suites since (`stop1`, `model5`; COMPLETED).
-  live-fixes is merged into limit-warnings and clone-walk, checked, not compiled since.
-- **The same on live 0.1.3**, as unreachable there: the file is one std::ifstream shared by
-  every read on a pool of several threads. LDC's condition for no 0.1.4 is met (Decisions,
-  COMPLETED). The tests of both hazards must exist before any level that may not force, or any
-  protected branch.
-- **0.1.3 has no repack at all** (read on 620282c, 2026-12-27), so a repack that fails at every
-  run is no part of why the store has not shrunk. What it does have, as develop has: an index
-  build writes the multi-pack index into the control store before it reads the packs, so a
-  build that then fails leaves one there that nothing names, until step 7. The live journals,
-  read one node at a time: no build has ended short since 0.1.3 went on; the last was at 01:58Z
-  on 2026-12-27, and every repository that had one has been built since on some node. LDC's ruling: the index is
-  written only once the packs are read, red test first, with the new-line release. Done on
-  feature/cluster-model (COMPLETED, `index1`). Wanted when
-  quiet, read only: how many such indexes lie in the control stores, and their bytes.
-- **(g), the warnings before a limit** (`2026-12-27-limit-warnings.md`, accepted), on
-  feature/limit-warnings (build/wt-warn, from feature/live-fixes, not pushed). Written and
-  committed, tests first (a1312ba; 86d29bc with live-fixes' compile mend); `tools/ci.sh check` passed there:
-  - the stores (`node/fill_watch`, `storage.warn_percent`, `storage.alarm_percent`, the
-    figures in the counters line);
-  - the packs outside the indexes (`node/index_watch`, `Snapshot::packs_indexed`, told by
-    each run, each fetch, the daily walk and the purge);
-  - the wiring in `tools/ilmarinend.cpp`, config.yaml, docs/install.md, the changelog.
+**The cause, in one paragraph.** Accepting a write on one node and copying it
+later is the design and stays. On the live nodes (Dagda 0.7.0) the copying was
+tried once: a pack index was offered to the nodes present and a shortfall
+dropped (`repo/pack_store.cpp`, `write_index`); a node away, unknown or joined
+later was owed nothing; we registered no reachability, so repair had nothing to
+check; the fourth node was called ready on its refs alone; the census left
+indexes out. The mend of 2026-12-06 never reached the live line, which had
+parted from `develop`.
 
-  The named tests ran: 44 passed, 1 failed, a test's own fault (it asked a node about a
-  shard nobody had written, which rightly answers that it cannot say). The code that never
-  warns failed as it must, then crashed in a test that read the last of an empty list. Both
-  tests are mended (cc74f6d) and `warn1` ran again: 45 passed; red, 24 failed and 21 passed
-  with no crash (COMPLETED). The two `NodeFigures`
-  among the 21 not judged before are develop's own tests, unedited by the branch, so they
-  rightly pass without it. The design's test 5 is
-  `NodeStoreLimit` (node_store_limit_test.cpp):
-  small control stores filled by pushes. Live-fixes is merged in with the stop order's mend
-  (e8bc9c2), and develop with stop-calls (0dafd2d, `tools/ci.sh check` passed). Next: the whole suite, then the merge, after
-  feature/live-fixes.
+**Next, in order, each on Tom's word:**
 
-- **The clone walk's mend** (`2026-12-27-clone-walk.md`, draft 2) is on feature/clone-walk
-  (build/wt-walk, from feature/live-fixes 65d5826, not pushed; tip 26209fd). `walk1` ran on c131c09: on
-  the old selection 8 of the 15 `ReachSelectTest` failed; the 7 that passed
-  have every want bitmapped and nothing outside the index, which the old one answered too:
-  they hold what the mend must keep. On the mended one 18 passed, none failed, then the crash above, which is
-  live-fixes'; so the rest of the green half has not run. Live-fixes is merged in
-  since, with that mend (26209fd, `tools/ci.sh check` passed). Left after the green half: the figure on a history
-  of 100,000 commits (the design's test 8), the merge after live-fixes. It
-  ships in the release that moves to the new line, with (b), (c) and (d).
+1. Tom reads the plan and gives the word to start. Nothing starts before it.
+2. Step 0: one list of the live line's mends that `develop` lacks (by reading);
+   the live line's branches and worktrees archived; one line of development.
+3. Step 1: the statement of needs and the red cases to Dannan and Dagda (what
+   each asked for is in the plan, section 3 and step 1).
+4. Steps 2 and 3: the ports and the copy evidence, on today's pins, on the
+   build nodes (which need a fresh sync and a cold build).
+5. Step 4 waits for Dannan 0.16.0 and Dagda's release on it.
 
-**Rules for the live nodes until then:**
+**Who waits on what.**
 
-- **The rehearsal before the move also stops a new daemon with a push held open** past the
-  drain, and reads that the requests end before the store: no test drives the daemon's own
-  `on_stop`, only the function it calls and the service's token.
-- **Before a 0.1.3 daemon is stopped** (the move, its rehearsal): the node is out of the proxy
-  and no git request is open on it, for the stop order's fault above.
-- A read goes to one node, one request at a time (LDC). The copies route no longer ends a
-  0.1.3 daemon, but is still asked of one node at a time.
-- Every node's control limit is 100 GiB; at most 4.7 GB is used. The stores' sizes are read
-  by hand; LDC asks Dagda for the counter of slow answers.
-- A clone just after a large push is slow until the index build ends.
-- On each node, to be removed: `ilmarinend.before-limit` after 20:26Z 2026-12-27, and
-  `*.before-013` once the install has settled.
-- **To look at: an idle daemon took about 15 s to stop** in `clone013`, `clone014` and
-  `clone015`. Not traced. It is inside the unit's 90 s; allow for it in each restart.
-- **An old commit is still served by its id after a forced push** (`whole013`, both
-  repositories). LDC takes it to Tom as a gap until Dagda's step 7 collects.
-- **Found by a test of ours, 2026-12-27: a slow body is cut though it moves.** Dannan
-  0.14.2 answers a body read once its piece (64 KiB) is full, and counts progress only
-  then, so an LFS object or a push slower than about 550 bytes a second is ended at the
-  idle limit (120 s). The installed release does the same. Dannan's develop counts every
-  read as progress but still fills the piece, so at (d) our own wait in `feed_object`
-  must go, the route's idle limit doing its work, a test of a slow upload that keeps
-  moving red first (LDC, 2026-12-27, who accepted it as a known gap of 0.1.3).
-- **The live nodes are not installed from a package.** Their files are under `/opt/ilmarinen`
-  by hand, with their own `libdannan.so.0.14` found by `LD_LIBRARY_PATH`, so a package upgrade
-  does not reach the daemon. All four load 0.14.2 since 0.1.3. Later work: install from the
-  package (LDC).
-- **A stop has no promised length on the live line** (Tom, 2026-12-26: "Ship, gap recorded").
-  Dagda 0.7.0's `ensure_local` and `offer` take no deadline, and hold a pool thread at
-  `repo/pack_store.cpp:272`, `:317` and `:375`. No node is stopped while an index build runs.
-  At (d): LDC's test, silent peers and a build in the middle of a write, the stop inside its
-  bound; and a test of the daemon's own order of stopping, which has none.
-- **develop has every fault 0.1.3 mended** until feature/live-fixes merges: the depth fault,
-  the copy census's crash, the shutdown flaw, the deadlines, the lost answers.
-- **The shrink** waits on Dagda's step 7, which reaches us with the whole 0.9.0
-  line, not before it (Tom, 2026-12-26, through LDC: there is one release); then
-  all four nodes move in one announced stop, which needs Tom's fresh yes. Tom's
-  grace for superseded control objects is "Sooner, as proposed". It cannot reach
-  nodes on 0.7.0. Dagda plans to compact control packs until no dead bytes are
-  left, and to give objects superseded before the declaration the short grace
-  where the space's own claim shows a commit named them; whether 0.7.0's claims
-  show that is still to be proven. One held only by a host's own claim, or by a
-  commit that never landed, waits 30 days. Ours is in Open items, "Collection".
-- **To measure the shrink from,** `du -sb` of `metadata-objects` on 2026-12-26,
-  in the order installed: 4295318852, 4293330055, 4293602334, 2286032964.
-- **Never delete** the owed-copies file on a live node; its "compaction failed" warning on
-  0.7.0 is harmless (mended since 0.8.5). Seen on forge3 at 0.1.3's install.
+- Tom: the plan, and the questions below.
+- Dannan: our statement of needs (the stop bound split between our drain and
+  theirs, the dial-out-only member, a set's move) and the real figures for its
+  two ledger faults. Sent when Tom gives the word.
+- Dagda: our needs in figures, which question readiness asks, and one red case
+  (write on one node alone, join two empty nodes, no reads, stop the writer,
+  read everything). The same.
+- We wait on Dagda for three things 0.9.0 does not yet have: copies for a
+  cluster that was small at the write, repair of what nothing names, and a
+  joiner's CONTROL objects. None is filled here.
 
-Ilmarinen may go on with development (Tom, that evening); Dannan and Dagda are
-ahead of it in the queue for cores.
+**Where things are.** `develop` a41c371 (both remotes; 1255 passed, 0 failed,
+4 disabled). `main` has a local commit ebd3087 that strips the plan files, not
+pushed. The live line's last tag is 0.1.3 (620282c), not an ancestor of
+`develop`. `feature/cluster-model` is 25 commits ahead of `develop`, 23 of them not
+pushed (1304 passed, 0 failed, 4 disabled). This file and the dated designs are on
+`feature/spool-sweep`. Worktrees under `build/`: `wt-develop` (this),
+`wt-main`, `wt-strip`, `wt-steps`.
 
-**The order now** (Tom, 2026-12-26, through LDC: "the focus is on building out
-and integrating with the new Dannan/Dagda structure ... Everything comes
-through you ... All work that can be got on with must happen contonuosly
-until, something blocks it"). All work was stopped from 2026-12-25 until then.
-1. **Conform to the cluster model**, designed in `2026-12-26-cluster-model.md`
-   (draft 1, not reviewed), on feature/cluster-model (build/wt-model, from
-   feature/plugin-api's e24a7b1). Committed there (a12b597), built and tested, each
-   with its fake and tests:
-   - faults 1, 2, 3 and 5 of that file: 503 for a push that ran out of time or
-     could not read, the store's answer carried on every read, `missing_objects`
-     with an `answer`;
-   - ports: founding (`node/found_act.h`, `make_cluster`), index reads
-     (`repo/control_reads`), objects (`repo/pack_objects`), the maintenance
-     lease (`repo/work_leases`) and its keeping by a term (`repo/term_leases`),
-     decided keys (`directory/decided_keys.h`), the wait for a space to open
-     (`node/await_opening`, 6 tests), and the directory's hand-over
-     (`directory/late_records`, 8 tests);
-   - administrators as grants (Decisions): the record (kind 14), and on
-     `Directory` `give_administrator`, `end_administrator`, `is_administrator`
-     and `grants_of`, with 6 tests and their breaks;
-   - the store's answer in `serve` and `read_objects` (2 tests): a range whose
-     every copy is lost is damage naming its pack, one out of reach is not;
-   - names: `directory/name_claims` (17 tests) and `directory/name_keeping` (25):
-     each create, rename and delete leaves a `name-owed` entry, and the create,
-     change and delete of users and repositories in `NameKeeping` write, settle,
-     and take back a write whose name is another's;
-   - a piece read that throws before it begins ends its waiters, with a test.
-   Fault 4 is on feature/heard-maintenance (build/wt-heard, from develop
-   d5cc707), uncommitted and never compiled: `MaintenanceSchedule::after_heard`
-   and 4 tests.
-   **A lost pack** ("A lost pack, as it is built" in the design) is written
-   with its 12 tests: the load and maintenance (5), `PushCommand` (2), the push
-   (3), the git service (1), the README (1). Each was seen red by a
-   deliberate break.
-   **Next, in order:** (b) `heard1` the same way, on 0.8.6's
-   prefix (it is from develop); (c) **marked names** (the design,
-   "Marked names"): written in `directory/`, the API,
-   the sign-in refusal and the docs, their tests seen green and red in `model3`. The
-   administrator role's callers move to the grants, which waits on
-   nothing, and the hand-over is wired after them.
-   **Waits on Dannan's and Dagda's calls being served** (LDC tells each): the
-   adapters; `init` on `make_cluster` (D1); `after_heard`, readiness and owed
-   names on events (D3, D4); the callers (`api/service.cpp`, `node/init.cpp`,
-   `repo/purge.cpp`) moved to `NameKeeping`, with `name_unconfirmed` in the API,
-   since a stand-in for decided keys in the daemon would be a stopgap;
-   `holds_name` following the decided value. `create_org` has no caller and no
-   delete to take it back by, so it goes with its routes.
-   **Headers so far** (declarations only, corrections to LDC): Dannan's contract
-   2, feature/contract-2 e34cf0bb, `dannan/build/wt-contract2/dannan/cluster/`;
-   Dagda's v10, feature/cluster-contract 2bd42dd22,
-   `dagda/build/wt-contract/dagda/context_v10.h`. The class change is served at
-   Dagda's step 5, G1 at its step 6.
-   **Draft 4g** was answered with no objection, entries 1 to 131 (text
-   f3dba9e4e561105e, 2026-12-26); 132, on an old administrators' record, was
-   added after. **Hold** (Dannan, through LDC): nothing over
-   several keys or several sets is built until 4.7 passes its model; nothing of
-   ours is.
-   Dagda (through LDC): its merged read tells a removed key, with the removal's
-   version, from one never held, while the marker lives; after that the two look
-   alike. Our owed entry that says `removed` counts as 115's marker, kept until
-   the claim is freed, where no live thing stands under the id (entry 122). Grants, ended
-   by a value, need no space of their own (entry 129). LDC was told that the kit's `UserStore`, kept
-   in Dagda, is wanted for our admin interface's users; Dagda
-   builds that adapter after its step 6 (LDC). Entry 115's change
-   ("Names, as entry 115 is built" in the design) is written with its tests. Our gap, the hand-over of
-   head spaces with a host's codec and merge, is agreed by Dagda (LDC): the
-   header's third revision declares a read of the brought head (its record, its
-   state as bytes for our codec, a tree reader) and one call that merges it by
-   the space's own merge, keeping each commit's dots; the code comes at Dagda's
-   step 9. Brought below the dropped frontier is refused unless the host says so
-   explicitly. Until then a former member's lone pushes stay on that node as a
-   batch. 4g and Dagda's second
-   header revision answer what we asked: the found and join answers carry the
-   cause, `SetState` has `not_behind` and `holders_reached`, `ClassedObjects`
-   has `ensure_local`, a write's `spread_sought` is bounded by the members, and
-   a miss under `handover` is not final. The ports were read against the revised
-   headers and fit (the design, "The ports read against the revised headers").
-   2. **feature/plugin-api is committed**, b3cc1f5 (build/wt-api), green
-   (COMPLETED, 2026-12-26), not pushed. Next there: develop merged in (three
-   conflicts, below), the two HTTPS call tests, red first, in their own commit,
-   and Lugh's 902ce5f with its logger before it merges to develop.
-3. Behind those: pack bounds step 3, the index move (likely replaced by an
-   object class), pack bounds steps 4 to 6, SSH, the admin's own listener.
-- **0.2.0 is built on the new structure** (Tom, 2026-12-26, Decisions). Below,
-  what is to be done "at the repin" to Dannan 0.16.0 or Dagda 0.9.0 is done at
-  the move to the new structure; no pin to either is made.
-- The build nodes' source trees are compared (2026-12-26, told to LDC): the 22
-  scripts and sources held only there, and three loose scripts, are in
-  `build/scratch/node-copies/`. Not compared: the sibling clones, the
-  rehearsals, the logs, files over 2 MB: those stay. The
-  compared trees were removed that day by LDC's leave, 9 on one node and 6 on
-  the other, each looked at first, and `trial` and `trial-check` with them;
-  `bounds`, `model` and `dagda-0.8.6` stay.
-- The admin trial is stopped (Tom, 2026-12-26).
-- Feature branches commit and push freely (Tom, 2026-12-26); a merge to
-  develop, a tag or a release needs a fresh yes.
-- Develop merges into feature/plugin-api, and that into feature/cluster-model
-  once its own work is committed; it
-  conflicts in `test/fixtures/held.h`, `test/repo_maintenance_test.cpp` and
-  `tools/ilmarinend.cpp`.
-- Questions go to LDC, who puts them to Tom. Nothing of 4.7's several-keys rule
-  is built until its model passes.
-
-**The order before the cluster model** (kept for its detail; where it differs
-from the above, the above wins):
-(Tom, 2026-12-25, through LDC: "Wait for Dagda 0.9.0", then "0.2.0 carrying SSH
-too"):
-1. **The next release is 0.2.0; there is no 0.1.2.** It holds everything
-   planned for 0.1.2, SSH, the plugin's API side, law 2's three gaps, pack
-   indexes as DATA, Dannan 0.16.0 and Dagda 0.9.0, and ships when Dagda 0.9.0
-   is tagged and SSH is done. No Dagda 0.8.7, no release on 0.8.6 and no tsan
-   suppression (Decisions). Where a line below or in Decisions says 0.1.2 for
-   work not yet released, read 0.2.0.
-   develop is **d5cc707** on both remotes and calls itself 0.2.0, on Dannan
-   0.14.2 and Dagda 0.8.6, where it stays until 0.9.0 is tagged. 7899381 was
-   green in every step but tsan, which stops at Dagda's lock-order report,
-   mended in 0.9.0 (COMPLETED, 2026-12-25); since then 386cde4 has had
-   `check` and the g++ Release suite, and d5cc707 passed hosted CI (clang
-   included) and CodeQL.
-   Owed before 0.2.0, once each on the tip with the repin and SSH: clang, asan
-   and tsan with the rest of the full matrix. 5a8b045's tsan step has had no
-   complete run as committed.
-   - The trial's build, feature/plugin-api (designed in
-     `2026-12-24-plugin-api.md`, "The trial's wiring"), is done (item 2 above).
-     a. Known in that build: Lugh's client d71d9ad may use its HTTPS
-        client after it is gone when the node stops during a key fetch
-        (`tools/ilmarinend.cpp:359`; by reading, not seen). Mended in
-        feature/admin-verifier 902ce5f: taken at the next build, before this
-        branch merges, with its optional `settings.keys.logger`.
-     b. **Next, its own commit there:** a whole HTTPS request through ilm's
-        `HttpRequester` to a loopback server with its own CA, and one refused
-        under another CA; red first with the trust line removed (LDC). Draft,
-        not compiled: `build/scratch/https-call.py`. Dannan 0.15.0 refuses an
-        outgoing connection with no `ClientTls::trust`. develop's ilm names
-        none and leans on 0.14.2's fallback to the system's; this branch names
-        it, as does Lugh's client (by reading), so the branch merges with the
-        repin, never after it.
-   - **Meanwhile on develop** (LDC), in this order, each test red first; each
-     step is pushed to both remotes once green (LDC, 2026-12-25):
-     1. gap 3, owed maintenance never lost: done, 386cde4 (COMPLETED).
-     2. pack indexes as DATA: `2026-12-24-pack-indexes.md`, with the fixed
-        pack bounds first, on feature/pack-bounds (`build/wt-bounds`, from
-        fb3a947; at d23cc2a; its million-object test red until the count
-        goes), designed in `2026-12-25-pack-bounds.md` (draft 2, accepted by LDC 2026-12-25: tables read and written by
-        call, a reserve on the spool; tables and count now, its steps 4 to 6
-        after the index move): `PackLimits::max_objects`
-        (`git/pack.h:103`, refused at `git/pack.cpp:144`), a push past
-        1,048,576 objects forced, and the index check reached by one; then the LFS record change and the 1 TiB pack
-        limit. Its record change is one way, made at the same stop as Dagda's.
-        **Pack bounds' step 1 is committed** (ebd8bb7, local; COMPLETED,
-        2026-12-25). The million-object push stays in the tree, red until
-        step 3 and left out of the runs until then. Not looked at: whether the
-        reserve should cover an LFS upload too (`http/git_service.cpp:606`).
-        **Step 2 is committed** (d23cc2a, local; COMPLETED, 2026-12-25), the
-        push fault's fix with it. Two of its new tests passed over the
-        stand-ins and are seen red first in step 3's run
-        (`FollowsADeltaOnAnOutsideBaseToTheDeltasOnIt`,
-        `AnOfsDeltaOnWhatIsNoEntryIsRefused`). The trial
-        build's second run was cut at its red stage when its node went down
-        (2026-12-25), nothing shown, and is queued again first, in
-        our one place; step 3 is queued when it ends. Step 2 is
-        accepted by LDC on conditions: that red run is reported by name, and
-        `check` and the sanitizers run at the milestone, before the branch
-        merges.
-        **In hand: step 3**, applied in `build/wt-bounds`, uncommitted, not
-        yet run (`build/scratch/bounds3.sh`, result `bounds3.log`): those two
-        tests red, its own three red on step 2's code, then the whole suite,
-        the million-object push included. It is
-        the count: `PackLimits::max_objects` goes (no setting: the header's 32 bits are the bound), refused at `git/pack.cpp:140`, set in
-        `git_pack_test.cpp:269` and both pack fuzz targets. Its tests: a header
-        of 2^32 - 1 objects is taken and refused only for ending early, in the
-        place of the old bound's; the million-object push, cloned from another
-        node with every id compared;
-        a push of over 3.27 million objects refused by the index check, run
-        once at the real 128 MiB. `docs/install.md:216` and the changelog's
-        lines on 1,048,576 objects go with it.
-     3. SSH: develop merged into feature/ssh (373 commits behind), then the
-        rest of `2026-12-07-ssh.md`.
-   - **Waits on LDC's word** that Dagda 0.9.0 is tagged. Then: the pins to
-     Dannan 0.16.0 and Dagda 0.9.0, with the port made on feature/plugin-api
-     (item 2); the lone tsan case removed, since 0.9.0 has 32 stripes; what
-     decides on a lease's `why`, or a read's, moved to `settled` and
-     `view->unheard`; LLMS.yaml read; the whole gate once, tsan with the
-     detector on for every test; counts to LDC.
-   - **Open, with Dannan and Dagda (LDC, 2026-12-25): who founds a cluster.**
-     Neither develop nor feature/plugin-api sets `agreement_genesis` or calls
-     `Context::founding().found()` (by search, not run). Wanted before the
-     repin: whether each hosted system calls it, and whether Dagda's leases,
-     which our repack takes, need a founded cluster.
-   - The tag, the merge to main and the deploy each wait for Tom's fresh yes.
-     The deploy now carries a one-way move: a whole-cluster stop, planned,
-     announced and backed up, with his yes.
-   - At that repin, law 2's gaps 1 and 2 on Dannan's shares, tests red first.
-   - **Fault, by reading, not reproduced: the directory's reads trust what the
-     node already holds** (`directory/directory.cpp:71` and every other
-     `registers().get`). Dagda, 2026-12-25: `get` asks no peer and cannot say
-     that the node is cut off or behind. So a good new token can get 401, not
-     503, and a token revoked elsewhere is taken until the newer head comes.
-     Not checked: 0.1.1, and how far the caught-up gate narrows it. Designed,
-     draft 3, no code: `2026-12-25-directory-reads.md`, accepted by LDC. One fresh
-     `caught_up` a request, 503 when the node cannot say, no majority commits
-     (they would undo Tom's 2026-12-02 ruling). A node that
-     cannot say serves a token it holds (Tom). At the 0.9.0 repin.
-   - A push of over 3.27 million objects was never acknowledged, since a pack
-     over 1,048,576 objects is refused as it is read, in 0.1.1 too; f4889a7's
-     message says otherwise.
-   Beside the gate: Tom's storage order (2026-12-24, through LDC): any number
-   of nodes, coming and going, each adding redundancy and capacity, none
-   special, no permanent role; a whole copy on every node is right for small
-   data all nodes read. The audit went to LDC that day; no code changes until
-   LDC and Tom sequence them. Gaps: refs, push and LFS entries and pack indexes
-   are whole on every node (`repo/shard.cpp:669`, `repo/pack_store.cpp:274`;
-   Dagda refuses `replicas: N` as yet); no way to retire a node lost for good,
-   and repack counts it (`repo/maintenance.cpp:565`). LDC accepted it and
-   the line it draws (accounts and the repository list are a valid whole copy).
-   Reading for the pack indexes' design found two more caps, neither run nor near anything live: an LFS object over 128 GiB is refused, and one
-   near that size stored on both sides of a split may stop its shard
-   reconciling; a pack over 1 TiB is refused. Issue numbers are given under a
-   lease any node can take; where issues, pull requests and workflow logs live
-   is settled before they are built. Tom's answer on stops (2026-12-24,
-   through LDC): a one-time whole-cluster stop for a format change stays
-   allowed, announced, with his yes and a way back; upgrades node by node are
-   required from Dagda 0.10.0. Dannan 0.16.0 now waits for Dannan's placement
-   design, so everything here that needs it waits longer.
-2. **Also in 0.2.0, on its own branch until the tags**: the plugin's API side, on Dannan 0.16.0's kit, and the
-   move to Dannan 0.16.0 with Dagda 0.9.0 and 0.10.0 (each one way; the deploy
-   stops the whole cluster, and that stop is planned and backed up). It may be
-   built on feature/plugin-api (`build/wt-api`), and merges only
-   after both tags. Design: `2026-12-24-plugin-api.md`. **In hand there**,
-   committed, local: the port to Dannan 0.16.0 and Dagda's develop, with the
-   verifier and the cluster list (`ilmarinen/admin/`), the store's key as
-   **version 1** of the cluster key file (version 2's cannot open the data),
-   the roots `ilm` asks for over TLS alone, the piece cache's memory owner by
-   name, and the TLS lists (`ilmarinen/http/tls.{h,cpp}`: the hybrid, then
-   `/X25519:P-256:P-384`; `tls.relaxations.https.key_exchange.refuse` and
-   `.https.certificate.refuse`). Every new test was seen red by its own
-   assertion, in two runs (373 passed, 21 failed; then, with the TLS lists
-   wrong on purpose, 388 passed, 6 failed). `install.md` and `LLMS.yaml` are written on the branch;
-   the changelog and what README says of traffic between nodes are not.
-   **Next**:
-   1. The changelog and README on traffic between nodes. The branch's whole
-      suite is green at e24a7b1, develop merged in (1157 passed, 4 disabled;
-      Release, g++, warnings as errors; 2026-12-25); no clang or sanitizer
-      run on it. Open from it: after a split on Dannan 0.16.0's simulated
-      nodes a late push comes back 27.6 s after the heal, likely a fault
-      of the simulated network and not of the library: Dannan found theirs left
-      calls waiting on a closed route until the 30 s budget ran out, and mended
-      it on develop (5c3ff092; 27.3 to 27.5 s became 567 to 594 ms). Ours is not
-      measured again yet: do so when the new line's fixtures are taken (d), and
-      send Dannan the case if it stays slow. At the Dagda 0.9.0 repin a
-      read is whole only when `view->short_why` and `view->unheard` are both
-      empty: check what of ours reads `why` alone.
-   2. The wiring in the root, now for the trial (the order above): Api, Common, DannanRoutes, the version advert,
-      the page and module under `/admin/` (no clash with the git routes, which
-      are added first), CORS, one OpenAPI document, the `/health` test.
-   3. The standalone page's sign-on through the kit's own (Decisions), once a
-      prefix holds it.
-   4. The rest of that repin, below: `fold_case`, `refuse_wide_integers`,
-      ReturnedPeerTest.
-   `release`, `issue`+`pr` and `workflow` come after 0.2.0; their order is
-   asked of Tom then.
-Who waits on what: the plugin's use in the live console waits on Dannan
-0.16.0 and on Lugh there, whose start waits for its cluster (Tom to Lugh,
-told us 2026-12-23). Lugh and Tir Admin each change the live HAProxies for
-themselves, and Ilmarinen reads the diff first. Tir Admin's, for the console
-(as Tir Admin told us, 2026-12-24: Tom approved it, one node at a time, each
-node's diff read by Ilmarinen before it is loaded), waits for Lugh's directory
-on the cluster. Before the first diff it will ask for a read-only look at the
-fourth node's HAProxy, OpenSSL and certbot versions and the shape of its proxy
-file. Nothing is asked until then; Lugh's change still needs Tom's yes.
-The GitHub Actions are pinned by commit at their latest;
-React Router 8 is not taken, as tir-admin-ui's range and Debian's Node 20
-hold 7.
-
-**In hand: the rest of 0.1.2** (Tom, 2026-12-21, through LDC, the
-coordinating session: "carry on with
-0.1.2"; the 2026-12-16 stop is lifted for it). Each change tested first,
-builds on a claimed Pi. No tag, release push or deploy without his fresh yes.
-The scheduler serves Ilmarinen fifth (Tom, through LDC, 2026-12-21).
-- All of it is on develop (COMPLETED.md; the gate is in the order above).
-- feature/returned-peer keeps ReturnedPeerTest until Dannan 0.16.0; it is
-   then put on develop anew, as its other parts are there already.
-- Open on `ilm`:
-   - `editor` stays kept and shown: no ilm command takes a long text yet.
-     `issue` and `pr` will open it.
-   - At the Dannan 0.16.0 repin: `encoding::fold_case` for the `i` flag,
-     refused by name until then (`CaseIgnoredAsGojqTestsIt` is disabled for
-     it), and `json::ParseOptions{.refuse_wide_integers}` in `--jq`. Exact
-     big integers at Dannan 0.17.0. A JSON value without recursion is with
-     Dannan, in no release, put to Tom after its 0.16.0.
-   - After 0.1.2's steps, the stack web and API standard (Tom, 2026-12-23,
-     /Users/me/devroot/CLAUDE-STYLE-2026-web-and-api.md, section 7): the common
-     error codes (malformed to invalid, unauthenticated to unauthorized,
-     conflict to duplicate or ilmarinen.<code>, 415 and 422 to 400 invalid);
-     two OpenAPI tests until Dannan 0.17.0's check_openapi; 2.1's sign-in (a
-     __Host- refresh cookie, SameSite=Strict, the Origin rule, the access token
-     in memory; Lugh's PKCE with the plugin; tokens stay for git and scripts);
-     route objects; the browser IoC test; the pages in the deb. Only admin/ and
-     ilm read the codes (no sibling calls the REST API), so the server and both
-     clients switch in one release.
-   - After 0.1.2: tokens scoped to named repositories (a capability gap
-     found 2026-12-23: repo:write covers every repository of its user, so
-     a session's mirror token can write every other session's repository;
-     and the credential stored on a machine serves any session on it for
-     any repository of the user, so the scope must be usable per session).
-**On the remotes**: develop b89277b, and the branches pushed 2026-12-21 on
-Tom's word. This plan's branch is local.
-
-**forge4, the fourth node, is done** (2026-12-19/20; the record is
-`TODO/COMPLETED.md`). Waiting: its
-git.tomcully.com record, Manannan-managed, after Manannan's F3 fix (Lir
-says when; F3 is stopped by Tom). To do:
-install.md makes no DATA directory, and says nothing of running the
-certbot deploy hook by hand on the first issue; the cold first read of a
-large index past its deadline over wifi (one 503).
+**Below this point** "Open items" and most of "Decisions" predate the
+take-down and speak of the live nodes; they are sifted at step 0, not before.
+The notes for the pin moves are kept as they were:
 
 **At the next Dagda repin**: owed-alone (795c25dda) and DurableStore v2
 (991539310) are on Dagda's develop (LDC, 2026-12-23); the DISABLED tests
@@ -611,170 +163,6 @@ which `ControlClaims::Run::make` already treats as a failed run.
 Ilmarinen never ends a space: it opens the directory's and one per shard,
 and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
-
-**P0, 0.1.2: repack, and no request's failure may reach the event loop**
-(the capability audit, Lir's go 2026-12-13; Tom on B: "It's P0, it's
-source management").
-It ships in 0.2.0, not released yet; the order is "Resume here". Done, with their
-counts in COMPLETED.md: 1 (b12c376), 2a, 2b, 2c (Dagda 0.8.6, 1a8be56),
-3 (repack, d587b81) and 4 (ls-refs, e403dc2). Left of them:
-2. **The IoC check test and what it found**: done but for the merge
-   (Resume here, 2; COMPLETED.md, 2026-12-21). When `ilm` merges,
-   `ilmarinen/cli/system.{h,cpp}` (adapters) and `tools/ilm.cpp` (a root)
-   join its exemptions, and `strip_comments` must know a character literal
-   (`'"'`, in `cli/jq.cpp`).
-   The next rehearsal is the evidence for the gate's mend (ac49b77): a node
-   back from down that never reports fresh goes, with its log lines, to Dagda
-   and LDC.
-2c. The nodes' installed Dagda stays 0.8.5 until the deploy.
-   Left in 0.8.6, mended in 0.9.0 (for 0.1.2's notes): a register commit
-   lost if its node goes for good soon after; Context calls during or after
-   Node::stop() may crash; a node restored from an older copy may lose
-   acknowledged writes. A peer under load may answer storage_busy after
-   120 s.
-3. Repack (`TODO/2026-12-13-repack.md`): waiting tests: the cut-index seam test
-   (Dagda 0.9.0's bounded offer), 9b's refusal (Dagda E9), test 4
-   (Dannan 0.16.0's hold).
- C: Dagda 0.9.0 carries space reachability; when declared,
-   `references()` names every extent directly (0.2.0). What exists: `repo/repack.h` `geometric_roll_up`
-   (pure, tested); `repo/maintenance.h` (the lease `repo/<id>/maint`, where
-   repack runs); shard ops `AddPack`, `RemovePack`, `SetMultiPackIndex`.
-5. 0.2.0 list: first, D, fixed pack bounds (`git/pack.h:102`), with a push past
-   1,048,576 objects forced and the index check of f4889a7 reached by one (LDC); E, the walk's
-   2^24 objects (`repo/walk.h:120`, needs a design); F, 2^20 refs
-   (`repo/snapshot.h:70`); G, fetch 6 h and push 1 h fixed
-   (`http/git_service.h:109`): settings at git's values, unbounded where
-   git is, streaming and spilling. Also dumb HTTP, LFS locks,
-   per-repository denyNonFastForwards, a fixed 32 MiB upload request,
-   the copy census listing at most 4096 objects (`repo/copy_census.h:87`),
-   init.shards at most 1024, public_url with no path. Confirmed in git's
-   source (12-13): receive-pack bounds no count of commands, shallows or
-   push options (`read_head_info`, `read_push_options`), each line only
-   by the pkt-line; `check_refname_format` has no length (the files
-   backend: 255 a component, PATH_MAX). So `PushLimits` (4096 commands,
-   65536 shallows, 64 x 4096 options, `protocol/receive_pack.h:76`) and
-   `ref_name_max` 1024 (`repo/records.h:78`) are gaps; commands past one
-   repository commit need a push committed in more than one.
-6. **`ilm`, in 0.1.2** (Tom, 2026-12-16: "Put ilm in 0.1.2 and complete
-   it"; `TODO/2026-12-14-ilm.md`): the forge's command line as `gh` is
-   GitHub's, with the API calls it needs added to the server, and
-   repository-scoped tokens (every session's forge token reaches all of
-   tomdionysus's repositories today). In the design's order, test first.
-   Its server parts are green (buildb, filtered, before the merge): 133
-   passed at 4739276, then the routes and the purge, red 16 failed as they
-   must, green 54 passed.
-   **The command line** is on local develop: the grammar,
-   configuration, dispatch, `api` with `--jq`, `auth`, `config`, aliases,
-   `--json`, jq, tables, and the whole `repo` group, each with its tests
-   (`cli/`, `test/cli_*`, `tools/ilm.cpp`). The README call and the
-   `user`, `token` and `node` groups are on feature/ilm-rest. Still to do
-   ("Resume here", 4): `--template`, its own Debian package `ilm` (linked
-   without Dagda's library, with the skill), fuzz targets, docs.
-   For its notes: a host named only in /etc/hosts is not reached, as
-   Dannan's resolver asks DNS alone (asked of Dannan 2026-12-16, who would
-   propose 0.17.0; not settled, so promised nowhere).
-   gh's own source, the reference, is in `build/scratch/gh-reference/`.
-   Written, each with its tests in the commit before:
-   - `GET /repos/{owner}/{repo}` (1b0f324); `GET /user` and
-     `X-OAuth-Scopes` (dcde0c8).
-   - The directory's pages `users`, `repos`, `repos_of` (b0daa77), and the
-     four list routes over them (1619d69).
-   - The directory's `named_repo`, `update_repo` (185da40); `delete_repo`,
-     `deleted_repos`, `forget_deleted_repo`, `accesses`, `remove_accesses`
-     (4f157d6); `deleted_repo` (1c46b45).
-   - The shard's `SetHead`, `DeleteRepo`, `PurgeKeys` and
-     `Repositories::live_keys` (f5eeb9e).
-   - The purge, `repo/purge.{h,cpp}` (0f42675 tests, 7a606f6 code), a
-     component of its own with no lease (mine, 2026-12-16: its commits are
-     idempotent, and a repack of a deleted repository is refused).
-   - PATCH and DELETE of `/repos/{id}` and `/repos/{owner}/{repo}`, the
-     purge in the root (195d9ce tests, 1b3add1 code). Develop's stop fix
-     moves that opening in the root: expect a merge there.
-   A register commit has no bound on its operations in Dagda 0.8.5 (read in
-   its contract: the bounds are per key, value and refs), so the purge's
-   page of 1000 access removals stands.
-   Next, in order: develop merged in;
-   then the command line itself, the scoped tokens, the package.
-
-   (c) is committed on feature/ilm: the index, its walk, users changed and
-   deleted (e1706ae tests, 1daf0ba code); their routes (d487b29 tests,
-   12a1652 code). On builde, filtered: the users' five RED; the index's
-   16 RED, 35 passed; GREEN 100 and 51 passed. Its full suite is run once
-   develop is merged in.
-
-**The deploy, after 0.1.2.** 0.1.1 is tagged on main (c85095c) and its
-packages staged unsigned (COMPLETED.md, 2026-12-13); its rehearsal stopped
-twice, and the live forge stays on what it runs. The next rehearsal is of
-0.1.2, on Lir's word, never repeated to catch a race:
-1. The rehearsal, one claim per cluster: `build/rehearsal/rehearsal.sh`
-   (gitignored, 3877fbbf4b8b with diff f 7d1d7f602402; any change goes to Lir
-   as a diff), the order in the upgrade document's "The rehearsal", three
-   throwaway clusters. From where run 2 stopped: roll 3 on, limit 25, replace
-   3 kept onwards, then clusters 2 and 3. The old set is opt-new12; the new
-   set is rebuilt from 0.1.2. A failure is a finding, not a case to adjust;
-   results go to Lir as they come. The two runs and the script's changes:
-   COMPLETED.md, 2026-12-13, "The rehearsal's two runs".
-2. The deploy, on Tom's go: Dagda 0.7.0 straight to the release's Dagda
-   (`2026-12-10-dagda-upgrade.md`), the refill at every node at the end,
-   every backup and store kept until it has passed (Decisions).
-
-**Then 0.2.0** (one minor ahead, at full size; Decisions): the repin to
-Dannan 0.15.0 and Dagda 0.9.0 (the Suite built once in the root as
-`crypto::openssl::StandardSuite()` and passed to `Node` and
-`run_node_program`; main's SteadyTimeSource to the listener and server,
-`ilmarinend.cpp:220-230`; `check_openapi`; the TLS relaxations; OpenSSL
-3.5 as the floor; `Objects::register_migration_consumer("ilmarinen")`;
-at the sites `dannan-custody upgrade`, certificates re-issued, the cluster
-id changed), and with it every feature under Open items. Also in it: check
-7 (`2026-12-03-operational.md`, `Control::copies`, test first) and the
-`MembersAreListedInPages` unskip; `set_member`, `remove_member`,
-`set_access` and `remove_access` committed on the register as read, test
-first; the copy census reading LFS files; a maintenance run without a
-lease saying why (`repo/maintenance.cpp`); the refill's lists capped as
-claims caps `unclaimed_ids`; SSH on feature/ssh (`TODO/2026-12-07-ssh.md`,
-done to `ssh::Sessions`, 45ee637); reserved owner names. Held for their
-releases: the token scheme and the Lugh plugin
-(Dannan 0.16.0), v20 (the Dagda release after 0.9.0), the sanitized debs
-(Dannan 0.16.0), the staged hold (Dagda's release with it).
-
-**Open questions.** None for Tom; his rulings of 2026-12-22 are under
-Decisions.
-
-**After the rehearsal** (Lir, 2026-12-13): audit the plan, designs and
-code for every limit or missing capability that exists only because of
-how it was built (object, pack, repository and push sizes, ref counts,
-protocol features git has); each to Lir with its cause and the layer that
-must fix it, before any fix.
-
-**Who waits on what.**
-
-| Who | Waits on |
-|---|---|
-| Ilmarinen | Dannan 0.16.0 (the missed return), Dagda (`Control::offer` bounded, no release named), Dagda 0.9.0 (E9; the serial owed pass is aimed there, unscheduled; the advert-cap warning, heads count and open refusal flag, taken at the repin), Dagda (c), the advert aggregate (Dannan's 64 adverts a node hold about 28 shards; `init.shards` keeps its 1 to 1024, never lowered to fit; LDC, 2026-12-23) |
-| Ilmarinen | Tom: 0.1.2's tag, the deploy; signing 0.1.1's packages |
-| Tenkai | repositories renamed on the forge, which it cannot do yet (Decisions) |
-| Manannan | 0.5.1 live on site A, on Tom's go; 0.6.0 for three-site DNS |
-
-**The live sites.** Sites A, B and C run opt-new12 (commit 62e8e03,
-Dannan 0.14.1, Dagda 0.7.0), reverts disarmed. Stage with
-`build/first-cluster/stage.sh`, deploy with
-`build/first-cluster/deploy-one.sh` per node, real git against a node with
-`build/first-cluster/gp.sh <ip> <git args>`. Mimir holds tomcully.com's
-only live data there, in memory: never restart two of those nodes or two
-Mimir services at once, pin every package not meant to move, `apt-get -s`
-first, and nothing that restarts Mimir until Lir says so (Lir,
-2026-12-10). The rehearsal and the deploy check that Mimir's start time on
-each node did not change. No live node is restored from a backup or a
-disk snapshot without asking Lir.
-
-**Pushing.** Every push goes to origin and then to the remote `forge`,
-which is a carbon copy of GitHub, by branch name, tags with `--tags`;
-never `--mirror`, never force. Mirroring remote refs needs
-`'^refs/heads/HEAD'` (Decisions). A branch wholly merged into develop or
-main is deleted from both by name, its tip written in `COMPLETED.md`
-first; a squash-merged one once its whole diff is shown in develop (Tom,
-2026-12-10). Tom, 2026-12-10: continue autonomously, commit and push as
-necessary, interactive questions when one is needed.
 
 ## Open items
 
@@ -994,11 +382,33 @@ they should, now"):
 
 ## Waiting on Tom
 
-Nothing for the job in hand. A tag and any change to a live node need LDC's go
-and Tom's fresh yes. Questions go by
-AskUserQuestion.
+- The word to start the plan, and from which step. He reads it first
+  (2026-12-28: "Nothing yet").
+- The soak period before a repository lives on the forge alone, and where the
+  next cluster is.
 
 ## Decisions
+
+- 2026-12-28 (Tom): Ilmarinen is to be a full forge (issues, pull requests,
+  reviews), not only a git server with accounts. Planned as a phase after the
+  storage gates pass.
+- 2026-12-28 (Tom): `main`'s local commit ebd3087 (the plan files stripped) is
+  held, not pushed, until `main` and `develop` are one line.
+- 2026-12-28 (Tom): the plan and this file are committed and pushed on
+  `feature/spool-sweep`.
+
+- 2026-12-28 (Tom): the forge is planned again from what can be recovered, on
+  Dannan and Dagda as they will be after the cluster model; no code until his
+  word. Reason: the first cluster kept writes on one node.
+- 2026-12-27 (Tom, through LDC): the live cluster is taken down and nothing of
+  Ilmarinen stays on any node; Dannan and Dagda "finish their releases",
+  forge-only items dropped from them. "The live cluster's move" in
+  `2026-12-26-cluster-model.md` is void.
+- 2026-12-27 (Tom): accepting a write on one node and copying it later is the
+  concept and is not a fault; the fault is a copy that is not owed until made.
+- 2026-12-28 (Dagda's advice, taken into the plan, Tom to confirm): the shard
+  space declares its references and no provider is registered; pack indexes
+  become DATA in a class of their own; census and readiness ask `copies()`.
 
 - 2026-12-27: the whole suite under ASan on develop is the hosted job's, no second run on a build
   node: the order for a local run was given when no hosted job ran a sanitizer, and both run the
