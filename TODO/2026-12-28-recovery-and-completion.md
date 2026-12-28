@@ -261,7 +261,7 @@ first upgrade of a store with data in it, and so the first real run of gate 7.
 Three things follow: every record we write from step 3 on states its id's
 length; the move is rehearsed on a copy of a mirror's store before any node
 takes it; and Dagda is asked (N8) whether the move can come before repositories
-live on the forge alone. If it cannot, item 7 of section 7 is Tom's.
+live on the forge alone. If it cannot, item 3 of section 7 is Tom's.
 
 Cautions on evidence: `wanted` is the set that can be formed from the nodes
 known now, so one node alone answers held 1, wanted 1; we compare `held` with
@@ -286,8 +286,6 @@ on today's pins, and `develop` is merged into the branch after each piece. This
 is one line with one long branch, and the branch ends at step 4.
 
 0. **Close the old.** No product code.
-   - Single copies first: the work that is only on Tom's Mac is pushed, if he
-     says so (section 7).
    - `feature/spool-sweep` merged into `develop`.
    - The live line and `feature/upgrade-claims` read, mend by mend. Each is
      found on `develop`, or listed with a verdict: to write again on a kept
@@ -297,7 +295,7 @@ is one line with one long branch, and the branch ends at step 4.
      done, owed (with its step) and lapsed; every setting and constant that
      limits a user, to complete section 6.
    - The archive: branches not merged become verified git bundles, their heads
-     recorded in `COMPLETED.md`, with a copy off this disk. Then local
+     recorded in `COMPLETED.md`, with a copy on the disk Tom names. Then local
      branches and worktrees that are merged or bundled, and clean, go.
 1. **Needs and red cases to Dannan and Dagda**, with section 3 for their check.
    - Figures for sizing: objects and their sizes, DATA bytes, the largest
@@ -471,30 +469,31 @@ Answered: nothing starts until he has read the plan; Ilmarinen is to be a full
 forge, after the gates; one-node push acknowledgement stays and is documented;
 `main`'s local commit that strips the plan files is held.
 
+Answered on draft 3, the same day:
+
+- **The word to start: not yet.** Steps 0 to 3 were recommended, in order;
+  none begins, and nothing is sent to Dannan or Dagda, until he gives it.
+- **The work that existed only on his Mac is pushed** to the GitHub remote,
+  each branch scanned first for hosts and addresses: `feature/clone-walk`,
+  `feature/limit-warnings`, `feature/step-deadlines`, `feature/cluster-model`
+  and `feature/spool-sweep`.
+- **Tags 0.1.2 and 0.1.3 are left**, and the changelog names them as a
+  withdrawn line. The next release is 0.2.0, the number `develop` already has;
+  its tag waits for his yes at step 6.
+- **The archive** (step 0): verified bundles, no tags, nothing deleted on the
+  GitHub remote, the `forge` remote removed locally. Local branches and
+  worktrees go only after he names a second disk and the copy is on it.
+
 Open, each with a recommendation:
 
-1. **The word to start.** Recommended: steps 0 to 3, in order. Step 1 sends
-   messages to Dannan and Dagda; the rest stays here.
-2. **Push the work that exists only on this Mac**: `feature/clone-walk`,
-   `feature/limit-warnings`, `feature/step-deadlines`, and the newer commits of
-   `feature/cluster-model` and `feature/spool-sweep`. Recommended: yes, to the
-   GitHub remote, each scanned first for hosts and addresses, since that
-   repository is public. This is the same mistake as the forge's, one copy, and
-   the only item here that is urgent.
-3. **Tags 0.1.2 and 0.1.3**, which are not on `main`. Recommended: left, and
-   named in the changelog as a withdrawn line. The next release is 0.2.0, the
-   number `develop` already has; the tag waits for his yes at step 6.
-4. **The archive.** Recommended: bundles, no tags, with a copy on a disk he
-   names; nothing deleted on the GitHub remote; the `forge` remote, which
-   points at the cluster taken down, removed locally.
-5. **Classes at founding**: `control` on every member, `data` and `index` at 3
+1. **Classes at founding**: `control` on every member, `data` and `index` at 3
    copies, spread 2. Recommended as stated. Only the names are for good.
    Needed by step 4.
-6. **The soak's length, the next cluster's place**, and whether a member only
+2. **The soak's length, the next cluster's place**, and whether a member only
    connects out. Recommended: the collection grace and a week more (37 days at
    the default), so that collection runs once at its real setting; three nodes
    that all accept connections, a fourth that only connects out joining after
    gate 9. Needed by step 6.
-7. **If the 48-byte ids come after the soak**: whether repositories may live on
+3. **If the 48-byte ids come after the soak**: whether repositories may live on
    the forge alone before that move is done. Recommended: no; they stay
    mirrored until it has passed on every node. Needed by the end of step 6.

@@ -20,7 +20,7 @@ complete the project with Dannan and Dagda as they will be after the rewrite.
 Talk to their agents." No code until he says so.
 
 **The plan** is [`2026-12-28-recovery-and-completion.md`](2026-12-28-recovery-and-completion.md),
-draft 3, awaiting Tom. Draft 2 was checked claim by claim against this
+draft 3. Tom's word to start is **not yet** (2026-12-28): no step begins. Draft 2 was checked claim by claim against this
 repository, Dannan's `develop` (5630502f) and Dagda's (d8002804, with its guide
 and version 10 header), at his order: "Iterate on the plan until you are SURE
 it is valid." The 36 findings are in this file's history at 340aabf, and what
@@ -42,8 +42,7 @@ parted from `develop`.
 **Next, in order, each on Tom's word:**
 
 1. Tom reads draft 3 and gives the word to start. Nothing starts before it.
-2. Step 0: the work that is only on this Mac pushed, if he says so;
-   `feature/spool-sweep` merged into `develop`; the live line's mends read; the
+2. Step 0: `feature/spool-sweep` merged into `develop`; the live line's mends read; the
    tests of rewritten parts listed; the inventory; the archive.
 3. Step 1: needs, sizing figures and red cases to Dannan and Dagda, with the
    plan's section 3 for their check.
@@ -57,10 +56,12 @@ parted from `develop`.
 
 **Who waits on what.**
 
-- Tom: the plan's section 7. The word to start (steps 0 to 3 recommended);
-  pushing the work that has one copy (urgent, recommended); tags 0.1.2 and
-  0.1.3; the archive and the `forge` remote; the classes at founding; the
-  soak and the next cluster; mirroring until Dagda's 48-byte ids are in.
+- Tom: the word to start (steps 0 to 3 recommended); a second disk for the
+  archive's bundles (step 0); the classes at founding (step 4); the soak, the
+  next cluster, and mirroring until Dagda's 48-byte ids are in (step 6).
+  Answered 2026-12-28: the five branches below pushed; tags 0.1.2 and 0.1.3
+  left as a withdrawn line; bundles for the archive and the `forge` remote
+  dropped, both in step 0.
 - Dannan and Dagda: our needs, figures and red cases, sent on Tom's word.
 - We wait on Dagda 0.9.0 for copies for a cluster small at the write, repair of
   what nothing names, a joiner's CONTROL, one lane a peer, a node's own figure
@@ -76,12 +77,13 @@ parted from `develop`.
 **Where things are.** `develop` a41c371 (both remotes; 1255 passed, 0 failed,
 4 disabled). `main` has a local commit ebd3087 that strips the plan files, not
 pushed. The live line's last tag is 0.1.3 (620282c), not an ancestor of
-`develop`. `feature/cluster-model` is 25 commits ahead of `develop`, 23 of them not
-pushed (1304 passed, 0 failed, 4 disabled). This file and the dated designs are on
+`develop`. `feature/cluster-model` is 25 commits ahead of `develop`
+(1304 passed, 0 failed, 4 disabled). This file and the dated designs are on
 `feature/spool-sweep`, which is `develop`'s line plus the plan's commits (one
 file outside `TODO/` differs). 35 worktrees under `build/`; this is
-`wt-develop`. The plan's drafts are committed here, not pushed. `feature/clone-walk`,
-`feature/limit-warnings` and `feature/step-deadlines` have no copy off this Mac.
+`wt-develop`. `feature/clone-walk`,
+`feature/limit-warnings`, `feature/step-deadlines`, `feature/cluster-model` and
+this branch are on the GitHub remote whole.
 
 **Below this point** "Open items" and most of "Decisions" predate the
 take-down and speak of the live nodes; they are sifted at step 0, not before.
