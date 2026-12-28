@@ -28,6 +28,79 @@ headers and marked built, agreed, asked or known only from a message; the
 order of work (steps 0 to 8); the gates before any real repository; the limits,
 with git's equivalents; what is open for Tom.
 
+**In progress, 2026-12-28: draft 3.** Tom, after the cold reading of draft 2:
+"Iterate on the plan until you are SURE it is valid." Every claim of draft 2
+is being checked against this repository and against Dannan's and Dagda's own
+trees. The plan's file is not edited yet. Next: the readings of Dannan's and
+Dagda's trees (sub-agents of the session, read-only; asked again if lost),
+then draft 3, then a cold reading of draft 3, until nothing fails.
+
+Found, each to be mended in draft 3. Read in code or git unless marked.
+
+*What the plan has wrong about our own code*
+
+1. `repo/ready_check` is git's fetch negotiation (`ok_to_give_up`), not a
+   node's readiness. It and its tests are kept as they are; the plan has it
+   written again. Readiness is `node/caught_up_gate` and `await_shards`.
+2. Step 4 lists work that is on `develop`: owed maintenance (5e642f2, first
+   386cde4), the IoC check test (`test/node_ioc_check_test.cpp`), the manual
+   page (`man/ilmarinend.8`). The IoC breaches themselves are not checked.
+   Section 6's row "maintenance waiting, the rest dropped" is stale: past
+   1,024 a walk is made (`repo/maintenance_schedule.h:66`).
+3. `feature/cluster-model` holds `feature/plugin-api` (15c4e8d) and with it
+   00d8988, "Port to Dannan 0.16.0 and Dagda's develop". Merged at step 2 it
+   would put untagged pins on `develop`, against the plan's own "a pin moves
+   only at a release". By commit subject; the pins are still to be read.
+4. R3's figure is backwards: the fourth node held 47,605 and lacked 45,101 of
+   92,706.
+5. `develop` against 0.1.3: 274 files differ, and 0.1.3 has six that `develop`
+   lacks (five under `admin/`, `tools/fetch-admin-ui.sh`); not 255 and none.
+6. `develop` calls itself 0.2.0 already (Tom, 2026-12-25); open item 2 asks
+   for the number again. What needs his yes is the tag.
+7. Small: 22 fuzz sources, `api/` 3,219 lines, `piece_cache_owner` at
+   `repo/pack_store.h:148`, this branch 553 ahead; "item 8" and "item 11" are
+   of another Dagda list than its build order.
+
+*Limits: section 6 misses the ones a user meets*
+
+8. A push is refused past 4 GiB, 1,048,576 objects, 256 MiB for one object,
+   50 deltas in a chain (`git/pack.h:103-108`) or 4,096 refs
+   (`protocol/receive_pack.h:77`); `docs/install.md`, "Limits". Also: 256 MiB
+   of outside bases; a walk of 2^24 objects (`repo/walk.h:120`); 2^20 refs a
+   repository (`repo/snapshot.h:74`); a pack of 65,536 pieces; an LFS object
+   of 128 GiB (`lfs_pieces_max`), 64 GiB by setting; a ref name of 1,024
+   (`repo/records.h:78`); wants 16,384, haves and shallows 65,536
+   (`protocol/v2.h:152`); the bounds of `directory/records.h:55-65`.
+9. An index is one object, so "one object: not the user's" is wrong: past
+   128 MiB, about 3.27 million git objects, no other node can hold it
+   (`2026-12-24-pack-indexes.md`).
+10. The fetch's 6 h and the push's 1 h are constants
+    (`http/git_service.h:125`), not configurable as the plan says.
+11. The accepted designs that lift these are in no step:
+    `2026-12-24-pack-indexes.md` and `2026-12-25-pack-bounds.md` (one step
+    built, on `feature/pack-bounds`). So gate 9 (git's upper scale) cannot
+    pass as ordered. Also placed nowhere: `2026-12-25-directory-reads.md`,
+    the post-quantum items, the Tir Admin plugin, webhooks, the Lugh plugin,
+    the fenced repack commit (E9).
+
+*The order of work against itself*
+
+12. Dagda's collection design exists (`2026-12-27-collection-rethink.md`,
+    draft 3, agreed in direction with conditions); the plan says it does not.
+13. Step 3's ready check would leave no node ready until step 5.
+14. Steps 2, 3 and 5 disagree on what is built on 0.8.6, and "callers change
+    once" cannot be promised while the headers still move.
+15. Step 1 needs a machine that open item 5 defers to step 7.
+16. R4 has no check of ours that every value names all it keeps alive (today
+    `references` returns nothing, `repo/shard.cpp:81`), and gate 6 does not
+    check that every repository still clones whole after collection.
+17. R7's one line has no check, and 0.1.2 and 0.1.3 would fail one.
+18. Gate 3 assumes a lone node of three serves a clone; Dannan's rule unread.
+19. Work with one copy, on this Mac: `feature/clone-walk`,
+    `feature/limit-warnings`, `feature/step-deadlines` (no remote branch),
+    `feature/cluster-model` (23), this branch, `main` (1); and step 0's
+    archive would be on the same disk. A push is Tom's to order.
+
 **The cause, in one paragraph.** Accepting a write on one node and copying it
 later is the design and stays. On the live nodes (Dagda 0.7.0) the copying was
 tried once: a pack index was offered to the nodes present and a shortfall
