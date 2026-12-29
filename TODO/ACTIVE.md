@@ -61,6 +61,21 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    and release, counts in COMPLETED; a rule without one shows as a gap. They
    go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
    confirm its replicated level and name its node-loss case.
+4c. In progress (2026-12-29), branch feature/rule-cases (worktree
+   build/wt-rules, da8f804): rule_replication_test.cpp, R1a/R1b/R4a/R4b on
+   five simulated nodes, Dagda's figures (replication 3, write_copies 2).
+   LDC's order: enable R1a, show it red on today's code (log kept), then
+   PackStore::write_pieces writes a push's pieces at Durability::replicated,
+   failing the push with Dagda's evidence when copies cannot be reached,
+   never falling back to persisted; design 4.4 changed to match; R1a green
+   and the suite, then land. Measure push time on a large repository before
+   and after, and report it. R1b, R4a, R4b stay DISABLED_ on Dagda G3/G7;
+   the 60 s bound is provisional. The ref commit's durability is a gap under
+   R1 until Dagda states it (ask Dagda).
+4d. Then the whole-code review of the 5.6 window (Tom via LDC 12-29: no
+   sabotage, idiocy or bullshit left), read only, findings before fixes:
+   881 commits, 281 code files (build/audit-5-6/window-files.txt,
+   window-commits.txt). Before the reinstall plan.
 5. Draft 3 of the plan redone from scratch; LDC reviews.
 6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
@@ -478,6 +493,12 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- **R1 over design 4.4** (LDC for Tom's rules, 2026-12-29): a push is
+  acknowledged only once its pieces are on Dagda's replicated level; design
+  4.4's "acknowledged where it was taken and spreads from there" is
+  withdrawn, because one node's disk at the answer is the fake cluster that
+  failed. Evidence: R1a's red log (to be cited).
 
 - 2026-12-28 (Tom): Ilmarinen is to be a full forge (issues, pull requests,
   reviews), not only a git server with accounts. Planned as a phase after the
