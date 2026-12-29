@@ -72,7 +72,18 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    if red, that is the forge's failure reproduced, fixed at its cause
    (Ilmarinen's debt or Dagda's, told to Dagda first if Dagda's). R1b, R4a,
    R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional. The
-   ref commit's spreading is a gap under R1 until Dagda states it.
+   ref commit's spreading is a gap under R1 until Dagda states it. The run
+   (release build, RuleReplicationTest.*) is going on a build node.
+   LDC's three read-only questions were answered on 12-29, and no fix
+   starts before its reply:
+   - Standing refusals (413, 403, 507, 400) leave a set member's copy owed
+     by nobody; at `persisted` the untried members are still owed.
+   - The forge ran with owed copies on and the node-local key present.
+   - The index offer records CONTROL debts when it falls short. Ilmarinen
+     does not offer an index when the push's deadline ends between the put
+     and the offer (pack_store.cpp:292-294). The heads keep the owed head
+     in memory only, and queue_owed drops the oldest claims past its cap
+     (dagda space.cpp:1027-1032).
    TSan skip evidence is in (build/evidence on the node): the five CliJq
    cases SEGV inside TSan's own runtime on deep stacks, ServeTest hits
    TSan's 64-lock detector limit, then the 1 h bound; the larger-stack trial
@@ -80,7 +91,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 4d. Then the whole-code review of the 5.6 window (Tom via LDC 12-29: no
    sabotage, idiocy or bullshit left), read only, findings before fixes:
    881 commits, 281 code files (build/audit-5-6/window-files.txt,
-   window-commits.txt). Before the reinstall plan.
+   window-commits.txt). Before the reinstall plan. Six reviewers are
+   writing build/audit-5-6/review-<area>.md; their findings are checked
+   by hand and go to LDC before any fix.
 5. Draft 3 of the plan redone from scratch; LDC reviews.
 6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
