@@ -74,7 +74,14 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional. The
    ref commit's spreading is a gap under R1 until Dagda states it. The run
    (release build, RuleReplicationTest.*) is going on a build node.
-   Correction sent 12-29: that reading was Dagda develop; the pin is
+   Second correction, 12-29: the forge ran Ilmarinen 0.1.3 (620282c), which
+   pins Dagda 0.7.0 exactly, not 0.8.6 (develop's pin). Before Dagda 0.8.0
+   Control::offer reached only the nodes present and owed the rest nothing,
+   so on the forge an index offered while a node was away was never owed;
+   with the skipped offer below, that is the leading inferred cause. forge3's
+   "compaction failed" line (cannot rename owed-copies.bin.next) went to
+   LDC for Dagda; Dagda's 0.8.5 notes call it harmless, mended there.
+   First correction, 12-29: that reading was Dagda develop; develop's pin is
    0.8.6, which by Dagda's own CHANGELOG has three owed-copy faults fixed
    only in 0.9.0: (a) a node whose store was still opening is owed nothing;
    (b) debts to a member Dannan forgot (30 days) are dropped; (c) a CONTROL
