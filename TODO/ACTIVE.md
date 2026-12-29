@@ -63,9 +63,21 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
    build/wt-rules, 8e0a8c4).
-   **State at 12-29 ~23:40Z, read this first.** R1a's three cases are
-   written (wt-rules, uncommitted: rule_replication_test.cpp; the fixture
-   sim_repositories.h gains open_on(i), with the port's lines). The ref is
+   **State at 12-29 ~23:50Z, read this first.** LDC (12-29 ~23:45Z), on the
+   interim report: (1) every "past its deadline" answer names its stage and
+   how long it took, small, no ruling needed: done in wt-rules push.cpp,
+   uncommitted (State::begin and left_for; the sites name delta bases,
+   .gitmodules, the pieces, the index put and offer, the commands' check,
+   the shard commit); (2) 1366 s means real time passes in a rule case:
+   list each wait on a real clock (Dagda's offer, a Dannan call timeout,
+   ours) as an IoC finding; a rule case must run in stepped time for the
+   gate to run it at every landing; (3) if it is the offer, Dagda 0.9.0's
+   bounded offer(ids, deadline) and its recorded debt are confirmed by a
+   case; LDC tells Dagda. The finding and a recommendation go to LDC
+   before any fix. Next: the third case's result, then a run on wt-rules
+   with the stage named, then the real-clock list.
+   R1a's three cases are committed (wt-rules 144edf4; the fixture
+   sim_repositories.h gains open_on(i); the port's lines uncommitted). The ref is
    checked apart from the pieces by Repositories::ref on the node's own
    view (has_the_ref). First run on today's code: tree build/r1a-head (HEAD
    plus the test plus open_on without the port), on corvus-neptune
