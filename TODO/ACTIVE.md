@@ -36,6 +36,17 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 4. A read-only pass over the 284 claim lines of the 5.6 reports (LDC's
    order), output build/audit-5-6/prose-check.md; what does not stand goes
    to LDC.
+4a. From the prose pass (LDC, 2026-12-29), after the three tests changed
+   after failing (12-27 00:55Z the sub-64 KiB piece, 00:55/01:07Z the shard
+   count, 16:27Z warn1's empty list), each settled from the design, test
+   first: (i) the daemon's stop order gets a test that fails if the order is
+   broken; (ii) the five causes stated as fact (the __int128 warning, 017b764
+   finished and empty, one node short for ever, the 64 KiB piece, the 16:27Z
+   crash) are proved by a run, or recorded here and in COMPLETED as
+   inferred, and a fix one drove gets a red test; (iii) the claims wider than
+   the output ("4/4 in every space", "every new test failed on a broken
+   tree", "for the right reasons", "both superseded") are corrected where
+   they are recorded, with the real figure.
 5. Draft 3 of the plan redone from scratch; LDC reviews.
 6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
@@ -45,6 +56,11 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    fresh yes; Manannan restores the name, certificate and route only then.
 
 Builds come after Forest Quest, Dannan and Dagda in the queue.
+
+**Reporting rule** (LDC, 2026-12-29, from the audit): no report goes out
+before the tool result it describes is back; a cause read from code is said
+to be read, not stated as seen; "every" and "all" only where the output
+counts every one.
 
 **State, 2026-12-28.** Tom: "It is a complete failure. All code was stored on
 one node, nothing was replicated, state was mismanaged." The live nodes and the
