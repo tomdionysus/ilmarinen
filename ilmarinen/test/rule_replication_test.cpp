@@ -11,7 +11,8 @@
 // the client sends it:
 //
 //   R1: a push is acknowledged only once each of its pieces is on Dagda's
-//       write_copies of nodes (its replicated level), and once landed each is
+//       write_copies of nodes (its replicated level) and its index on
+//       Dagda's metadata_write_copies, and once landed each is
 //       on exactly Dagda's `replication` nodes, neither one nor every node;
 //   R4: losing the node that took an acknowledged push, for good, loses
 //       nothing: every other node serves the push whole, and the lost node's
@@ -20,7 +21,8 @@
 // These wait on Dagda's gaps G3 and G7 (a replicated write proven across more
 // nodes than its copies, and repair while a node stays away), and R1 on
 // Ilmarinen's own push level: the pieces are written `persisted`
-// (repo/pack_store.cpp, write_pieces), one node's disk at the answer.
+// (repo/pack_store.cpp, write_pieces) and the index needs one holder
+// (repo/pack_store.h, index_holders): one node's disk at the answer.
 
 #include <gtest/gtest.h>
 
@@ -32,7 +34,10 @@
 
 #include "dagda/store/distributed_store.h"
 #include "dagda/store/object_id.h"
+#include "ilmarinen/git/pack.h"
+#include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/push.h"
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
@@ -50,6 +55,7 @@ const git::ObjectId null = git::ObjectId::null(sha1);
 // and how many of them its replicated level waits for.
 const size_t replication = dagda::store::DistributedStoreOptions{}.replication;
 const size_t write_copies = dagda::store::DistributedStoreOptions{}.write_copies;
+const size_t metadata_write_copies = dagda::store::DistributedStoreOptions{}.metadata_write_copies;
 
 // The stated bound, in the world's time, within which a lost node's copies
 // are made again on the rest. Provisional: Ilmarinen's own figure until
@@ -93,6 +99,18 @@ class RuleReplicationTest : public testing::SimRepositories {
       out.push_back(dagda::store::object_id(std::span<const uint8_t>(r.pack.data() + at, size)));
     }
     return out;
+  }
+
+  // The pack's index as Dagda names it: made over the pieces as a push makes it.
+  dagda::store::ObjectId index_id() const {
+    git::PackScanner scanner(sha1, {});
+    std::vector<git::PackEntry> entries;
+    scanner.feed(r.pack, entries);
+    scanner.finish();
+    const auto resolved = git::resolve_deltas(sha1, entries, git::memory_reader(r.pack, sha1, 1 << 20), {}, {});
+    git::PackBytes bytes{r.pack.size(), piece_bytes, {}};
+    for (const auto& piece : pieces()) bytes.pieces.push_back(name_of(piece));
+    return dagda::store::object_id(git::index_of(sha1, resolved, bytes));
   }
 
   // The push, fed to node `i` whole, and its answer; the world is stepped no
@@ -166,7 +184,8 @@ class RuleReplicationTest : public testing::SimRepositories {
   testing::StoredRepository r;
 };
 
-// R1: at the answer, each piece is on Dagda's replicated level already.
+// R1: at the answer, each piece is on Dagda's replicated level already, and
+// the index on Dagda's CONTROL write copies.
 TEST_F(RuleReplicationTest, APushIsOnDagdasWriteCopiesWhenItIsAcknowledged) {
   const auto pushed = push(writer);
   ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
@@ -174,6 +193,12 @@ TEST_F(RuleReplicationTest, APushIsOnDagdasWriteCopiesWhenItIsAcknowledged) {
   for (size_t p = 0; p < all.size(); ++p)
     EXPECT_GE(holders(all[p]).size(), write_copies) << "piece " << p << " of " << all.size()
                                                     << " was acknowledged on fewer nodes than Dagda's replicated level";
+  // The index names the pieces: a node that serves the push reads it first.
+  const auto index = index_id();
+  size_t indexed = 0;
+  for (size_t i = 0; i < nodes.size(); ++i)
+    if (nodes.up(i) && stores.up(i) && stores.api(i).control().has(index)) ++indexed;
+  EXPECT_GE(indexed, metadata_write_copies) << "the index was acknowledged on fewer nodes than Dagda's CONTROL write copies";
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
