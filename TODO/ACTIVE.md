@@ -52,8 +52,12 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    rules are obeyed"). Rule list R1-R11 sent to LDC 12-29, awaiting its
    review; no case is written before. R1: a push is acknowledged only once on
    disk on a majority of Dagda's replication set (Durability::replicated),
-   which reverses draft 3's "accept on one node, copy later". R4: losing one
-   node loses nothing. Each rule gets named multi-node cases at every landing
+   which reverses draft 3's "accept on one node, copy later"; the figure and
+   wording are taken from Dagda's rules doc when it exists (its replicated
+   level and owed-and-paid-back short write), so the two never differ. R4:
+   losing one node loses nothing, and its copies are restored to the full
+   count on the rest within a stated bound even if it never returns.
+   Accepted by LDC 12-29. Each rule gets named multi-node cases at every landing
    and release, counts in COMPLETED; a rule without one shows as a gap. They
    go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
    confirm its replicated level and name its node-loss case.
