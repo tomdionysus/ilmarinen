@@ -47,6 +47,16 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    the output ("4/4 in every space", "every new test failed on a broken
    tree", "for the right reasons", "both superseded") are corrected where
    they are recorded, with the real figure.
+4b. The point of the system as rules (Tom via LDC, 2026-12-29: "At each
+   milestone, I need an automated, stated check that makes sure that these
+   rules are obeyed"). Rule list R1-R11 sent to LDC 12-29, awaiting its
+   review; no case is written before. R1: a push is acknowledged only once on
+   disk on a majority of Dagda's replication set (Durability::replicated),
+   which reverses draft 3's "accept on one node, copy later". R4: losing one
+   node loses nothing. Each rule gets named multi-node cases at every landing
+   and release, counts in COMPLETED; a rule without one shows as a gap. They
+   go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
+   confirm its replicated level and name its node-loss case.
 5. Draft 3 of the plan redone from scratch; LDC reviews.
 6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
