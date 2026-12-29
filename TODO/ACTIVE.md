@@ -74,8 +74,25 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional. The
    ref commit's spreading is a gap under R1 until Dagda states it. The run
    (release build, RuleReplicationTest.*) is going on a build node.
-   LDC's three read-only questions were answered on 12-29, and no fix
-   starts before its reply:
+   Correction sent 12-29: that reading was Dagda develop; the pin is
+   0.8.6, which by Dagda's own CHANGELOG has three owed-copy faults fixed
+   only in 0.9.0: (a) a node whose store was still opening is owed nothing;
+   (b) debts to a member Dannan forgot (30 days) are dropped; (c) a CONTROL
+   debt is forgotten when a peer is silent. (a) is the leading candidate for
+   the forge's failure, inferred until R1a's restart case (LDC's order: add
+   one, the writer restarted before the heal) shows it. LDC: the reinstall
+   runs on Dagda 0.9.0, never 0.8.6. The R1a report must say whether the ref
+   commit reached the others after the heal, apart from the pieces.
+   The index mend (LDC's order, red first, in progress, uncommitted in
+   wt-rules): pack_store.cpp now offers an index once put whatever the
+   deadline. The deterministic red is through our own seam (LDC): a
+   control-store port (put, offer, get, ensure_local, Dagda adapter) whose
+   fake steps a SteppedTime past the deadline inside put; and the
+   completion's ended() must read the injected time, as today it ends only
+   when a real 5 ms poll timer fires (an IoC finding). Second case at 0.9.0:
+   the DISABLED_ case at repo_pack_store_test.cpp:428 checks CopyCount.owed.
+   Dagda 0.8.6's sources are in build/dagda-0.8.6 for reading.
+   The first reading, 12-29, of LDC's three questions:
    - Standing refusals (413, 403, 507, 400) leave a set member's copy owed
      by nobody; at `persisted` the untried members are still owed.
    - The forge ran with owed copies on and the node-local key present.
@@ -91,9 +108,19 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 4d. Then the whole-code review of the 5.6 window (Tom via LDC 12-29: no
    sabotage, idiocy or bullshit left), read only, findings before fixes:
    881 commits, 281 code files (build/audit-5-6/window-files.txt,
-   window-commits.txt). Before the reinstall plan. Six reviewers are
-   writing build/audit-5-6/review-<area>.md; their findings are checked
-   by hand and go to LDC before any fix.
+   window-commits.txt). Before the reinstall plan. Five of six reviews
+   are written (build/audit-5-6/review-{core,web,node,repo,cli}.md); the
+   repo-tests one runs. Each left files unread (listed in its review),
+   and files on unmerged branches (feature/cluster-model, feature/plugin-api)
+   were not in the tree read. Serious ones to check by hand: receive caps
+   fixed in code (pack.h:102-109); admin screens call routes ilmarinend does
+   not serve, tested only against a stand-in (admin/test/stand.ts); node
+   settings read per node, not from Dagda (stack rule 2); LFS 64 GiB cap;
+   await_shards never retries a failed read; the IoC check misses timers,
+   statics, singletons; copy_census.h:19-22 calls CONTROL uncountable;
+   Dannan json.cpp:26 Boost's 32-level nesting default (Dannan's, to tell
+   it); jq recursion with no stack check. Then all go to LDC, before any
+   fix.
 5. Draft 3 of the plan redone from scratch; LDC reviews.
 6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
