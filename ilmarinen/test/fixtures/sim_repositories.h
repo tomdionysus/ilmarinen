@@ -60,20 +60,26 @@ class SimRepositories : public ::testing::Test {
       };
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
-    for (size_t i = 0; i < nodes.size(); ++i) {
-      auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
-      auto why = std::make_shared<std::string>();
-      Repositories::open(stores.api(i), shards, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Repositories> got, std::string reason) {
-        *opened = std::move(got);
-        *why = std::move(reason);
-      });
-      if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
-      repositories.push_back(opened->value_or(nullptr));
-      PackStoreOptions pack_options;
-      pack_options.piece_bytes = piece_bytes;
-      packs.push_back(std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options));
-    }
+    repositories.resize(nodes.size());
+    packs.resize(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i) open_on(i);
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
+  }
+
+  // Node `i`'s repositories and pack store, opened on the store it runs now:
+  // at the start, and again after a restart.
+  void open_on(size_t i) {
+    auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
+    auto why = std::make_shared<std::string>();
+    Repositories::open(stores.api(i), shards, deadline, world.io.get_executor(), [opened, why](std::shared_ptr<const Repositories> got, std::string reason) {
+      *opened = std::move(got);
+      *why = std::move(reason);
+    });
+    if (!dagda::test::run_paced(world, [&] { return opened->has_value(); }) || !**opened) ADD_FAILURE() << "node " << i << ": " << *why;
+    repositories.at(i) = opened->value_or(nullptr);
+    PackStoreOptions pack_options;
+    pack_options.piece_bytes = piece_bytes;
+    packs.at(i) = std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
   }
   ~SimRepositories() override { blocking.join(); }
 

@@ -12,7 +12,9 @@
 //
 //   R1: any node takes a push whatever the cluster's state, and what it
 //       took is then copied: a push taken on a node cut off from the rest
-//       reaches Dagda's copies once it hears them, and once landed each
+//       reaches Dagda's copies once it hears them, a restart of that node
+//       before then included, and a node away while it was taken is paid
+//       its share once it returns, with no other push; once landed each
 //       piece is on exactly Dagda's `replication` nodes, neither one nor
 //       every node;
 //   R4: losing the node that took an acknowledged push, for good, loses
@@ -38,6 +40,8 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/push.h"
+#include "ilmarinen/repo/records.h"
+#include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/snapshot.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -179,6 +183,54 @@ class RuleReplicationTest : public testing::SimRepositories {
     return ::testing::AssertionFailure() << "node " << i << " never served the push";
   }
 
+  // Steps the world until every node holds the index, or the bound has
+  // passed in the world's time; the nodes lacking it, empty once none does.
+  std::string wait_for_index(uint64_t bound_ms) {
+    const auto index = index_id();
+    std::string lacking;
+    const auto look = [&] {
+      lacking.clear();
+      for (size_t i = 0; i < nodes.size(); ++i)
+        if (!stores.up(i) || !stores.api(i).control().has(index)) lacking += " node " + std::to_string(i) + ";";
+      return lacking.empty();
+    };
+    const auto until = world.now_ms() + bound_ms;
+    (void)dagda::test::run_paced(world, [&] { return look() || world.now_ms() >= until; }, std::chrono::minutes(10));
+    (void)look();
+    return lacking;
+  }
+
+  // Whether node `i`'s own head of the repository's shard has main at c3
+  // within the bound, reached by Dagda's spreading alone: the ref record
+  // only, apart from the pieces and the index (LDC, 2026-12-29), and nothing
+  // here asks the node to converge.
+  bool has_the_ref(size_t i, uint64_t bound_ms) {
+    const auto until = world.now_ms() + bound_ms;
+    while (world.now_ms() < until) {
+      const auto got = call<Found<RefSlot>>(
+          world, [&](auto executor, auto done) { repositories.at(i)->ref(a_repo(), "refs/heads/main", std::nullopt, deadline, executor, done); });
+      if (got && got->finished && got->value) {
+        const auto held = values(*got->value);
+        if (std::find(held.begin(), held.end(), RefValue(r.c3)) != held.end()) return true;
+      }
+      dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+    }
+    return false;
+  }
+
+  // What R1 owes, paid within the bound from now: every piece on Dagda's
+  // copies, the index on every node (CONTROL goes everywhere), the ref commit
+  // on every node, and every node serving the push. `what` says after what.
+  void expect_paid(const std::string& what) {
+    const auto short_of = wait_for_copies(replication, restore_bound_ms);
+    EXPECT_TRUE(short_of.empty()) << "in " << restore_bound_ms << " ms of the world's time after " << what << ", not on " << replication << " of " << cluster
+                                  << " nodes:" << short_of;
+    const auto lacking = wait_for_index(restore_bound_ms);
+    EXPECT_TRUE(lacking.empty()) << "in " << restore_bound_ms << " ms after " << what << ", the index is not on" << lacking;
+    for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(has_the_ref(i, restore_bound_ms)) << "the ref commit never reached node " << i << " after " << what;
+    for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(serves_the_push(i));
+  }
+
   testing::StoredRepository r;
 };
 
@@ -193,12 +245,40 @@ TEST_F(RuleReplicationTest, APushTakenOnANodeCutOffIsCopiedOnceItHearsTheRest) {
   const auto pushed = push(writer);
   ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
   nodes.network().heal();
-  const auto short_of = wait_for_copies(replication, restore_bound_ms);
-  EXPECT_TRUE(short_of.empty()) << "in " << restore_bound_ms << " ms of the world's time after the split healed, not on " << replication << " of " << cluster
-                                << " nodes:" << short_of;
-  const auto index = index_id();
-  for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(stores.api(i).control().has(index)) << "node " << i << " lacks the index";
-  for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(serves_the_push(i));
+  expect_paid("the split healed");
+}
+
+// R1, the same with the node that took the push restarted before the heal,
+// its disk kept (LDC, 2026-12-29): what it owes survives the restart.
+TEST_F(RuleReplicationTest, APushTakenOnANodeCutOffAndRestartedBeforeTheHealIsCopiedOnceItHearsTheRest) {
+  for (size_t i = 0; i < nodes.size(); ++i)
+    if (i != writer) nodes.network().block(writer, i);
+  const auto pushed = push(writer);
+  ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
+  packs.at(writer).reset();
+  repositories.at(writer).reset();
+  nodes.stop(writer);
+  nodes.start(writer, false);
+  nodes.network().heal();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(writer) && testing::everyone_knows_everyone(nodes); }));
+  open_on(writer);
+  expect_paid("the writer's restart and the heal");
+}
+
+// R1, the forge's own case (LDC, 2026-12-29): a node is away while a push
+// is taken and its index offered; it returns, and within the bound what
+// was owed to it is paid with no other push.
+TEST_F(RuleReplicationTest, WhatANodeAwayDuringAPushMissedIsPaidOnceItReturns) {
+  constexpr size_t away = 3;
+  packs.at(away).reset();
+  repositories.at(away).reset();
+  nodes.stop(away);
+  const auto pushed = push(writer);
+  ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
+  nodes.start(away, false);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(away) && testing::everyone_knows_everyone(nodes); }));
+  open_on(away);
+  expect_paid("node " + std::to_string(away) + " returned");
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
@@ -216,8 +296,11 @@ TEST_F(RuleReplicationTest, DISABLED_AnAcknowledgedPushSurvivesLosingTheNodeThat
   const auto pushed = push(writer);
   ASSERT_TRUE(pushed && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
   lose(writer);
-  for (size_t i = 0; i < nodes.size(); ++i)
-    if (i != writer) EXPECT_TRUE(serves_the_push(i));
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    if (i != writer) {
+      EXPECT_TRUE(serves_the_push(i));
+    }
+  }
 }
 
 // R4: a node holding copies is lost for good; within the stated bound its
@@ -235,8 +318,11 @@ TEST_F(RuleReplicationTest, DISABLED_ALostNodesCopiesAreMadeAgainOnTheRestWithin
   const auto short_of = wait_for_copies(replication, restore_bound_ms);
   EXPECT_TRUE(short_of.empty()) << "node " << gone << " lost; in " << restore_bound_ms << " ms of the world's time the pieces were not back on " << replication
                                 << " nodes:" << short_of;
-  for (size_t i = 0; i < nodes.size(); ++i)
-    if (i != gone) EXPECT_TRUE(serves_the_push(i));
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    if (i != gone) {
+      EXPECT_TRUE(serves_the_push(i));
+    }
+  }
 }
 
 }  // namespace
