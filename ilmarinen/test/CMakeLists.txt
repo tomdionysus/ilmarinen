@@ -103,6 +103,7 @@ add_executable(ilmarinen_tests
   repo_v0_fetch_command_test.cpp
   repo_walk_graph_test.cpp
   repo_walk_test.cpp
+  rule_replication_test.cpp
   tools_ilm_test.cpp
   tools_ilmarinend_test.cpp
   version_test.cpp
