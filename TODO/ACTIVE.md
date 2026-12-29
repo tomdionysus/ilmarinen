@@ -62,7 +62,37 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
-   build/wt-rules, 8e0a8c4): rule_replication_test.cpp on five simulated
+   build/wt-rules, 8e0a8c4).
+   **State at 12-29 ~23:40Z, read this first.** R1a's three cases are
+   written (wt-rules, uncommitted: rule_replication_test.cpp; the fixture
+   sim_repositories.h gains open_on(i), with the port's lines). The ref is
+   checked apart from the pieces by Repositories::ref on the node's own
+   view (has_the_ref). First run on today's code: tree build/r1a-head (HEAD
+   plus the test plus open_on without the port), on corvus-neptune
+   (build/r1a-cases-run.log there; 1 core claimed, release it when the run
+   ends). **Result so far: RED at acceptance.** The cut-off case and the
+   restart case both fail at the push itself: "the push: past its
+   deadline" (rule_replication_test.cpp:246, :257), the first in 1366 s in
+   all. So on today's code a node cut off from the rest does not take a push,
+   against Tom's R1 ruling. It is not yet known which of push.cpp's six
+   "past its deadline" sites (:335 :362 :401 :425 :493 :520) answered.
+   Inferred, not proved: a call that waits on the unreachable peers holds
+   the push past its deadline, either Control::offer (no caller deadline,
+   about 340 s a peer, the DISABLED_ case at repo_pack_store_test.cpp:~435;
+   4 peers x 340 s is about the 1366 s), or the pieces' write, or the
+   shard commit. Next: the third case's result (node away); then pin the
+   site (a run with the push's why naming its stage, or a log line), and
+   report to LDC before any fix. If it is the offer, the push must not wait
+   on it to answer (design 4.4: answered at persisted, the copies owed), and
+   Dagda's unbounded offer is Dagda's gap, told first.
+   The index mend's red test is written (wt-rules, uncommitted):
+   repo_pack_store_test.cpp AnIndexPutAsItsDeadlinePassesIsStillOffered
+   (a fake ControlStore, LateAfterThePut, advances a SteppedTime past the
+   deadline inside put). The mend now also answers at once past the
+   deadline (`(void)finish->ended();` before the offer), so the answer does
+   not race the 5 ms wake-up. The red tree is build/mend-red (the old skip
+   restored, marked RED). Run red, then wt-rules green, then the suite.
+   Earlier notes: rule_replication_test.cpp on five simulated
    nodes, Dagda's figures (replication 3, write_copies 2). LDC's order to
    write a push's pieces at `replicated` is overruled by Tom (Decisions,
    12-29): a node takes a push whatever the cluster's state. R1a is now
