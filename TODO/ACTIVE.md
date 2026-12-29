@@ -63,7 +63,45 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
    build/wt-rules, 8e0a8c4).
-   **State at 12-29 ~23:50Z, read this first.** LDC (12-29 ~23:45Z), on the
+   **State at 12-30 ~00:15Z, read this first (supersedes the next
+   paragraph where they differ).** Cause confirmed by Dagda's reading:
+   0.8.6 Control::offer asks each peer in turn, a 30 s probe and then 300 s
+   of puts, so 4 x 330 s; mended on Dagda develop 12-14 (e9fb923a), carried
+   by 0.9.0. LDC, MINE: the cut-off and restart cases are DISABLED_, with that
+   reason, and are gaps in the rules gate until the 0.9.0 pin. At the pin the
+   push calls offer(ids, deadline) with what is left less a margin to answer.
+   The interim bound for a rule case (the push's deadline plus the bound) is
+   accepted until Dagda runs on stepped time. Done in wt-rules, uncommitted,
+   not yet built:
+   - push.cpp: each deadline answer names its stage and how long it took.
+   - rule_replication_test.cpp: the two cases DISABLED_, with the reason.
+   - E: node_ioc_check_test.cpp gains a "timer" pattern (steady, system,
+     deadline, high_resolution, basic_waitable _timer). It should be red on
+     pack_store.cpp at HEAD.
+   - C: pack_store.cpp's Completion waits by Dannan's contract::TimeWait on
+     its own TimeSource, and names no timer. LDC proposed contract::Schedule.
+     TimeWait was taken because it needs no new port, and the SteppedTime
+     tests would need a Schedule on their own clock. maintenance.cpp
+     already uses it. On Dannan 0.14.2 the simulated Time has no wake_at, so
+     in the simulated world the wait is still one real timer for the whole
+     remainder (today's cost); from 0.15's WorldClock it runs on world time.
+     Tell LDC.
+   Findings reported to LDC: A (Dagda's fixture paces the world to real time,
+   sim_nodes.h:46-72, since Dagda's threads run in real time; LDC tells
+   Dagda), and rule 3: node's ServiceDrain, CountersLog, RefusalsLog and
+   CaughtUpGate each declare an `After` that is Dannan's contract::Schedule
+   (not yet reported; report, do not fix now).
+   Next, in order:
+   1. The third case's result on neptune (build/r1a-cases-run.log; claim
+      "main" 1 core). Release the claim at its end.
+   2. Build wt-rules and run it once: PackStoreTest.*, the IoC check,
+      RuleReplicationTest.* with --gtest_also_run_disabled_tests limited to
+      the cut-off case, to show the stage named.
+   3. E's red: the IoC check on HEAD with the pattern only.
+   4. The mend's red: rebuild build/mend-red from wt-rules, with the old skip.
+   5. The whole suite. Then commit in separate commits (the port and the
+      mend; the stage naming; E; C; the cases disabled), and land on develop.
+   LDC (12-29 ~23:45Z), on the
    interim report: (1) every "past its deadline" answer names its stage and
    how long it took, small, no ruling needed: done in wt-rules push.cpp,
    uncommitted (State::begin and left_for; the sites name delta bases,
