@@ -89,7 +89,10 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    control-store port (put, offer, get, ensure_local, Dagda adapter) whose
    fake steps a SteppedTime past the deadline inside put; and the
    completion's ended() must read the injected time, as today it ends only
-   when a real 5 ms poll timer fires (an IoC finding). Second case at 0.9.0:
+   when a real 5 ms poll timer fires (an IoC finding). Written so far:
+   repo/control_store.h (ControlStore, DagdaControlStore), PackStore taking
+   it, ended() measured on the injected time, the root wired; next the test
+   sites, then the test, red with the old skip, then green. Second case at 0.9.0:
    the DISABLED_ case at repo_pack_store_test.cpp:428 checks CopyCount.owed.
    Dagda 0.8.6's sources are in build/dagda-0.8.6 for reading.
    The first reading, 12-29, of LDC's three questions:
