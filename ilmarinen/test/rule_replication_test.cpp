@@ -52,8 +52,8 @@ const size_t replication = dagda::store::DistributedStoreOptions{}.replication;
 const size_t write_copies = dagda::store::DistributedStoreOptions{}.write_copies;
 
 // The stated bound, in the world's time, within which a lost node's copies
-// are made again on the rest. Taken from Dagda's rules document once it
-// states one.
+// are made again on the rest. Provisional: Ilmarinen's own figure until
+// Dagda's rules document states one, which replaces it.
 constexpr uint64_t restore_bound_ms = 60000;
 
 RepoId a_repo() {
@@ -167,7 +167,7 @@ class RuleReplicationTest : public testing::SimRepositories {
 };
 
 // R1: at the answer, each piece is on Dagda's replicated level already.
-TEST_F(RuleReplicationTest, DISABLED_APushIsOnDagdasWriteCopiesWhenItIsAcknowledged) {
+TEST_F(RuleReplicationTest, APushIsOnDagdasWriteCopiesWhenItIsAcknowledged) {
   const auto pushed = push(writer);
   ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
   const auto all = pieces();
