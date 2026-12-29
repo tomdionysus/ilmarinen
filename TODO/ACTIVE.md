@@ -96,10 +96,21 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    control-store port (put, offer, get, ensure_local, Dagda adapter) whose
    fake steps a SteppedTime past the deadline inside put; and the
    completion's ended() must read the injected time, as today it ends only
-   when a real 5 ms poll timer fires (an IoC finding). Written so far:
-   repo/control_store.h (ControlStore, DagdaControlStore), PackStore taking
-   it, ended() measured on the injected time, the root wired; next the test
-   sites, then the test, red with the old skip, then green. Second case at 0.9.0:
+   when a real 5 ms poll timer fires (an IoC finding). Written, uncommitted
+   in wt-rules: repo/control_store.h (ControlStore, DagdaControlStore),
+   PackStore taking it, ended() measured on the injected time, the root and
+   every test site wired (fixture vector control_stores). Next: the test
+   (a fake ControlStore whose put advances a SteppedTime past the deadline;
+   red with the old `else if (finish->ended()) return;`, then green), then
+   the whole suite, then land. The first R1a build (12-29) failed on two
+   dangling-else warnings in the DISABLED_ R4 cases, now braced; R1a has not
+   run yet. Before it runs, two more R1a cases (LDC 12-29): the writer
+   restarted before the heal; and a node away while a push is taken and its
+   index offered, then back: within the bound pack and index on 3 nodes, no
+   other push. The R1a report says apart from the pieces whether the ref
+   commit reached the others. R1a's first run is on today's code (HEAD of
+   feature/rule-cases, without the uncommitted port). LDC 12-29: no 0.7.0
+   replay. Second case at 0.9.0:
    the DISABLED_ case at repo_pack_store_test.cpp:428 checks CopyCount.owed.
    Dagda 0.8.6's sources are in build/dagda-0.8.6 for reading.
    The first reading, 12-29, of LDC's three questions:
