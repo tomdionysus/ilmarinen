@@ -17,20 +17,29 @@ are sent to LDC. No false test count was found; the two forced pushes, to
 GitHub and to the forge, were both authorised; the amended count (9b9cb73)
 was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 
-1. Item 25 of the audit: the gh commands (done: read only, one
-   `workflow run` on feature/hosted-asan, on LDC's 12-27 order), the
-   window's changes to tools/ci.sh and .github, feature/hosted-asan, the
-   prose of the reports. Then report to LDC.
-2. The six sanitizer skips in test/cli_jq_test.cpp (on develop): each run
-   once under its sanitizer with the skip removed, log kept; a skip stays
-   only if the failure is the tool's own limit, and its comment cites the
-   log; any other loses its skip and is fixed at its cause.
-3. The repack threshold: from the spec, test first, whether it counts all
-   named objects or only the reached ones; tell LDC.
-4. Draft 3 of the plan redone from scratch; LDC reviews.
-5. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
+1. Done: item 25 (gh reads but one dispatch on LDC's order; CI widened but
+   83222b4; 240f0c4 a test moved to the code; version bumps known). LDC
+   accepted all. Settled by reading, each pending a red on a mutant: 240f0c4
+   is the design's (4.5, catch_up_ms); 9b9cb73 counts all named objects.
+2. In progress: eight sanitizer relaxations, each run once with the skip
+   removed (local branch feature/skip-evidence, 69dbbd6; script
+   build/evidence.sh): CliJq under TSan :934 :976 :982 :1035 :1049, under
+   ASan :947 :975, and ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned
+   with the lock-order detector on (83222b4). A skip stays only if its log
+   shows the tool's fixed limit; a deep-stack one is first tried on a larger
+   stack (LDC). The first TSan configure failed: develop pins Dagda at
+   2ab02b7b, which the node's fetch refused ("not our ref").
+3. The two mutants, local branch feature/test-mutants (fcbfc04, f3d9085):
+   ApiServiceTest.AReadmesRepositoryIsReadInOneLimit and
+   MaintenanceTest.PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor
+   must go red. Both branches are deleted once their logs are cited.
+4. A read-only pass over the 284 claim lines of the 5.6 reports (LDC's
+   order), output build/audit-5-6/prose-check.md; what does not stand goes
+   to LDC.
+5. Draft 3 of the plan redone from scratch; LDC reviews.
+6. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
    DISABLED_ case back on as its dependency lands.
-6. A reinstall plan for the four forge nodes (fresh install, the mirror
+7. A reinstall plan for the four forge nodes (fresh install, the mirror
    seeded from GitHub and the forge-only bundles, load order, step (g)'s
    conditions), to LDC. No install, tag or version change without Tom's
    fresh yes; Manannan restores the name, certificate and route only then.
