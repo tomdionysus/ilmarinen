@@ -10,19 +10,18 @@
 // from the copies placement chose, and a push driven through receive-pack as
 // the client sends it:
 //
-//   R1: a push is acknowledged only once each of its pieces is on Dagda's
-//       write_copies of nodes (its replicated level) and its index on
-//       Dagda's metadata_write_copies, and once landed each is
-//       on exactly Dagda's `replication` nodes, neither one nor every node;
+//   R1: any node takes a push whatever the cluster's state, and what it
+//       took is then copied: a push taken on a node cut off from the rest
+//       reaches Dagda's copies once it hears them, and once landed each
+//       piece is on exactly Dagda's `replication` nodes, neither one nor
+//       every node;
 //   R4: losing the node that took an acknowledged push, for good, loses
 //       nothing: every other node serves the push whole, and the lost node's
 //       copies are made again on the rest within the stated bound.
 //
-// These wait on Dagda's gaps G3 and G7 (a replicated write proven across more
-// nodes than its copies, and repair while a node stays away), and R1 on
-// Ilmarinen's own push level: the pieces are written `persisted`
-// (repo/pack_store.cpp, write_pieces) and the index needs one holder
-// (repo/pack_store.h, index_holders): one node's disk at the answer.
+// The disabled ones wait on Dagda's gaps G3 and G7 (a replicated write
+// proven across more nodes than its copies, and repair while a node stays
+// away).
 
 #include <gtest/gtest.h>
 
@@ -55,7 +54,6 @@ const git::ObjectId null = git::ObjectId::null(sha1);
 // and how many of them its replicated level waits for.
 const size_t replication = dagda::store::DistributedStoreOptions{}.replication;
 const size_t write_copies = dagda::store::DistributedStoreOptions{}.write_copies;
-const size_t metadata_write_copies = dagda::store::DistributedStoreOptions{}.metadata_write_copies;
 
 // The stated bound, in the world's time, within which a lost node's copies
 // are made again on the rest. Provisional: Ilmarinen's own figure until
@@ -184,21 +182,23 @@ class RuleReplicationTest : public testing::SimRepositories {
   testing::StoredRepository r;
 };
 
-// R1: at the answer, each piece is on Dagda's replicated level already, and
-// the index on Dagda's CONTROL write copies.
-TEST_F(RuleReplicationTest, APushIsOnDagdasWriteCopiesWhenItIsAcknowledged) {
+// R1: a node cut off from every other takes a push and acknowledges it
+// (Tom, 2026-12-02 and 2026-12-29: a node accepts pushes whatever the
+// cluster's state); once it hears them again, what it owes is paid: within
+// the bound every piece is on Dagda's copies, the index on every node (CONTROL
+// goes everywhere), and every node serves the push.
+TEST_F(RuleReplicationTest, APushTakenOnANodeCutOffIsCopiedOnceItHearsTheRest) {
+  for (size_t i = 0; i < nodes.size(); ++i)
+    if (i != writer) nodes.network().block(writer, i);
   const auto pushed = push(writer);
   ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
-  const auto all = pieces();
-  for (size_t p = 0; p < all.size(); ++p)
-    EXPECT_GE(holders(all[p]).size(), write_copies) << "piece " << p << " of " << all.size()
-                                                    << " was acknowledged on fewer nodes than Dagda's replicated level";
-  // The index names the pieces: a node that serves the push reads it first.
+  nodes.network().heal();
+  const auto short_of = wait_for_copies(replication, restore_bound_ms);
+  EXPECT_TRUE(short_of.empty()) << "in " << restore_bound_ms << " ms of the world's time after the split healed, not on " << replication << " of " << cluster
+                                << " nodes:" << short_of;
   const auto index = index_id();
-  size_t indexed = 0;
-  for (size_t i = 0; i < nodes.size(); ++i)
-    if (nodes.up(i) && stores.up(i) && stores.api(i).control().has(index)) ++indexed;
-  EXPECT_GE(indexed, metadata_write_copies) << "the index was acknowledged on fewer nodes than Dagda's CONTROL write copies";
+  for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(stores.api(i).control().has(index)) << "node " << i << " lacks the index";
+  for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(serves_the_push(i));
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
