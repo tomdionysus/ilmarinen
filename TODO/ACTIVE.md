@@ -50,11 +50,11 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 4b. The point of the system as rules (Tom via LDC, 2026-12-29: "At each
    milestone, I need an automated, stated check that makes sure that these
    rules are obeyed"). Rule list R1-R11 sent to LDC 12-29, awaiting its
-   review; no case is written before. R1: a push is acknowledged only once on
-   disk on a majority of Dagda's replication set (Durability::replicated),
-   which reverses draft 3's "accept on one node, copy later"; the figure and
-   wording are taken from Dagda's rules doc when it exists (its replicated
-   level and owed-and-paid-back short write), so the two never differ. R4:
+   review; no case is written before. R1 (Tom, 2026-12-29, over LDC's
+   amendment): any node accepts a push whatever the cluster's state, and
+   what it accepted is owed to Dagda's copies until it is on them; a push is
+   never left on one node. The figures and wording come from Dagda's rules
+   doc when it exists (its copies and its owed-and-paid-back short write). R4:
    losing one node loses nothing, and its copies are restored to the full
    count on the rest within a stated bound even if it never returns.
    Accepted by LDC 12-29. Each rule gets named multi-node cases at every landing
@@ -62,16 +62,21 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
-   build/wt-rules, da8f804): rule_replication_test.cpp, R1a/R1b/R4a/R4b on
-   five simulated nodes, Dagda's figures (replication 3, write_copies 2).
-   LDC's order: enable R1a, show it red on today's code (log kept), then
-   PackStore::write_pieces writes a push's pieces at Durability::replicated,
-   failing the push with Dagda's evidence when copies cannot be reached,
-   never falling back to persisted; design 4.4 changed to match; R1a green
-   and the suite, then land. Measure push time on a large repository before
-   and after, and report it. R1b, R4a, R4b stay DISABLED_ on Dagda G3/G7;
-   the 60 s bound is provisional. The ref commit's durability is a gap under
-   R1 until Dagda states it (ask Dagda).
+   build/wt-rules, 8e0a8c4): rule_replication_test.cpp on five simulated
+   nodes, Dagda's figures (replication 3, write_copies 2). LDC's order to
+   write a push's pieces at `replicated` is overruled by Tom (Decisions,
+   12-29): a node takes a push whatever the cluster's state. R1a is now
+   "a push taken on a node cut off from the other four is, once it hears
+   them, on Dagda's copies, its index on every node, served everywhere,
+   within the bound"; enabled, not yet run. Next: run it on today's code;
+   if red, that is the forge's failure reproduced, fixed at its cause
+   (Ilmarinen's debt or Dagda's, told to Dagda first if Dagda's). R1b, R4a,
+   R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional. The
+   ref commit's spreading is a gap under R1 until Dagda states it.
+   TSan skip evidence is in (build/evidence on the node): the five CliJq
+   cases SEGV inside TSan's own runtime on deep stacks, ServeTest hits
+   TSan's 64-lock detector limit, then the 1 h bound; the larger-stack trial
+   is still to run, then ASan, then the mutants.
 4d. Then the whole-code review of the 5.6 window (Tom via LDC 12-29: no
    sabotage, idiocy or bullshit left), read only, findings before fixes:
    881 commits, 281 code files (build/audit-5-6/window-files.txt,
@@ -494,11 +499,13 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
-- **R1 over design 4.4** (LDC for Tom's rules, 2026-12-29): a push is
-  acknowledged only once its pieces are on Dagda's replicated level; design
-  4.4's "acknowledged where it was taken and spreads from there" is
-  withdrawn, because one node's disk at the answer is the fake cluster that
-  failed. Evidence: R1a's red log (to be cited).
+- 2026-12-29 (Tom, asked whether a push should wait for Dagda's replicated
+  level): "No, the forge one node failure was because the replication never
+  happened. The node must accept pushes regardless of current cluster
+  state." Design 4.4 stands; LDC's R1 amendment ("acknowledged only once on
+  a majority") and its order to write pieces at `replicated` are withdrawn.
+  The rule is that the copy is owed and is made; R1a tests that. Same
+  ruling as 12-27 below, which I should have read before asking.
 
 - 2026-12-28 (Tom): Ilmarinen is to be a full forge (issues, pull requests,
   reviews), not only a git server with accounts. Planned as a phase after the
