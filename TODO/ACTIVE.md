@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-28. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-29. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -9,6 +9,33 @@ cloning, pushing and fetching through any node, any node down. The first
 cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
+
+**The Opus 5.6 audit, 2026-12-29** (Tom's order through LDC). The window is
+2026-12-23T21:02Z to 12-28T15:30Z. The findings list is
+`build/audit-5-6/findings.md` (not committed: it names hosts); parts 1 and 2
+are sent to LDC. No false test count was found; the two forced pushes, to
+GitHub and to the forge, were both authorised; the amended count (9b9cb73)
+was not loosened. "Do not touch" is lifted, audit fixes first. In order:
+
+1. Item 25 of the audit: the gh commands (done: read only, one
+   `workflow run` on feature/hosted-asan, on LDC's 12-27 order), the
+   window's changes to tools/ci.sh and .github, feature/hosted-asan, the
+   prose of the reports. Then report to LDC.
+2. The six sanitizer skips in test/cli_jq_test.cpp (on develop): each run
+   once under its sanitizer with the skip removed, log kept; a skip stays
+   only if the failure is the tool's own limit, and its comment cites the
+   log; any other loses its skip and is fixed at its cause.
+3. The repack threshold: from the spec, test first, whether it counts all
+   named objects or only the reached ones; tell LDC.
+4. Draft 3 of the plan redone from scratch; LDC reviews.
+5. What Ilmarinen needs of Dannan 0.16.0 and Dagda 0.9.0, sent to them; each
+   DISABLED_ case back on as its dependency lands.
+6. A reinstall plan for the four forge nodes (fresh install, the mirror
+   seeded from GitHub and the forge-only bundles, load order, step (g)'s
+   conditions), to LDC. No install, tag or version change without Tom's
+   fresh yes; Manannan restores the name, certificate and route only then.
+
+Builds come after Forest Quest, Dannan and Dagda in the queue.
 
 **State, 2026-12-28.** Tom: "It is a complete failure. All code was stored on
 one node, nothing was replicated, state was mismanaged." The live nodes and the
