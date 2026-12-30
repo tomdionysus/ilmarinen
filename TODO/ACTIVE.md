@@ -230,6 +230,12 @@ parted from `develop`.
    naming what it keeps alive, the copy figure.
 6. Step 4, the pin move, waits for Dannan 0.16.0 and Dagda 0.9.0; then
    collection, the proof on real nodes, the rest of the git server, the forge.
+   The pin moves to the tagged Dannan 0.16.0 only, never to a develop
+   commit (LDC, 12-30). Dannan develop at 106bacc7 has a heap fault in Node
+   stop: a roster driver's task can outlive ~Node. The fix is a written stop
+   order that blocks the tag. Until then, a crash in a test that destroys a
+   Dannan Node while its io runs on another thread is that fault. It is
+   recorded as such and not masked.
    Pin move checklist item (Dannan, through LDC): Dannan 0.15.0's WorldClock
    overrides wake_at, so a TimeWait on the world's time no longer polls a
    real timer. At the move, SilentPeersHoldAStopNoLongerThanItsBound should
