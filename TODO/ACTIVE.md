@@ -11,28 +11,28 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (12-30, after compaction read this first).**
-- Running: build/catchup.sh on neptune (task b5hhfy0zk), 2 cores claimed until
-  18:33Z; release the claim when it ends. Its first checkout of
-  feature/catch-up-bound FAILED (the branch was checked out in build/wt-main), so
-  its "develop" run was on 8bd1ff9, the mutant: ServeTest.ACaughtUpQuestionItsPeers
-  LeaveUnansweredEndsAtItsBound RED there, repo_serve_test.cpp:198, 60761 ms (the
-  whole load, not catch_up): the red required. Now running: the whole suite on
-  8bd1ff9 (build/catchup-mutant-suite.log on the node). STILL OWED: the case
-  green on 4cda6df (check out the branch from wt-main first). Then report to LDC
-  (the case's two results, any other case the mutant fails), check and release,
-  merge feature/catch-up-bound to develop. Restart (LDC relaying Tom: pick up
-  code-query tool) once this run has ended and its claim is released.
-- feature/await-retry in build/wt-main, off develop aa12fe9, local: 75d60a7 the
-  reds (node_await_shards_test.cpp, five cases, and NodeSettings.TheShard
-  CountsRetryIsBounded) with the new parameters and no retry; 2fe6db4 the retry
-  (LDC's ruling: only an unfinished read; 1 s doubling to 60 s,
-  await.retry_first_ms / await.retry_longest_ms; never parks; the Waiting line
-  carries the attempt and the next attempt's time). Next, on neptune once the
-  mutant suite ends, each leg by build/leg.sh (stops on any failed step, prints
-  and logs the commit; replaces catchup.sh, LDC's finding): (1) the catch_up
-  case on 4cda6df, green required; (2) AwaitShardsTest.*:NodeSettings.* on
-  75d60a7, red required; (3) the release suite and check on 2fe6db4. Report to
-  LDC, which reviews 75d60a7 and 2fe6db4 with the reds.
+- Running: leg 3, build/gate-wt.sh wt-main on neptune (check, release suite,
+  the node-away cases) on feature/await-retry 2fe6db4, 2 cores claimed until
+  18:30Z; release the claim when it ends, then send LDC the counts. LDC then
+  reviews 75d60a7 and 2fe6db4 with the reds.
+- Done 12-30 (logs on neptune, sent to LDC):
+  - The mutant (8bd1ff9, mutant/caught-up-bound), whole release suite once:
+    1259 ran, 1249 passed, 10 failed, 10 DISABLED_. Which commit ran is the
+    record's, not printed (catchup.sh wrote none). Red: the new ServeTest
+    case (60597 ms) and nine others (three MaintenanceTest, OwedCopiesTest
+    .ArePaidWhenTheOthersAreBack, RepackRunTest.TwoRunsOnTwoSides..., three
+    RepackLeaseTest, ServeTest.ANodeCutOffFromItsPeersServesWhatItHas).
+  - Leg 1, 4cda6df (feature/catch-up-bound), those ten cases: 10 passed;
+    the new case 611 ms. Owed: check and release on it, then merge to
+    develop; the mutant branch deleted once LDC has cited the logs.
+  - Leg 2, 75d60a7: AwaitShardsTest.*:NodeSettings.* 19 ran, 15 passed, 4
+    failed (the four retry cases, :133 :148 :177-183 :190);
+    AClusterNotInitialised...AsksNoRetry green, as it must be. FINDING sent
+    to LDC: NodeSettings.TheShardCountsRetryIsBounded is green on 75d60a7,
+    which carries the settings parsing whole (2fe6db4 touches only
+    await_shards.{h,cpp}), so it was never watched red. Recommended: record
+    it so, and show it red once on a mutant without the refusal. Awaiting
+    LDC.
 - Admin routes, LDC ACCEPTED 12-30: all seven (whoami, cluster, node,
   dannan/members, peers, partition, clock) are Dannan's, from 0.16.0's
   dannan::admin::Common and dannan_routes; nothing written here. Now: a vitest
@@ -47,9 +47,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
   at that depth under ASan; the 64-lock holder is with Dagda (queued after G8) and
   Dannan (after the stop order); the ServeTest skip stays until one names it.
-- Tom (via LDC, 16:39Z): code queries go through code-query tool (map, find, show, brief,
-  refs, grep). The CLI is /Users/tom/.local/bin/code-query tool; its index is of the main
-  checkout (feature/ssh), so files in build/wt-* are read directly, said so.
+- Tom (via LDC, 16:39Z, and here 12-30): every code query goes through code-query tool
+  (map, find, show, brief, refs, grep, also for text search); a non-code-query tool code
+  query is stopped. The MCP tools serve the main checkout (feature/ssh) only;
+  in a worktree run the CLI (/Users/tom/.local/bin/code-query tool, 0.1.3) from inside it,
+  `code-query tool index` after each checkout. build/ is not indexed and history is not
+  built: say so and use the plain tool or git for that one query. The MCP needs
+  Tom's /mcp reconnect for 0.1.3. code-query tool retested 12-30, reported to the code-query tool
+  session (one new bug: refs on IlmarinenApi.whoami says no references, the
+  call at admin/app/screens.tsx:27 counted as another's) and LDC told.
 - The 4d hand checks (sent to LDC 12-30, all eight ACCEPTED as read) and LDC's
   order, all after the catch_up run:
   1. await_shards (node/await_shards.cpp:143-144): a failed read is never tried
@@ -680,6 +686,11 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 2026-12-30 (Tom): every code query goes through code-query tool, text search
+  included, and a session is stopped at any that does not; where code-query tool has
+  no answer (build/, history) that is said and the plain tool used for that
+  one query. Reason: code-query tool is the stack's code map, and its gaps are found
+  only by using it.
 - 2026-12-30 (LDC): a test fixture follows the lifecycle rule structurally.
   Whatever owns the stores also owns, declared before them, every pool and
   context the stores post to, so destruction runs store stop, join, pool.
