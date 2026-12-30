@@ -29,7 +29,30 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    shows the tool's fixed limit; a deep-stack one is first tried on a larger
    stack (LDC). The first TSan configure failed: the branch's old base pinned
    Dagda at 2ab02b7b, which the node's fetch refused ("not our ref"). It is
-   rebased on develop 2db747b as 8ae35c0; a claim on neptune is queued.
+   rebased on develop 2db747b as 8ae35c0.
+   Run once each on neptune, 12-30 (logs in build/evidence/ on the node):
+   - ASan, both cases: stack-buffer-overflow in memset under _Unwind_Resume.
+     The log's line 7 says "ASan is ignoring requested
+     __asan_handle_no_return", with 77775008 and 418001056 bytes of stack
+     in use, over ASan's fixed 64 MiB. That is the skip's stated limit: both
+     skips stand.
+   - TSan, all five: a SEGV, read through a garbage pointer in jq's run
+     (jq.cpp:2537). Under gdb, AFilterFiveThousandDeep's thread had
+     shadow_stack_pos at 69262 against shadow_stack_end 65536: it overflowed
+     the fixed kShadowStackSize array. For the other four, the 512 KiB past
+     the array's end holds return addresses into boost::json destroy code.
+     That is the skip's stated limit: all five stand. Caveat: in
+     ARunThatWouldPassASmallerStack the two entries before the end are zero,
+     so the overflow there may come from an earlier thread in the same test.
+   - ServeTest 4096 packs: TSan's "CHECK failed:
+     sanitizer_deadlock_detector.h:67", which caps one thread at 64 locks
+     held at once; then it hung to the hour's bound. That is a fixed limit
+     of the tool. Running now (background): which thread holds 64 locks,
+     from gdb at CheckFailed. That decides whether holding them is ours to
+     question.
+   Not yet tried: LDC's "first tried on a larger stack". For TSan the array
+   is fixed whatever the stack, so a larger stack cannot help there. To be
+   put to LDC.
 3. The two mutants, local branch feature/test-mutants (fcbfc04, f3d9085):
    ApiServiceTest.AReadmesRepositoryIsReadInOneLimit and
    MaintenanceTest.PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor
@@ -37,6 +60,15 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    local branches mutant/caught-up (b853fe6) and mutant/named-objects
    (a0e4580), run by build/mutants.sh. All four branches are deleted once
    their logs are cited.
+   Run once each, 12-30, on neptune's warm release build:
+   - named-objects: red, as it must be (repo_maintenance_test.cpp:970 and
+     :972, 1 against 0).
+   - caught-up: GREEN. The mutant survives, a finding:
+     AReadmesRepositoryIsReadInOneLimit never makes the caught-up question
+     wait, so its bound (catch_up, design 4.5) is not proved by it. A case
+     where a silent peer makes the question wait past catch_up is needed,
+     red on b853fe6 first. A whole-suite run on b853fe6 would show whether
+     any other case catches it. Both are to be put to LDC before writing.
 4. A read-only pass over the 284 claim lines of the 5.6 reports (LDC's
    order), output build/audit-5-6/prose-check.md; what does not stand goes
    to LDC.
