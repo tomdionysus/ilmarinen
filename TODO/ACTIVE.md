@@ -85,14 +85,35 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    release 139, a SIGSEGV in
    MaintenanceStopTest.ARunAskedForAfterAStopIsAnsweredAndCallsNothing
    (repo_maintenance_test.cpp:834)**, after the five cases before it passed.
-   No core (core_pattern "core", ulimit 0). The branch touches nothing of
-   Maintenance; the earlier green run of the same change passed it, so it
-   is read as intermittent and older than the branch, unproven. Next, as a
-   finding, before any merge: read the mechanism (MaintenanceRun's halt
-   TimeWait on _packs->time() and the fixture's teardown order: `pool` is
-   destroyed before the base fixture's world and clock), get one backtrace
-   with the condition forced, report to LDC, then fix red first. The merge,
-   the push and the counts wait on that.
+   One ASan run of MaintenanceStopTest.* (build/asan-maint.sh, built in
+   build-ci/asan on the node) reproduced it on the first run: a
+   heap-use-after-free. The fixture's `pool` is destroyed
+   (~MaintenanceStopTest, :680) while the base fixture's store still holds
+   a queued lease join (Dagda heads worker) that owns the MaintenanceRun.
+   When that job ends, ~MaintenanceRun drops its halt TimeWait, whose
+   steady_timer (made on the pool's strand, time_wait.cpp:59) is destroyed
+   against the pool's freed timer service. A fixture wiring fault against
+   the lifecycle rule. The root's order is right (store stopped, which runs
+   out the heads queue, before the pool is joined and reset,
+   ilmarinend.cpp:382-399). None of the trace's frames is in the branch's
+   diff: shown by reading, not by a run on the base. LDC accepted it and
+   ruled the order structural (see Decisions). The fix is written on
+   feature/ioc-waits, not yet committed or run:
+   - SimRepositories and PackStoreTest now declare a keep list
+     (`outliving`, through outlive_stores()) and `blocking` before the
+     nodes. Their destructors stop the packs (and the repositories), stop
+     each node (which closes its store), then join the pool.
+   - MaintenanceStopTest's pool, the Stepped contexts, LfsStoreTest's
+     `finishing` and PackStoreTest's `one` and `asking` are now kept.
+   - MaintenanceStopTest has a TearDown that stops, releases and joins
+     whatever case it follows.
+   Next: one ASan run of MaintenanceStopTest.*:PackStoreTest.*:LfsStoreTest.*
+   (`build/asan-maint.sh <jobs> <filter>`; a claim on neptune is queued),
+   then check and release (build/gate-wt.sh), then commit, merge, push, the
+   counts, and LDC.
+   A Dannan finding was sent to LDC: dannan::test::sim::Time and NodeClock
+   do not watch(), so every TimeWait on the world's time polls on a real
+   steady_timer. Dannan mends it; nothing changes here.
    Gate script: build/gate-wt.sh <worktree> <host> <jobs> (syncs without
    .git, stages the tree in the node's copy so check lists this branch).
    The DISABLED_ cases and why: R1a's cut-off and restart cases wait on
@@ -567,6 +588,12 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 2026-12-30 (LDC): a test fixture follows the lifecycle rule structurally.
+  Whatever owns the stores also owns, declared before them, every pool and
+  context the stores post to, so destruction runs store stop, join, pool.
+  An explicit stop in TearDown is kept as well, as the root does, so a case
+  that forgets cannot break it. Why: the maintenance-stop use-after-free, a
+  pool destroyed under a store that still held a run.
 - 2026-12-30 (Ilmarinen, within LDC's ruling "use Dannan's timer port"):
   the pack store's completion waits by Dannan's contract::TimeWait on the
   TimeSource it is already given, not by contract::Schedule. One clock, no
