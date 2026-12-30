@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-29. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-30. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -61,112 +61,45 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    and release, counts in COMPLETED; a rule without one shows as a gap. They
    go in docs/ and in the reinstall plan's gate. Dagda asked through LDC to
    confirm its replicated level and name its node-loss case.
-4c. In progress (2026-12-29), branch feature/rule-cases (worktree
-   build/wt-rules, 8e0a8c4).
-   **State at 12-30 ~09:00Z, read this first.** feature/rule-cases (968101e,
-   the node-away case split as LDC ruled) is on develop at 3761672, pushed:
-   release suite on neptune 1257 passed, 0 failed, 10 DISABLED_.
-   Now feature/ioc-waits (worktree build/wt-ioc-waits, from 968101e; do not
-   confuse it with build/wt-ioc, an older feature/ioc-check). 0928c1d holds
-   (1) and (3) alone, for the red run (detached worktree build/wt-ioc-red);
-   (2) is written, uncommitted, and also changes api_service_test.cpp and
-   http_git_service_test.cpp (their LastHolder gets a SteppedTime). Waiting
-   for 2 cores on neptune; then red on 0928c1d, green suite on (2), commit,
-   merge, tell LDC. The design, red first:
-   (1) IoC pattern "real-clock wait" `\b(?:wait_for|wait_until|sleep_for|
-   sleep_until)\s*\(`, red on node/last_holder.h:58 only; (2) LastHolder
-   takes a `const TimeSource&` (the root's steady_time, declared at
-   ilmarinend.cpp:290 before services at :318); wait(within, executor) and
-   end_services gain the executor (program.io().get_executor() in on_stop:
-   Dannan 0.14.2's on_stop steps run on the main thread while the io
-   threads still run, node_program.cpp:386-446); the wait is
-   condition_variable::wait on the predicate, a TimeWait on the executor
-   setting an atomic "passed" under the mutex and notifying; the tests get
-   a SteppedTime and an io_context run on a thread; (3) pattern "mutable
-   static" for `static`/`thread_local` variables with no const, constexpr
-   or constinit before the name, its examples and the negatives (const,
-   constexpr, inline constexpr, a static function, static_cast,
-   static_assert). The tree has no hit today outside the tests;
-   namespace-scope globals without `static` are not caught (say so to LDC).
-   Dannan 12-30: Tom's json ruling is a ParseOptions max_depth, default 32,
-   raised by callers; at the 0.16 pin `ilm --jq` and any REST body needing
-   it pass a higher value (jq's own figure, to be read).
-   **Earlier state, 12-30 ~00:40Z.**
-   R1a's red (12-29: the cut-off and restart cases failed at the push, "past
-   its deadline", 1366 s) has a confirmed cause, read by Dagda: 0.8.6's
-   Control::offer asks each peer in turn, a 30 s probe and then 300 s of
-   puts, so 4 x 330 s. It is mended on Dagda develop 12-14 (e9fb923a) and
-   carried by 0.9.0. LDC, MINE: those two cases are DISABLED_ with that
-   reason and are gaps in the rules gate until the 0.9.0 pin. At the pin the
-   push calls offer(ids, deadline) with what is left less a margin, so a
-   cut-off node answers success with its debts named. The interim bound for
-   a rule case (the push's deadline plus the bound) is accepted until Dagda
-   runs on stepped time.
-   Done in wt-rules (144edf4 has R1a's cases and open_on; the rest is
-   uncommitted):
-   - repo/control_store.h: the ControlStore port (put, offer, get,
-     ensure_local) and its Dagda adapter; PackStore takes it, wired in the
-     root and every test site.
-   - The index mend: an index once put is offered whatever the deadline,
-     answering unfinished at once if the deadline passed. Red test
-     PackStoreTest.AnIndexPutAsItsDeadlinePassesIsStillOffered (a fake whose
-     put steps a SteppedTime past the deadline).
-   - push.cpp: each "past its deadline" answer names its stage and how long
-     it took (State::begin, left_for).
-   - rule_replication_test.cpp: the cut-off and restart cases DISABLED_; the
-     node-away case stays enabled, its result not yet known.
-   - E: the IoC check's "timer" pattern (steady, system, deadline,
-     high_resolution, basic_waitable _timer).
-   - C: pack_store.cpp's Completion waits by Dannan's contract::TimeWait on
-     its own TimeSource and names no timer (Decisions, 12-30).
-   Reported to LDC: the real-clock list (A Dagda's run_paced, sim_nodes.h:
-   46-72, LDC tells Dagda; B Dagda's offer; C our pack store timer; D the
-   blocking pool, real work; E the check's missing pattern); the TimeWait
-   choice; rule 3, node's ServiceDrain, CountersLog, RefusalsLog and
-   CaughtUpGate each declare an `After` that is Dannan's contract::Schedule,
-   to become it at the 0.16 pin (not fixed now). Told Dannan (12-30, on its
-   question) what Ilmarinen needs of 0.16.0 (fold_case, the 64-bit integer
-   refusal, named memory owners, Schedule's Cancel, the share mechanism, the
-   admin kit) and that repack test 4 needs nothing of Dannan; and the
-   json.cpp:26 depth-32 cap (boost::json's default max_depth). Dannan
-   answered: all six are on its develop (fold_case, ParseOptions
-   refuse_wide_integers, retained_memory owner(name), Schedule's Cancel,
-   sched/shares.h, admin sign-on and tokens); the depth cap is confirmed
-   and goes to Tom (freeing is recursive, so "no cap" is unsafe; likely a
-   depth option with a far higher default). Dannan tells us Tom's ruling.
-   **Results, 12-30 ~01:50Z.** Red tree: IocCheck names pack_store.cpp:13
-   and :119; the mend's case offers 0 of 1. Green: IocCheck 4/4 and
-   PackStoreTest 12/12. The stage named: "writing the pack's index (put
-   here, then offered to every node) having taken 19994 ms", the whole
-   deadline, as Dagda read. The node-away case is RED on a new finding:
-   pieces, index and serving are met, but the ref commit reached no node's
-   own head but the writer's within 60 s, nodes 0, 2 and 4 included, which
-   were never away (has_the_ref, rule_replication_test.cpp:230); a node
-   serves only after converge. Sent to LDC with three recommendations (ask
-   Dagda whether a shard commit is owed to its holders; disable or split
-   the ref check; "every node" or "the shard's holders"); held for its
-   ruling. Committed on feature/rule-cases, not pushed: 712b6a0 (port and
-   mend), 71bc98a (stage), c7e3211 (C), 2a8b08b (E), 7a652f8 (disabled).
-   Whole suite on 7a652f8: release 1256 passed, 1 failed (the node-away
-   case); check 350 header blocks and 349 files formatted, exit 0 (run in
-   the worktree: the node's check reads the main checkout's git index).
-   Landing on develop waits for LDC's ruling on the node-away case.
-   Superseded steps, kept for the record:
-   1. Running on neptune (claim "main", 1 core): the red tree build/red-tree
-      (wt-rules with the old pack_store.cpp), IocCheck.* and the mend's test,
-      both expected red; then wt-rules green: IocCheck.*, PackStoreTest.*,
-      the node-away case, and the cut-off case once with
-      --gtest_also_run_disabled_tests to show the stage named. Logs
-      build/{red,green,away,stage}-*.log on the node. Release at its end.
-      If the node-away case is red on 0.8.6, disable it with the same reason.
-   2. clang-format pack_store.cpp and node_ioc_check_test.cpp; the whole
-      suite; then separate commits (the port; the mend and its test; the
-      stage naming; E; C; the cases disabled), land on develop, counts here
-      and in COMPLETED.
-   3. Results to LDC, with the stage the answer named.
-   Still owed: whether the ref commit reached the others after the heal,
-   apart from the pieces (has_the_ref); the CopyCount.owed second case at
-   0.9.0 (repo_pack_store_test.cpp:496). LDC: no 0.7.0 replay.
+4c. The rules gate's cases. feature/rule-cases is on develop (3761672,
+   pushed 12-30): release suite 1257 passed, 0 failed, 10 DISABLED_.
+   **In progress, 12-30 ~09:30Z: feature/ioc-waits** (worktree
+   build/wt-ioc-waits, from 968101e; not build/wt-ioc, an older branch).
+   Red proven on 0928c1d (the patterns alone, detached worktree
+   build/wt-ioc-red): IocCheck names only node/last_holder.h:58,
+   "real-clock wait". Green, the whole release suite with the change: 1258
+   passed, 0 failed, 10 DISABLED_; "mutable global" finds nothing in the
+   tree. Uncommitted beyond 0928c1d:
+   - LastHolder on its TimeSource: wait(within, executor) by a TimeWait that
+     sets an atomic "passed" under the mutex and notifies; a zero bound, or
+     nothing held, answers at once and posts nothing; end_services takes the
+     executor; the root passes steady_time and program.io().get_executor().
+     The api and http fixtures give their LastHolder a SteppedTime.
+   - node_last_holder_test: a fixture with an io_context on its own thread;
+     WatchedTime, a SteppedTime that fulfils a promise at the first watch, so
+     the bound's case moves the clock on one event, no spin (LDC 12-30).
+   - IoC patterns: "mutable static" reads template arguments (closing the
+     "(" gap); "mutable global", a column-0 variable that is not const,
+     constexpr or constinit; known gaps written in the check's comment.
+   - rule_replication_test: has_the_ref reads once; the DISABLED_ ref case
+     runs the world restore_bound_ms with no reads, then reads each node
+     once (LDC 12-30: a read can start repair on demand and hide the fault).
+   Next: the node-away cases with --gtest_also_run_disabled_tests (running;
+   the ref case should be red on G9), report to LDC and Dagda whether the
+   writer logs "metadata head offer deferred"; commit with the change before
+   the patterns, so no commit leaves the check red; merge, push, tell LDC.
+   The DISABLED_ cases and why: R1a's cut-off and restart cases wait on
+   Dagda 0.9.0's bounded Control::offer (0.8.6 asks each peer in turn, 4 x
+   330 s; at the pin the push passes offer(ids, deadline) what is left less
+   a margin). The ref case waits on Dagda G9 (0.9.0): a failed head offer is
+   dropped, owed by nobody, and Repositories::ref (heads().lookup with no
+   `at`) reads Space::current(), which an accepted offer does not refresh.
+   R1b, R4a, R4b wait on G3/G7; the 60 s bound is provisional. Still owed:
+   the CopyCount.owed second case at 0.9.0 (repo_pack_store_test.cpp:496).
+   After the pin the four `After`s in ServiceDrain, CountersLog, RefusalsLog
+   and CaughtUpGate become Dannan's contract::Schedule. Dannan 12-30: json
+   max_depth is a ParseOptions option, default 32; `ilm --jq` and REST
+   bodies that need more pass jq's own figure (to be read).
    The forge's history, kept for the reinstall plan: it ran 0.1.3 (620282c)
    on Dagda 0.7.0, whose Control::offer reached only the nodes present and
    owed the rest nothing. 0.8.6 has three owed-copy faults fixed only in
@@ -196,12 +129,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    are written (build/audit-5-6/review-{core,web,node,repo,cli}.md); the
    repo-tests one never wrote its file (checked 12-30) and is to be run
    again. The IoC check's missing timer pattern is mended (2a8b08b,
-   feature/rule-cases). Checked by hand 12-30 and sent to LDC, awaiting
-   its word: node/last_holder.h:58 waits by condition_variable::wait_for on
-   the real clock (the stop path), unseen by the check; the proposal is a
-   "real-clock wait" pattern (wait_for, wait_until, sleep_for, sleep_until),
-   LastHolder measured on its TimeSource, and maybe a statics pattern. No
-   other real-clock wait, mutable static or singleton found by name. Each left files unread (listed in its review),
+   feature/rule-cases); the real-clock wait in node/last_holder.h:58 and the
+   missing statics and globals patterns are mended on feature/ioc-waits (4c).
+   No other real-clock wait, mutable static or singleton found by name. Each left files unread (listed in its review),
    and files on unmerged branches (feature/cluster-model, feature/plugin-api)
    were not in the tree read. Serious ones to check by hand: receive caps
    fixed in code (pack.h:102-109); admin screens call routes ilmarinend does
@@ -650,6 +580,17 @@ The plan's section 7, each with its recommendation:
   feature/ioc-waits, red first: an IoC "real-clock wait" pattern, LastHolder
   measured on its TimeSource, and a mutable-statics pattern with its examples
   and a test that it ignores const and constexpr.
+- 2026-12-30 (LDC): no spin in a test, even a bounded one: waiting on a
+  count by polling is the race shape forbidden. A test waits on one event (a
+  fake that signals a latch or promise). The statics pattern's gaps are
+  written into the check's comment; the namespace-scope case is added where
+  it can be without false hits, otherwise left to the code review, stated.
+- 2026-12-30 (LDC): a rule case that asks whether something spread neither
+  polls nor watches: the world runs to the rule's stated bound with no reads,
+  then each node is read once. A read can start Dagda's repair on demand and
+  hide the fault; a watch fires on accept while current() is still stale.
+  As Dagda's own G9 case does. The ref case's mend is Dagda's (G9, 0.9.0),
+  never worked round in Ilmarinen.
 - 2026-12-29 (Tom, asked whether a push should wait for Dagda's replicated
   level): "No, the forge one node failure was because the replication never
   happened. The node must accept pushes regardless of current cluster
