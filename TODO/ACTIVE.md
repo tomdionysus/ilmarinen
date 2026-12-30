@@ -11,14 +11,29 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (12-30, after compaction read this first).**
-- Running: build/catchup.sh on neptune, 2 cores claimed until 18:33Z; release the
-  claim when it ends. It runs ServeTest.ACaughtUpQuestionItsPeersLeaveUnanswered
-  EndsAtItsBound on feature/catch-up-bound (4cda6df, off develop aa12fe9; must be
-  green), then the whole suite on mutant/caught-up-bound (8bd1ff9, the case plus
-  b853fe6's change; the case must be red). Logs on the node:
-  build/catchup-develop.log, build/catchup-mutant-suite.log. Report to LDC: the
-  case's two results and any other case the mutant fails. If green and red, merge
-  feature/catch-up-bound to develop after check and release.
+- Running: build/catchup.sh on neptune (task b5hhfy0zk), 2 cores claimed until
+  18:33Z; release the claim when it ends. Its first checkout of
+  feature/catch-up-bound FAILED (the branch was checked out in build/wt-main), so
+  its "develop" run was on 8bd1ff9, the mutant: ServeTest.ACaughtUpQuestionItsPeers
+  LeaveUnansweredEndsAtItsBound RED there, repo_serve_test.cpp:198, 60761 ms (the
+  whole load, not catch_up): the red required. Now running: the whole suite on
+  8bd1ff9 (build/catchup-mutant-suite.log on the node). STILL OWED: the case
+  green on 4cda6df (check out the branch from wt-main first). Then report to LDC
+  (the case's two results, any other case the mutant fails), check and release,
+  merge feature/catch-up-bound to develop. Restart (LDC relaying Tom: pick up
+  code-query tool) once this run has ended and its claim is released.
+- In hand: feature/await-retry in build/wt-main, off develop aa12fe9, nothing
+  written yet. LDC ACCEPTED (12-30): only an unfinished read (got.finished
+  false) is retried; backoff 1 s doubling to a 60 s ceiling, settings
+  await.retry_first_ms and await.retry_longest_ms; never parks while the node
+  starts; the Waiting line carries the attempt count and the next attempt's
+  time; the operator's actions are stop or init. Shape: an `After` timer
+  (delay, fn) as CaughtUpGate takes (caught_up_gate.h:121), wired in
+  tools/ilmarinend.cpp:592 to context.time().after; one retry timer at a
+  time; the doubling as the gate's (caught_up_gate.cpp:300-301). Reds: one
+  failed read on a quiet cluster becomes ready on the stepped retry; the
+  delays asked are 1, 2, 4 ... capped at 60 s. Callers to update:
+  node_init_test.cpp:170, node_stop_test.cpp:320, call_limits_test.cpp.
 - Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
   JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
