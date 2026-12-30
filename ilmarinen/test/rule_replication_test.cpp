@@ -202,22 +202,17 @@ class RuleReplicationTest : public testing::SimRepositories {
     return lacking;
   }
 
-  // Whether node `i`'s own head of the repository's shard has main at c3
-  // within the bound, reached by Dagda's spreading alone: the ref record
-  // only, apart from the pieces and the index (LDC, 2026-12-29), and nothing
-  // here asks the node to converge.
-  bool has_the_ref(size_t i, uint64_t bound_ms) {
-    const auto until = world.now_ms() + bound_ms;
-    while (world.now_ms() < until) {
-      const auto got = call<Found<RefSlot>>(
-          world, [&](auto executor, auto done) { repositories.at(i)->ref(a_repo(), "refs/heads/main", std::nullopt, deadline, executor, done); });
-      if (got && got->finished && got->value) {
-        const auto held = values(*got->value);
-        if (std::find(held.begin(), held.end(), RefValue(r.c3)) != held.end()) return true;
-      }
-      dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
-    }
-    return false;
+  // Whether node `i`'s own head of the repository's shard has main at c3 now,
+  // read once: the ref record only, apart from the pieces and the index (LDC,
+  // 2026-12-29), and nothing here asks the node to converge. Read once, at
+  // the bound, never repeated on the way to it: a read may itself start
+  // Dagda's repair on demand and hide what the case is for (LDC, 2026-12-30).
+  bool has_the_ref(size_t i) {
+    const auto got = call<Found<RefSlot>>(
+        world, [&](auto executor, auto done) { repositories.at(i)->ref(a_repo(), "refs/heads/main", std::nullopt, deadline, executor, done); });
+    if (!got || !got->finished || !got->value) return false;
+    const auto held = values(*got->value);
+    return std::find(held.begin(), held.end(), RefValue(r.c3)) != held.end();
   }
 
   // What R1 owes, paid within the bound from now: every piece on Dagda's
@@ -294,10 +289,15 @@ TEST_F(RuleReplicationTest, WhatANodeAwayDuringAPushMissedIsPaidOnceItReturns) {
 // R1, the ref half of the case above (LDC, 2026-12-30): with a node away
 // during the push and returned, every node answers main at c3 when asked,
 // within the bound, and nothing asks any node to converge. The shard spaces
-// are every-node (design 4.2), so every node is a holder of the commit.
+// are every-node (design 4.2), so every node is a holder of the commit. The
+// world runs the whole bound with nothing read, then each node is read once,
+// as Dagda's own G9 case does. The bound is the rules gate's stated one,
+// restore_bound_ms.
 // Disabled, a gap in the rules gate: a shard commit reaches the shard's
-// holders only by converge; asked of Dagda, G9. Red 12-30: in 60 s of the
-// world's time no node but the writer held it, the three never away
+// holders only by converge; asked of Dagda, G9 (0.9.0): a failed head offer
+// is dropped, owed by nobody, and an accepted one does not refresh the
+// current view a read with no `at` is answered from. Red 12-30: in 60 s of
+// the world's time no node but the writer held it, the three never away
 // included.
 TEST_F(RuleReplicationTest, DISABLED_EveryNodeAnswersTheRefOfAPushMadeWhileOneWasAway) {
   constexpr size_t away = 3;
@@ -309,9 +309,12 @@ TEST_F(RuleReplicationTest, DISABLED_EveryNodeAnswersTheRefOfAPushMadeWhileOneWa
   nodes.start(away, false);
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(away) && testing::everyone_knows_everyone(nodes); }));
   open_on(away);
+  (void)dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(restore_bound_ms));
+  // Dagda's own word on the offer, for G9: the nodes' log keeps every level, debug included.
+  const auto deferred = nodes.log->count(dannan::status::LogLevel::debug, "metadata head offer deferred");
   for (size_t i = 0; i < nodes.size(); ++i)
-    EXPECT_TRUE(has_the_ref(i, restore_bound_ms)) << "node " << i << " did not answer main at c3 within " << restore_bound_ms << " ms of node " << away
-                                                  << " returning";
+    EXPECT_TRUE(has_the_ref(i)) << "node " << i << " did not answer main at c3 " << restore_bound_ms << " ms of the world's time after node " << away
+                                << " returned; head offers deferred in the nodes' log: " << deferred;
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
