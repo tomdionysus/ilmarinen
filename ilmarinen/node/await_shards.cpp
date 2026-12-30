@@ -7,6 +7,7 @@
 
 #include "ilmarinen/node/await_shards.h"
 
+#include <algorithm>
 #include <boost/asio/post.hpp>
 #include <optional>
 #include <stdexcept>
@@ -131,6 +132,9 @@ void AwaitShards::counted(const directory::Found<directory::Shards>& got) {
   uint64_t caught_up = 0;
   bool again = false;
   bool again_converge = false;
+  bool retry = false;
+  uint32_t attempt = 0;
+  std::chrono::milliseconds next{0};
   {
     dannan::contract::Lock lock(_mutex);
     _reading = false;
@@ -142,12 +146,45 @@ void AwaitShards::counted(const directory::Found<directory::Shards>& got) {
     } else {
       again = _again;
       again_converge = _again_converge;
+      if (got.finished) {
+        // Not initialised: init's write moves the head, a notice.
+        _failures = 0;
+        _pause = std::chrono::milliseconds(0);
+      } else {
+        // The first wait, then doubling, never past the longest (the header).
+        attempt = ++_failures;
+        _pause = attempt == 1 ? _retry.first : std::min(_pause * 2, _retry.longest);
+        const auto now = _time.now();
+        if (!_retrying) {
+          _retrying = true;
+          _retry_at = now + _pause;
+          retry = true;
+        }
+        next = std::max(std::chrono::milliseconds(0), std::chrono::ceil<std::chrono::milliseconds>(_retry_at - now));
+      }
     }
   }
   if (placed) unwatch(moved, caught_up);
   if (found) return _found(got.value->count);
-  _waiting(got.finished ? "the cluster is not initialised: run `ilmarinend init` on one node" : "the shard count could not be read: " + got.why);
+  if (got.finished)
+    _waiting("the cluster is not initialised: run `ilmarinend init` on one node");
+  else
+    _waiting("the shard count could not be read: " + got.why + " (attempt " + std::to_string(attempt) + "; next in " + std::to_string(next.count()) + " ms)");
+  if (retry) {
+    const std::weak_ptr<AwaitShards> weak = weak_from_this();
+    _after(next, [weak] {
+      if (const auto held = weak.lock()) held->_barrier.run([&] { held->retried(); });
+    });
+  }
   if (again) read(again_converge);
+}
+
+void AwaitShards::retried() {
+  {
+    dannan::contract::Lock lock(_mutex);
+    _retrying = false;
+  }
+  read(false);
 }
 
 }  // namespace ilmarinen::node

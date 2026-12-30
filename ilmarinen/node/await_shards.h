@@ -96,6 +96,8 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
   void read(bool converge);
   void count(limit::CallLimit limit);
   void counted(const directory::Found<directory::Shards>& got);
+  // The retry's timer has fired: the next read.
+  void retried();
   // Marks the wait over; whether its watches were placed and are now the
   // caller's to withdraw, with no lock held.
   bool end() DANNAN_REQUIRES(_mutex);
@@ -122,6 +124,12 @@ class AwaitShards : public std::enable_shared_from_this<AwaitShards> {
   bool _again DANNAN_GUARDED_BY(_mutex) = false;
   bool _again_converge DANNAN_GUARDED_BY(_mutex) = false;
   bool _over DANNAN_GUARDED_BY(_mutex) = false;
+  // Reads that could not happen, in a row, and the wait the last one set.
+  uint32_t _failures DANNAN_GUARDED_BY(_mutex) = 0;
+  std::chrono::milliseconds _pause DANNAN_GUARDED_BY(_mutex){0};
+  // One retry pending at a time, due at _retry_at.
+  bool _retrying DANNAN_GUARDED_BY(_mutex) = false;
+  dannan::contract::TimePoint _retry_at DANNAN_GUARDED_BY(_mutex){};
 };
 
 }  // namespace ilmarinen::node
