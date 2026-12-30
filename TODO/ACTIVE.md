@@ -16,7 +16,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   settings case on a mutant) and feature/catch-up-bound (c1d1016). Gate on
   4cda6df, cold on jupiter: check 0 (350 header blocks, 349 formatted),
   release 1259 passed, 0 failed, 10 DISABLED_.
-- Next: the admin-route vitest contract test (below).
+- In progress: the admin-route vitest contract test (below). Read so far:
+  nothing in the tree yet starts a real ilmarinend end to end (only
+  tools_ilmarinend_test runs the binary, for flags); the CI admin step
+  builds no daemon. Custody opens without systemd: Dannan reads the
+  credential from $CREDENTIALS_DIRECTORY (key_custody.cpp:102-107), so a
+  harness can give it a directory. Next: prove by hand on a build node, on
+  the 4cda6df release build, a one-node start (cluster key, ECDSA TLS pair,
+  --init-custody into a credentials directory, init, start, GET
+  /api/v1/whoami); then write the harness and the seven test.fails.
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
@@ -677,6 +685,12 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 2026-12-30 (Tom, via LDC): never prefer a build node; take any free
+  one and build cold. Reason: a session waiting for its warm node idles
+  work while other cores sit free.
+- 2026-12-30 (Tom, via LDC): no tracked file names the stack's code-map
+  tool; notes about it live in an ignored file under build/. Pushed
+  history is left alone.
 - 2026-12-30 (LDC): a test fixture follows the lifecycle rule structurally.
   Whatever owns the stores also owns, declared before them, every pool and
   context the stores post to, so destruction runs store stop, join, pool.
