@@ -15,19 +15,25 @@
 namespace ilmarinen::node {
 
 AwaitShards::AwaitShards(GateHeads& heads, dagda::heads::SpaceId space, Count count, const dannan::contract::TimeSource& time,
-                         std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Waiting waiting, Found found)
+                         std::chrono::milliseconds deadline, After after, Retry retry, boost::asio::any_io_executor executor, Waiting waiting, Found found)
     : _heads(heads),
       _space(space),
       _count(std::move(count)),
       _time(time),
       _deadline(deadline),
+      _after(std::move(after)),
+      _retry(retry),
       _executor(std::move(executor)),
       _waiting(std::move(waiting)),
       _found(std::move(found)) {}
 
 std::shared_ptr<AwaitShards> AwaitShards::start(GateHeads& heads, dagda::heads::SpaceId space, Count count, const dannan::contract::TimeSource& time,
-                                                std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Waiting waiting, Found found) {
-  auto self = std::make_shared<AwaitShards>(heads, space, std::move(count), time, deadline, std::move(executor), std::move(waiting), std::move(found));
+                                                std::chrono::milliseconds deadline, After after, Retry retry, boost::asio::any_io_executor executor,
+                                                Waiting waiting, Found found) {
+  if (retry.first.count() <= 0) throw std::invalid_argument("the shard count's first retry is not positive");
+  if (retry.longest < retry.first) throw std::invalid_argument("the shard count's longest retry is shorter than its first");
+  auto self = std::make_shared<AwaitShards>(heads, space, std::move(count), time, deadline, std::move(after), retry, std::move(executor), std::move(waiting),
+                                            std::move(found));
   // The notices hold the wait weakly: once stopped and dropped, a notice
   // still posted finds nothing.
   const std::weak_ptr<AwaitShards> weak = self;

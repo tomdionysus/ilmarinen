@@ -370,7 +370,8 @@ TEST_F(CallLimitsTest, AWaitForTheShardCountReadsItInOneLimit) {
     auto& heads = *slow_heads.emplace_back(std::make_unique<SlowHeads>(stores.api(0), *recorders.back(), took));
     const auto awaiting = node::AwaitShards::start(
         heads, directory->space(), [directory](auto within, auto executor, auto done) { directory->shards(within, std::move(executor), std::move(done)); },
-        recorders.back()->time(), limit, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
+        recorders.back()->time(), limit, [](std::chrono::milliseconds, std::function<void()>) { ADD_FAILURE() << "a read that finished asked for a retry"; },
+        node::AwaitShards::Retry{}, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
         [found](uint32_t count) { *found = count; });
     directory::User user;
     user.id = directory::UserId::random();

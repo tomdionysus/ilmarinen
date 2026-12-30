@@ -54,6 +54,11 @@
 //     before it asks afresh whether a space has caught up, after reads of
 //     its peers' heads fail in a row (node/caught_up_gate.h), 1000 to
 //     3600000, default 30000.
+//   await.retry_first_ms: the wait before a starting node reads the shard
+//     count again after a read that could not happen (node/await_shards.h),
+//     1 to 3600000, default 1000; it doubles at each failure in a row up to
+//   await.retry_longest_ms: 1000 to 3600000 and not under the first, default
+//     60000. The wait never gives up while the node starts.
 //   maintenance.index.max_unnamed_packs: the packs a repository's multi-pack
 //     index may leave unnamed before both its indexes are built again, 0 to
 //     1048576, default 16; 0 builds them after
@@ -112,6 +117,8 @@ struct NodeSettings {
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
   size_t ls_refs_max_prefixes = 65536;
   std::chrono::milliseconds gate_backoff_most{30000};
+  std::chrono::milliseconds await_retry_first{1000};
+  std::chrono::milliseconds await_retry_longest{60000};
   repo::IndexRule index;
 };
 

@@ -74,6 +74,11 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read
      is logged with its count in a row, as a warning from the third.
+   - `await.retry_first_ms` and `await.retry_longest_ms`: a node waiting for
+     the shard count reads it again by itself after a read that could not
+     happen, 1 s later at first, doubling up to 60 s, for as long as it
+     waits; it never gives up. Each wait is logged with its attempt number
+     and the time to the next.
    - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
      repository's indexes are built again once they leave out more than 16
      packs, or packs holding more than a quarter (one part in 4) of the

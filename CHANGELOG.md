@@ -81,6 +81,10 @@ deletions; and a repack that every node takes part in.
   to be tried again, and those left for the day, with why (`maintenance`).
 - `gate.backoff_most_ms`: how long a starting node waits before it asks
   again, once reads of its peers' heads keep failing.
+- A node waiting for the shard count reads it again by itself after a read
+  that could not happen, backing off from `await.retry_first_ms` (1 s) to
+  `await.retry_longest_ms` (60 s). It waited for a notice before, which on a
+  quiet cluster never came.
 - `storage.control.limit`: the most bytes of packs' indexes and repositories'
   trees a node keeps. Unset, it is `storage.data.limit`; it was a fixed 4 GiB
   that no setting changed, and a node that reached it refused every push.
