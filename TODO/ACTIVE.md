@@ -40,7 +40,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - LFS 64 GiB: lfs_pieces_max 8192 (repo/records.h:83) times the piece size, a cap
     from our internals.
   - jq "no stack check" in the review is wrong: jq.cpp:134-138.
-  - Admin stand-in routes: not yet compared (admin/app against ilmarinen/api).
+  - Admin routes: the admin asks /api/v1/whoami (admin/app/api.ts:16) and,
+    through tir-admin-ui and admin/test/stand.ts, /cluster, /node, /dannan/*;
+    ilmarinend serves none of them.
+  All sent to LDC 12-30 with a recommended order (admin routes, await_shards,
+  receive caps, the LFS count now; settings in Dagda to Tom; LFS cap after Dagda
+  0.9.0). Waiting on LDC's order.
 
 **The Opus 5.6 audit, 2026-12-29** (Tom's order through LDC). The window is
 2026-12-23T21:02Z to 12-28T15:30Z. The findings list is
