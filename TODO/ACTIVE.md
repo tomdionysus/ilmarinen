@@ -63,8 +63,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. The rules gate's cases. feature/rule-cases is on develop (3761672,
    pushed 12-30): release suite 1257 passed, 0 failed, 10 DISABLED_.
-   **In progress, 12-30 ~10:30Z: feature/ioc-waits** (worktree
-   build/wt-ioc-waits, from 968101e), committed, not merged: e8c5779
+   **feature/ioc-waits is on develop (2db747b, pushed 12-30)**: release
+   suite 1258 passed, 0 failed, 10 DISABLED_; check 0. The record is in
+   COMPLETED.md; what follows is kept until the ref case turns on. e8c5779
    LastHolder on its TimeSource (wait(within, executor) by a TimeWait; the
    tests move a SteppedTime on one event, no spin); 0bf4d3b the IoC patterns
    ("real-clock wait"; "mutable static" with template arguments; "mutable
@@ -97,8 +98,7 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    out the heads queue, before the pool is joined and reset,
    ilmarinend.cpp:382-399). None of the trace's frames is in the branch's
    diff: shown by reading, not by a run on the base. LDC accepted it and
-   ruled the order structural (see Decisions). The fix is written on
-   feature/ioc-waits, not yet committed or run:
+   ruled the order structural (see Decisions). The fix is b5505d6:
    - SimRepositories and PackStoreTest now declare a keep list
      (`outliving`, through outlive_stores()) and `blocking` before the
      nodes. Their destructors stop the packs (and the repositories), stop
@@ -107,10 +107,10 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
      `finishing` and PackStoreTest's `one` and `asking` are now kept.
    - MaintenanceStopTest has a TearDown that stops, releases and joins
      whatever case it follows.
-   Next: one ASan run of MaintenanceStopTest.*:PackStoreTest.*:LfsStoreTest.*
-   (`build/asan-maint.sh <jobs> <filter>`; a claim on neptune is queued),
-   then check and release (build/gate-wt.sh), then commit, merge, push, the
-   counts, and LDC.
+   Green: one ASan run of MaintenanceStopTest.*:PackStoreTest.*:LfsStoreTest.*,
+   24 passed (the red was the run above); then check 0 and release 1258
+   passed on neptune. The DISABLED_ ref case stays red as before (nodes 0,
+   2, 3, 4 lack main at c3; deferred 0, debug records 159).
    The sim clocks' real-timer poll (sent to LDC) is the 0.14.2 pin's:
    Dannan fixed it in 0.15.0 (WorldClock's wake_at). It goes at the pin
    move (step 4's checklist).

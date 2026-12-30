@@ -2,6 +2,29 @@
 
 The record, newest first.
 
+## 2026-12-30: no real-clock waits, and fixtures in the daemon's stop order
+
+feature/ioc-waits at b5505d6, merged as 2db747b and pushed.
+- LastHolder waits through a TimeWait on its TimeSource, and its tests
+  step a SteppedTime once, with no spin (e8c5779).
+- The IoC check gained three patterns: real-clock wait, mutable static with
+  template arguments, and mutable global (0bf4d3b). It was red on 0928c1d
+  for last_holder.h:58 only.
+- The DISABLED_ ref case reads each node once at the bound, and its failure
+  names the deferred count (72fd726, c084e65).
+- The first gate on c084e65 crashed in
+  MaintenanceStopTest.ARunAskedForAfterAStopIsAnsweredAndCallsNothing.
+  ASan found a heap-use-after-free: a fixture pool was destroyed before the
+  base fixture's stores, which still held a queued lease join. b5505d6 makes
+  the order structural, as LDC ruled. The pools and contexts the stores post
+  to are declared before the nodes or kept; the destructors stop the packs,
+  then the nodes, then join. This covers SimRepositories, PackStoreTest,
+  MaintenanceStopTest, MaintenanceTest's Stepped holders and LfsStoreTest.
+- Gates on neptune: ASan of MaintenanceStopTest.*, PackStoreTest.* and
+  LfsStoreTest.*, 24 passed; check 0 (350 header blocks, 349 formatted);
+  release suite 1258 passed, 0 failed, 10 disabled (1257 before, plus
+  LastHolder's case).
+
 ## 2026-12-30: the rules gate's replication cases, merged to develop
 
 feature/rule-cases at 968101e, merged as 3761672. It carries the index offer
