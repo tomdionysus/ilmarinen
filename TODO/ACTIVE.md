@@ -22,18 +22,26 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (the case's two results, any other case the mutant fails), check and release,
   merge feature/catch-up-bound to develop. Restart (LDC relaying Tom: pick up
   code-query tool) once this run has ended and its claim is released.
-- In hand: feature/await-retry in build/wt-main, off develop aa12fe9, nothing
-  written yet. LDC ACCEPTED (12-30): only an unfinished read (got.finished
-  false) is retried; backoff 1 s doubling to a 60 s ceiling, settings
-  await.retry_first_ms and await.retry_longest_ms; never parks while the node
-  starts; the Waiting line carries the attempt count and the next attempt's
-  time; the operator's actions are stop or init. Shape: an `After` timer
-  (delay, fn) as CaughtUpGate takes (caught_up_gate.h:121), wired in
-  tools/ilmarinend.cpp:592 to context.time().after; one retry timer at a
-  time; the doubling as the gate's (caught_up_gate.cpp:300-301). Reds: one
-  failed read on a quiet cluster becomes ready on the stepped retry; the
-  delays asked are 1, 2, 4 ... capped at 60 s. Callers to update:
-  node_init_test.cpp:170, node_stop_test.cpp:320, call_limits_test.cpp.
+- feature/await-retry in build/wt-main, off develop aa12fe9, local: 75d60a7 the
+  reds (node_await_shards_test.cpp, five cases, and NodeSettings.TheShard
+  CountsRetryIsBounded) with the new parameters and no retry; 2fe6db4 the retry
+  (LDC's ruling: only an unfinished read; 1 s doubling to 60 s,
+  await.retry_first_ms / await.retry_longest_ms; never parks; the Waiting line
+  carries the attempt and the next attempt's time). Next, on neptune once the
+  mutant suite ends, each leg by build/leg.sh (stops on any failed step, prints
+  and logs the commit; replaces catchup.sh, LDC's finding): (1) the catch_up
+  case on 4cda6df, green required; (2) AwaitShardsTest.*:NodeSettings.* on
+  75d60a7, red required; (3) the release suite and check on 2fe6db4. Report to
+  LDC, which reviews 75d60a7 and 2fe6db4 with the reds.
+- Admin routes, LDC ACCEPTED 12-30: all seven (whoami, cluster, node,
+  dannan/members, peers, partition, clock) are Dannan's, from 0.16.0's
+  dannan::admin::Common and dannan_routes; nothing written here. Now: a vitest
+  contract test in admin/test, the admin's own client (ApiClient plus
+  IlmarinenApi) against a real ilmarinend from the CI admin step; one test.fails
+  per route, naming the Dannan 0.16.0 pin; shown red once without the markers
+  first (seven failures with their lines). At the pin the markers come off in
+  the commit that installs Common; seven is the count.
+- Finding 4's recommendation to LDC for Tom: being drafted.
 - Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
   JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
