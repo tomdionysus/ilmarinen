@@ -63,7 +63,33 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
    build/wt-rules, 8e0a8c4).
-   **State at 12-30 ~00:40Z, read this first.**
+   **State at 12-30 ~08:40Z, read this first.** feature/rule-cases is at
+   968101e (local): the node-away case is split as LDC ruled (Decisions,
+   12-30). The whole release suite runs on neptune (2 cores claimed; logs
+   rules-split-build.log and rules-split-tests.log in the node's tree).
+   If it is green apart from DISABLED_, merge into develop, push develop,
+   counts here and in COMPLETED, tell LDC, release the claim.
+   Then feature/ioc-waits (worktree build/wt-ioc-waits, from 968101e; do not
+   confuse it with build/wt-ioc, an older feature/ioc-check), red first:
+   (1) IoC pattern "real-clock wait" `\b(?:wait_for|wait_until|sleep_for|
+   sleep_until)\s*\(`, red on node/last_holder.h:58 only; (2) LastHolder
+   takes a `const TimeSource&` (the root's steady_time, declared at
+   ilmarinend.cpp:290 before services at :318); wait(within, executor) and
+   end_services gain the executor (program.io().get_executor() in on_stop:
+   Dannan 0.14.2's on_stop steps run on the main thread while the io
+   threads still run, node_program.cpp:386-446); the wait is
+   condition_variable::wait on the predicate, a TimeWait on the executor
+   setting an atomic "passed" under the mutex and notifying; the tests get
+   a SteppedTime and an io_context run on a thread; (3) pattern "mutable
+   static" for `static`/`thread_local` variables with no const, constexpr
+   or constinit before the name, its examples and the negatives (const,
+   constexpr, inline constexpr, a static function, static_cast,
+   static_assert). The tree has no hit today outside the tests;
+   namespace-scope globals without `static` are not caught (say so to LDC).
+   Dannan 12-30: Tom's json ruling is a ParseOptions max_depth, default 32,
+   raised by callers; at the 0.16 pin `ilm --jq` and any REST body needing
+   it pass a higher value (jq's own figure, to be read).
+   **Earlier state, 12-30 ~00:40Z.**
    R1a's red (12-29: the cut-off and restart cases failed at the push, "past
    its deadline", 1366 s) has a confirmed cause, read by Dagda: 0.8.6's
    Control::offer asks each peer in turn, a 30 s probe and then 300 s of
@@ -608,7 +634,20 @@ The plan's section 7, each with its recommendation:
   new port or root wiring, and its SteppedTime tests need no Schedule of
   their own; repo/maintenance.cpp already uses it. On Dannan 0.14.2 the
   simulated wait is still one real timer for the remainder; from 0.15's
-  WorldClock it runs on world time. Told to LDC, who may overrule.
+  WorldClock it runs on world time. Accepted by LDC 12-30; the After
+  aliases become contract::Schedule in one commit at the 0.16 pin.
+- 2026-12-30 (LDC): R3's node-away case is split. The pieces, the index and
+  serving run in the gate. The ref check is two checks: (a) the commit is
+  on the shard's holders, R of them, by spreading, within the bound, never
+  on every node; this is DISABLED_ ("a shard commit reaches the shard's
+  holders only by converge; asked of Dagda, G9") and is a gate gap. (b) Every
+  node answers the ref rightly when asked, with no converge, a node holding
+  none fetching from a holder. Landing on develop follows once the suite is
+  green but for DISABLED_.
+- 2026-12-30 (LDC): LastHolder's real-clock wait is mended on
+  feature/ioc-waits, red first: an IoC "real-clock wait" pattern, LastHolder
+  measured on its TimeSource, and a mutable-statics pattern with its examples
+  and a test that it ignores const and constexpr.
 - 2026-12-29 (Tom, asked whether a push should wait for Dagda's replicated
   level): "No, the forge one node failure was because the replication never
   happened. The node must accept pushes regardless of current cluster
