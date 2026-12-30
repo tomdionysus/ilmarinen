@@ -63,135 +63,68 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
    build/wt-rules, 8e0a8c4).
-   **State at 12-30 ~00:15Z, read this first (supersedes the next
-   paragraph where they differ).** Cause confirmed by Dagda's reading:
-   0.8.6 Control::offer asks each peer in turn, a 30 s probe and then 300 s
-   of puts, so 4 x 330 s; mended on Dagda develop 12-14 (e9fb923a), carried
-   by 0.9.0. LDC, MINE: the cut-off and restart cases are DISABLED_, with that
-   reason, and are gaps in the rules gate until the 0.9.0 pin. At the pin the
-   push calls offer(ids, deadline) with what is left less a margin to answer.
-   The interim bound for a rule case (the push's deadline plus the bound) is
-   accepted until Dagda runs on stepped time. Done in wt-rules, uncommitted,
-   not yet built:
-   - push.cpp: each deadline answer names its stage and how long it took.
-   - rule_replication_test.cpp: the two cases DISABLED_, with the reason.
-   - E: node_ioc_check_test.cpp gains a "timer" pattern (steady, system,
-     deadline, high_resolution, basic_waitable _timer). It should be red on
-     pack_store.cpp at HEAD.
+   **State at 12-30 ~00:40Z, read this first.**
+   R1a's red (12-29: the cut-off and restart cases failed at the push, "past
+   its deadline", 1366 s) has a confirmed cause, read by Dagda: 0.8.6's
+   Control::offer asks each peer in turn, a 30 s probe and then 300 s of
+   puts, so 4 x 330 s. It is mended on Dagda develop 12-14 (e9fb923a) and
+   carried by 0.9.0. LDC, MINE: those two cases are DISABLED_ with that
+   reason and are gaps in the rules gate until the 0.9.0 pin. At the pin the
+   push calls offer(ids, deadline) with what is left less a margin, so a
+   cut-off node answers success with its debts named. The interim bound for
+   a rule case (the push's deadline plus the bound) is accepted until Dagda
+   runs on stepped time.
+   Done in wt-rules (144edf4 has R1a's cases and open_on; the rest is
+   uncommitted):
+   - repo/control_store.h: the ControlStore port (put, offer, get,
+     ensure_local) and its Dagda adapter; PackStore takes it, wired in the
+     root and every test site.
+   - The index mend: an index once put is offered whatever the deadline,
+     answering unfinished at once if the deadline passed. Red test
+     PackStoreTest.AnIndexPutAsItsDeadlinePassesIsStillOffered (a fake whose
+     put steps a SteppedTime past the deadline).
+   - push.cpp: each "past its deadline" answer names its stage and how long
+     it took (State::begin, left_for).
+   - rule_replication_test.cpp: the cut-off and restart cases DISABLED_; the
+     node-away case stays enabled, its result not yet known.
+   - E: the IoC check's "timer" pattern (steady, system, deadline,
+     high_resolution, basic_waitable _timer).
    - C: pack_store.cpp's Completion waits by Dannan's contract::TimeWait on
-     its own TimeSource, and names no timer. LDC proposed contract::Schedule.
-     TimeWait was taken because it needs no new port, and the SteppedTime
-     tests would need a Schedule on their own clock. maintenance.cpp
-     already uses it. On Dannan 0.14.2 the simulated Time has no wake_at, so
-     in the simulated world the wait is still one real timer for the whole
-     remainder (today's cost); from 0.15's WorldClock it runs on world time.
-     Tell LDC.
-   Findings reported to LDC: A (Dagda's fixture paces the world to real time,
-   sim_nodes.h:46-72, since Dagda's threads run in real time; LDC tells
-   Dagda), and rule 3: node's ServiceDrain, CountersLog, RefusalsLog and
-   CaughtUpGate each declare an `After` that is Dannan's contract::Schedule
-   (not yet reported; report, do not fix now).
+     its own TimeSource and names no timer (Decisions, 12-30).
+   Reported to LDC: the real-clock list (A Dagda's run_paced, sim_nodes.h:
+   46-72, LDC tells Dagda; B Dagda's offer; C our pack store timer; D the
+   blocking pool, real work; E the check's missing pattern); the TimeWait
+   choice; rule 3, node's ServiceDrain, CountersLog, RefusalsLog and
+   CaughtUpGate each declare an `After` that is Dannan's contract::Schedule,
+   to become it at the 0.16 pin (not fixed now). Told Dannan (12-30, on its
+   question) what Ilmarinen needs of 0.16.0 (fold_case, the 64-bit integer
+   refusal, named memory owners, Schedule's Cancel, the share mechanism, the
+   admin kit) and that repack test 4 needs nothing of Dannan; and the
+   json.cpp:26 depth-32 cap (boost::json's default max_depth).
    Next, in order:
-   1. The third case's result on neptune (build/r1a-cases-run.log; claim
-      "main" 1 core). Release the claim at its end.
-   2. Build wt-rules and run it once: PackStoreTest.*, the IoC check,
-      RuleReplicationTest.* with --gtest_also_run_disabled_tests limited to
-      the cut-off case, to show the stage named.
-   3. E's red: the IoC check on HEAD with the pattern only.
-   4. The mend's red: rebuild build/mend-red from wt-rules, with the old skip.
-   5. The whole suite. Then commit in separate commits (the port and the
-      mend; the stage naming; E; C; the cases disabled), and land on develop.
-   LDC (12-29 ~23:45Z), on the
-   interim report: (1) every "past its deadline" answer names its stage and
-   how long it took, small, no ruling needed: done in wt-rules push.cpp,
-   uncommitted (State::begin and left_for; the sites name delta bases,
-   .gitmodules, the pieces, the index put and offer, the commands' check,
-   the shard commit); (2) 1366 s means real time passes in a rule case:
-   list each wait on a real clock (Dagda's offer, a Dannan call timeout,
-   ours) as an IoC finding; a rule case must run in stepped time for the
-   gate to run it at every landing; (3) if it is the offer, Dagda 0.9.0's
-   bounded offer(ids, deadline) and its recorded debt are confirmed by a
-   case; LDC tells Dagda. The finding and a recommendation go to LDC
-   before any fix. Next: the third case's result, then a run on wt-rules
-   with the stage named, then the real-clock list.
-   R1a's three cases are committed (wt-rules 144edf4; the fixture
-   sim_repositories.h gains open_on(i); the port's lines uncommitted). The ref is
-   checked apart from the pieces by Repositories::ref on the node's own
-   view (has_the_ref). First run on today's code: tree build/r1a-head (HEAD
-   plus the test plus open_on without the port), on corvus-neptune
-   (build/r1a-cases-run.log there; 1 core claimed, release it when the run
-   ends). **Result so far: RED at acceptance.** The cut-off case and the
-   restart case both fail at the push itself: "the push: past its
-   deadline" (rule_replication_test.cpp:246, :257), the first in 1366 s in
-   all. So on today's code a node cut off from the rest does not take a push,
-   against Tom's R1 ruling. It is not yet known which of push.cpp's six
-   "past its deadline" sites (:335 :362 :401 :425 :493 :520) answered.
-   Inferred, not proved: a call that waits on the unreachable peers holds
-   the push past its deadline, either Control::offer (no caller deadline,
-   about 340 s a peer, the DISABLED_ case at repo_pack_store_test.cpp:~435;
-   4 peers x 340 s is about the 1366 s), or the pieces' write, or the
-   shard commit. Next: the third case's result (node away); then pin the
-   site (a run with the push's why naming its stage, or a log line), and
-   report to LDC before any fix. If it is the offer, the push must not wait
-   on it to answer (design 4.4: answered at persisted, the copies owed), and
-   Dagda's unbounded offer is Dagda's gap, told first.
-   The index mend's red test is written (wt-rules, uncommitted):
-   repo_pack_store_test.cpp AnIndexPutAsItsDeadlinePassesIsStillOffered
-   (a fake ControlStore, LateAfterThePut, advances a SteppedTime past the
-   deadline inside put). The mend now also answers at once past the
-   deadline (`(void)finish->ended();` before the offer), so the answer does
-   not race the 5 ms wake-up. The red tree is build/mend-red (the old skip
-   restored, marked RED). Run red, then wt-rules green, then the suite.
-   Earlier notes: rule_replication_test.cpp on five simulated
-   nodes, Dagda's figures (replication 3, write_copies 2). LDC's order to
-   write a push's pieces at `replicated` is overruled by Tom (Decisions,
-   12-29): a node takes a push whatever the cluster's state. R1a is now
-   "a push taken on a node cut off from the other four is, once it hears
-   them, on Dagda's copies, its index on every node, served everywhere,
-   within the bound"; enabled, not yet run. Next: run it on today's code;
-   if red, that is the forge's failure reproduced, fixed at its cause
-   (Ilmarinen's debt or Dagda's, told to Dagda first if Dagda's). R1b, R4a,
-   R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional. The
-   ref commit's spreading is a gap under R1 until Dagda states it. The run
-   (release build, RuleReplicationTest.*) is going on a build node.
-   Second correction, 12-29: the forge ran Ilmarinen 0.1.3 (620282c), which
-   pins Dagda 0.7.0 exactly, not 0.8.6 (develop's pin). Before Dagda 0.8.0
-   Control::offer reached only the nodes present and owed the rest nothing,
-   so on the forge an index offered while a node was away was never owed;
-   with the skipped offer below, that is the leading inferred cause. forge3's
-   "compaction failed" line (cannot rename owed-copies.bin.next) went to
-   LDC for Dagda; Dagda's 0.8.5 notes call it harmless, mended there.
-   First correction, 12-29: that reading was Dagda develop; develop's pin is
-   0.8.6, which by Dagda's own CHANGELOG has three owed-copy faults fixed
-   only in 0.9.0: (a) a node whose store was still opening is owed nothing;
-   (b) debts to a member Dannan forgot (30 days) are dropped; (c) a CONTROL
-   debt is forgotten when a peer is silent. (a) is the leading candidate for
-   the forge's failure, inferred until R1a's restart case (LDC's order: add
-   one, the writer restarted before the heal) shows it. LDC: the reinstall
-   runs on Dagda 0.9.0, never 0.8.6. The R1a report must say whether the ref
-   commit reached the others after the heal, apart from the pieces.
-   The index mend (LDC's order, red first, in progress, uncommitted in
-   wt-rules): pack_store.cpp now offers an index once put whatever the
-   deadline. The deterministic red is through our own seam (LDC): a
-   control-store port (put, offer, get, ensure_local, Dagda adapter) whose
-   fake steps a SteppedTime past the deadline inside put; and the
-   completion's ended() must read the injected time, as today it ends only
-   when a real 5 ms poll timer fires (an IoC finding). Written, uncommitted
-   in wt-rules: repo/control_store.h (ControlStore, DagdaControlStore),
-   PackStore taking it, ended() measured on the injected time, the root and
-   every test site wired (fixture vector control_stores). Next: the test
-   (a fake ControlStore whose put advances a SteppedTime past the deadline;
-   red with the old `else if (finish->ended()) return;`, then green), then
-   the whole suite, then land. The first R1a build (12-29) failed on two
-   dangling-else warnings in the DISABLED_ R4 cases, now braced; R1a has not
-   run yet. Before it runs, two more R1a cases (LDC 12-29): the writer
-   restarted before the heal; and a node away while a push is taken and its
-   index offered, then back: within the bound pack and index on 3 nodes, no
-   other push. The R1a report says apart from the pieces whether the ref
-   commit reached the others. R1a's first run is on today's code (HEAD of
-   feature/rule-cases, without the uncommitted port). LDC 12-29: no 0.7.0
-   replay. Second case at 0.9.0:
-   the DISABLED_ case at repo_pack_store_test.cpp:428 checks CopyCount.owed.
+   1. Running on neptune (claim "main", 1 core): the red tree build/red-tree
+      (wt-rules with the old pack_store.cpp), IocCheck.* and the mend's test,
+      both expected red; then wt-rules green: IocCheck.*, PackStoreTest.*,
+      the node-away case, and the cut-off case once with
+      --gtest_also_run_disabled_tests to show the stage named. Logs
+      build/{red,green,away,stage}-*.log on the node. Release at its end.
+      If the node-away case is red on 0.8.6, disable it with the same reason.
+   2. clang-format pack_store.cpp and node_ioc_check_test.cpp; the whole
+      suite; then separate commits (the port; the mend and its test; the
+      stage naming; E; C; the cases disabled), land on develop, counts here
+      and in COMPLETED.
+   3. Results to LDC, with the stage the answer named.
+   Still owed: whether the ref commit reached the others after the heal,
+   apart from the pieces (has_the_ref); the CopyCount.owed second case at
+   0.9.0 (repo_pack_store_test.cpp:496). LDC: no 0.7.0 replay.
+   The forge's history, kept for the reinstall plan: it ran 0.1.3 (620282c)
+   on Dagda 0.7.0, whose Control::offer reached only the nodes present and
+   owed the rest nothing. 0.8.6 has three owed-copy faults fixed only in
+   0.9.0: (a) a node whose store was still opening is owed nothing; (b) debts
+   to a member Dannan forgot (30 days) are dropped; (c) a CONTROL debt is
+   forgotten when a peer is silent. (a) stays inferred until the restart
+   case runs at 0.9.0. The reinstall runs on Dagda 0.9.0, never 0.8.6. R1b,
+   R4a, R4b stay DISABLED_ on Dagda G3/G7; the 60 s bound is provisional.
    Dagda 0.8.6's sources are in build/dagda-0.8.6 for reading.
    The first reading, 12-29, of LDC's three questions:
    - Standing refusals (413, 403, 507, 400) leave a set member's copy owed
@@ -640,6 +573,13 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 2026-12-30 (Ilmarinen, within LDC's ruling "use Dannan's timer port"):
+  the pack store's completion waits by Dannan's contract::TimeWait on the
+  TimeSource it is already given, not by contract::Schedule. One clock, no
+  new port or root wiring, and its SteppedTime tests need no Schedule of
+  their own; repo/maintenance.cpp already uses it. On Dannan 0.14.2 the
+  simulated wait is still one real timer for the remainder; from 0.15's
+  WorldClock it runs on world time. Told to LDC, who may overrule.
 - 2026-12-29 (Tom, asked whether a push should wait for Dagda's replicated
   level): "No, the forge one node failure was because the replication never
   happened. The node must accept pushes regardless of current cluster
