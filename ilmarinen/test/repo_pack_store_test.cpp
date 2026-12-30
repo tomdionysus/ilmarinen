@@ -114,13 +114,30 @@ std::vector<uint8_t> pack_bytes(size_t length) {
 
 class PackStoreTest : public ::testing::Test {
  protected:
-  PackStoreTest() : world(17), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()), blocking(2) {
+  PackStoreTest() : world(17), blocking(2), nodes(world, 3, faults(), 0, 0, false), stores(nodes, store_options()) {
     nodes.start_all();
     if (!dagda::test::run_paced(world, [&] { return testing::everyone_knows_everyone(nodes); })) ADD_FAILURE() << "the nodes never met";
     for (size_t i = 0; i < nodes.size(); ++i) packs.push_back(make(i));
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
-  ~PackStoreTest() override { blocking.join(); }
+  // The daemon's order (tools/ilmarinend.cpp, on_stop): the pack stores
+  // stopped, then the stores, which answer what is out on the executor each
+  // call named, then the pool joined. The pools those answers go to are
+  // declared before the nodes, so they go only after the stores.
+  ~PackStoreTest() override {
+    for (const auto& pack : packs)
+      if (pack) pack->stop();
+    packs.clear();
+    for (size_t i = 0; i < nodes.size(); ++i) nodes.stop(i);
+    blocking.join();
+  }
+
+  // Keeps `kept`, a pool a case hands the store, until the stores have stopped.
+  template <class T>
+  std::shared_ptr<T> outlive_stores(std::shared_ptr<T> kept) {
+    outliving.push_back(kept);
+    return kept;
+  }
 
   static NetworkFaults faults() {
     NetworkFaults out;
@@ -171,9 +188,12 @@ class PackStoreTest : public ::testing::Test {
   testing::MemorySpool files;
   // The ports onto each node's CONTROL objects; they outlive the blocking pool that calls them.
   std::vector<std::unique_ptr<ControlStore>> control_stores;
+  // Declared before the nodes, so that each outlives the stores, which post to
+  // them as they stop.
+  std::vector<std::shared_ptr<void>> outliving;
+  boost::asio::thread_pool blocking;
   SimNodes nodes;
   dagda::test::SimStore stores;
-  boost::asio::thread_pool blocking;
   std::vector<std::shared_ptr<PackStore>> packs;
   std::filesystem::path spool;
 };
@@ -238,7 +258,7 @@ TEST_F(PackStoreTest, CachedPiecesAreChargedAtTheirSizeAndShedForForeground) {
 
 TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   // One blocking thread, held: every call below waits for it.
-  boost::asio::thread_pool one(1);
+  auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
   const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
@@ -249,7 +269,7 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   const auto fresh = pack_bytes(400);
   files.put(spool, pack_bytes(6));
 
-  boost::asio::thread_pool asking(1);
+  auto& asking = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
   std::mutex mutex;
   std::vector<std::string> whys;
   const auto answered = [&](auto out) {
