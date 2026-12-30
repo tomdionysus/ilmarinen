@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <atomic>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -18,6 +17,8 @@
 #include <stdexcept>
 #include <stop_token>
 #include <utility>
+
+#include "dannan/contract/time_wait.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -43,34 +44,51 @@ constexpr const char* stopping_why = "the node is stopping";
 // caller's executor, every later one does nothing, and the deadline, as the
 // time source measures it, or the store's stop, finishes it unfinished when
 // nothing has before.
-// The timer only wakes it to look again (Dannan's TimeSource::wake_within:
-// the whole remainder on the real clock, a step on a stepped one).
+// The deadline is waited for by Dannan's TimeWait on the same time source: no
+// timer of its own, and none at all on a stepped clock, which says when it
+// moves.
 template <class T>
 class Completion : public std::enable_shared_from_this<Completion<T>> {
  public:
   Completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
-      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline), _timer(_executor) {}
+      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline) {}
 
-  // Arms the stop and the deadline's timer: before any work that may finish it
+  // Arms the stop and the deadline's wait: before any work that may finish it
   // starts. A stop asked for already finishes it here.
   void arm(std::string what, std::stop_token stopping) {
     _what = std::move(what);
     _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
       if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
     });
-    look();
+    if (_ended.load()) return;
+    auto wait = dannan::contract::TimeWait::start(_executor, _time, _until, [weak = this->weak_from_this()] {
+      if (const auto self = weak.lock()) (void)self->ended();
+    });
+    dannan::contract::Lock lock(_wait_mutex);
+    // Answered meanwhile: the wait is let go here, as finish() would have.
+    if (_ended.load()) return wait->cancel();
+    _wait = std::move(wait);
   }
 
   void finish(T value) {
     if (_ended.exchange(true)) return;
     {
-      dannan::contract::Lock lock(_timer_mutex);
-      _timer.cancel();
+      dannan::contract::Lock lock(_wait_mutex);
+      if (_wait) _wait->cancel();
+      _wait.reset();
     }
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
   }
 
-  bool ended() const noexcept { return _ended.load(); }
+  // Answered already, or past its deadline as the time source measures it,
+  // which answers it now: the deadline is the time source's, and the wait
+  // is only what makes it look.
+  bool ended() {
+    if (_ended.load()) return true;
+    if (_time.now() < _until) return false;
+    end_unfinished(_what + ": past its deadline");
+    return true;
+  }
   // What is left of the deadline, at least a millisecond: what each call to
   // the store is given.
   std::chrono::milliseconds left() const {
@@ -86,28 +104,14 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     finish(std::move(out));
   }
 
-  // Past the deadline, finishes it; otherwise sleeps until the source says
-  // to look again.
-  void look() {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
-    if (rest.count() <= 0) return end_unfinished(_what + ": past its deadline");
-    dannan::contract::Lock lock(_timer_mutex);
-    if (ended()) return;
-    _timer.expires_after(_time.wake_within(rest));
-    _timer.async_wait([self = this->shared_from_this()](const boost::system::error_code& error) {
-      if (error || self->ended()) return;
-      self->look();
-    });
-  }
-
   const dannan::contract::TimeSource& _time;
   boost::asio::any_io_executor _executor;
   std::function<void(T)> _done;
   dannan::contract::TimePoint _until;
   std::string _what;
-  // finish() may run on any thread while look() rearms the timer.
-  dannan::contract::Mutex _timer_mutex;
-  boost::asio::steady_timer _timer DANNAN_GUARDED_BY(_timer_mutex);
+  // finish() may run on any thread while arm() sets the wait.
+  dannan::contract::Mutex _wait_mutex;
+  std::shared_ptr<dannan::contract::TimeWait> _wait DANNAN_GUARDED_BY(_wait_mutex);
   std::atomic<bool> _ended{false};
   // Last, so it is gone before anything its callback reaches.
   std::optional<std::stop_callback<std::function<void()>>> _on_stop;
@@ -157,9 +161,10 @@ git::PackName name_of(const dagda::store::ObjectId& id) {
   return out;
 }
 
-PackStore::PackStore(dagda::Context& context, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+PackStore::PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
                      boost::asio::any_io_executor blocking, PackStoreOptions options)
     : _context(context),
+      _control(control),
       _memory(memory),
       _time(time),
       _blocking(std::move(blocking)),
@@ -287,13 +292,16 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
       return finish->finish(std::move(out));
     }
     try {
-      if (!self->_context.control().put(out.id, bytes)) {
+      if (!self->_control.put(out.id, bytes)) {
         out.why = "the index " + text_of(out.id) + ": this node's control store did not take it";
-      } else if (finish->ended()) {
-        // Put, and offered to nobody: what asked has its answer.
-        return;
       } else {
-        const auto offer = self->_context.control().offer({out.id});
+        // Once put, it is offered whatever the deadline: the offer is what makes
+        // every node it cannot reach a debt (Dagda's Control::offer), so a push
+        // answered past its deadline still leaves no index here alone. Past
+        // it, the answer is given now, unfinished, and what the offer comes to
+        // does not change it.
+        (void)finish->ended();
+        const auto offer = self->_control.offer({out.id});
         out.held_by = offer.held_by;
         if (offer.held_by < holders)
           out.why = "the index " + text_of(out.id) + " is held by " + std::to_string(offer.held_by) + " nodes, short of " + std::to_string(holders);
@@ -336,8 +344,8 @@ void PackStore::index(const PackId& id, std::chrono::milliseconds deadline, boos
     std::string why;
     try {
       if (self->_stopping.stop_requested()) throw std::runtime_error(stopping_why);
-      auto bytes = self->_context.control().get(id);
-      if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
+      auto bytes = self->_control.get(id);
+      if (!bytes && self->_control.ensure_local(id)) bytes = self->_control.get(id);
       if (!bytes) {
         why = "the index " + text_of(id) + ": no node could supply it";
       } else {
@@ -394,8 +402,8 @@ void PackStore::reach(const PackId& id, Multis multis, std::chrono::milliseconds
     std::string why;
     try {
       if (self->_stopping.stop_requested()) throw std::runtime_error(stopping_why);
-      auto bytes = self->_context.control().get(id);
-      if (!bytes && self->_context.control().ensure_local(id)) bytes = self->_context.control().get(id);
+      auto bytes = self->_control.get(id);
+      if (!bytes && self->_control.ensure_local(id)) bytes = self->_control.get(id);
       if (!bytes) {
         why = "the reachability index " + text_of(id) + ": no node could supply it";
       } else {

@@ -302,6 +302,8 @@ int main(int argc, char** argv) {
   };
   std::unique_ptr<node::CountersLog> counters;
   std::unique_ptr<boost::asio::thread_pool> blocking;
+  // The pack store's port onto the store's CONTROL objects; it outlives the pack store.
+  std::unique_ptr<repo::DagdaControlStore> control_store;
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
   // The directory's port onto the store; it outlives every call of the directory's.
@@ -411,7 +413,8 @@ int main(int argc, char** argv) {
                (swept.left > 0 ? "; " + std::to_string(swept.left) + " could not be removed" : ""));
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
-    packs = std::make_shared<repo::PackStore>(store->context(), dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    control_store = std::make_unique<repo::DagdaControlStore>(store->context());
+    packs = std::make_shared<repo::PackStore>(store->context(), *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
     repo::MaintenanceOptions maintenance_options;
     maintenance_options.index = settings.index;
     maintenance_options.repack.spool = settings.spool;
