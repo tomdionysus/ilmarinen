@@ -133,7 +133,8 @@ TEST_F(LfsStoreTest, AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate) {
   auto uploading = started(1, a_repo(), oid_of(bytes), bytes.size());
   ASSERT_FALSE(feed(*uploading, bytes));
 
-  boost::asio::io_context finishing;
+  // Kept until the stores have stopped, which may still answer on it.
+  auto& finishing = *outlive_stores(std::make_shared<boost::asio::io_context>());
   auto held = boost::asio::make_work_guard(finishing);
   std::optional<LfsStored> ended;
   uploading->finish(std::chrono::milliseconds(1000), finishing.get_executor(), [&](LfsStored got) { ended = std::move(got); });

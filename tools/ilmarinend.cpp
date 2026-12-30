@@ -315,7 +315,7 @@ int main(int argc, char** argv) {
   Serving serving;
   std::shared_ptr<node::ShardOpening> opening;
   // Told when the last request open on a service has let it go.
-  node::LastHolder services;
+  node::LastHolder services{steady_time};
   std::shared_ptr<http::GitService> git;
   std::shared_ptr<api::ApiService> api_service;
   std::shared_ptr<dannan::listen::Certificates> certificates;
@@ -384,7 +384,7 @@ int main(int argc, char** argv) {
       if (packs) packs->stop();
       packs.reset();
       const auto held = node::end_services(
-          services, requests_end, requests_end,
+          services, requests_end, requests_end, program.io().get_executor(),
           [&] {
             if (store) store->stop();
           },

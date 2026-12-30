@@ -180,7 +180,7 @@ struct OwnTimes {
   // What a schedule's work runs on when only its test turns it.
   boost::asio::io_context asked;
   // Told when a service's last holder has let it go.
-  node::LastHolder services;
+  node::LastHolder services{stepped};
 };
 
 class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
@@ -242,7 +242,7 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
       turn();
       asked.restart();
       asked.poll();
-      return services.wait(std::chrono::milliseconds(0)).empty();
+      return services.wait(std::chrono::milliseconds(0), asked.get_executor()).empty();
     });
   }
 
@@ -1066,12 +1066,12 @@ TEST_F(HttpGitServiceTest, ARequestHeldOnTheStoreLetsTheServiceGoAtTheStop) {
   listener.reset();
   git.reset();
   settle();
-  ASSERT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{"git"});
+  ASSERT_EQ(services.wait(std::chrono::milliseconds(0), asked.get_executor()), std::vector<std::string>{"git"});
   repositories.at(0)->stop();
   names->stop();
   packs.at(0)->stop();
   settle();
-  EXPECT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{});
+  EXPECT_EQ(services.wait(std::chrono::milliseconds(0), asked.get_executor()), std::vector<std::string>{});
 }
 
 // The daemon's stop, with a push open whose finish is still queued.
@@ -1084,7 +1084,7 @@ TEST_F(SlowPushTest, ARequestCutAtTheStopHoldsTheServiceUntilItsWorkHasRun) {
   listener.reset();
   git.reset();
   settle();
-  EXPECT_EQ(services.wait(std::chrono::milliseconds(0)), std::vector<std::string>{"git"});
+  EXPECT_EQ(services.wait(std::chrono::milliseconds(0), asked.get_executor()), std::vector<std::string>{"git"});
   EXPECT_TRUE(services_gone());
 }
 

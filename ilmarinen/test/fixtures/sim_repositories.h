@@ -52,7 +52,7 @@ class SimRepositories : public ::testing::Test {
   SimRepositories() : SimRepositories(store_options()) {}
   // `configure` changes each Dannan node's settings before it starts.
   explicit SimRepositories(const dagda::test::SimStoreOptions& options, size_t count = 3, std::function<void(size_t, dannan::NodeConfig&)> configure = {})
-      : world(23), nodes(world, count, faults(), 0, 0, false), stores(nodes, options), blocking(2) {
+      : world(23), blocking(2), nodes(world, count, faults(), 0, 0, false), stores(nodes, options) {
     if (configure)
       nodes.configure = [configure = std::move(configure), then = nodes.configure](size_t i, dannan::NodeConfig& config) {
         configure(i, config);
@@ -65,7 +65,29 @@ class SimRepositories : public ::testing::Test {
     for (size_t i = 0; i < nodes.size(); ++i) open_on(i);
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
-  ~SimRepositories() override { blocking.join(); }
+  // The daemon's order (tools/ilmarinend.cpp, on_stop): what calls the store
+  // stopped, then the stores, which answer what is out on the executor each
+  // call named, then the pool joined. The pools and contexts those answers go
+  // to are declared before the nodes, so they go only after the stores.
+  ~SimRepositories() override {
+    for (const auto& pack : packs)
+      if (pack) pack->stop();
+    for (const auto& opened : repositories)
+      if (opened) opened->stop();
+    packs.clear();
+    repositories.clear();
+    gate_heads.clear();
+    for (size_t i = 0; i < nodes.size(); ++i) nodes.stop(i);
+    blocking.join();
+  }
+
+  // Keeps `kept` until the stores have stopped: an executor a test hands the
+  // store, and what lives on it, made by a derived fixture or a case.
+  template <class T>
+  std::shared_ptr<T> outlive_stores(std::shared_ptr<T> kept) {
+    outliving.push_back(kept);
+    return kept;
+  }
 
   // Node `i`'s repositories and pack store, opened on the store it runs now:
   // at the start, and again after a restart (the store is then a new object,
@@ -254,9 +276,13 @@ class SimRepositories : public ::testing::Test {
   std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
   // The pack stores' ports onto each node's CONTROL objects, one a node; as long-lived as the registers.
   std::vector<std::unique_ptr<DagdaControlStore>> control_stores;
+  // Declared before the nodes, so that each outlives the stores, which post to
+  // them as they stop: the store's answer on the pool, and a timer made on it,
+  // must not outlive the pool's context.
+  std::vector<std::shared_ptr<void>> outliving;
+  boost::asio::thread_pool blocking;
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
-  boost::asio::thread_pool blocking;
   std::vector<std::shared_ptr<const Repositories>> repositories;
   std::vector<std::shared_ptr<PackStore>> packs;
   // The ports caught_up's gates asked, kept as long as the stores.

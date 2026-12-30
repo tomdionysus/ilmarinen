@@ -267,7 +267,7 @@ class MaintenanceTest : public testing::SimRepositories {
   // A build on node 0 which is cut off from the others between two of its
   // blocking jobs, the first time `when` holds there.
   Maintained cut_off_build(const std::function<bool(const Stepped&)>& when) {
-    const auto kept = std::make_shared<Stepped>();
+    const auto kept = outlive_stores(std::make_shared<Stepped>());
     auto& stepped = *kept;
     open(stepped);
     MaintenanceOptions options;
@@ -456,7 +456,7 @@ TEST_F(MaintenanceTest, WithItsMultiPackIndexWithheldALoadStillFindsEveryPackAnd
 TEST_F(MaintenanceTest, AMultiPackIndexNotReadInTimeIsSkipped) {
   make();
   ASSERT_EQ(maintain(0)->built, 1u);
-  const auto kept = std::make_shared<Stepped>();
+  const auto kept = outlive_stores(std::make_shared<Stepped>());
   auto& stepped = *kept;
   open(stepped);
   auto ended = std::make_shared<std::optional<SnapshotLoaded>>();
@@ -680,6 +680,32 @@ TEST_F(OwedCopiesTest, DISABLED_ArePaidThoughOneCheckIsNeverAnswered) { node_two
 class MaintenanceStopTest : public MaintenanceTest {
  protected:
   void SetUp() override { held = let_go.get_future().share(); }
+  // As the daemon stops, whether the case came to its own stop or not: what
+  // was made stopped, the held step let go and the pool joined, so nothing
+  // more runs there to reach what this fixture holds. The pool itself goes
+  // only after the stores (outlive_stores).
+  void TearDown() override {
+    if (joined) return;
+    if (stopped) stopped->stop();
+    if (stored_in) stored_in->stop();
+    release();
+    (void)join();
+  }
+  void release() {
+    if (!released.exchange(true)) let_go.set_value();
+  }
+  // Joins the pool with the world running; whether it ended in the world's time.
+  bool join() {
+    std::atomic<bool> done{false};
+    std::thread joiner([&] {
+      pool->join();
+      done = true;
+    });
+    const bool in_time = dagda::test::run_paced(world, [&] { return done.load(); });
+    joiner.join();
+    joined = true;
+    return in_time;
+  }
 
   // The run is held the first time it comes to `at`. Every step has `each`,
   // and a stop waits at most `bound`.
@@ -716,18 +742,10 @@ class MaintenanceStopTest : public MaintenanceTest {
     const auto from = time.now();
     stopped->stop();
     stored_in->stop();
-    let_go.set_value();
-    std::atomic<bool> joined{false};
-    bool ended_by_then = false;
-    std::thread joiner([&] {
-      pool->join();
-      ended_by_then = ended.has_value();
-      joined = true;
-    });
-    const bool in_time = dagda::test::run_paced(world, [&] { return joined.load(); });
+    release();
+    const bool in_time = join();
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(time.now() - from);
-    joiner.join();
-    EXPECT_TRUE(ended_by_then) << "the pool was joined with the run still out";
+    EXPECT_TRUE(ended.has_value()) << "the pool was joined with the run still out";
     if (!in_time) return std::nullopt;
     return took;
   }
@@ -741,10 +759,14 @@ class MaintenanceStopTest : public MaintenanceTest {
   std::vector<MaintenanceStep> steps;
   std::atomic<bool> reached{false};
   std::promise<void> let_go;
+  std::atomic<bool> released{false};
   std::shared_future<void> held;
   // Written on the pool, read once it is joined.
   std::optional<Maintained> ended;
-  std::optional<boost::asio::thread_pool> pool{std::in_place, 2};
+  // Kept by the base until its stores have stopped: they answer on it, and a
+  // run's halt bound made a timer there (the stores' answer may drop the run).
+  std::shared_ptr<boost::asio::thread_pool> pool = outlive_stores(std::make_shared<boost::asio::thread_pool>(2));
+  bool joined = false;
   std::shared_ptr<PackStore> stored_in;
   std::shared_ptr<Maintenance> stopped;
 };
@@ -811,7 +833,8 @@ TEST_F(MaintenanceStopTest, AnAnswerAfterTheBoundTouchesNothingThatHasGone) {
   ASSERT_LT(*took, each / 2) << "the run was not let go, so no answer is late";
 
   // The daemon's order (tools/ilmarinend.cpp, on_stop): the store stops, the
-  // pool goes, then the store. A stop waits on the world, so it has a thread.
+  // pool, joined, goes, then the store. A stop waits on the world, so it has a
+  // thread. The pool's own end is the fixture's, after the stores.
   stopped.reset();
   stored_in.reset();
   maintenance.at(0).reset();
@@ -824,7 +847,6 @@ TEST_F(MaintenanceStopTest, AnAnswerAfterTheBoundTouchesNothingThatHasGone) {
   });
   EXPECT_TRUE(dagda::test::run_paced(world, [&] { return closed.load(); }));
   closer.join();
-  pool.reset();
   nodes.stop(0);
   EXPECT_TRUE(dagda::test::run_paced(world, [&] { return time.now() - out_since > each * 5 / 4; }));
   ASSERT_TRUE(ended);
