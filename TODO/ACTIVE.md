@@ -126,7 +126,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    the CopyCount.owed second case at 0.9.0 (repo_pack_store_test.cpp:496).
    After the pin the four `After`s in ServiceDrain, CountersLog, RefusalsLog
    and CaughtUpGate become Dannan's contract::Schedule. Dannan 12-30: json
-   max_depth is a ParseOptions option, default 32; `ilm --jq` and REST
+   max_depth is a ParseOptions option, default 32, landed on Dannan's
+   develop (a96152e6, in 0.16.0); a document nested deeper is refused with
+   "nesting deeper than N". `ilm --jq` and REST
    bodies that need more pass jq's own figure (to be read).
    The forge's history, kept for the reinstall plan: it ran 0.1.3 (620282c)
    on Dagda 0.7.0, whose Control::offer reached only the nodes present and
