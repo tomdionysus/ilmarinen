@@ -21,10 +21,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   tools_ilmarinend_test runs the binary, for flags); the CI admin step
   builds no daemon. Custody opens without systemd: Dannan reads the
   credential from $CREDENTIALS_DIRECTORY (key_custody.cpp:102-107), so a
-  harness can give it a directory. Next: prove by hand on a build node, on
-  the 4cda6df release build, a one-node start (cluster key, ECDSA TLS pair,
-  --init-custody into a credentials directory, init, start, GET
-  /api/v1/whoami); then write the harness and the seven test.fails.
+  harness can give it a directory. PROVEN 12-30 by hand on jupiter, 4cda6df
+  release build (build/prove-one-node.sh, ignored): a hex cluster key, an
+  ECDSA P-256 pair, custody by --cluster-custody-passphrase-env (so
+  --init-custody prints nothing and needs no credentials directory), init
+  --init-shards 4 (token 81 bytes on stdout), then serve on 127.0.0.1: listening
+  within 1 s; GET /api/v1/user with the token 200; whoami, cluster, node and
+  the four dannan/* routes 404, as they must be before the Dannan 0.16.0
+  pin. Next: the harness in admin/test (vitest globalSetup doing the above
+  with ILMARINEND_BINARY from the admin step), the seven test.fails naming the
+  pin, shown red once without the markers; the admin step in tools/ci.sh
+  builds ilmarinend first.
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
