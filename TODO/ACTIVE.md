@@ -10,6 +10,38 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
 
+**Now (12-30, after compaction read this first).**
+- Running: build/catchup.sh on neptune, 2 cores claimed until 18:33Z; release the
+  claim when it ends. It runs ServeTest.ACaughtUpQuestionItsPeersLeaveUnanswered
+  EndsAtItsBound on feature/catch-up-bound (4cda6df, off develop aa12fe9; must be
+  green), then the whole suite on mutant/caught-up-bound (8bd1ff9, the case plus
+  b853fe6's change; the case must be red). Logs on the node:
+  build/catchup-develop.log, build/catchup-mutant-suite.log. Report to LDC: the
+  case's two results and any other case the mutant fails. If green and red, merge
+  feature/catch-up-bound to develop after check and release.
+- Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
+  JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
+  its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
+  at that depth under ASan; the 64-lock holder is with Dagda (queued after G8) and
+  Dannan (after the stop order); the ServeTest skip stays until one names it.
+- Tom (via LDC, 16:39Z): code queries go through code-query tool (map, find, show, brief,
+  refs, grep), not shell grep. Not yet in this session; say so at each fallback.
+- 4d hand checks, by reading, to send to LDC (not yet sent):
+  - Receive caps are code, no setting: git/pack.h:102-109 (2^20 objects, 4 GiB
+    pack, 256 MiB object, delta depth 50), used by http/git_service.cpp:916 and
+    never set in tools/ilmarinend.cpp:436-447. git has none of these on receive.
+    Also repo/walk.h:120 (2^24 objects) and repo/fetch_pack.h:74-75.
+  - await_shards: a failed read is not tried again without a notice
+    (node/await_shards.cpp:143-144); on a quiet cluster the node waits for ever.
+  - copy_census.h:19-25: indexes (CONTROL) uncounted is Dagda's gap (G9/H15);
+    "LFS objects are not counted yet" is closable now.
+  - Cluster-wide settings (lfs.*, ls_refs.*, maintenance.*) read per node from YAML
+    (node/settings.h:10-14), not from Dagda: stack rule 2.
+  - LFS 64 GiB: lfs_pieces_max 8192 (repo/records.h:83) times the piece size, a cap
+    from our internals.
+  - jq "no stack check" in the review is wrong: jq.cpp:134-138.
+  - Admin stand-in routes: not yet compared (admin/app against ilmarinen/api).
+
 **The Opus 5.6 audit, 2026-12-29** (Tom's order through LDC). The window is
 2026-12-23T21:02Z to 12-28T15:30Z. The findings list is
 `build/audit-5-6/findings.md` (not committed: it names hosts); parts 1 and 2
