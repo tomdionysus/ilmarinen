@@ -44,6 +44,8 @@ constexpr int64_t drain_default_ms = 30000;
 constexpr int64_t lfs_object_most = int64_t{1} << 36;
 constexpr int64_t gate_backoff_least = 1000;
 constexpr int64_t gate_backoff_most = 3600000;
+constexpr int64_t retry_most = 3600000;
+constexpr int64_t retry_longest_least = 1000;
 constexpr int64_t unnamed_packs_most = int64_t{1} << 20;
 constexpr int64_t growth_divisor_most = int64_t{1} << 20;
 
@@ -100,6 +102,10 @@ void add_settings(config::Reader& reader) {
                    "the ref-prefixes one ls-refs may name before it is answered with every ref, as git does, 1 to 1048576; default 65536"),
            setting("gate.backoff_most_ms", Kind::value,
                    "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
+           setting("await.retry_first_ms", Kind::value,
+                   "the wait before a starting node reads the shard count again after a read that could not happen, 1 to 3600000; default 1000"),
+           setting("await.retry_longest_ms", Kind::value,
+                   "the longest that wait grows to, doubling at each failure in a row, 1000 to 3600000 and not under the first; default 60000"),
            setting("maintenance.index.max_unnamed_packs", Kind::value,
                    "packs a repository's indexes may leave out before they are built again, 0 to 1048576; default 16"),
            setting(
@@ -148,6 +154,11 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
   if (const auto most = settings.number("ls_refs.max_prefixes", 1, 1 << 20)) out.ls_refs_max_prefixes = static_cast<size_t>(*most);
   if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
     out.gate_backoff_most = std::chrono::milliseconds(*most);
+  if (const auto first = settings.number("await.retry_first_ms", 1, retry_most)) out.await_retry_first = std::chrono::milliseconds(*first);
+  if (const auto longest = settings.number("await.retry_longest_ms", retry_longest_least, retry_most))
+    out.await_retry_longest = std::chrono::milliseconds(*longest);
+  if (out.await_retry_longest < out.await_retry_first)
+    throw settings.refuse("await.retry_longest_ms", "not under await.retry_first_ms (" + std::to_string(out.await_retry_first.count()) + ")");
   if (const auto packs = settings.number("maintenance.index.max_unnamed_packs", 0, unnamed_packs_most))
     out.index.max_unnamed_packs = static_cast<size_t>(*packs);
   if (const auto part = settings.number("maintenance.index.growth_divisor", 0, growth_divisor_most)) out.index.growth_divisor = static_cast<uint32_t>(*part);

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "dagda/test/fixtures/sim_nodes.h"
+#include "dannan/contract/time_wait.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/await_shards.h"
@@ -169,7 +170,12 @@ TEST_F(NodeInitTest, ANodeStartedBeforeInitWaitsAndFindsTheCountOnceItRuns) {
   DagdaGateHeads heads(stores.api(2));
   const auto awaiting = AwaitShards::start(
       heads, directory->space(), [directory](auto within, auto executor, auto done) { directory->shards(within, std::move(executor), std::move(done)); }, time,
-      deadline, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); }, [found](uint32_t count) { *found = count; });
+      deadline,
+      [this](std::chrono::milliseconds delay, std::function<void()> fn) {
+        dannan::contract::TimeWait::start(world.io.get_executor(), time, time.now() + delay, std::move(fn));
+      },
+      AwaitShards::Retry{}, world.io.get_executor(), [waits](std::string why) { waits->push_back(std::move(why)); },
+      [found](uint32_t count) { *found = count; });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits->empty(); })) << "the waiting node never said why it waits";
   EXPECT_FALSE(found->has_value());
 

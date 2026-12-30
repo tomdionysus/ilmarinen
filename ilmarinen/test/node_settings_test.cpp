@@ -143,6 +143,20 @@ TEST(NodeSettings, TheGatesBackOffIsBounded) {
     EXPECT_THROW((void)node_settings(read({"--gate-backoff-most-ms", bad}), a_node()), config::ConfigError) << bad;
 }
 
+TEST(NodeSettings, TheShardCountsRetryIsBounded) {
+  const auto defaults = node_settings(read({}), a_node());
+  EXPECT_EQ(defaults.await_retry_first, std::chrono::milliseconds(1000));
+  EXPECT_EQ(defaults.await_retry_longest, std::chrono::milliseconds(60000));
+  const auto set = node_settings(read({"--await-retry-first-ms", "1", "--await-retry-longest-ms", "3600000"}), a_node());
+  EXPECT_EQ(set.await_retry_first, std::chrono::milliseconds(1));
+  EXPECT_EQ(set.await_retry_longest, std::chrono::milliseconds(3600000));
+  for (const char* bad : {"0", "3600001", "-1", "soon"})
+    EXPECT_THROW((void)node_settings(read({"--await-retry-first-ms", bad}), a_node()), config::ConfigError) << bad;
+  for (const char* bad : {"999", "3600001", "soon"})
+    EXPECT_THROW((void)node_settings(read({"--await-retry-longest-ms", bad}), a_node()), config::ConfigError) << bad;
+  EXPECT_THROW((void)node_settings(read({"--await-retry-first-ms", "5000", "--await-retry-longest-ms", "4999"}), a_node()), config::ConfigError);
+}
+
 TEST(NodeSettings, HowFarTheIndexesMayFallBehindIsBounded) {
   const auto defaults = node_settings(read({}), a_node()).index;
   EXPECT_EQ(defaults.max_unnamed_packs, 16u);

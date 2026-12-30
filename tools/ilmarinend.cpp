@@ -595,7 +595,8 @@ int main(int argc, char** argv) {
                     std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
           directory->shards(deadline, std::move(executor), std::move(done));
         },
-        steady_time, open_deadline, program.io().get_executor(),
+        steady_time, open_deadline, [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+        node::AwaitShards::Retry{settings.await_retry_first, settings.await_retry_longest}, program.io().get_executor(),
         [&context, log](std::string why) {
           log.warn(why);
           context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);

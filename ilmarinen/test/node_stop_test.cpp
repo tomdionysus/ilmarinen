@@ -326,7 +326,8 @@ class AwaitStopTest : public StopTest {
           if (counted) got.value = directory::Shards{4};
           boost::asio::post(io, [done = std::move(done), got] { done(got); });
         },
-        time, deadline, io.get_executor(),
+        time, deadline, [this](std::chrono::milliseconds, std::function<void()> fn) { retries.push_back(std::move(fn)); }, AwaitShards::Retry{},
+        io.get_executor(),
         [this](std::string why) {
           ++told;
           on_told(why);
@@ -341,6 +342,7 @@ class AwaitStopTest : public StopTest {
   bool counted = false;
   std::atomic<size_t> counts{0};
   std::atomic<bool> found{false};
+  std::vector<std::function<void()>> retries;
   std::shared_ptr<AwaitShards> awaiting;
 };
 
