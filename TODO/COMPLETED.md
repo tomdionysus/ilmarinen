@@ -2,6 +2,23 @@
 
 The record, newest first.
 
+## 2026-12-30: the catch-up bound and the await retry, watched red
+
+All on neptune, 2 cores, nice 19; LDC read the logs and accepted each.
+- Catch-up bound: mutant 8bd1ff9, whole release suite, 1259 ran, 1249
+  passed, 10 failed, 10 DISABLED_ (the new ServeTest case at 60597 ms
+  and nine others); on feature/catch-up-bound 4cda6df those ten pass,
+  the new case in 611 ms. Check and release on 4cda6df are still owed.
+- Await retry: on 75d60a7 four AwaitShardsTest cases fail, and
+  NodeSettings.TheShardCountsRetryIsBounded passes, because the commit
+  carries the parsing whole. Mutant 5433a43, with the refusal removed,
+  makes it fail at node_settings_test.cpp:157. On 2fe6db4: check 0, release
+  1264 passed, 0 failed, 10 DISABLED_.
+- Both mutant branches are deleted locally; neither was ever pushed.
+- code-query tool retested on 0.1.3 and 0.1.5 (CLI, from inside the worktrees), with
+  reports sent to the code-query tool session. Case 43 (TS receiver typed from a C++
+  field) is closed; the "no references" headline is its case 60.
+
 ## 2026-12-30: no real-clock waits, and fixtures in the daemon's stop order
 
 feature/ioc-waits at b5505d6, merged as 2db747b and pushed.

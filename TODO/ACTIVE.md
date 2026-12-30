@@ -11,28 +11,28 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (12-30, after compaction read this first).**
-- Running: leg 3, build/gate-wt.sh wt-main on neptune (check, release suite,
-  the node-away cases) on feature/await-retry 2fe6db4, 2 cores claimed until
-  18:30Z; release the claim when it ends, then send LDC the counts. LDC then
-  reviews 75d60a7 and 2fe6db4 with the reds.
-- Done 12-30 (logs on neptune, sent to LDC):
-  - The mutant (8bd1ff9, mutant/caught-up-bound), whole release suite once:
-    1259 ran, 1249 passed, 10 failed, 10 DISABLED_. Which commit ran is the
-    record's, not printed (catchup.sh wrote none). Red: the new ServeTest
-    case (60597 ms) and nine others (three MaintenanceTest, OwedCopiesTest
-    .ArePaidWhenTheOthersAreBack, RepackRunTest.TwoRunsOnTwoSides..., three
-    RepackLeaseTest, ServeTest.ANodeCutOffFromItsPeersServesWhatItHas).
-  - Leg 1, 4cda6df (feature/catch-up-bound), those ten cases: 10 passed;
-    the new case 611 ms. Owed: check and release on it, then merge to
-    develop; the mutant branch deleted once LDC has cited the logs.
-  - Leg 2, 75d60a7: AwaitShardsTest.*:NodeSettings.* 19 ran, 15 passed, 4
-    failed (the four retry cases, :133 :148 :177-183 :190);
-    AClusterNotInitialised...AsksNoRetry green, as it must be. FINDING sent
-    to LDC: NodeSettings.TheShardCountsRetryIsBounded is green on 75d60a7,
-    which carries the settings parsing whole (2fe6db4 touches only
-    await_shards.{h,cpp}), so it was never watched red. Recommended: record
-    it so, and show it red once on a mutant without the refusal. Awaiting
-    LDC.
+- Waiting on LDC: its review of feature/await-retry (75d60a7 red, 2fe6db4
+  green). Its reds are five, not six: the four AwaitShardsTest retry cases
+  on 75d60a7, and NodeSettings.TheShardCountsRetryIsBounded, which 75d60a7
+  carries whole and so was watched red only on a mutant (below).
+- Next: check and release on feature/catch-up-bound (4cda6df), then merge
+  it and feature/await-retry to develop, each on LDC's acceptance.
+- Done 12-30, LDC ACCEPTED (logs on neptune, kept):
+  - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
+    passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
+    and nine others; on 4cda6df those ten pass, the new case 611 ms. The
+    mutant's log prints no commit (the guard finding: every run script
+    prints HEAD and stops on a failed step). mutant/caught-up-bound deleted
+    locally; it was never pushed.
+  - Await retry: the four AwaitShardsTest cases red on 75d60a7 (:133 :148
+    :177-183 :190). Leg 3, gate-wt.sh on 2fe6db4 (commit printed): check 0
+    (351 header blocks, 350 formatted), release 1264 passed, 0 failed, 10
+    DISABLED_; the away cases as before (the ref case's nodes 0, 2, 3, 4
+    lack main at c3 at 60000 ms, deferred 0).
+  - The settings case watched red once: mutant 5433a43 (2fe6db4 without
+    the "not under await.retry_first_ms" refusal), leg.sh, commit logged:
+    FAILED at node_settings_test.cpp:157, log mutant-retry-refusal.log;
+    the mutant branch is deleted.
 - Admin routes, LDC ACCEPTED 12-30: all seven (whoami, cluster, node,
   dannan/members, peers, partition, clock) are Dannan's, from 0.16.0's
   dannan::admin::Common and dannan_routes; nothing written here. Now: a vitest
