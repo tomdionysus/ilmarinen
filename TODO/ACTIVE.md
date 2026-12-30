@@ -166,7 +166,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    881 commits, 281 code files (build/audit-5-6/window-files.txt,
    window-commits.txt). Before the reinstall plan. Five of six reviews
    are written (build/audit-5-6/review-{core,web,node,repo,cli}.md); the
-   repo-tests one runs. Each left files unread (listed in its review),
+   repo-tests one never wrote its file (checked 12-30) and is to be run
+   again. The IoC check's missing timer pattern is mended (2a8b08b,
+   feature/rule-cases); statics and singletons are still to check. Each left files unread (listed in its review),
    and files on unmerged branches (feature/cluster-model, feature/plugin-api)
    were not in the tree read. Serious ones to check by hand: receive caps
    fixed in code (pack.h:102-109); admin screens call routes ilmarinend does
