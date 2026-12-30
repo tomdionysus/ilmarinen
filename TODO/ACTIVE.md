@@ -63,31 +63,38 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. The rules gate's cases. feature/rule-cases is on develop (3761672,
    pushed 12-30): release suite 1257 passed, 0 failed, 10 DISABLED_.
-   **In progress, 12-30 ~09:30Z: feature/ioc-waits** (worktree
-   build/wt-ioc-waits, from 968101e; not build/wt-ioc, an older branch).
-   Red proven on 0928c1d (the patterns alone, detached worktree
-   build/wt-ioc-red): IocCheck names only node/last_holder.h:58,
-   "real-clock wait". Green, the whole release suite with the change: 1258
-   passed, 0 failed, 10 DISABLED_; "mutable global" finds nothing in the
-   tree. Uncommitted beyond 0928c1d:
-   - LastHolder on its TimeSource: wait(within, executor) by a TimeWait that
-     sets an atomic "passed" under the mutex and notifies; a zero bound, or
-     nothing held, answers at once and posts nothing; end_services takes the
-     executor; the root passes steady_time and program.io().get_executor().
-     The api and http fixtures give their LastHolder a SteppedTime.
-   - node_last_holder_test: a fixture with an io_context on its own thread;
-     WatchedTime, a SteppedTime that fulfils a promise at the first watch, so
-     the bound's case moves the clock on one event, no spin (LDC 12-30).
-   - IoC patterns: "mutable static" reads template arguments (closing the
-     "(" gap); "mutable global", a column-0 variable that is not const,
-     constexpr or constinit; known gaps written in the check's comment.
-   - rule_replication_test: has_the_ref reads once; the DISABLED_ ref case
-     runs the world restore_bound_ms with no reads, then reads each node
-     once (LDC 12-30: a read can start repair on demand and hide the fault).
-   Next: the node-away cases with --gtest_also_run_disabled_tests (running;
-   the ref case should be red on G9), report to LDC and Dagda whether the
-   writer logs "metadata head offer deferred"; commit with the change before
-   the patterns, so no commit leaves the check red; merge, push, tell LDC.
+   **In progress, 12-30 ~10:30Z: feature/ioc-waits** (worktree
+   build/wt-ioc-waits, from 968101e), committed, not merged: e8c5779
+   LastHolder on its TimeSource (wait(within, executor) by a TimeWait; the
+   tests move a SteppedTime on one event, no spin); 0bf4d3b the IoC patterns
+   ("real-clock wait"; "mutable static" with template arguments; "mutable
+   global", column-0 non-const variables; gaps stated in the check's
+   comment); 72fd726 the ref case reads each node once at the bound; c084e65
+   its failure names the deferred count beside a debug control.
+   Red proven on 0928c1d (patterns alone): IocCheck failed only on
+   "ilmarinen/node/last_holder.h:58: real-clock wait". The later two
+   patterns have no hit in the tree; only their examples prove them.
+   Node-away run on c084e65: the pieces case OK; the DISABLED_ ref case red,
+   nodes 0, 2, 3, 4 lack main at c3 at 60000 ms; "head offers deferred 0
+   (debug records 158, of them Dagda's heads 0)". In LDC's words: debug
+   reaches the sink; that dagda.heads does is by reading (the shared node
+   context), not by a line seen. Dagda's own G9 case decides between (a)
+   accepted but current() stale, (b) no acceptance, skipped silently, (c) no
+   head owed; nothing more is spent on it here (LDC, Dagda).
+   **Gate on c084e65 (neptune): check 0 (350 header blocks, 349 formatted);
+   release 139, a SIGSEGV in
+   MaintenanceStopTest.ARunAskedForAfterAStopIsAnsweredAndCallsNothing
+   (repo_maintenance_test.cpp:834)**, after the five cases before it passed.
+   No core (core_pattern "core", ulimit 0). The branch touches nothing of
+   Maintenance; the earlier green run of the same change passed it, so it
+   is read as intermittent and older than the branch, unproven. Next, as a
+   finding, before any merge: read the mechanism (MaintenanceRun's halt
+   TimeWait on _packs->time() and the fixture's teardown order: `pool` is
+   destroyed before the base fixture's world and clock), get one backtrace
+   with the condition forced, report to LDC, then fix red first. The merge,
+   the push and the counts wait on that.
+   Gate script: build/gate-wt.sh <worktree> <host> <jobs> (syncs without
+   .git, stages the tree in the node's copy so check lists this branch).
    The DISABLED_ cases and why: R1a's cut-off and restart cases wait on
    Dagda 0.9.0's bounded Control::offer (0.8.6 asks each peer in turn, 4 x
    330 s; at the pin the push passes offer(ids, deadline) what is left less
