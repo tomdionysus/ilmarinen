@@ -27,12 +27,16 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    ASan :947 :975, and ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned
    with the lock-order detector on (83222b4). A skip stays only if its log
    shows the tool's fixed limit; a deep-stack one is first tried on a larger
-   stack (LDC). The first TSan configure failed: develop pins Dagda at
-   2ab02b7b, which the node's fetch refused ("not our ref").
+   stack (LDC). The first TSan configure failed: the branch's old base pinned
+   Dagda at 2ab02b7b, which the node's fetch refused ("not our ref"). It is
+   rebased on develop 2db747b as 8ae35c0; a claim on neptune is queued.
 3. The two mutants, local branch feature/test-mutants (fcbfc04, f3d9085):
    ApiServiceTest.AReadmesRepositoryIsReadInOneLimit and
    MaintenanceTest.PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor
-   must go red. Both branches are deleted once their logs are cited.
+   must go red. Each is now alone on develop, so that each red is its own:
+   local branches mutant/caught-up (b853fe6) and mutant/named-objects
+   (a0e4580), run by build/mutants.sh. All four branches are deleted once
+   their logs are cited.
 4. A read-only pass over the 284 claim lines of the 5.6 reports (LDC's
    order), output build/audit-5-6/prose-check.md; what does not stand goes
    to LDC.
