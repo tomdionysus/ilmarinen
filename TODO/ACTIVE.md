@@ -63,14 +63,16 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    confirm its replicated level and name its node-loss case.
 4c. In progress (2026-12-29), branch feature/rule-cases (worktree
    build/wt-rules, 8e0a8c4).
-   **State at 12-30 ~08:40Z, read this first.** feature/rule-cases is at
-   968101e (local): the node-away case is split as LDC ruled (Decisions,
-   12-30). The whole release suite runs on neptune (2 cores claimed; logs
-   rules-split-build.log and rules-split-tests.log in the node's tree).
-   If it is green apart from DISABLED_, merge into develop, push develop,
-   counts here and in COMPLETED, tell LDC, release the claim.
-   Then feature/ioc-waits (worktree build/wt-ioc-waits, from 968101e; do not
-   confuse it with build/wt-ioc, an older feature/ioc-check), red first:
+   **State at 12-30 ~09:00Z, read this first.** feature/rule-cases (968101e,
+   the node-away case split as LDC ruled) is on develop at 3761672, pushed:
+   release suite on neptune 1257 passed, 0 failed, 10 DISABLED_.
+   Now feature/ioc-waits (worktree build/wt-ioc-waits, from 968101e; do not
+   confuse it with build/wt-ioc, an older feature/ioc-check). 0928c1d holds
+   (1) and (3) alone, for the red run (detached worktree build/wt-ioc-red);
+   (2) is written, uncommitted, and also changes api_service_test.cpp and
+   http_git_service_test.cpp (their LastHolder gets a SteppedTime). Waiting
+   for 2 cores on neptune; then red on 0928c1d, green suite on (2), commit,
+   merge, tell LDC. The design, red first:
    (1) IoC pattern "real-clock wait" `\b(?:wait_for|wait_until|sleep_for|
    sleep_until)\s*\(`, red on node/last_holder.h:58 only; (2) LastHolder
    takes a `const TimeSource&` (the root's steady_time, declared at

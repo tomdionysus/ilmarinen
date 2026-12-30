@@ -2,6 +2,17 @@
 
 The record, newest first.
 
+## 2026-12-30: the rules gate's replication cases, merged to develop
+
+feature/rule-cases at 968101e, merged as 3761672. It carries the index offer
+mend and the ControlStore port, deadline answers that name their stage, the
+TimeWait in the pack store, the IoC timer pattern, R1a's cut-off cases
+(DISABLED_ until Dagda 0.9.0's bounded offer) and the node-away case split as
+LDC ruled: what a node missed is paid once it returns (enabled, green), and
+every node answering the ref of a push made while one was away
+(DISABLED_, waiting on Dagda's G9). Release suite on the build node: 1257
+passed, 0 failed, 10 disabled.
+
 ## 2026-12-28: the recovery plan, draft 3
 
 Draft 2 of `2026-12-28-recovery-and-completion.md` was checked against its
