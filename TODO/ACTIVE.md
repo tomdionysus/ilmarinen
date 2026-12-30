@@ -45,7 +45,20 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     ilmarinend serves none of them.
   All sent to LDC 12-30 with a recommended order (admin routes, await_shards,
   receive caps, the LFS count now; settings in Dagda to Tom; LFS cap after Dagda
-  0.9.0). Waiting on LDC's order.
+  0.9.0). LDC's order (12-30), all after the catch_up run:
+  1. await_shards: bounded retry with backoff on the injected clock (Dagda's M5
+     rule, Tom's). Red first: quiet cluster, one failed read, ready on stepped
+     time.
+  2. Admin: one contract test running the admin's client against the real API
+     in process, red on the missing routes; then serve them, Dannan's (clock,
+     members, partition, peers) through Dannan's port. Route list with owners
+     to LDC BEFORE building.
+  3. Receive caps as settings, bounded (Tom: every reader of outside bytes is),
+     defaults far above any real repository with reference sizes named (Linux,
+     Chromium); reading streams; reds at the cap and one past.
+  4. The LFS copy count, now.
+  Finding 4 (settings in Dagda): a short recommendation to LDC for Tom (which
+  move, how a disagreement shows meanwhile, cost). Finding 5 at Dagda 0.9.0.
 
 **The Opus 5.6 audit, 2026-12-29** (Tom's order through LDC). The window is
 2026-12-23T21:02Z to 12-28T15:30Z. The findings list is
