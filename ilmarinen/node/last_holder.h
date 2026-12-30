@@ -21,9 +21,13 @@
 //
 // Contract. Thread-safe; its mutex is never held while anything it was handed
 // runs. hold() and a token's end wait on nothing. wait() waits at most
-// `within`, on a thread no service needs to end; a token may outlive the
-// LastHolder.
+// `within` of the TimeSource it was given, on a thread no service needs to
+// end and that is not the executor's it is passed, which must run while it
+// waits: the bound's end is a TimeWait posted there, so the wait itself names
+// no clock. A token may outlive the LastHolder; the TimeSource must not.
 
+#include <atomic>
+#include <boost/asio/any_io_executor.hpp>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
@@ -34,11 +38,15 @@
 #include <vector>
 
 #include "dannan/contract/thread_safety.h"
+#include "dannan/contract/time_source.h"
+#include "dannan/contract/time_wait.h"
 
 namespace ilmarinen::node {
 
 class LastHolder {
  public:
+  explicit LastHolder(const dannan::contract::TimeSource& time) : _time(time) {}
+
   // Held by `name` until the token's last copy goes.
   std::shared_ptr<void> hold(std::string name) {
     {
@@ -53,10 +61,28 @@ class LastHolder {
   }
 
   // The names still held once all have gone or `within` has passed: none when all have gone.
-  std::vector<std::string> wait(std::chrono::milliseconds within) {
-    dannan::contract::Lock lock(_state->mutex);
-    _state->gone.wait_for(lock.native(), within, [&]() DANNAN_REQUIRES(_state->mutex) { return _state->held.empty(); });
-    return {_state->held.begin(), _state->held.end()};
+  // A zero bound, or nothing held, answers at once and posts nothing, so it may be asked on the
+  // executor's own thread.
+  std::vector<std::string> wait(std::chrono::milliseconds within, boost::asio::any_io_executor executor) {
+    {
+      dannan::contract::Lock lock(_state->mutex);
+      if (within.count() <= 0 || _state->held.empty()) return {_state->held.begin(), _state->held.end()};
+    }
+    // Set under the mutex before the notice, so the waiter cannot miss it.
+    auto passed = std::make_shared<std::atomic<bool>>(false);
+    const auto bound = dannan::contract::TimeWait::start(std::move(executor), _time, _time.now() + within, [state = _state, passed] {
+      dannan::contract::Lock lock(state->mutex);
+      passed->store(true);
+      state->gone.notify_all();
+    });
+    std::vector<std::string> out;
+    {
+      dannan::contract::Lock lock(_state->mutex);
+      _state->gone.wait(lock.native(), [&]() DANNAN_REQUIRES(_state->mutex) { return _state->held.empty() || passed->load(); });
+      out.assign(_state->held.begin(), _state->held.end());
+    }
+    bound->cancel();
+    return out;
   }
 
  private:
@@ -65,17 +91,20 @@ class LastHolder {
     std::condition_variable gone;
     std::multiset<std::string> held DANNAN_GUARDED_BY(mutex);
   };
+  const dannan::contract::TimeSource& _time;
   const std::shared_ptr<State> _state = std::make_shared<State>();
 };
 
 // Waits for the services, stops the store, and looks at the services again when any was still
-// held. The names held even then: what they stand on must not be destroyed.
+// held. The names held even then: what they stand on must not be destroyed. Each bound's end is
+// posted to `executor`, as LastHolder::wait says.
 inline std::vector<std::string> end_services(LastHolder& services, std::chrono::milliseconds within, std::chrono::milliseconds after_store,
-                                             const std::function<void()>& stop_store, const std::function<void(const std::vector<std::string>&)>& late) {
-  auto held = services.wait(within);
+                                             const boost::asio::any_io_executor& executor, const std::function<void()>& stop_store,
+                                             const std::function<void(const std::vector<std::string>&)>& late) {
+  auto held = services.wait(within, executor);
   if (!held.empty()) late(held);
   stop_store();
-  return held.empty() ? held : services.wait(after_store);
+  return held.empty() ? held : services.wait(after_store, executor);
 }
 
 }  // namespace ilmarinen::node

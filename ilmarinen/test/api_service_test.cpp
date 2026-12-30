@@ -73,6 +73,7 @@
 #include "dannan/listen/listener.h"
 #include "dannan/status/log.h"
 #include "dannan/test/fixtures/recording_sink.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/api/service.h"
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
@@ -124,8 +125,10 @@ struct Answer {
 struct OwnTimes {
   std::vector<std::unique_ptr<ilmarinen::testing::PassingTime>> times;
   std::vector<std::unique_ptr<ilmarinen::testing::RecordedRegisters>> recorders;
+  // What the services' wait is measured on; a zero bound never reads it.
+  dannan::test::SteppedTime stepped;
   // Told when a service's last holder has let it go.
-  node::LastHolder services;
+  node::LastHolder services{stepped};
 };
 
 class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories {
@@ -154,7 +157,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     stop_serving();
     api.reset();
     git.reset();
-    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0)).empty(); })) << "a request still holds a service";
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return services.wait(std::chrono::milliseconds(0), world.io.get_executor()).empty(); }))
+        << "a request still holds a service";
   }
 
   void stop_serving() {
