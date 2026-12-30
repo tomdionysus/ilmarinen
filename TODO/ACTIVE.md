@@ -168,7 +168,12 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    are written (build/audit-5-6/review-{core,web,node,repo,cli}.md); the
    repo-tests one never wrote its file (checked 12-30) and is to be run
    again. The IoC check's missing timer pattern is mended (2a8b08b,
-   feature/rule-cases); statics and singletons are still to check. Each left files unread (listed in its review),
+   feature/rule-cases). Checked by hand 12-30 and sent to LDC, awaiting
+   its word: node/last_holder.h:58 waits by condition_variable::wait_for on
+   the real clock (the stop path), unseen by the check; the proposal is a
+   "real-clock wait" pattern (wait_for, wait_until, sleep_for, sleep_until),
+   LastHolder measured on its TimeSource, and maybe a statics pattern. No
+   other real-clock wait, mutable static or singleton found by name. Each left files unread (listed in its review),
    and files on unmerged branches (feature/cluster-model, feature/plugin-api)
    were not in the tree read. Serious ones to check by hand: receive caps
    fixed in code (pack.h:102-109); admin screens call routes ilmarinend does
