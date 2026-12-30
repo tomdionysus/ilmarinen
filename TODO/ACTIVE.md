@@ -49,10 +49,19 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
      held at once; then it hung to the hour's bound. That is a fixed limit
      of the tool. Which thread holds 64 locks is not known: one gdb run
      with a break at CheckFailed printed nothing within its 25-minute
-     bound. Put to LDC: find the holder, or accept the skip.
-   Not yet tried: LDC's "first tried on a larger stack". For TSan the array
-   is fixed whatever the stack, so a larger stack cannot help there. To be
-   put to LDC.
+     bound.
+   LDC, 12-30: the seven jq skips are ACCEPTED as the tools' limits (the
+   TSan caveat recorded); no larger-stack runs. The ServeTest skip stays
+   until the holder is found BY READING: file:line of each lock taken and
+   released in the pack listing and open path, whether all are held across
+   the listing, and whether they must be. A lock count tied to repository
+   size is a limit from our internals (capability principle), not the
+   tool's. Also owed to LDC: the file:line of jq's recursion bound and the
+   test refusing one past it (read so far: the filter's nesting,
+   jq.max_depth, jq.cpp:2844 and :2916, refused at cli_jq_test.cpp:919;
+   calls, jq.max_calls, :943; value depth, jq.max_value_depth, jq.cpp:445,
+   :1010; the stack check, jq.cpp:138; the JSON input's depth is boost's
+   default through Dannan 0.14.2's json::parse, to be checked).
 3. The two mutants, local branch feature/test-mutants (fcbfc04, f3d9085):
    ApiServiceTest.AReadmesRepositoryIsReadInOneLimit and
    MaintenanceTest.PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor
@@ -67,8 +76,10 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
      AReadmesRepositoryIsReadInOneLimit never makes the caught-up question
      wait, so its bound (catch_up, design 4.5) is not proved by it. A case
      where a silent peer makes the question wait past catch_up is needed,
-     red on b853fe6 first. A whole-suite run on b853fe6 would show whether
-     any other case catches it. Both are to be put to LDC before writing.
+     red on b853fe6 first. LDC, 12-30, accepted: write that Snapshot case
+     (it stays either way, as it states the bound), and run the whole suite
+     once on b853fe6, naming any case that already catches it (queued for
+     2 cores).
 4. A read-only pass over the 284 claim lines of the 5.6 reports (LDC's
    order), output build/audit-5-6/prose-check.md; what does not stand goes
    to LDC.
