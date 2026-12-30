@@ -5,7 +5,6 @@ node_modules/
 /admin/build/
 /admin/.react-router/
 CLAUDE.local.md
-.basemind/
 .DS_Store
 /.cache/
 # What tools/build-deb.sh and debhelper write.
