@@ -144,7 +144,7 @@ class PushTest : public testing::SimRepositories {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
     options.max_index_bytes = most;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+    packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
   }
 
   // The index of `r.pack` in bytes, by the format (git/pack_index.h): its

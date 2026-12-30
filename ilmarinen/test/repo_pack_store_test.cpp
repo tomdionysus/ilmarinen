@@ -12,7 +12,9 @@
 // CONTROL object put on one node and read on another, two readers at once
 // sharing one load; an index fewer nodes hold than asked is not taken, nor
 // one larger than a peer takes, which is not put at all; an index no node holds, and a piece not the length its place takes, fail the
-// read; a range past the pack is refused before anything starts. The caches
+// read; a range past the pack is refused before anything starts. An index
+// put as its write's deadline passes is answered unfinished and still
+// offered to every node (design 4.4). The caches
 // keep at least the newest value whole, dropping the least recent past their
 // bound (discipline 5).
 //
@@ -31,11 +33,15 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/repo/byte_cache.h"
+#include "ilmarinen/repo/control_store.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
@@ -128,7 +134,12 @@ class PackStoreTest : public ::testing::Test {
   }
 
   std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
-    return std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), options);
+    return std::make_shared<PackStore>(stores.api(i), control(i), nodes.node(i).memory(), time, blocking.get_executor(), options);
+  }
+  // Node `i`'s port onto its CONTROL objects, made once and kept as long as the stores.
+  ControlStore& control(size_t i) {
+    while (control_stores.size() <= i) control_stores.push_back(std::make_unique<DagdaControlStore>(stores.api(control_stores.size())));
+    return *control_stores.at(i);
   }
   // What `owner` holds of node `i`'s retained memory.
   uint64_t held(size_t i, dannan::sched::MemoryOwner owner) {
@@ -158,6 +169,8 @@ class PackStoreTest : public ::testing::Test {
   dannan::test::sim::Time time{world};
   // The spool, in memory; it outlives the blocking pool that reads it.
   testing::MemorySpool files;
+  // The ports onto each node's CONTROL objects; they outlive the blocking pool that calls them.
+  std::vector<std::unique_ptr<ControlStore>> control_stores;
   SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
@@ -228,7 +241,7 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   boost::asio::thread_pool one(1);
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
-  const auto store = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
   // Held by node 1 alone: node 0 has it only if it asks for it.
   const auto elsewhere = pack_bytes(300);
   const auto there = dagda::store::object_id(elsewhere);
@@ -303,7 +316,7 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.write_pieces(files.open(spool), 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_pieces(nullptr, 1, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
-  EXPECT_THROW(PackStore(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {
@@ -417,6 +430,61 @@ TEST_F(PackStoreTest, AnIndexIsTakenOnlyOnceTheHoldersItsCallNamesHoldIt) {
   ASSERT_TRUE(taken && taken->finished) << (taken ? taken->why : "never answered");
   EXPECT_EQ(taken->held_by, 3u);
   EXPECT_THROW(packs.at(0)->write_index(index, 0, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
+}
+
+// A port onto a node's CONTROL objects that moves the stepped clock `by`
+// once a put has landed, before the put answers: the deadline then ends
+// between the put and the offer, every time. Counts the offers made.
+class LateAfterThePut final : public ControlStore {
+ public:
+  LateAfterThePut(ControlStore& real, dannan::test::SteppedTime& time, std::chrono::milliseconds by) : _real(real), _time(time), _by(by) {}
+  bool put(const dagda::store::ObjectId& id, std::span<const uint8_t> data) override {
+    const bool took = _real.put(id, data);
+    _time.advance(_by);
+    return took;
+  }
+  dagda::store::ControlOffer offer(const std::vector<dagda::store::ObjectId>& ids) override {
+    ++offers;
+    auto out = _real.offer(ids);
+    offered = true;
+    return out;
+  }
+  std::optional<dagda::store::Bytes> get(const dagda::store::ObjectId& id) override { return _real.get(id); }
+  bool ensure_local(const dagda::store::ObjectId& id) override { return _real.ensure_local(id); }
+
+  std::atomic<int> offers{0};
+  // An offer has returned.
+  std::atomic<bool> offered{false};
+
+ private:
+  ControlStore& _real;
+  dannan::test::SteppedTime& _time;
+  std::chrono::milliseconds _by;
+};
+
+// An index put is offered whatever the deadline (design 4.4: what a node took
+// is owed to the rest until it is on them; Tom, 2026-12-29). The deadline
+// ending between the put and the offer answers the write unfinished, and
+// the offer is still made: the other nodes hold the index after it. Before
+// this, the offer was skipped, and an index put as a push's deadline passed
+// stayed on its writer alone, owed to nobody.
+TEST_F(PackStoreTest, AnIndexPutAsItsDeadlinePassesIsStillOffered) {
+  dannan::test::SteppedTime stepped;
+  LateAfterThePut late(control(0), stepped, deadline + std::chrono::milliseconds(1));
+  const auto store = std::make_shared<PackStore>(stores.api(0), late, nodes.node(0).memory(), stepped, blocking.get_executor(), small());
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  const auto id = dagda::store::object_id(bytes);
+  const auto put = call<IndexWritten>(world, [&](auto executor, auto done) { store->write_index(bytes, deadline, executor, done); });
+  ASSERT_TRUE(put) << "never answered";
+  EXPECT_FALSE(put->finished) << "a write past its deadline was answered as done";
+  EXPECT_NE(put->why.find("past its deadline"), std::string::npos) << put->why;
+  // The offer runs on the blocking pool after the answer, and needs the world
+  // stepped to reach the others. Without it this waits out the bound.
+  (void)dagda::test::run_paced(world, [&] { return late.offered.load(); }, std::chrono::seconds(30));
+  EXPECT_EQ(late.offers.load(), 1) << "the index put was never offered";
+  EXPECT_TRUE(stores.api(0).control().has(id));
+  for (size_t i = 1; i < nodes.size(); ++i) EXPECT_TRUE(stores.api(i).control().has(id)) << "node " << i << " was never offered the index";
 }
 
 // An index its writer alone holds, the others cut off, is not taken as held

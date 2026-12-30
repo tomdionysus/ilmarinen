@@ -240,7 +240,7 @@ class MaintenanceTest : public testing::SimRepositories {
   void open(Stepped& stepped) {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
-    stepped.packs = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(), options);
+    stepped.packs = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(), options);
   }
   // Starts the next job, if one waits and none runs.
   void step(const std::shared_ptr<Stepped>& stepped) {
@@ -697,7 +697,7 @@ class MaintenanceStopTest : public MaintenanceTest {
     };
     PackStoreOptions pieces;
     pieces.piece_bytes = piece_bytes;
-    stored_in = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, pool->get_executor(), pieces);
+    stored_in = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, pool->get_executor(), pieces);
     stopped = Maintenance::make(
         stores.api(0), [this] { return members(0); }, stored_in, files, pool->get_executor(),
         dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);

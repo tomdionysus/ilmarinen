@@ -1025,7 +1025,7 @@ TEST_F(RepackRunTest, ARollUpWhoseIndexNoPeerWouldTakeIsMadeOfFewerPacks) {
   PackStoreOptions limited;
   limited.piece_bytes = piece_bytes;
   limited.max_index_bytes = 1400;
-  packs.at(0) = std::make_shared<PackStore>(stores.api(0), nodes.node(0).memory(), time, blocking.get_executor(), limited);
+  packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(), limited);
   std::mt19937_64 seeded(11);
   std::vector<git::ObjectId> ids;
   for (int n = 0; n < 4; ++n) {

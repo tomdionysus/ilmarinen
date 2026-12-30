@@ -65,9 +65,12 @@ class SimRepositories : public ::testing::Test {
     for (size_t i = 0; i < nodes.size(); ++i) open_on(i);
     spool = std::filesystem::path("spool") / ::testing::UnitTest::GetInstance()->current_test_info()->name();
   }
+  ~SimRepositories() override { blocking.join(); }
 
   // Node `i`'s repositories and pack store, opened on the store it runs now:
-  // at the start, and again after a restart.
+  // at the start, and again after a restart (the store is then a new object,
+  // so its control store's port is made afresh, beside the old one, which a
+  // call still out may hold). control_stores.at(i) is node i's until then.
   void open_on(size_t i) {
     auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
     auto why = std::make_shared<std::string>();
@@ -79,9 +82,9 @@ class SimRepositories : public ::testing::Test {
     repositories.at(i) = opened->value_or(nullptr);
     PackStoreOptions pack_options;
     pack_options.piece_bytes = piece_bytes;
-    packs.at(i) = std::make_shared<PackStore>(stores.api(i), nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
+    auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
+    packs.at(i) = std::make_shared<PackStore>(stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
   }
-  ~SimRepositories() override { blocking.join(); }
 
   static dannan::test::sim::NetworkFaults faults() {
     dannan::test::sim::NetworkFaults out;
@@ -249,6 +252,8 @@ class SimRepositories : public ::testing::Test {
   size_t _draws DANNAN_GUARDED_BY(_entropy_mutex) = 0;
   // Declared before the stores: a directory's call that their drain ends goes on by one of these.
   std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
+  // The pack stores' ports onto each node's CONTROL objects, one a node; as long-lived as the registers.
+  std::vector<std::unique_ptr<DagdaControlStore>> control_stores;
   dannan::test::sim::SimNodes nodes;
   dagda::test::SimStore stores;
   boost::asio::thread_pool blocking;
