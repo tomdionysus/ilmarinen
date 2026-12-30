@@ -25,38 +25,29 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   at that depth under ASan; the 64-lock holder is with Dagda (queued after G8) and
   Dannan (after the stop order); the ServeTest skip stays until one names it.
 - Tom (via LDC, 16:39Z): code queries go through code-query tool (map, find, show, brief,
-  refs, grep), not shell grep. Not yet in this session; say so at each fallback.
-- 4d hand checks, by reading, to send to LDC (not yet sent):
-  - Receive caps are code, no setting: git/pack.h:102-109 (2^20 objects, 4 GiB
-    pack, 256 MiB object, delta depth 50), used by http/git_service.cpp:916 and
-    never set in tools/ilmarinend.cpp:436-447. git has none of these on receive.
-    Also repo/walk.h:120 (2^24 objects) and repo/fetch_pack.h:74-75.
-  - await_shards: a failed read is not tried again without a notice
-    (node/await_shards.cpp:143-144); on a quiet cluster the node waits for ever.
-  - copy_census.h:19-25: indexes (CONTROL) uncounted is Dagda's gap (G9/H15);
-    "LFS objects are not counted yet" is closable now.
-  - Cluster-wide settings (lfs.*, ls_refs.*, maintenance.*) read per node from YAML
-    (node/settings.h:10-14), not from Dagda: stack rule 2.
-  - LFS 64 GiB: lfs_pieces_max 8192 (repo/records.h:83) times the piece size, a cap
-    from our internals.
-  - jq "no stack check" in the review is wrong: jq.cpp:134-138.
-  - Admin routes: the admin asks /api/v1/whoami (admin/app/api.ts:16) and,
-    through tir-admin-ui and admin/test/stand.ts, /cluster, /node, /dannan/*;
-    ilmarinend serves none of them.
-  All sent to LDC 12-30 with a recommended order (admin routes, await_shards,
-  receive caps, the LFS count now; settings in Dagda to Tom; LFS cap after Dagda
-  0.9.0). LDC's order (12-30), all after the catch_up run:
-  1. await_shards: bounded retry with backoff on the injected clock (Dagda's M5
-     rule, Tom's). Red first: quiet cluster, one failed read, ready on stepped
-     time.
-  2. Admin: one contract test running the admin's client against the real API
-     in process, red on the missing routes; then serve them, Dannan's (clock,
-     members, partition, peers) through Dannan's port. Route list with owners
-     to LDC BEFORE building.
-  3. Receive caps as settings, bounded (Tom: every reader of outside bytes is),
-     defaults far above any real repository with reference sizes named (Linux,
-     Chromium); reading streams; reds at the cap and one past.
-  4. The LFS copy count, now.
+  refs, grep). The CLI is /Users/tom/.local/bin/code-query tool; its index is of the main
+  checkout (feature/ssh), so files in build/wt-* are read directly, said so.
+- The 4d hand checks (sent to LDC 12-30, all eight ACCEPTED as read) and LDC's
+  order, all after the catch_up run:
+  1. await_shards (node/await_shards.cpp:143-144): a failed read is never tried
+     again without a notice; on a quiet cluster the node waits for ever. Fix: a
+     bounded retry with backoff on the injected clock, discipline 2 (backoff, a
+     failure budget, a visible parked state, an operator action). Red first:
+     quiet cluster, one failed read, ready on stepped time.
+  2. Admin routes: the admin asks /api/v1/whoami (admin/app/api.ts:16) and,
+     through tir-admin-ui and admin/test/stand.ts, /cluster, /node, /dannan/*;
+     ilmarinend serves none. Fix: one contract test running the admin's client
+     against the real API in process, red on the missing routes; then serve
+     them, Dannan's (clock, members, partition, peers) through Dannan's port.
+     Route list with owners to LDC BEFORE building.
+  3. Receive caps are code, no setting: git/pack.h:102-109 (2^20 objects, 4 GiB
+     pack, 256 MiB object, depth 50), used by http/git_service.cpp:916, never set
+     in tools/ilmarinend.cpp:436-447; also repo/walk.h:120 (2^24),
+     repo/fetch_pack.h:74-75. Fix: settings, bounded, defaults far above any real
+     repository with reference sizes named (Linux, Chromium); reading streams;
+     reds at the cap and one past.
+  4. LFS objects uncounted in copy_census.h:19-25: close now (CONTROL indexes
+     uncounted are Dagda's G9/H15).
   Finding 4 (settings in Dagda): a short recommendation to LDC for Tom (which
   move, how a disagreement shows meanwhile, cost). Finding 5 at Dagda 0.9.0.
 
@@ -71,47 +62,16 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    83222b4; 240f0c4 a test moved to the code; version bumps known). LDC
    accepted all. Settled by reading, each pending a red on a mutant: 240f0c4
    is the design's (4.5, catch_up_ms); 9b9cb73 counts all named objects.
-2. In progress: eight sanitizer relaxations, each run once with the skip
-   removed (local branch feature/skip-evidence, 69dbbd6; script
-   build/evidence.sh): CliJq under TSan :934 :976 :982 :1035 :1049, under
-   ASan :947 :975, and ServeTest.ARepositoryOfMoreThan4096PacksIsListedAndCloned
-   with the lock-order detector on (83222b4). A skip stays only if its log
-   shows the tool's fixed limit; a deep-stack one is first tried on a larger
-   stack (LDC). The first TSan configure failed: the branch's old base pinned
-   Dagda at 2ab02b7b, which the node's fetch refused ("not our ref"). It is
-   rebased on develop 2db747b as 8ae35c0.
-   Run once each on neptune, 12-30 (logs in build/evidence/ on the node):
-   - ASan, both cases: stack-buffer-overflow in memset under _Unwind_Resume.
-     The log's line 7 says "ASan is ignoring requested
-     __asan_handle_no_return", with 77775008 and 418001056 bytes of stack
-     in use, over ASan's fixed 64 MiB. That is the skip's stated limit: both
-     skips stand.
-   - TSan, all five: a SEGV, read through a garbage pointer in jq's run
-     (jq.cpp:2537). Under gdb, AFilterFiveThousandDeep's thread had
-     shadow_stack_pos at 69262 against shadow_stack_end 65536: it overflowed
-     the fixed kShadowStackSize array. For the other four, the 512 KiB past
-     the array's end holds return addresses into boost::json destroy code.
-     That is the skip's stated limit: all five stand. Caveat: in
-     ARunThatWouldPassASmallerStack the two entries before the end are zero,
-     so the overflow there may come from an earlier thread in the same test.
-   - ServeTest 4096 packs: TSan's "CHECK failed:
-     sanitizer_deadlock_detector.h:67", which caps one thread at 64 locks
-     held at once; then it hung to the hour's bound. That is a fixed limit
-     of the tool. Which thread holds 64 locks is not known: one gdb run
-     with a break at CheckFailed printed nothing within its 25-minute
-     bound.
-   LDC, 12-30: the seven jq skips are ACCEPTED as the tools' limits (the
-   TSan caveat recorded); no larger-stack runs. The ServeTest skip stays
-   until the holder is found BY READING: file:line of each lock taken and
-   released in the pack listing and open path, whether all are held across
-   the listing, and whether they must be. A lock count tied to repository
-   size is a limit from our internals (capability principle), not the
-   tool's. Also owed to LDC: the file:line of jq's recursion bound and the
-   test refusing one past it (read so far: the filter's nesting,
-   jq.max_depth, jq.cpp:2844 and :2916, refused at cli_jq_test.cpp:919;
-   calls, jq.max_calls, :943; value depth, jq.max_value_depth, jq.cpp:445,
-   :1010; the stack check, jq.cpp:138; the JSON input's depth is boost's
-   default through Dannan 0.14.2's json::parse, to be checked).
+2. Done: the eight sanitizer relaxations, each run once with the skip removed
+   (feature/skip-evidence, 8ae35c0; logs build/evidence/ on neptune). ASan, two
+   cases: over ASan's fixed 64 MiB stack (77775008 and 418001056 bytes in use).
+   TSan, five cases: overflow of the fixed 65536-entry shadow stack (caveat:
+   ARunThatWouldPassASmallerStack's overflow may come from an earlier thread).
+   LDC ACCEPTED the seven jq skips as the tools' limits; jq's bounds ACCEPTED
+   with their refusal tests. ServeTest 4096 packs: TSan's 64-locks-per-thread
+   CHECK; by reading, Ilmarinen holds at most three (snapshot.cpp:172 :195,
+   pack_store.cpp:67 :76 :331-366 :547 :569), so the holder is below us: with
+   Dagda and Dannan, the skip stays until one names it.
 3. The two mutants, local branch feature/test-mutants (fcbfc04, f3d9085):
    ApiServiceTest.AReadmesRepositoryIsReadInOneLimit and
    MaintenanceTest.PacksHoldingMoreThanAQuarterOfTheNamedObjectsAreBuiltFor
