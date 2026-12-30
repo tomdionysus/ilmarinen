@@ -26,7 +26,10 @@
 // parks. The ceiling is its budget: at most one read per `retry.longest`. A
 // finished read starts the back-off over; one that finds no count (not
 // initialised) waits for init's notice and asks no retry. One retry is
-// pending at a time. The operator's actions are stop and `ilmarinend init`.
+// pending at a time. A failure counts whoever started the read: one a notice
+// started that fails while a retry is pending doubles the next pause and
+// leaves the pending timer where it is. The operator's actions are stop and
+// `ilmarinend init`.
 //
 // `found` is told the count once; `waiting` is told why not after each read
 // that finds none (not initialised yet, or the read could not happen, with
