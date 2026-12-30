@@ -111,9 +111,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    (`build/asan-maint.sh <jobs> <filter>`; a claim on neptune is queued),
    then check and release (build/gate-wt.sh), then commit, merge, push, the
    counts, and LDC.
-   A Dannan finding was sent to LDC: dannan::test::sim::Time and NodeClock
-   do not watch(), so every TimeWait on the world's time polls on a real
-   steady_timer. Dannan mends it; nothing changes here.
+   The sim clocks' real-timer poll (sent to LDC) is the 0.14.2 pin's:
+   Dannan fixed it in 0.15.0 (WorldClock's wake_at). It goes at the pin
+   move (step 4's checklist).
    Gate script: build/gate-wt.sh <worktree> <host> <jobs> (syncs without
    .git, stages the tree in the node's copy so check lists this branch).
    The DISABLED_ cases and why: R1a's cut-off and restart cases wait on
@@ -228,6 +228,10 @@ parted from `develop`.
    naming what it keeps alive, the copy figure.
 6. Step 4, the pin move, waits for Dannan 0.16.0 and Dagda 0.9.0; then
    collection, the proof on real nodes, the rest of the git server, the forge.
+   Pin move checklist item (Dannan, through LDC): Dannan 0.15.0's WorldClock
+   overrides wake_at, so a TimeWait on the world's time no longer polls a
+   real timer. At the move, SilentPeersHoldAStopNoLongerThanItsBound should
+   drop from about 11 s of real time; measure it once.
 
 **Who waits on what.**
 
