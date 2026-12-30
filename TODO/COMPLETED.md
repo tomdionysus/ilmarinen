@@ -15,9 +15,6 @@ All on neptune, 2 cores, nice 19; LDC read the logs and accepted each.
   makes it fail at node_settings_test.cpp:157. On 2fe6db4: check 0, release
   1264 passed, 0 failed, 10 DISABLED_.
 - Both mutant branches are deleted locally; neither was ever pushed.
-- code-query tool retested on 0.1.3 and 0.1.5 (CLI, from inside the worktrees), with
-  reports sent to the code-query tool session. Case 43 (TS receiver typed from a C++
-  field) is closed; the "no references" headline is its case 60.
 
 ## 2026-12-30: no real-clock waits, and fixtures in the daemon's stop order
 

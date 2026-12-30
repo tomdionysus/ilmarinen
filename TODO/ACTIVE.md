@@ -47,15 +47,6 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
   at that depth under ASan; the 64-lock holder is with Dagda (queued after G8) and
   Dannan (after the stop order); the ServeTest skip stays until one names it.
-- Tom (via LDC, 16:39Z, and here 12-30): every code query goes through code-query tool
-  (map, find, show, brief, refs, grep, also for text search); a non-code-query tool code
-  query is stopped. The MCP tools serve the main checkout (feature/ssh) only;
-  in a worktree run the CLI (/Users/tom/.local/bin/code-query tool, 0.1.3) from inside it,
-  `code-query tool index` after each checkout. build/ is not indexed and history is not
-  built: say so and use the plain tool or git for that one query. The MCP needs
-  Tom's /mcp reconnect for 0.1.3. code-query tool retested 12-30, reported to the code-query tool
-  session (one new bug: refs on IlmarinenApi.whoami says no references, the
-  call at admin/app/screens.tsx:27 counted as another's) and LDC told.
 - The 4d hand checks (sent to LDC 12-30, all eight ACCEPTED as read) and LDC's
   order, all after the catch_up run:
   1. await_shards (node/await_shards.cpp:143-144): a failed read is never tried
@@ -686,11 +677,6 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
-- 2026-12-30 (Tom): every code query goes through code-query tool, text search
-  included, and a session is stopped at any that does not; where code-query tool has
-  no answer (build/, history) that is said and the plain tool used for that
-  one query. Reason: code-query tool is the stack's code map, and its gaps are found
-  only by using it.
 - 2026-12-30 (LDC): a test fixture follows the lifecycle rule structurally.
   Whatever owns the stores also owns, declared before them, every pool and
   context the stores post to, so destruction runs store stop, join, pool.
