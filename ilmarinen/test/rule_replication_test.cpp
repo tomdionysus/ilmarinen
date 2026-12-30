@@ -310,11 +310,16 @@ TEST_F(RuleReplicationTest, DISABLED_EveryNodeAnswersTheRefOfAPushMadeWhileOneWa
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(away) && testing::everyone_knows_everyone(nodes); }));
   open_on(away);
   (void)dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(restore_bound_ms));
-  // Dagda's own word on the offer, for G9: the nodes' log keeps every level, debug included.
+  // Dagda's own word on the offer, for G9: the nodes' log keeps every level, debug included. A
+  // zero means something only beside a count that shows debug reaching the log at all: every
+  // debug record, and those of Dagda's heads, whose messages alone begin "metadata ".
+  const auto debug = nodes.log->lines(dannan::status::LogLevel::debug);
+  const auto heads_debug = std::count_if(debug.begin(), debug.end(), [](const std::string& line) { return line.starts_with("metadata "); });
   const auto deferred = nodes.log->count(dannan::status::LogLevel::debug, "metadata head offer deferred");
   for (size_t i = 0; i < nodes.size(); ++i)
     EXPECT_TRUE(has_the_ref(i)) << "node " << i << " did not answer main at c3 " << restore_bound_ms << " ms of the world's time after node " << away
-                                << " returned; head offers deferred in the nodes' log: " << deferred;
+                                << " returned; head offers deferred in the nodes' log: " << deferred << " (debug records " << debug.size()
+                                << ", of them Dagda's heads " << heads_debug << ")";
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
