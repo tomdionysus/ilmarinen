@@ -63,6 +63,31 @@ std::vector<Pattern> patterns() {
       // A timer is a port too: a wait on injected time is Dannan's TimeWait,
       // which arms no real timer on a stepped or simulated clock.
       {"timer", {"_timer"}, std::regex(R"(\b(?:steady|system|deadline|high_resolution|basic_waitable)_timer\b)"), "boost::asio::steady_timer timer(executor);"},
+      // A blocking wait with a bound is a wait on the real clock: the bound
+      // is measured on the injected TimeSource, by a TimeWait that wakes it.
+      {"real-clock wait",
+       {"wait_for", "wait_until", "sleep_for", "sleep_until"},
+       std::regex(R"(\b(?:wait_for|wait_until|sleep_for|sleep_until)\s*\()"),
+       "_gone.wait_for(lock, within, [&] { return _held.empty(); });"},
+      // Mutable state outside an object: a static or thread_local variable
+      // that is not const, constexpr or constinit, a singleton among them.
+      {"mutable static",
+       {"static ", "thread_local "},
+       std::regex(
+           R"((?:^|[;{}])\s*(?:inline\s+)?(?:static|thread_local)\s+(?:(?:static|thread_local|inline)\s+)*(?![^=;{(\[]*\bconst(?:expr|init)?\b)(?:[\w:,\s*&]|<[^;=]*>)+?\b\w+\s*(?:=|;|\{|\[))"),
+       "static std::map<std::string, int> cache;"},
+      // The same at namespace scope without `static`: a variable defined at
+      // the start of a line, where clang-format leaves a namespace's body and
+      // nothing else, since members and locals are indented.
+      // Known gaps of both: a const inside a template argument
+      // (std::vector<const char*>) is read as the variable's own; a definition
+      // whose type and name are on different lines, or that follows a type
+      // defined on the same line (struct {...} x;), is not seen.
+      {"mutable global",
+       {"=", ";", "{", "["},
+       std::regex(
+           R"(^(?!(?:const|constexpr|constinit|static|thread_local|inline|extern|using|typedef|class|struct|enum|union|namespace|template|friend|return|typename|case|default|goto|delete|throw)\b)(?:[A-Za-z_][\w:]*(?:<[^;=]*>)?[\s*&]+)+(?!operator\b)[A-Za-z_]\w*\s*(?:=|;|\{|\[))"),
+       "std::map<std::string, int> cache;"},
       {"getenv", {"getenv"}, std::regex(R"(\bgetenv\b)"), "const char* home = std::getenv(\"HOME\");"},
       {"gethostname", {"gethostname"}, std::regex(R"(\bgethostname\b)"), "gethostname(name, sizeof name);"},
       {"thread", {"thread"}, std::regex(R"(std::j?thread\b(?!::id\b)|\bthread_pool\b)"), "std::thread worker([] {});"},
@@ -207,6 +232,33 @@ TEST(IocCheck, OursAreNotTheirs) {
   EXPECT_FALSE(named(all, "file system query").matches("const std::filesystem::path file = spool / name;"));
   EXPECT_FALSE(named(all, "file system query").matches("const auto relative = std::filesystem::path(a).lexically_relative(root);"));
   EXPECT_FALSE(named(all, "POSIX file call").matches("boost::asio::read(stream, buffer);"));
+  // A wait of our own that only shares a word, and the waits forbidden.
+  EXPECT_FALSE(named(all, "real-clock wait").matches("const auto short_of = wait_for_copies(replication, bound);"));
+  EXPECT_FALSE(named(all, "real-clock wait").matches("gone.wait(lock.native(), [&] { return held.empty(); });"));
+  for (const char* line : {"std::this_thread::sleep_for(std::chrono::seconds(1));", "cv.wait_until(lock, deadline);", "future.wait_for(within);"})
+    EXPECT_TRUE(named(all, "real-clock wait").matches(line)) << line;
+  // Constants, functions and casts are not mutable statics; the variables are.
+  for (const char* line : {"static constexpr size_t cluster = 5;", "static const std::string name = \"x\";", "static inline constexpr int n = 1;",
+                           "static const char* digits = \"0123456789\";", "static constinit const int depth = 0;",
+                           "static bool is_digit(char c) { return c >= '0' && c <= '9'; }", "static std::vector<std::string> names(const Tree& tree);",
+                           "const auto n = static_cast<int>(x);", "static_assert(sizeof(int) == 4);", "constexpr int n = 1;",
+                           "inline bool operator==(const A& a, const B& b) { return true; }", "  static constexpr dannan::sched::ThreadSafety safety = {};"})
+    EXPECT_FALSE(named(all, "mutable static").matches(line)) << line;
+  for (const char* line : {"static int calls = 0;", "thread_local int depth = 0;", "static Registry instance;", "  static std::atomic<uint64_t> next{1};",
+                           "void f() { static bool once = false; }", "inline static std::vector<int> made[4];", "static std::function<void()> hook;"})
+    EXPECT_TRUE(named(all, "mutable static").matches(line)) << line;
+  // At namespace scope: constants, declarations, definitions of functions, and
+  // anything indented are not mutable globals; the variables are.
+  for (const char* line :
+       {"const std::set<std::string> adapters = {", "constexpr int n = 1;", "extern int counter;", "using Names = std::vector<std::string>;", "class Store;",
+        "struct Pattern {", "namespace ilmarinen::node {", "void f() {", "bool operator==(const A& a, const B& b);",
+        "std::vector<std::string> service_sources(const std::filesystem::path& root) {", "Store::Store(Time& time) : _time(time) {}", "  int calls = 0;",
+        "  std::string name;", "    total += n;", "}  // namespace ilmarinen::node",
+        "ILM_REPO: the repository, as [HOST/]OWNER/REPO, for commands that otherwise work on", "template <typename T>", "static int calls = 0;"})
+    EXPECT_FALSE(named(all, "mutable global").matches(line)) << line;
+  for (const char* line : {"int calls = 0;", "std::atomic<uint64_t> next{1};", "Registry* instance = nullptr;", "std::function<void()> hook;",
+                           "std::vector<int> made[4];", "auto handler = [](int n) { return n; };", "dannan::contract::Mutex _lock;"})
+    EXPECT_TRUE(named(all, "mutable global").matches(line)) << line;
   // Which thread this is, a value, starts none.
   EXPECT_FALSE(named(all, "thread").matches("std::vector<std::thread::id> _running;"));
   EXPECT_TRUE(named(all, "thread").matches("std::thread worker; std::thread::id id;"));
