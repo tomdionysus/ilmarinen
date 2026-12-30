@@ -180,6 +180,28 @@ TEST_F(ServeTest, ANodeCutOffFromItsPeersServesWhatItHas) {
   nodes.network().heal();
 }
 
+TEST_F(ServeTest, ACaughtUpQuestionItsPeersLeaveUnansweredEndsAtItsBound) {
+  // Design 4.5: the caught-up question is bounded by catch_up, not by the
+  // whole load. The peers fall silent as it is asked, still heard: it ends at
+  // catch_up, and the steps after it have the rest of the load's time.
+  make();
+  ASSERT_TRUE(loaded(2));
+  SnapshotLimits limits;
+  limits.catch_up = std::chrono::milliseconds(200);
+  constexpr std::chrono::milliseconds whole{60000};
+  nodes.network().partition({{2}, {0, 1}});
+  const auto asked = time.now();
+  const auto got = call<SnapshotLoaded>(
+      world, [&](auto executor, auto done) { load_snapshot(repositories.at(2), packs.at(2), a_repo(), true, whole, executor, done, limits); });
+  const auto took = time.now() - asked;
+  nodes.network().heal();
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_FALSE(got->caught_up);
+  ASSERT_TRUE(got->snapshot);
+  EXPECT_EQ(got->snapshot->resolve("refs/heads/main"), r.c3);
+  EXPECT_LT(took, limits.catch_up * 2) << "the question took " << std::chrono::duration_cast<std::chrono::milliseconds>(took).count() << " ms";
+}
+
 TEST_F(ServeTest, ANodeBackFromAwayLoadsWhatItsPeersPushedMeanwhileAtTheFirstLoad) {
   // Design 4.5: the fresh caught-up question waits for this node to take the
   // heads it lacks, and may answer at a head committed here but not yet
