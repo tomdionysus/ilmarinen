@@ -11,12 +11,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (12-30, after compaction read this first).**
-- Waiting on LDC: its review of feature/await-retry (75d60a7 red, 2fe6db4
-  green). Its reds are five, not six: the four AwaitShardsTest retry cases
-  on 75d60a7, and NodeSettings.TheShardCountsRetryIsBounded, which 75d60a7
-  carries whole and so was watched red only on a mutant (below).
-- Next: check and release on feature/catch-up-bound (4cda6df), then merge
-  it and feature/await-retry to develop, each on LDC's acceptance.
+- Merged and pushed 12-30: develop c1d1016 = feature/await-retry (fa6687a,
+  LDC ACCEPTED, its reds five: four AwaitShardsTest on 75d60a7 and the
+  settings case on a mutant) and feature/catch-up-bound (c1d1016). Gate on
+  4cda6df, cold on jupiter: check 0 (350 header blocks, 349 formatted),
+  release 1259 passed, 0 failed, 10 DISABLED_.
+- Next: the admin-route vitest contract test (below).
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms

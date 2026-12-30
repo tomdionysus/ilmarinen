@@ -8,7 +8,9 @@ All on neptune, 2 cores, nice 19; LDC read the logs and accepted each.
 - Catch-up bound: mutant 8bd1ff9, whole release suite, 1259 ran, 1249
   passed, 10 failed, 10 DISABLED_ (the new ServeTest case at 60597 ms
   and nine others); on feature/catch-up-bound 4cda6df those ten pass,
-  the new case in 611 ms. Check and release on 4cda6df are still owed.
+  the new case in 611 ms. Gate on 4cda6df (cold, jupiter): check 0, release
+  1259 passed, 0 failed, 10 DISABLED_. Merged: develop fa6687a
+  (await-retry), c1d1016 (catch-up-bound).
 - Await retry: on 75d60a7 four AwaitShardsTest cases fail, and
   NodeSettings.TheShardCountsRetryIsBounded passes, because the commit
   carries the parsing whole. Mutant 5433a43, with the refusal removed,
