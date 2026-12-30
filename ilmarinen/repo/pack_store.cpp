@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <atomic>
 #include <boost/asio/post.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -18,6 +17,8 @@
 #include <stdexcept>
 #include <stop_token>
 #include <utility>
+
+#include "dannan/contract/time_wait.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -43,36 +44,45 @@ constexpr const char* stopping_why = "the node is stopping";
 // caller's executor, every later one does nothing, and the deadline, as the
 // time source measures it, or the store's stop, finishes it unfinished when
 // nothing has before.
-// The timer only wakes it to look again (Dannan's TimeSource::wake_within:
-// the whole remainder on the real clock, a step on a stepped one).
+// The deadline is waited for by Dannan's TimeWait on the same time source: no
+// timer of its own, and none at all on a stepped clock, which says when it
+// moves.
 template <class T>
 class Completion : public std::enable_shared_from_this<Completion<T>> {
  public:
   Completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done, std::chrono::milliseconds deadline)
-      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline), _timer(_executor) {}
+      : _time(time), _executor(std::move(executor)), _done(std::move(done)), _until(time.now() + deadline) {}
 
-  // Arms the stop and the deadline's timer: before any work that may finish it
+  // Arms the stop and the deadline's wait: before any work that may finish it
   // starts. A stop asked for already finishes it here.
   void arm(std::string what, std::stop_token stopping) {
     _what = std::move(what);
     _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
       if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
     });
-    look();
+    if (_ended.load()) return;
+    auto wait = dannan::contract::TimeWait::start(_executor, _time, _until, [weak = this->weak_from_this()] {
+      if (const auto self = weak.lock()) (void)self->ended();
+    });
+    dannan::contract::Lock lock(_wait_mutex);
+    // Answered meanwhile: the wait is let go here, as finish() would have.
+    if (_ended.load()) return wait->cancel();
+    _wait = std::move(wait);
   }
 
   void finish(T value) {
     if (_ended.exchange(true)) return;
     {
-      dannan::contract::Lock lock(_timer_mutex);
-      _timer.cancel();
+      dannan::contract::Lock lock(_wait_mutex);
+      if (_wait) _wait->cancel();
+      _wait.reset();
     }
     boost::asio::post(_executor, [done = std::move(_done), value = std::move(value)]() mutable { done(std::move(value)); });
   }
 
   // Answered already, or past its deadline as the time source measures it,
-  // which answers it now: the deadline is the time source's, and the timer
-  // that looks at it is only a wake-up.
+  // which answers it now: the deadline is the time source's, and the wait
+  // is only what makes it look.
   bool ended() {
     if (_ended.load()) return true;
     if (_time.now() < _until) return false;
@@ -94,29 +104,14 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     finish(std::move(out));
   }
 
-  // Past the deadline, finishes it; otherwise sleeps until the source says
-  // to look again.
-  void look() {
-    const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
-    if (rest.count() <= 0) return end_unfinished(_what + ": past its deadline");
-    dannan::contract::Lock lock(_timer_mutex);
-    // Not ended(), which may finish, and finishing takes this lock.
-    if (_ended.load()) return;
-    _timer.expires_after(_time.wake_within(rest));
-    _timer.async_wait([self = this->shared_from_this()](const boost::system::error_code& error) {
-      if (error || self->_ended.load()) return;
-      self->look();
-    });
-  }
-
   const dannan::contract::TimeSource& _time;
   boost::asio::any_io_executor _executor;
   std::function<void(T)> _done;
   dannan::contract::TimePoint _until;
   std::string _what;
-  // finish() may run on any thread while look() rearms the timer.
-  dannan::contract::Mutex _timer_mutex;
-  boost::asio::steady_timer _timer DANNAN_GUARDED_BY(_timer_mutex);
+  // finish() may run on any thread while arm() sets the wait.
+  dannan::contract::Mutex _wait_mutex;
+  std::shared_ptr<dannan::contract::TimeWait> _wait DANNAN_GUARDED_BY(_wait_mutex);
   std::atomic<bool> _ended{false};
   // Last, so it is gone before anything its callback reaches.
   std::optional<std::stop_callback<std::function<void()>>> _on_stop;
