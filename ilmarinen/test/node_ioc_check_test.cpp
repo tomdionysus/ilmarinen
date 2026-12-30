@@ -60,6 +60,9 @@ std::vector<Pattern> patterns() {
        std::regex(
            R"(\b(?:localtime(?:_r)?|gmtime(?:_r)?|mktime|timegm|timelocal|tzset|strftime|strptime|put_time|get_time|clock_gettime|gettimeofday|current_zone|locate_zone|zoned_time|tzname)\s*[(\[<]|(?:^|[^\w.>:])(?:std)?::time\s*\(|\btime\s*\(\s*(?:nullptr|NULL|0|&))"),
        "const auto t = std::time(nullptr);"},
+      // A timer is a port too: a wait on injected time is Dannan's TimeWait,
+      // which arms no real timer on a stepped or simulated clock.
+      {"timer", {"_timer"}, std::regex(R"(\b(?:steady|system|deadline|high_resolution|basic_waitable)_timer\b)"), "boost::asio::steady_timer timer(executor);"},
       {"getenv", {"getenv"}, std::regex(R"(\bgetenv\b)"), "const char* home = std::getenv(\"HOME\");"},
       {"gethostname", {"gethostname"}, std::regex(R"(\bgethostname\b)"), "gethostname(name, sizeof name);"},
       {"thread", {"thread"}, std::regex(R"(std::j?thread\b(?!::id\b)|\bthread_pool\b)"), "std::thread worker([] {});"},
