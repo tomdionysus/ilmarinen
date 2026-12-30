@@ -106,7 +106,24 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    sched/shares.h, admin sign-on and tokens); the depth cap is confirmed
    and goes to Tom (freeing is recursive, so "no cap" is unsafe; likely a
    depth option with a far higher default). Dannan tells us Tom's ruling.
-   Next, in order:
+   **Results, 12-30 ~01:50Z.** Red tree: IocCheck names pack_store.cpp:13
+   and :119; the mend's case offers 0 of 1. Green: IocCheck 4/4 and
+   PackStoreTest 12/12. The stage named: "writing the pack's index (put
+   here, then offered to every node) having taken 19994 ms", the whole
+   deadline, as Dagda read. The node-away case is RED on a new finding:
+   pieces, index and serving are met, but the ref commit reached no node's
+   own head but the writer's within 60 s, nodes 0, 2 and 4 included, which
+   were never away (has_the_ref, rule_replication_test.cpp:230); a node
+   serves only after converge. Sent to LDC with three recommendations (ask
+   Dagda whether a shard commit is owed to its holders; disable or split
+   the ref check; "every node" or "the shard's holders"); held for its
+   ruling. Committed on feature/rule-cases, not pushed: 712b6a0 (port and
+   mend), 71bc98a (stage), c7e3211 (C), 2a8b08b (E), 7a652f8 (disabled).
+   Whole suite on 7a652f8: release 1256 passed, 1 failed (the node-away
+   case); check 350 header blocks and 349 files formatted, exit 0 (run in
+   the worktree: the node's check reads the main checkout's git index).
+   Landing on develop waits for LDC's ruling on the node-away case.
+   Superseded steps, kept for the record:
    1. Running on neptune (claim "main", 1 core): the red tree build/red-tree
       (wt-rules with the old pack_store.cpp), IocCheck.* and the mend's test,
       both expected red; then wt-rules green: IocCheck.*, PackStoreTest.*,
