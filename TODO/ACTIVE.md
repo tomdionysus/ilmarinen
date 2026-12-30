@@ -47,9 +47,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    - ServeTest 4096 packs: TSan's "CHECK failed:
      sanitizer_deadlock_detector.h:67", which caps one thread at 64 locks
      held at once; then it hung to the hour's bound. That is a fixed limit
-     of the tool. Running now (background): which thread holds 64 locks,
-     from gdb at CheckFailed. That decides whether holding them is ours to
-     question.
+     of the tool. Which thread holds 64 locks is not known: one gdb run
+     with a break at CheckFailed printed nothing within its 25-minute
+     bound. Put to LDC: find the holder, or accept the skip.
    Not yet tried: LDC's "first tried on a larger stack". For TSan the array
    is fixed whatever the stack, so a larger stack cannot help there. To be
    put to LDC.
