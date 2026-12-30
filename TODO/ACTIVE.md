@@ -100,7 +100,12 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
    question) what Ilmarinen needs of 0.16.0 (fold_case, the 64-bit integer
    refusal, named memory owners, Schedule's Cancel, the share mechanism, the
    admin kit) and that repack test 4 needs nothing of Dannan; and the
-   json.cpp:26 depth-32 cap (boost::json's default max_depth).
+   json.cpp:26 depth-32 cap (boost::json's default max_depth). Dannan
+   answered: all six are on its develop (fold_case, ParseOptions
+   refuse_wide_integers, retained_memory owner(name), Schedule's Cancel,
+   sched/shares.h, admin sign-on and tokens); the depth cap is confirmed
+   and goes to Tom (freeing is recursive, so "no cap" is unsafe; likely a
+   depth option with a far higher default). Dannan tells us Tom's ruling.
    Next, in order:
    1. Running on neptune (claim "main", 1 core): the red tree build/red-tree
       (wt-rules with the old pack_store.cpp), IocCheck.* and the mend's test,
