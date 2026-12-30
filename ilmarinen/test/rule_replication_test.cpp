@@ -14,7 +14,8 @@
 //       took is then copied: a push taken on a node cut off from the rest
 //       reaches Dagda's copies once it hears them, a restart of that node
 //       before then included, and a node away while it was taken is paid
-//       its share once it returns, with no other push; once landed each
+//       its share once it returns, with no other push, every node then
+//       answering the pushed ref without being asked to converge; once landed each
 //       piece is on exactly Dagda's `replication` nodes, neither one nor
 //       every node;
 //   R4: losing the node that took an acknowledged push, for good, loses
@@ -23,7 +24,8 @@
 //
 // The disabled ones wait on Dagda's gaps G3 and G7 (a replicated write
 // proven across more nodes than its copies, and repair while a node stays
-// away).
+// away), on Dagda 0.9.0's bounded offer, and on G9 (how a shard commit
+// reaches the shard's holders).
 
 #include <gtest/gtest.h>
 
@@ -219,15 +221,15 @@ class RuleReplicationTest : public testing::SimRepositories {
   }
 
   // What R1 owes, paid within the bound from now: every piece on Dagda's
-  // copies, the index on every node (CONTROL goes everywhere), the ref commit
-  // on every node, and every node serving the push. `what` says after what.
+  // copies, the index on every node (CONTROL goes everywhere), and every node
+  // serving the push. `what` says after what. The ref commit's spreading is
+  // its own case (LDC, 2026-12-30).
   void expect_paid(const std::string& what) {
     const auto short_of = wait_for_copies(replication, restore_bound_ms);
     EXPECT_TRUE(short_of.empty()) << "in " << restore_bound_ms << " ms of the world's time after " << what << ", not on " << replication << " of " << cluster
                                   << " nodes:" << short_of;
     const auto lacking = wait_for_index(restore_bound_ms);
     EXPECT_TRUE(lacking.empty()) << "in " << restore_bound_ms << " ms after " << what << ", the index is not on" << lacking;
-    for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(has_the_ref(i, restore_bound_ms)) << "the ref commit never reached node " << i << " after " << what;
     for (size_t i = 0; i < nodes.size(); ++i) EXPECT_TRUE(serves_the_push(i));
   }
 
@@ -287,6 +289,29 @@ TEST_F(RuleReplicationTest, WhatANodeAwayDuringAPushMissedIsPaidOnceItReturns) {
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(away) && testing::everyone_knows_everyone(nodes); }));
   open_on(away);
   expect_paid("node " + std::to_string(away) + " returned");
+}
+
+// R1, the ref half of the case above (LDC, 2026-12-30): with a node away
+// during the push and returned, every node answers main at c3 when asked,
+// within the bound, and nothing asks any node to converge. The shard spaces
+// are every-node (design 4.2), so every node is a holder of the commit.
+// Disabled, a gap in the rules gate: a shard commit reaches the shard's
+// holders only by converge; asked of Dagda, G9. Red 12-30: in 60 s of the
+// world's time no node but the writer held it, the three never away
+// included.
+TEST_F(RuleReplicationTest, DISABLED_EveryNodeAnswersTheRefOfAPushMadeWhileOneWasAway) {
+  constexpr size_t away = 3;
+  packs.at(away).reset();
+  repositories.at(away).reset();
+  nodes.stop(away);
+  const auto pushed = push(writer);
+  ASSERT_TRUE(pushed && pushed->finished && pushed->committed && pushed->committed->done()) << (pushed ? pushed->why : "never answered");
+  nodes.start(away, false);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return stores.up(away) && testing::everyone_knows_everyone(nodes); }));
+  open_on(away);
+  for (size_t i = 0; i < nodes.size(); ++i)
+    EXPECT_TRUE(has_the_ref(i, restore_bound_ms)) << "node " << i << " did not answer main at c3 within " << restore_bound_ms << " ms of node " << away
+                                                  << " returning";
 }
 
 // R1: once landed, each piece is on exactly Dagda's copies: not one node,
