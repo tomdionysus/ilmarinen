@@ -24,7 +24,7 @@ export const BASE_PATH = "/c/local/ilmarinen";
 
 const MEMBER = { failure_domain: "rack-a", capabilities: ["inbound"], incarnation: "a1", path_class: "public", vote: "voting", reachable: true, state: "present", absent_for_ms: null };
 const PEER = { direct: true, inbound_capable: true, lanes: { control: "ordinary", data: "ordinary" }, rtt_ms: 18 };
-const ANSWERS: Record<string, unknown> = {
+export const ANSWERS: Record<string, Record<string, unknown>> = {
 	"/api/v1/cluster": { id: "forge", items: [{ id: "node-1", address: "192.0.2.1:7447", state: "up", version: "0.1.2" }], next: null },
 	"/api/v1/node": { id: "node-1", version: "0.1.2", uptime_s: 3600, checks: [{ name: "store", ok: true, detail: null }] },
 	"/api/v1/dannan/members": { items: [{ ...MEMBER, id: "node-1" }, { ...MEMBER, id: "node-2" }], next: null },

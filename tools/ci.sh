@@ -20,7 +20,8 @@
 #                          build-ci/fuzz/findings/
 #   tools/ci.sh admin      the admin frontend (admin/): its dependencies, typecheck, the page
 #                          and the Tir Admin plugin built, and both tested in Chromium,
-#                          which is installed for the user who runs this if it is not there
+#                          which is installed for the user who runs this if it is not there;
+#                          and the admin's client against a real ilmarinend, built first
 #   tools/ci.sh ilm-alone <dir>
 #                          that build-ci/<dir>/ilm loads no Dagda library (release and
 #                          clang run it too)
@@ -222,6 +223,13 @@ case "$step" in
     fi
     ;;
   admin)
+    # The contract test (admin/test/contract.test.ts) runs the admin's client against a real
+    # ilmarinend: the release build's, made here first if the release step has not.
+    cmake -S "$top" -B "$out/release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DILMARINEN_SYSTEM_DEPENDENCIES=ON \
+      -DILMARINEN_BUILD_TESTING=ON -DILMARINEN_WARNINGS_AS_ERRORS=ON \
+      -DILMARINEN_DANNAN_REPOSITORY="$ILMARINEN_DANNAN_REPOSITORY" -DILMARINEN_DAGDA_REPOSITORY="$ILMARINEN_DAGDA_REPOSITORY"
+    cmake --build "$out/release" -j "$jobs" --target ilmarinend
+    export ILMARINEND="$out/release/ilmarinend"
     cd "$top/admin"
     npm ci
     npm run typecheck
