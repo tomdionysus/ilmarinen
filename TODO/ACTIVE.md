@@ -16,22 +16,28 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   settings case on a mutant) and feature/catch-up-bound (c1d1016). Gate on
   4cda6df, cold on jupiter: check 0 (350 header blocks, 349 formatted),
   release 1259 passed, 0 failed, 10 DISABLED_.
-- In progress: the admin-route vitest contract test (below). Read so far:
-  nothing in the tree yet starts a real ilmarinend end to end (only
-  tools_ilmarinend_test runs the binary, for flags); the CI admin step
-  builds no daemon. Custody opens without systemd: Dannan reads the
-  credential from $CREDENTIALS_DIRECTORY (key_custody.cpp:102-107), so a
-  harness can give it a directory. PROVEN 12-30 by hand on jupiter, 4cda6df
-  release build (build/prove-one-node.sh, ignored): a hex cluster key, an
-  ECDSA P-256 pair, custody by --cluster-custody-passphrase-env (so
-  --init-custody prints nothing and needs no credentials directory), init
-  --init-shards 4 (token 81 bytes on stdout), then serve on 127.0.0.1: listening
-  within 1 s; GET /api/v1/user with the token 200; whoami, cluster, node and
-  the four dannan/* routes 404, as they must be before the Dannan 0.16.0
-  pin. Next: the harness in admin/test (vitest globalSetup doing the above
-  with ILMARINEND_BINARY from the admin step), the seven test.fails naming the
-  pin, shown red once without the markers; the admin step in tools/ci.sh
-  builds ilmarinend first.
+- In progress: the admin contract test, feature/admin-contract 6a1cbc6
+  (pushed, off develop c1d1016). admin/test/node.ts starts one ilmarinend
+  as an operator makes a first node (cluster key, ECDSA P-256 pair, custody
+  by passphrase env, init --init-shards 4 for the token, serve), both
+  listeners on port 0, waiting on its "serving smart HTTP on port N" line
+  (tools/ilmarinend.cpp:479): no race, no polling. admin/test/contract.test.ts
+  reads with IlmarinenApi over a fetch that trusts only the node's
+  certificate: /api/v1/user passes now (so a broken start is never taken
+  for a missing route); whoami and the six stand.ts ANSWERS routes are
+  it.fails naming the Dannan 0.16.0 pin, each checking the stand-in's
+  fields. tools/ci.sh admin builds ilmarinend first (release dir, target
+  only) and sets ILMARINEND. Shown on saturn 12-31 (cold build, logs
+  build/contract-{red,green}.log there): markers off, 7 failed, 10 passed,
+  each "did not answer JSON" (api.ts:134); as committed, 10 passed, 7
+  expected fail; no ilmarinend left. Next: the branch gate (check and
+  release, running on neptune), then merge to develop.
+- Finding 5 (12-31, read from code, not fixed): an /api/v1 path no route
+  serves falls past ApiService::route (api/service.cpp:1264) to the
+  router's default, a 404 that is not JSON, though the client holds that
+  every API path answers JSON and model.h has code_not_found. To LDC with
+  the recommendation: a JSON not_found for any unrouted /api/v1 path, red
+  first.
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
