@@ -50,8 +50,9 @@
 //   and the body, however it is sent, has 30 s (408). A repository named when the limit is met was
 //   made, and is answered so, by its owner's name as the request gave it; no field is null for it.
 // - every API path answers JSON (docs/api.md): one no route serves is 404 not_found, as
-//   {"error": {"code", "message"}}, signed in or not (waits on the Dannan 0.16.0 pin: its
-//   Router::add_last).
+//   {"error": {"code", "message"}}, signed in or not; a path served under another method is 405
+//   method_not_allowed with Allow naming those methods, as JSON too (both wait on the Dannan
+//   0.16.0 pin: a Router::fallback that may decline, or add_last).
 
 #include <gtest/gtest.h>
 
@@ -68,6 +69,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1476,6 +1478,25 @@ TEST_F(ApiServiceTest, APathNoRouteServesIsAJsonNotFound) {
       EXPECT_EQ(answer.status, 404u) << path << ": " << answer.body;
       EXPECT_EQ(answer.header("Content-Type"), "application/json") << path;
       EXPECT_EQ(answer.code(), "not_found") << path;
+    }
+  }
+}
+
+// Waits on the Dannan 0.16.0 pin: until then the core's own 405, not JSON.
+TEST_F(ApiServiceTest, APathServedUnderAnotherMethodIsAJson405NamingThem) {
+  serve();
+  const std::vector<std::tuple<bhttp::verb, std::string, std::string>> cases = {
+      {bhttp::verb::delete_, "/api/v1/openapi.json", "GET"},
+      {bhttp::verb::delete_, "/api/v1/users", "GET, POST"},
+      {bhttp::verb::get, "/api/v1/repos", "POST"},
+  };
+  for (const auto& [method, path, allowed] : cases) {
+    for (const auto& authorization : {std::optional<std::string>(), std::optional<std::string>(root_admin)}) {
+      const auto answer = exchange(method, path, authorization);
+      EXPECT_EQ(answer.status, 405u) << path << ": " << answer.body;
+      EXPECT_EQ(answer.header("Allow"), allowed) << path;
+      EXPECT_EQ(answer.header("Content-Type"), "application/json") << path;
+      EXPECT_EQ(answer.code(), "method_not_allowed") << path;
     }
   }
 }
