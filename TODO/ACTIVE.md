@@ -31,8 +31,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - In progress: hand check 4, LFS in copy_census, on feature/census-lfs
   (LDC ACCEPTED 12-31, with a fifth red for paging). LFS bytes are DATA
   pieces (records.h:154), so it closes now. Reds committed as bc47c9d,
-  pushed, not yet run; run them on a node with the logs copied back, then
-  the fix, then the gate. The five cases are in
+  pushed, and run red: CopyCensusTest.* 13 run, 8 passed, the five new
+  cases failed (log build/logs/census-lfs-red.log). Next the fix, then the
+  gate (check and release), logs back, then the merge to develop. The five cases are in
   test/repo_copy_census_test.cpp: listed with counts; two candidates; shared
   pieces once; every page; within max_objects. The fix: a paged
   Repositories::lfs_objects (as packs()), the census listing each live
