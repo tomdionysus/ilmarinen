@@ -10,41 +10,30 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
 
-**Now (12-30, after compaction read this first).**
-- Merged and pushed 12-30: develop c1d1016 = feature/await-retry (fa6687a,
-  LDC ACCEPTED, its reds five: four AwaitShardsTest on 75d60a7 and the
-  settings case on a mutant) and feature/catch-up-bound (c1d1016). Gate on
-  4cda6df, cold on jupiter: check 0 (350 header blocks, 349 formatted),
-  release 1259 passed, 0 failed, 10 DISABLED_.
-- In progress: the admin contract test, feature/admin-contract 6a1cbc6
-  (pushed, off develop c1d1016). admin/test/node.ts starts one ilmarinend
-  as an operator makes a first node (cluster key, ECDSA P-256 pair, custody
-  by passphrase env, init --init-shards 4 for the token, serve), both
-  listeners on port 0, waiting on its "serving smart HTTP on port N" line
-  (tools/ilmarinend.cpp:479): no race, no polling. admin/test/contract.test.ts
-  reads with IlmarinenApi over a fetch that trusts only the node's
-  certificate: /api/v1/user passes now (so a broken start is never taken
-  for a missing route); whoami and the six stand.ts ANSWERS routes are
-  it.fails naming the Dannan 0.16.0 pin, each checking the stand-in's
-  fields. tools/ci.sh admin builds ilmarinend first (release dir, target
-  only) and sets ILMARINEND. Red and green, 12-31 on 6a1cbc6, each log
-  opening with the host and commit (build/contract-{red,green}.log on the
-  node): markers off, 7 failed, 10 passed, each "did not answer JSON"
-  (api.ts:134); as committed, 10 passed, 7 expected fail; no ilmarinend
-  left. (A first run on a node that went down after could not be read
-  back; this rerun replaces it.) Branch gate on 6a1cbc6: check 0 (351
-  header blocks, 350 formatted), release 1265 passed, 0 failed, 10
-  DISABLED_; the away cases as before. Next: LDC reads the two logs, then
-  merge to develop.
-- Finding 5 (12-31, read from code, not fixed): an /api/v1 path no route
-  serves falls past ApiService::route (api/service.cpp:1264) to the
-  router's default, a 404 that is not JSON, though the client holds that
-  every API path answers JSON and model.h has code_not_found. To LDC with
-  the recommendation: a JSON not_found for any unrouted /api/v1 path, red
-  first. LDC ACCEPTED 12-31: its own branch after this one; the test
-  asserts the status and the JSON body; non-API paths keep the router's
-  default. The it.fails markers ACCEPTED: they come off in the commit that
-  moves the Dannan pin to 0.16.0.
+**Now (12-31, after compaction read this first).**
+- develop 2aaf1ae, pushed. Merged 12-31, LDC VERIFIED: feature/admin-contract
+  (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
+  Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
+  passed, 0 failed, 12 DISABLED_.
+- Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
+  - The seven admin contract it.fails (admin/test/contract.test.ts) become
+    plain cases: whoami, cluster, node, dannan/members, peers, partition and
+    clock, from dannan::admin::Common.
+  - Finding 5: ApiServiceTest.DISABLED_APathNoRouteServesIsAJsonNotFound and
+    DISABLED_APathServedUnderAnotherMethodIsAJson405NamingThem are enabled.
+    The fix is in ApiService: a Router::fallback that declines what is not
+    /api/v1 (a 0.16.0 addition LDC asked Dannan for), answering JSON 404
+    not_found and JSON 405 method_not_allowed with Allow; or add_last for
+    the 404. Choose at the pin. code_method_not_allowed goes in model.h and
+    docs/api.md.
+  - The JSON input depth finding (below).
+- Next, in order: finding 4's recommendation to LDC for Tom; hand checks 3
+  (receive caps as settings) and 4 (LFS in copy_census); the repo-tests
+  review rerun; plan steps 5 to 7.
+- Every red and gate log is copied back to build/logs/ on the Mac when its
+  run ends (LDC, 12-31), so a node that drops does not take the evidence.
+  saturn's api-not-found-red.log and api-405-red.log are to be copied when it
+  returns; the neptune rerun (api-reds-neptune.log) already settled them.
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
@@ -704,6 +693,15 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- 12-31 (LDC): finding 5 waits for the Dannan 0.16.0 pin. A fallback in
+  Ilmarinen today would have to copy the core's own 404 and 405 (rule 3), and a
+  catch-all route would turn a 405 into a 404 and take git paths such as
+  /api/v1/info/refs. The 405 is in scope: the client relies on every API path
+  answering JSON. Its code is method_not_allowed, to match not_found.
+- 12-31 (LDC): a red or gate counts only once its log can be read. Each log
+  opens with the host and the commit, and is copied back to the Mac when the
+  run ends.
 
 - 2026-12-31 (Tom, asked here): feature/spool-sweep's history from
   7f0be1c to its tip is rewritten so no commit names the code-query tool,
