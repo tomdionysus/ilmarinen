@@ -154,6 +154,9 @@ class Repositories : public std::enable_shared_from_this<Repositories> {
   // repository has never stored.
   void lfs(const RepoId& repo, const LfsOid& oid, std::optional<dagda::heads::HeadIdentity> at, std::chrono::milliseconds deadline,
            boost::asio::any_io_executor executor, Read<LfsSlot> done) const;
+  // The Git LFS objects by id, as refs() pages them.
+  void lfs_objects(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
+                   std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::pair<LfsOid, LfsSlot>> done) const;
   // Whether this node is caught up with its peers in the shard holding
   // `repo`, asked fresh (Dagda's Freshness::fresh): every head the peers it
   // hears hold is covered here, or the answer is no by the deadline (design

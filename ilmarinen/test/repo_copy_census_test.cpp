@@ -16,6 +16,10 @@
 // - no more than `in_flight` copy counts are asked at once, and each answer is
 //   reported as Dagda gave it;
 // - past `max_objects` the census stops and says it is not complete;
+// - a Git LFS object's pieces (design 4.7: DATA, as a pack's are) are listed
+//   with Dagda's copy count, each once: every candidate's when two nodes
+//   stored one object apart, once when two objects name the same pieces,
+//   through every page of the record's listing, and within `max_objects`;
 // - a deadline already passed fails the census, on the caller's executor,
 //   never inline;
 // - the copy counts still being asked when the deadline ends the census are
@@ -31,6 +35,7 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -72,6 +77,51 @@ class CopyCensusTest : public testing::SimRepositories {
 
   std::optional<Census> count(const std::shared_ptr<CopyCensus>& census, const RepoId& repo, std::chrono::milliseconds wait = deadline) {
     return call<Census>(world, [&](auto executor, auto done) { census->count(repo, wait, executor, done); });
+  }
+
+  // Bytes of `pieces_of` pieces, written through node `i`'s pack store, and
+  // the commit that would name them as an LFS object; `seed` makes them
+  // unlike any other's.
+  std::optional<AddLfsObject> store_lfs(size_t i, const RepoId& repo, uint8_t seed, size_t pieces_of = 3) {
+    const auto file = spool / ("lfs-" + std::to_string(seed));
+    std::vector<uint8_t> content((pieces_of - 1) * piece_bytes + 500);
+    for (size_t at = 0; at < content.size(); ++at) content[at] = static_cast<uint8_t>((at * 131 + seed * 17 + at / 1000) & 0xff);
+    files.put(file, content);
+    const auto written =
+        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
+    files.remove(file);
+    if (!written || !written->finished) {
+      ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
+      return std::nullopt;
+    }
+    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, written->bytes};
+  }
+
+  static std::set<dagda::store::ObjectId> pieces_of(const LfsValue& bytes) {
+    std::set<dagda::store::ObjectId> out;
+    for (const auto& piece : bytes.pieces) out.insert(object_of(piece));
+    return out;
+  }
+
+  // A counter that answers every copy held, without Dagda.
+  static CopyCounter all_held() {
+    return [](const dagda::store::ObjectId& id, std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(CopyCount)> done) {
+      CopyCount count;
+      count.id = id;
+      count.wanted = 3;
+      count.held = 3;
+      boost::asio::post(executor, [done = std::move(done), count] { done(count); });
+    };
+  }
+
+  // The listed objects of `kind`, failing on one listed twice.
+  static std::set<dagda::store::ObjectId> listed_of(const Census& got, StoredKind kind) {
+    std::set<dagda::store::ObjectId> all, out;
+    for (const auto& object : got.objects) {
+      EXPECT_TRUE(all.insert(object.id).second) << "listed twice";
+      if (object.kind == kind) out.insert(object.id);
+    }
+    return out;
   }
 
   testing::StoredRepository r;
@@ -320,6 +370,117 @@ TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameReposito
     EXPECT_EQ(object.count.held, 2u);
   }
   packs.at(0).reset();
+}
+
+TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
+  const auto repo = RepoId::random();
+  const auto named = push(repo);
+  ASSERT_GE(named.size(), 1u);
+  const auto lfs = store_lfs(0, repo, 1);
+  ASSERT_TRUE(lfs);
+  ASSERT_EQ(lfs->bytes.pieces.size(), 3u);
+  ASSERT_TRUE(commit(0, {*lfs}).done());
+  converge(0, repo);
+  const auto got = count(census_on(0, all_held()), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::pack_piece), named);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
+  for (const auto& object : got->objects) {
+    EXPECT_EQ(object.count.id, object.id);
+    EXPECT_EQ(object.count.held, 3u);
+  }
+  EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
+}
+
+TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPieces) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  converge(1, repo);
+  auto first = store_lfs(0, repo, 2);
+  auto second = store_lfs(1, repo, 3);
+  ASSERT_TRUE(first && second);
+  // One object, as two nodes each named it before hearing of the other: on
+  // two sides of a split, so neither write supersedes the other.
+  second->oid = first->oid;
+  nodes.network().partition({{0}, {1, 2}});
+  ASSERT_TRUE(commit(0, {*first}).done());
+  ASSERT_TRUE(commit(1, {*second}).done());
+  nodes.network().heal();
+  size_t candidates = 0;
+  for (int attempt = 0; attempt < 200 && candidates < 2; ++attempt) {
+    converge(0, repo);
+    const auto held =
+        call<Found<LfsSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->lfs(repo, first->oid, std::nullopt, deadline, executor, done); });
+    candidates = held && held->finished && held->value ? held->value->candidates.size() : 0;
+    if (candidates < 2) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  ASSERT_EQ(candidates, 2u) << "node 0 never held both writes";
+  auto want = pieces_of(first->bytes);
+  want.merge(pieces_of(second->bytes));
+  ASSERT_EQ(want.size(), 6u);
+  const auto got = count(census_on(0, all_held()), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
+}
+
+TEST_F(CopyCensusTest, PiecesTwoLfsObjectsNameAreListedOnce) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  const auto lfs = store_lfs(0, repo, 4);
+  ASSERT_TRUE(lfs);
+  auto twin = *lfs;
+  twin.oid[0] ^= 0xff;
+  ASSERT_TRUE(commit(0, {*lfs, twin}).done());
+  converge(0, repo);
+  const auto got = count(census_on(0, all_held()), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
+  EXPECT_EQ(got->objects.size(), 3u);
+}
+
+TEST_F(CopyCensusTest, EveryPageOfLfsObjectsIsListed) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  std::set<dagda::store::ObjectId> want;
+  for (uint8_t seed = 10; seed < 13; ++seed) {
+    const auto lfs = store_lfs(0, repo, seed);
+    ASSERT_TRUE(lfs);
+    ASSERT_TRUE(commit(0, {*lfs}).done());
+    want.merge(pieces_of(lfs->bytes));
+  }
+  ASSERT_EQ(want.size(), 9u);
+  converge(0, repo);
+  CensusLimits limits;
+  limits.page = 1;
+  const auto got = count(census_on(0, all_held(), limits), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
+}
+
+TEST_F(CopyCensusTest, LfsPiecesCountTowardMaxObjects) {
+  const auto repo = RepoId::random();
+  const auto named = push(repo);
+  ASSERT_GE(named.size(), 1u);
+  const auto lfs = store_lfs(0, repo, 5);
+  ASSERT_TRUE(lfs);
+  ASSERT_TRUE(commit(0, {*lfs}).done());
+  converge(0, repo);
+  // The pack's index, its pieces and the LFS object's three.
+  const size_t every = 1 + named.size() + 3;
+  CensusLimits limits;
+  limits.max_objects = every;
+  const auto whole = count(census_on(0, all_held(), limits), repo);
+  ASSERT_TRUE(whole && whole->finished) << (whole ? whole->why : "never answered");
+  EXPECT_TRUE(whole->complete);
+  EXPECT_EQ(whole->objects.size() + whole->uncounted.size(), every);
+  limits.max_objects = every - 1;
+  const auto short_by_one = count(census_on(0, all_held(), limits), repo);
+  ASSERT_TRUE(short_by_one && short_by_one->finished) << (short_by_one ? short_by_one->why : "never answered");
+  EXPECT_FALSE(short_by_one->complete);
 }
 
 TEST_F(CopyCensusTest, ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne) {
