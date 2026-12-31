@@ -28,6 +28,8 @@ std::string_view kind_name(StoredKind kind) noexcept {
       return "multi_pack_index";
     case StoredKind::reach_index:
       return "reach_index";
+    case StoredKind::lfs_piece:
+      return "lfs_piece";
   }
   return "unknown";
 }

@@ -55,7 +55,7 @@ using CopyCount = dagda::store::DistributedStore::CopyCount;
 using CopyCounter = std::function<void(const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                                        std::function<void(CopyCount)> done)>;
 
-enum class StoredKind : uint8_t { pack_index, pack_piece, multi_pack_index, reach_index };
+enum class StoredKind : uint8_t { pack_index, pack_piece, multi_pack_index, reach_index, lfs_piece };
 std::string_view kind_name(StoredKind kind) noexcept;
 
 struct StoredCopies {
