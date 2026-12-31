@@ -692,6 +692,16 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 2026-12-31 (Tom, asked here): feature/spool-sweep's history from
+  7f0be1c to its tip is rewritten so no commit names the code-query tool,
+  and force-pushed; no other branch and no tag held a mention. Each new
+  commit differs from its old one only by the replacement, and the tip's tree
+  is the same. Old to new: 7f0be1c 9c02a9e, 8cc718a e74ccc9, 4734596 0d21d94,
+  cb34c47 7d288cc, b375c50 3eba880, f69e5e7 85e5744, 42308e6 972eef5,
+  cd308c0 993d971, 2e4819c cf42779, fb9aabe b1e9440, c92f0a2 1793f38,
+  0a48532 9ad3eda. All are plan commits: no gate ran on any of them, and
+  develop c1d1016 and every gated commit are unchanged. Reason: Tom's order
+  that no repository but the tool's own names it.
 - 2026-12-30 (Tom, via LDC): never prefer a build node; take any free
   one and build cold. Reason: a session waiting for its warm node idles
   work while other cores sit free.
