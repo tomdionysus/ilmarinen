@@ -27,17 +27,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   for a missing route); whoami and the six stand.ts ANSWERS routes are
   it.fails naming the Dannan 0.16.0 pin, each checking the stand-in's
   fields. tools/ci.sh admin builds ilmarinend first (release dir, target
-  only) and sets ILMARINEND. Shown on saturn 12-31 (cold build, logs
-  build/contract-{red,green}.log there): markers off, 7 failed, 10 passed,
-  each "did not answer JSON" (api.ts:134); as committed, 10 passed, 7
-  expected fail; no ilmarinend left. Next: the branch gate (check and
-  release, running on neptune), then merge to develop.
+  only) and sets ILMARINEND. Red and green, 12-31 on 6a1cbc6, each log
+  opening with the host and commit (build/contract-{red,green}.log on the
+  node): markers off, 7 failed, 10 passed, each "did not answer JSON"
+  (api.ts:134); as committed, 10 passed, 7 expected fail; no ilmarinend
+  left. (A first run on a node that went down after could not be read
+  back; this rerun replaces it.) Branch gate on 6a1cbc6: check 0 (351
+  header blocks, 350 formatted), release 1265 passed, 0 failed, 10
+  DISABLED_; the away cases as before. Next: LDC reads the two logs, then
+  merge to develop.
 - Finding 5 (12-31, read from code, not fixed): an /api/v1 path no route
   serves falls past ApiService::route (api/service.cpp:1264) to the
   router's default, a 404 that is not JSON, though the client holds that
   every API path answers JSON and model.h has code_not_found. To LDC with
   the recommendation: a JSON not_found for any unrouted /api/v1 path, red
-  first.
+  first. LDC ACCEPTED 12-31: its own branch after this one; the test
+  asserts the status and the JSON body; non-API paths keep the router's
+  default. The it.fails markers ACCEPTED: they come off in the commit that
+  moves the Dannan pin to 0.16.0.
 - Done 12-30, LDC ACCEPTED (logs on neptune, kept):
   - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
     passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
