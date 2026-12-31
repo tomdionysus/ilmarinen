@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (12-31, after compaction read this first).**
-- develop 2aaf1ae, pushed. Merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop 4a9d5c3, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -28,20 +28,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     the 404. Choose at the pin. code_method_not_allowed goes in model.h and
     docs/api.md.
   - The JSON input depth finding (below).
-- In progress: hand check 4, LFS in copy_census, on feature/census-lfs
-  (LDC ACCEPTED 12-31, with a fifth red for paging). LFS bytes are DATA
-  pieces (records.h:154), so it closes now. Reds committed as bc47c9d,
-  pushed, and run red: CopyCensusTest.* 13 run, 8 passed, the five new
-  cases failed (log build/logs/census-lfs-red.log). Next the fix, then the
-  gate (check and release), logs back, then the merge to develop. The five cases are in
-  test/repo_copy_census_test.cpp: listed with counts; two candidates; shared
-  pieces once; every page; within max_objects. The fix: a paged
-  Repositories::lfs_objects (as packs()), the census listing each live
-  candidate's pieces as StoredKind::lfs_piece and skipping deleted_lfs, and
-  the "not counted yet" sentence removed from the header. A deletion
-  (deleted_lfs) is written only by PurgeKeys after DeleteRepo
-  (shard.cpp:582), so no case covers it. LDC reviews after Tom's
-  code-query tool day.
+- Done: hand check 4, the copy census counts Git LFS objects' pieces,
+  merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
+  passed, 0 failed, 12 DISABLED_; COMPLETED.md). LDC reviews the results
+  after Tom's code-query tool day.
 - Hand check 3 waits on Tom's answer to finding 4: the receive caps are seen
   by clients, so the split decides where they live.
 - Next, in order: the repo-tests

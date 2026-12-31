@@ -2,6 +2,27 @@
 
 The record, newest first.
 
+## 2026-12-31: the copy census counts Git LFS objects (hand check 4)
+
+LDC accepted the cases, with a fifth for paging. Its review of the results
+follows Tom's code-query tool day.
+- Reds bc47c9d: five CopyCensusTest cases (pieces listed with their counts;
+  one object stored apart on two nodes; pieces two objects share listed
+  once; every page of a long listing; LFS pieces within max_objects). Run
+  red: 13 run, 8 passed, the 5 new failed.
+- Fix 0f7f9ff: Repositories::lfs_objects pages the LFS objects as packs()
+  pages packs. The census lists each live candidate's pieces as
+  StoredKind::lfs_piece after the pack indexes, at the same head, skipping
+  deleted_lfs, and counts them as it counts pack pieces. copy_census.h and
+  docs/api.md say so.
+- Test correction 8cc9b17: the two-node case first committed the writes one
+  after the other on a connected cluster, and listed one candidate's pieces
+  (21 of 22). It now writes on two sides of a split and asserts node 0
+  holds both candidates before the census. Rerun: 22 of 22.
+- Gate on 8cc9b17: check 0 (351 header blocks, 350 formatted), release
+  1270 passed, 0 failed, 12 DISABLED_ (1265 before, plus the five). Merged
+  as develop 4a9d5c3. Logs: build/logs/census-lfs-*.log.
+
 ## 2026-12-31: the admin contract test, and the API JSON finding's reds
 
 LDC read every log and accepted or verified each.
