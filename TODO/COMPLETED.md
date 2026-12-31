@@ -2,7 +2,7 @@
 
 The record, newest first.
 
-## 2026-12-31: the admin contract test, and finding 5's reds
+## 2026-12-31: the admin contract test, and the API JSON finding's reds
 
 LDC read every log and accepted or verified each.
 - feature/admin-contract 6a1cbc6, merged as develop 7e3fc5c:
@@ -14,7 +14,7 @@ LDC read every log and accepted or verified each.
     Green (as committed): 10 passed, 7 expected fail. Both ran on the
     neptune rerun, each log opening with its host and commit.
   - Gate: check 0, release 1265 passed, 0 failed, 10 DISABLED_.
-- Finding 5, feature/api-not-found 39b4546, merged as develop 2aaf1ae:
+- The API JSON finding, feature/api-not-found 39b4546, merged as develop 2aaf1ae:
   - Two ApiServiceTest cases were watched red on 2cf4357. The core answered
     text/plain 12 times: "nothing is here" 6 times, "the method is not
     allowed here" 6 times. Status and Allow already pass.

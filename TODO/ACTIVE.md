@@ -19,7 +19,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
     clock, from dannan::admin::Common.
-  - Finding 5: ApiServiceTest.DISABLED_APathNoRouteServesIsAJsonNotFound and
+  - The API JSON finding (called finding 5 in messages of 12-31; not the
+    audit's finding 5, which waits on Dagda 0.9.0): ApiServiceTest.DISABLED_APathNoRouteServesIsAJsonNotFound and
     DISABLED_APathServedUnderAnotherMethodIsAJson405NamingThem are enabled.
     The fix is in ApiService: a Router::fallback that declines what is not
     /api/v1 (a 0.16.0 addition LDC asked Dannan for), answering JSON 404
@@ -694,7 +695,7 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
-- 12-31 (LDC): finding 5 waits for the Dannan 0.16.0 pin. A fallback in
+- 12-31 (LDC): the API JSON finding waits for the Dannan 0.16.0 pin. A fallback in
   Ilmarinen today would have to copy the core's own 404 and 405 (rule 3), and a
   catch-all route would turn a 405 into a 404 and take git paths such as
   /api/v1/info/refs. The 405 is in scope: the client relies on every API path
