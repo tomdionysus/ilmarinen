@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-30. `COMPLETED.md` is the record; git history has
+Last updated: 2026-12-31. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -35,30 +35,6 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
   saturn's api-not-found-red.log and api-405-red.log are to be copied when it
   returns; the neptune rerun (api-reds-neptune.log) already settled them.
-- Done 12-30, LDC ACCEPTED (logs on neptune, kept):
-  - Catch-up bound: the mutant (8bd1ff9) whole suite, 1259 ran, 1249
-    passed, 10 failed, 10 DISABLED_: the new ServeTest case red at 60597 ms
-    and nine others; on 4cda6df those ten pass, the new case 611 ms. The
-    mutant's log prints no commit (the guard finding: every run script
-    prints HEAD and stops on a failed step). mutant/caught-up-bound deleted
-    locally; it was never pushed.
-  - Await retry: the four AwaitShardsTest cases red on 75d60a7 (:133 :148
-    :177-183 :190). Leg 3, gate-wt.sh on 2fe6db4 (commit printed): check 0
-    (351 header blocks, 350 formatted), release 1264 passed, 0 failed, 10
-    DISABLED_; the away cases as before (the ref case's nodes 0, 2, 3, 4
-    lack main at c3 at 60000 ms, deferred 0).
-  - The settings case watched red once: mutant 5433a43 (2fe6db4 without
-    the "not under await.retry_first_ms" refusal), leg.sh, commit logged:
-    FAILED at node_settings_test.cpp:157, log mutant-retry-refusal.log;
-    the mutant branch is deleted.
-- Admin routes, LDC ACCEPTED 12-30: all seven (whoami, cluster, node,
-  dannan/members, peers, partition, clock) are Dannan's, from 0.16.0's
-  dannan::admin::Common and dannan_routes; nothing written here. Now: a vitest
-  contract test in admin/test, the admin's own client (ApiClient plus
-  IlmarinenApi) against a real ilmarinend from the CI admin step; one test.fails
-  per route, naming the Dannan 0.16.0 pin; shown red once without the markers
-  first (seven failures with their lines). At the pin the markers come off in
-  the commit that installs Common; seven is the count.
 - Finding 4's recommendation to LDC for Tom: being drafted.
 - Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
   JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
