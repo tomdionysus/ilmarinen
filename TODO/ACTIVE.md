@@ -28,8 +28,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     the 404. Choose at the pin. code_method_not_allowed goes in model.h and
     docs/api.md.
   - The JSON input depth finding (below).
-- Next, in order: hand checks 3
-  (receive caps as settings) and 4 (LFS in copy_census); the repo-tests
+- Hand check 4 (LFS in copy_census) read and sent to LDC 12-31: LFS bytes
+  are DATA pieces (records.h:154), so it closes now; a paged
+  Repositories::lfs_objects and StoredKind::lfs_piece, reds first. Waiting
+  on LDC's word. Hand check 3 waits on Tom's answer to finding 4 (the
+  receive caps are client-visible, so the split decides where they live).
+- Next, in order: the repo-tests
   review rerun; plan steps 5 to 7.
 - Every red and gate log is copied back to build/logs/ on the Mac when its
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
