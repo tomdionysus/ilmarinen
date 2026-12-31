@@ -28,14 +28,21 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     the 404. Choose at the pin. code_method_not_allowed goes in model.h and
     docs/api.md.
   - The JSON input depth finding (below).
-- Next, in order: finding 4's recommendation to LDC for Tom; hand checks 3
+- Next, in order: hand checks 3
   (receive caps as settings) and 4 (LFS in copy_census); the repo-tests
   review rerun; plan steps 5 to 7.
 - Every red and gate log is copied back to build/logs/ on the Mac when its
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
   saturn's api-not-found-red.log and api-405-red.log are to be copied when it
   returns; the neptune rerun (api-reds-neptune.log) already settled them.
-- Finding 4's recommendation to LDC for Tom: being drafted.
+- Finding 4's recommendation sent to LDC for Tom 12-31 (read on develop
+  2aaf1ae): six cluster-wide settings (lfs.max_object_bytes,
+  ls_refs.max_prefixes, https.public_url, https.idle_ms,
+  maintenance.index.*) move to the directory's settings/<name>, written by
+  init, changed by a root-admin REST route, seen live through the
+  directory's head watch, refused in a node's file; the rest stay per
+  node. To land before step 7's reinstall. Waiting on Tom: the split
+  (idle_ms), live or at start, and the order.
 - Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
   JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
