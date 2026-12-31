@@ -61,7 +61,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
       return;
     }
     listed.insert(id);
-    if (kind != StoredKind::pack_piece) {
+    if (kind != StoredKind::pack_piece && kind != StoredKind::lfs_piece) {
       out.uncounted.push_back({id, kind});
       return;
     }
@@ -122,7 +122,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
 
   // The pieces each pack's index names, one index at a time.
   void load(size_t next) {
-    if (next == packs.size() || over) return ask();
+    if (over) return ask();
+    if (next == packs.size()) return lfs(std::nullopt);
     const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the pack indexes");
     census->_packs->index(packs[next], *left, strand, [self = shared_from_this(), next](IndexRead read) {
@@ -130,6 +131,25 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
       for (const auto& piece : read.index->pack_bytes().pieces) self->add(object_of(piece), StoredKind::pack_piece);
       self->load(next + 1);
     });
+  }
+
+  // The pieces each LFS object's live candidates name, at the packs' head: a
+  // candidate written apart on two nodes is still to be held.
+  void lfs(std::optional<std::string> from) {
+    if (over) return ask();
+    const auto left = whole->left();
+    if (!left) return finish(false, "the deadline passed listing the LFS objects");
+    census->_repositories->lfs_objects(repo, std::move(from), census->_limits.page, at, *left, strand,
+                                       [self = shared_from_this()](Listing<std::pair<LfsOid, LfsSlot>> page) {
+                                         if (!page.finished) return self->finish(false, "the LFS objects could not be listed: " + page.why);
+                                         for (const auto& [oid, slot] : page.items)
+                                           for (const auto& candidate : slot.candidates) {
+                                             if (candidate.value == deleted_lfs()) continue;
+                                             for (const auto& piece : candidate.value.pieces) self->add(object_of(piece), StoredKind::lfs_piece);
+                                           }
+                                         if (!page.complete && page.next) return self->lfs(page.next);
+                                         self->ask();
+                                       });
   }
 
   void ask() {

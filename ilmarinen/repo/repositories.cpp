@@ -224,6 +224,26 @@ void Repositories::refs(const RepoId& repo, std::optional<std::string> from, siz
   });
 }
 
+void Repositories::lfs_objects(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
+                               std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::pair<LfsOid, LfsSlot>> done) const {
+  if (limit == 0) throw std::invalid_argument("repositories: a page of no LFS objects");
+  auto prefix = lfs_prefix(repo);
+  _calls.call<Listing<std::pair<LfsOid, LfsSlot>>>(executor, std::move(done), unread<Listing<std::pair<LfsOid, LfsSlot>>>(), [&](auto told) {
+    _context.heads().list(_owner->tree(), space_of(repo), at, prefix, cursor(prefix, from), limit, deadline, executor,
+                          [self = shared_from_this(), prefix, done = std::move(told)](dagda::HeadListing<Entry> got) {
+                            done(page_of<std::pair<LfsOid, LfsSlot>>(std::move(got), prefix,
+                                                                     [](const std::string& hex, Entry entry) -> std::optional<std::pair<LfsOid, LfsSlot>> {
+                                                                       auto* held = std::get_if<LfsSlot>(&entry.slot);
+                                                                       const auto bytes = dannan::encoding::unhex(hex);
+                                                                       LfsOid oid{};
+                                                                       if (!held || !bytes || bytes->size() != oid.size()) return std::nullopt;
+                                                                       std::copy(bytes->begin(), bytes->end(), oid.begin());
+                                                                       return std::pair{oid, std::move(*held)};
+                                                                     }));
+                          });
+  });
+}
+
 void Repositories::live_keys(const RepoId& repo, std::optional<std::string> from, size_t limit, std::optional<dagda::heads::HeadIdentity> at,
                              std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Page<std::string> done) const {
   if (limit == 0) throw std::invalid_argument("repositories: a page of no keys");

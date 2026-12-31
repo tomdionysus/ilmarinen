@@ -11,16 +11,17 @@
 // 4.4: a push is acknowledged by the node that took it, and its copies
 // follow; Dagda's copy count, contract 7, Ilmarinen's ask). The census lists
 // what the repository's record names at one head of its shard: each present
-// pack's index and the pieces its index names, the multi-pack index and the
-// reachability index, each once; then asks Dagda's copy count of each piece,
+// pack's index and the pieces its index names, the multi-pack index, the
+// reachability index, and the pieces each Git LFS object's live candidates
+// name (design 4.7), each once; then asks Dagda's copy count of each piece,
 // at most `in_flight` at once. It is what an operator reads to know a push
 // taken by one node alone has reached its copies, before that node may go.
 //
 // Dagda counts copies of DATA objects only (Context::Objects). The indexes
 // are CONTROL objects, put on the node that made them and offered to the
 // nodes active then (PackStore::write_index); Dagda gives no count of them,
-// so they are listed as `uncounted`, never reported as held. Git LFS
-// objects are not counted yet.
+// so they are listed as `uncounted`, never reported as held. An LFS
+// object's pieces are DATA, as a pack's are, and are counted.
 //
 // The copy count is Dagda's evidence as it gives it: who holds the object,
 // who did not answer, which members of its set are not present, how many

@@ -42,7 +42,7 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `PATCH /api/v1/repos/{id}`, `PATCH /api/v1/repos/{owner}/{repo}` | who administers the repository, with `repo:write`; an administrator's `admin` token | changes the name, visibility, description or default branch, those the body names |
 | `DELETE /api/v1/repos/{id}`, `DELETE /api/v1/repos/{owner}/{repo}` | the same | deletes the repository |
 | `GET /api/v1/repos/{owner}/{repo}/readme?ref=R` | whoever may read the repository | its README: at the default branch, or at `ref`, a branch, a tag or an object's id |
-| `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: each present pack's pieces with the copies the store keeps, who holds them, who did not answer and what this node still owes |
+| `GET /api/v1/repos/{id}/copies` | an administrator's `admin` token | the copy census: the pieces of each present pack and each Git LFS object, with the copies the store keeps, who holds them, who did not answer and what this node still owes |
 | `GET /api/v1/repositories` | an administrator's `admin` token | lists every repository, by id |
 | `GET /api/v1/node/peers?expect=N` | an administrator's `admin` token | whether this node holds everything its N peers hold, and the copies it owes |
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
@@ -64,10 +64,10 @@ A deleted repository is gone as soon as the answer is given, and its name is
 free. Its records are removed afterwards; the disk space its objects take is
 not given back yet (`docs/install.md`, "Limits").
 
-The census counts the packs' pieces only. The pack indexes, the multi-pack
-index and the reachability index are the store's CONTROL objects, which it
-does not count, and are listed as uncounted; Git LFS objects are not counted
-yet.
+The census counts the pieces of the packs and of the Git LFS objects, each
+once, with `kind` `pack_piece` or `lfs_piece`. The pack indexes, the
+multi-pack index and the reachability index are the store's CONTROL
+objects, which it does not count, and are listed as uncounted.
 
 The `/api/v1/node` paths are for an operator who restores or upgrades a node.
 Each speaks for the node that answers and names it in `node`: a load balancer
