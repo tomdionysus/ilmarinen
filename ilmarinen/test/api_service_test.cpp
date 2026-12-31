@@ -49,6 +49,9 @@
 //   laws"): the reads up to the body share one, a handler's writes and the read after them another,
 //   and the body, however it is sent, has 30 s (408). A repository named when the limit is met was
 //   made, and is answered so, by its owner's name as the request gave it; no field is null for it.
+// - every API path answers JSON (docs/api.md): one no route serves is 404 not_found, as
+//   {"error": {"code", "message"}}, signed in or not (waits on the Dannan 0.16.0 pin: its
+//   Router::add_last).
 
 #include <gtest/gtest.h>
 
@@ -1462,6 +1465,19 @@ TEST_F(ApiServiceTest, AHandlerThatThrowsEndsItsRequestAloneOnAFault) {
   EXPECT_EQ(log_sink->count(dannan::status::LogLevel::error, "GET /api/v1/throws ended on a fault: a handler's own defect"), 1u) << log_sink->text();
   EXPECT_EQ(get("/api/v1/openapi.json").status, 200u);
   EXPECT_EQ(faults.load(), 1u);
+}
+
+// Waits on the Dannan 0.16.0 pin: until then an unrouted path gets the core's own 404, not JSON.
+TEST_F(ApiServiceTest, APathNoRouteServesIsAJsonNotFound) {
+  serve();
+  for (const std::string path : {"/api/v1/nothing-here", "/api/v1/user/nothing", "/api/v1/repos/root/r/nothing/here"}) {
+    for (const auto& authorization : {std::optional<std::string>(), std::optional<std::string>(root_admin)}) {
+      const auto answer = get(path, authorization);
+      EXPECT_EQ(answer.status, 404u) << path << ": " << answer.body;
+      EXPECT_EQ(answer.header("Content-Type"), "application/json") << path;
+      EXPECT_EQ(answer.code(), "not_found") << path;
+    }
+  }
 }
 
 // Lists (TODO/2026-12-14-ilm.md, "The server's new calls").
