@@ -400,11 +400,22 @@ TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPiece
   auto first = store_lfs(0, repo, 2);
   auto second = store_lfs(1, repo, 3);
   ASSERT_TRUE(first && second);
-  // One object, as two nodes each named it before hearing of the other.
+  // One object, as two nodes each named it before hearing of the other: on
+  // two sides of a split, so neither write supersedes the other.
   second->oid = first->oid;
+  nodes.network().partition({{0}, {1, 2}});
   ASSERT_TRUE(commit(0, {*first}).done());
   ASSERT_TRUE(commit(1, {*second}).done());
-  converge(0, repo);
+  nodes.network().heal();
+  size_t candidates = 0;
+  for (int attempt = 0; attempt < 200 && candidates < 2; ++attempt) {
+    converge(0, repo);
+    const auto held =
+        call<Found<LfsSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->lfs(repo, first->oid, std::nullopt, deadline, executor, done); });
+    candidates = held && held->finished && held->value ? held->value->candidates.size() : 0;
+    if (candidates < 2) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  ASSERT_EQ(candidates, 2u) << "node 0 never held both writes";
   auto want = pieces_of(first->bytes);
   want.merge(pieces_of(second->bytes));
   ASSERT_EQ(want.size(), 6u);
