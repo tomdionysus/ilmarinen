@@ -28,11 +28,21 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     the 404. Choose at the pin. code_method_not_allowed goes in model.h and
     docs/api.md.
   - The JSON input depth finding (below).
-- Hand check 4 (LFS in copy_census) read and sent to LDC 12-31: LFS bytes
-  are DATA pieces (records.h:154), so it closes now; a paged
-  Repositories::lfs_objects and StoredKind::lfs_piece, reds first. Waiting
-  on LDC's word. Hand check 3 waits on Tom's answer to finding 4 (the
-  receive caps are client-visible, so the split decides where they live).
+- In progress: hand check 4, LFS in copy_census, on feature/census-lfs
+  (LDC ACCEPTED 12-31, with a fifth red for paging). LFS bytes are DATA
+  pieces (records.h:154), so it closes now. Reds committed as bc47c9d,
+  pushed, not yet run; run them on a node with the logs copied back, then
+  the fix, then the gate. The five cases are in
+  test/repo_copy_census_test.cpp: listed with counts; two candidates; shared
+  pieces once; every page; within max_objects. The fix: a paged
+  Repositories::lfs_objects (as packs()), the census listing each live
+  candidate's pieces as StoredKind::lfs_piece and skipping deleted_lfs, and
+  the "not counted yet" sentence removed from the header. A deletion
+  (deleted_lfs) is written only by PurgeKeys after DeleteRepo
+  (shard.cpp:582), so no case covers it. LDC reviews after Tom's
+  code-query tool day.
+- Hand check 3 waits on Tom's answer to finding 4: the receive caps are seen
+  by clients, so the split decides where they live.
 - Next, in order: the repo-tests
   review rerun; plan steps 5 to 7.
 - Every red and gate log is copied back to build/logs/ on the Mac when its
