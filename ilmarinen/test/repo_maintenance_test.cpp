@@ -1011,6 +1011,7 @@ TEST_F(MaintenanceTest, WhileAnotherNodeHoldsTheLeaseTheWorkIsLeftToIt) {
   const auto held = call<dagda::lease::Acquisition>(
       world, [&](auto executor, auto done) { stores.api(1).leases().acquire(maintenance_scope, maintenance_lease(a_repo()), deadline, executor, done); });
   ASSERT_TRUE(held && held->outcome == dagda::lease::Acquisition::Outcome::taken) << (held ? held->why : "never answered");
+  // Waits 500 ms for the store's work to spread: Dagda 0.8.6 gives no report that its threads' work is done.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
 
   const auto ran = maintain(0);
@@ -1107,6 +1108,7 @@ TEST_F(MaintenanceTest, AfterAPushRepositoriesRunOneAtATimeAndTheWaitIsBounded) 
   bounded->after_push(a_repo(2));
   bounded->after_push(a_repo(3));
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
+  // Proved by waiting 500 ms: Dagda 0.8.6 gives no report that its threads' work is done, so nothing more happening is shown by waiting.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
   ASSERT_EQ(ended.size(), 2u);
   EXPECT_EQ(ended[0].first, a_repo(1));
@@ -1172,12 +1174,14 @@ TEST_F(MaintenanceTest, ABuildThatEndedShortIsNotRepeatedForAFetchUntilAPushAsks
   EXPECT_FALSE(ended[0].second.finished);
 
   asked->after_fetch(a_repo());
+  // Proved by waiting 500 ms: Dagda 0.8.6 gives no report that its threads' work is done, so nothing more happening is shown by waiting.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
   EXPECT_EQ(ended.size(), 1u);
   asked->after_push(a_repo());
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 2; }));
   EXPECT_FALSE(ended[1].second.finished);
   asked->after_fetch(a_repo());
+  // Proved by waiting 500 ms: Dagda 0.8.6 gives no report that its threads' work is done, so nothing more happening is shown by waiting.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
   EXPECT_EQ(ended.size(), 2u);
 }
@@ -1232,6 +1236,7 @@ TEST_F(MaintenanceTest, WhatTheLeasesHolderLeftWhenItStoppedIsDoneByTheNodeThatF
   const auto held = call<dagda::lease::Acquisition>(
       world, [&](auto executor, auto done) { stores.api(1).leases().acquire(maintenance_scope, maintenance_lease(a_repo()), deadline, executor, done); });
   ASSERT_TRUE(held && held->outcome == dagda::lease::Acquisition::Outcome::taken) << (held ? held->why : "never answered");
+  // Waits 500 ms for the store's work to spread: Dagda 0.8.6 gives no report that its threads' work is done.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
   std::vector<std::pair<RepoId, Maintained>> ended;
   const auto asked = schedule(0, maintenance.at(0), ended);
@@ -1274,6 +1279,7 @@ TEST_F(MaintenanceTest, WhatANodeHadQueuedWhenItStoppedIsDoneByAnothersDailyWalk
     const auto stopping = schedule(0, maintenance.at(0), never);
     stopping->after_push(a_repo());
     stopping->stop();
+    // Proved by waiting 500 ms: Dagda 0.8.6 gives no report that its threads' work is done, so nothing more happening is shown by waiting.
     dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(500));
     ASSERT_TRUE(never.empty());
   }

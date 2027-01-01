@@ -248,6 +248,17 @@ TEST(ReceivedPack, BoundsTheOutsideBases) {
   EXPECT_THROW(received.base(b0, {ObjectType::blob, std::vector<uint8_t>(v0.begin(), v0.end())}), UnpackError);
 }
 
+// What `check` refused the pack for, or nothing when it took it.
+template <class Check>
+std::string refusal_of(Check check) {
+  try {
+    check();
+  } catch (const UnpackError& error) {
+    return error.what();
+  }
+  return {};
+}
+
 TEST(ReceivedPack, RefusesAFindingOfErrorSeverityButNotAWarning) {
   const auto blob = id_of(ObjectType::blob, v0);
   {
@@ -259,19 +270,20 @@ TEST(ReceivedPack, RefusesAFindingOfErrorSeverityButNotAWarning) {
     const auto pack = builder.done();
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({})); }), "object " + id_of(ObjectType::tree, tree).hex() + ": duplicateEntries");
   }
   {
     // So is a commit with no author (missingAuthor).
     const auto tree = tree_text({{"100644", "f", blob}});
+    const auto commit = commit_text(id_of(ObjectType::tree, tree), {}, false);
     Builder builder(3);
-    builder.add(ObjectType::commit, commit_text(id_of(ObjectType::tree, tree), {}, false));
+    builder.add(ObjectType::commit, commit);
     builder.add(ObjectType::tree, tree);
     builder.add(ObjectType::blob, v0);
     const auto pack = builder.done();
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({})); }), "object " + id_of(ObjectType::commit, commit).hex() + ": missingAuthor");
   }
   {
     // zeroPaddedFilemode is a warning.
@@ -300,12 +312,12 @@ TEST(ReceivedPack, NeedsEveryObjectItNamesInThePackOrTheRepository) {
   {
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})); }), "missing necessary objects: " + parent.hex());
   }
   {
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{parent, ObjectType::commit}})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({{parent, ObjectType::commit}})); }), "missing necessary objects: " + blob.hex());
   }
   {
     ReceivedPack received(sha1);
@@ -324,7 +336,7 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     const auto pack = builder.done();
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({})); }), "object " + blob.hex() + " is a blob, named as a tree");
   }
   {
     // A tree naming a blob that the repository holds as a tree.
@@ -333,7 +345,8 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     const auto pack = builder.done();
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::tree}})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({{blob, ObjectType::tree}})); }),
+              "object " + blob.hex() + " is a tree, named as a blob");
   }
   {
     // A tag that says it names a commit, naming a blob.
@@ -343,7 +356,8 @@ TEST(ReceivedPack, RefusesALinkToAnObjectOfAnotherType) {
     const auto pack = builder.done();
     ReceivedPack received(sha1);
     feed(received, pack.bytes);
-    EXPECT_THROW(received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})), UnpackError);
+    EXPECT_EQ(refusal_of([&] { received.check(spool_of(pack.bytes), holding({{blob, ObjectType::blob}})); }),
+              "object " + blob.hex() + " is a blob, named as a commit");
   }
 }
 

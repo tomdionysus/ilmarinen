@@ -303,9 +303,12 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   EXPECT_FALSE(stores.api(0).control().get(there)) << "a peer was asked after the stop";
 }
 
-// Should a stop let queued work go on to Dagda, this hangs, no assertion
-// failed. The likely cause is Dagda 0.7.0's ensure_local, which takes no
-// deadline (the gap the release notes record): read from the source, not
+// Should a stop let queued work go on to Dagda, a call can block in
+// Context::Control::ensure_local, which at Dagda 0.8.6 takes no deadline of
+// its caller's: it asks the active peers in turn, each for 30 s at most, and
+// a stop of the store ends it at once (dagda/store/control_objects.h:49-62).
+// Each call here is bounded by run_paced's 60 s, so such a fault fails a
+// named check rather than hanging. Read from the source at the tag, not
 // traced.
 TEST_F(PackStoreTest, EveryCallAfterAStopIsAnsweredThatTheNodeIsStopping) {
   const auto written = write(0, pack_bytes(2500));

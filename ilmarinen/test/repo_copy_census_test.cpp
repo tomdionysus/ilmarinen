@@ -36,6 +36,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/io_context.hpp>
 #include <functional>
 #include <memory>
 #include <set>
@@ -291,12 +292,21 @@ TEST_F(CopyCensusTest, ADeadlineAlreadyPassedFailsOnTheCallersExecutorNeverInlin
   const auto repo = RepoId::random();
   ASSERT_GE(push(repo).size(), 1u);
   const auto census = census_on(0, dagda_counter(0));
-  bool inline_done = true;
+  // The caller's own executor, apart from the world's, which runs the store.
+  boost::asio::io_context caller;
   auto result = std::make_shared<std::optional<Census>>();
-  census->count(repo, std::chrono::milliseconds(0), world.io.get_executor(), [result](Census got) { *result = std::move(got); });
-  inline_done = result->has_value();
-  EXPECT_FALSE(inline_done);
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return result->has_value(); }));
+  auto on_callers = std::make_shared<bool>(false);
+  census->count(repo, std::chrono::milliseconds(0), caller.get_executor(), [result, on_callers, &caller](Census got) {
+    *on_callers = caller.get_executor().running_in_this_thread();
+    *result = std::move(got);
+  });
+  EXPECT_FALSE(result->has_value()) << "answered inline";
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    caller.restart();
+    caller.poll();
+    return result->has_value();
+  }));
+  EXPECT_TRUE(*on_callers) << "answered off the caller's executor";
   EXPECT_FALSE((*result)->finished);
   EXPECT_FALSE((*result)->why.empty());
 }
@@ -513,14 +523,17 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
   ASSERT_EQ(lfs->bytes.pieces.size(), 3u);
   ASSERT_TRUE(commit(0, {*lfs}).done());
   converge(0, repo);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::pack_piece), named);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
+  // Dagda's own count: a copy wanted, one held at least, each holder named.
   for (const auto& object : got->objects) {
     EXPECT_EQ(object.count.id, object.id);
-    EXPECT_EQ(object.count.held, 3u);
+    EXPECT_GT(object.count.wanted, 0u);
+    EXPECT_GE(object.count.held, 1u);
+    EXPECT_EQ(object.count.holders.size(), object.count.held);
   }
   EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
 }
@@ -551,7 +564,7 @@ TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPiece
   auto want = pieces_of(first->bytes);
   want.merge(pieces_of(second->bytes));
   ASSERT_EQ(want.size(), 6u);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
@@ -566,7 +579,7 @@ TEST_F(CopyCensusTest, PiecesTwoLfsObjectsNameAreListedOnce) {
   twin.oid[0] ^= 0xff;
   ASSERT_TRUE(commit(0, {*lfs, twin}).done());
   converge(0, repo);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
@@ -587,7 +600,7 @@ TEST_F(CopyCensusTest, EveryPageOfLfsObjectsIsListed) {
   converge(0, repo);
   CensusLimits limits;
   limits.page = 1;
-  const auto got = count(census_on(0, all_held(), limits), repo);
+  const auto got = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
@@ -605,12 +618,12 @@ TEST_F(CopyCensusTest, LfsPiecesCountTowardMaxObjects) {
   const size_t every = 1 + named.size() + 3;
   CensusLimits limits;
   limits.max_objects = every;
-  const auto whole = count(census_on(0, all_held(), limits), repo);
+  const auto whole = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(whole && whole->finished) << (whole ? whole->why : "never answered");
   EXPECT_TRUE(whole->complete);
   EXPECT_EQ(whole->objects.size() + whole->uncounted.size(), every);
   limits.max_objects = every - 1;
-  const auto short_by_one = count(census_on(0, all_held(), limits), repo);
+  const auto short_by_one = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(short_by_one && short_by_one->finished) << (short_by_one ? short_by_one->why : "never answered");
   EXPECT_FALSE(short_by_one->complete);
 }

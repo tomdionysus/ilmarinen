@@ -37,6 +37,7 @@
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/fetch_command.h"
+#include "ilmarinen/repo/object_reader.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
 namespace ilmarinen::repo {
@@ -305,9 +306,15 @@ TEST(FetchCommandTest, AFetchTheIndexAnswersReadsNothingTheClientHas) {
   const auto reach = r.reach();
   // The trees and blobs c3 reaches are unreadable: the walk, which reads
   // the have's trees to leave them out, fails.
-  const auto damaged = r.without({r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3});
+  const std::vector<ObjectId> unreadable{r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3};
+  const auto damaged = r.without(unreadable);
   const std::vector<std::string> arguments{"want " + r.late.hex(), "have " + r.c3.hex(), "done", "ofs-delta"};
-  EXPECT_ANY_THROW(fetch(r, arguments, {}, {}, nullptr, &damaged));
+  try {
+    fetch(r, arguments, {}, {}, nullptr, &damaged);
+    ADD_FAILURE() << "the walk did not fail, though the have's trees are unreadable";
+  } catch (const StoredPackError& error) {
+    EXPECT_TRUE(r.names_entry_of(error.what(), unreadable)) << error.what();
+  }
   const auto run = fetch(r, arguments, {}, {}, reach, &damaged);
   EXPECT_EQ(run.response.lines[0], "packfile");
   EXPECT_TRUE(run.response.ended);

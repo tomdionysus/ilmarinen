@@ -436,13 +436,32 @@ TEST_F(RepackRunTest, APushCommittedWhileARunCopiesIsKept) {
   }
 }
 
+// The design's test 6, with "Two runs apart": each side adds its own new pack
+// and removes the packs it rolled, and after the merge both new packs are
+// present, the sources gone and the largest untouched.
 TEST_F(RepackRunTest, TwoRunsOnTwoSidesOfASplitLeaveEveryObjectAndNoMorePacks) {
   const auto ids = four_packs();
+  std::set<git::PackName> before;
+  git::PackName largest;
+  size_t largest_size = 0;
+  size_t rolled_size = 0;
   for (size_t i = 0; i < nodes.size(); ++i) {
-    const auto before = loaded(i);
-    ASSERT_TRUE(before);
-    ASSERT_EQ(before->packs.size(), 4u) << "node " << i;
+    const auto snapshot = loaded(i);
+    ASSERT_TRUE(snapshot);
+    ASSERT_EQ(snapshot->packs.size(), 4u) << "node " << i;
+    std::set<git::PackName> here;
+    for (const auto& pack : snapshot->packs) {
+      here.insert(pack.name);
+      if (i == 0 && pack.index->size() > largest_size) {
+        largest = pack.name;
+        largest_size = pack.index->size();
+      }
+      if (i == 0) rolled_size += pack.index->size();
+    }
+    if (i == 0) before = here;
+    ASSERT_EQ(here, before) << "node " << i;
   }
+  rolled_size -= largest_size;
   nodes.network().partition({{0}, {1, 2}});
   auto alone = std::make_shared<std::optional<Maintained>>();
   auto majority = std::make_shared<std::optional<Maintained>>();
@@ -451,12 +470,24 @@ TEST_F(RepackRunTest, TwoRunsOnTwoSidesOfASplitLeaveEveryObjectAndNoMorePacks) {
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return alone->has_value() && majority->has_value(); })) << "a side's run never answered";
   EXPECT_TRUE((*majority)->finished) << (*majority)->why;
   EXPECT_EQ((*majority)->repacked, 1u) << "the majority's side rolls";
+  const size_t rolls = (*alone)->repacked + (*majority)->repacked;
   nodes.network().heal();
 
   for (size_t i = 0; i < nodes.size(); ++i) {
     const auto snapshot = loaded(i);
     ASSERT_TRUE(snapshot);
     EXPECT_LE(snapshot->packs.size(), 4u) << "node " << i;
+    std::set<git::PackName> fresh;
+    bool largest_named = false;
+    for (const auto& pack : snapshot->packs) {
+      if (pack.name == largest) largest_named = true;
+      if (before.count(pack.name)) continue;
+      fresh.insert(pack.name);
+      EXPECT_EQ(pack.index->size(), rolled_size) << "node " << i << ": a new pack holds every rolled source's objects";
+    }
+    EXPECT_TRUE(largest_named) << "node " << i << ": the largest pack was rolled";
+    EXPECT_EQ(fresh.size(), rolls) << "node " << i << ": each side's new pack, after the merge";
+    EXPECT_EQ(snapshot->packs.size(), 1 + fresh.size()) << "node " << i << ": a rolled source is still named";
     const auto read = read_back(i, ids);
     for (const auto& id : ids) EXPECT_TRUE(read.count(id) && read.at(id)) << "node " << i << ": " << id.hex();
   }

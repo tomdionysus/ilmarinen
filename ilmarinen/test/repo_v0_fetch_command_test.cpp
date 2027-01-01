@@ -33,6 +33,7 @@
 #include "ilmarinen/git/object.h"
 #include "ilmarinen/git/pack.h"
 #include "ilmarinen/protocol/pkt_line.h"
+#include "ilmarinen/repo/object_reader.h"
 #include "ilmarinen/repo/v0_fetch_command.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -287,10 +288,16 @@ TEST(V0FetchCommandTest, ARequestWithNoWantIsAnsweredWithNothing) {
 TEST(V0FetchCommandTest, WithTheIndexThePackIsWhatTheClientLacksAndABitmappedHavesTreesAreUnread) {
   Repository r;
   const auto reach = r.reach();
-  const auto damaged = r.without({r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3});
+  const std::vector<ObjectId> unreadable{r.t1, r.t2, r.t3, r.blob1, r.blob2, r.blob3};
+  const auto damaged = r.without(unreadable);
   const Exchange exchange{{want(r.orphan, detailed)}, {have(r.c3), "done"}};
   const auto walked = fetch(r, exchange);
-  EXPECT_ANY_THROW(fetch(r, exchange, {}, nullptr, &damaged));
+  try {
+    fetch(r, exchange, {}, nullptr, &damaged);
+    ADD_FAILURE() << "the walk did not fail, though the have's trees are unreadable";
+  } catch (const StoredPackError& error) {
+    EXPECT_TRUE(r.names_entry_of(error.what(), unreadable)) << error.what();
+  }
   const auto selected = fetch(r, exchange, {}, reach, &damaged);
   EXPECT_EQ(selected.lines, walked.lines);
   // The orphan's tree is c1's: the client has it, which the walk, marking

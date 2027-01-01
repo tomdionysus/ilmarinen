@@ -19,11 +19,14 @@
 // one built before c3, its tags and `late` were pushed, and
 // the pack with some entries' bytes zeroed, so that reading them fails.
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,6 +39,20 @@
 #include "ilmarinen/repo/walk.h"
 
 namespace ilmarinen::repo::testing {
+
+// Answers what `command` asks for with `answer(command, asked)` until it
+// finishes. A command that stops asking unfinished, or is still asking after
+// `rounds`, fails the test, so a caller that reads what the command wrote
+// need not check finished() itself.
+template <class Command, class Answer>
+void answer_until_finished(Command& command, Answer answer, int rounds) {
+  for (int round = 0; round < rounds && !command.finished(); ++round) {
+    const auto asked = command.requests();
+    if (asked.empty()) break;
+    for (const auto& each : asked) answer(command, each);
+  }
+  EXPECT_TRUE(command.finished()) << "the command never finished: it stopped asking, or was still asking after " << rounds << " rounds";
+}
 
 struct StoredRepository {
   static constexpr git::ObjectFormat sha1 = git::ObjectFormat::sha1;
@@ -123,11 +140,7 @@ struct StoredRepository {
     git::PackName midx_name{};
     midx_name.fill(9);
     ReachBuilder builder(midx.get(), midx_name, std::move(tips));
-    for (int round = 0; round < 1000; ++round) {
-      const auto ids = builder.requests();
-      if (ids.empty()) break;
-      for (const auto& id : ids) builder.supply(id, looked(id));
-    }
+    answer_until_finished(builder, [&](ReachBuilder& b, const git::ObjectId& id) { b.supply(id, looked(id)); }, 1000);
     return std::make_shared<const ReachView>(builder.index(), midx, midx_name);
   }
 
@@ -147,14 +160,20 @@ struct StoredRepository {
     return out;
   }
 
-  // Answers every range a command asks for until it asks for none.
+  // Whether `failure`, a StoredPackError's message, names the entry of one of
+  // `ids`: a read of the pack `without` them failed where it was damaged.
+  bool names_entry_of(std::string_view failure, const std::vector<git::ObjectId>& ids) const {
+    return std::any_of(ids.begin(), ids.end(), [&](const git::ObjectId& id) {
+      return failure.find("offset " + std::to_string(index->find(id)->offset) + ")") != std::string_view::npos;
+    });
+  }
+
+  // Answers every range a command asks for until it finishes; one left
+  // unfinished fails the test.
   template <class Command>
   void run(Command& command) {
-    for (int round = 0; round < 10000; ++round) {
-      const auto ranges = command.requests();
-      if (ranges.empty()) return;
-      for (const auto& range : ranges) command.supply(range, std::span<const uint8_t>(pack).subspan(range.offset, range.length));
-    }
+    answer_until_finished(
+        command, [&](Command& c, const auto& range) { c.supply(range, std::span<const uint8_t>(pack).subspan(range.offset, range.length)); }, 10000);
   }
 };
 
