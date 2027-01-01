@@ -37,6 +37,8 @@ std::string_view kind_name(StoredKind kind) noexcept {
   return "unknown";
 }
 
+bool counted(StoredKind kind) noexcept { return kind == StoredKind::pack_piece || kind == StoredKind::lfs_piece; }
+
 // One census, on a strand of its own: the record listed, the indexes read,
 // then the copy counts asked.
 struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
@@ -68,7 +70,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
       return;
     }
     listed.insert(id);
-    if (kind != StoredKind::pack_piece && kind != StoredKind::lfs_piece) {
+    if (!counted(kind)) {
       out.uncounted.push_back({id, kind});
       return;
     }

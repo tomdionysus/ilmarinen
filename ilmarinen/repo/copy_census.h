@@ -60,7 +60,12 @@ using CopyCounter = std::function<void(const dagda::store::ObjectId& id, std::ch
                                        std::function<void(CopyCount)> done)>;
 
 enum class StoredKind : uint8_t { pack_index, pack_piece, multi_pack_index, reach_index, lfs_piece };
+inline constexpr StoredKind stored_kinds[] = {StoredKind::pack_index, StoredKind::pack_piece, StoredKind::multi_pack_index, StoredKind::reach_index,
+                                              StoredKind::lfs_piece};
 std::string_view kind_name(StoredKind kind) noexcept;
+// Whether Dagda counts the kind's copies: DATA objects, the pieces; the
+// indexes are CONTROL objects, listed as uncounted.
+bool counted(StoredKind kind) noexcept;
 
 struct StoredCopies {
   dagda::store::ObjectId id{};

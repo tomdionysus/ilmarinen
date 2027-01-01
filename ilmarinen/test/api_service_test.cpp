@@ -93,6 +93,7 @@
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/repo/control_claims.h"
+#include "ilmarinen/repo/copy_census.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/test/fixtures/passing_time.h"
 #include "ilmarinen/test/fixtures/recorded_registers.h"
@@ -526,6 +527,23 @@ TEST_F(ApiServiceTest, TheOpenApiDocumentIsServedAsWrittenToAnyone) {
   const auto document = answer.value();
   EXPECT_EQ(document.at("openapi").as_string(), "3.1.0");
   for (const auto& path : document.at("paths").as_object()) EXPECT_TRUE(std::string_view(path.key()).starts_with("/api/v1/")) << path.key();
+}
+
+// The copy census's kinds as the document states them are those the census
+// emits, counted and uncounted, so the two cannot drift apart.
+TEST_F(ApiServiceTest, TheDocumentsCensusKindsAreThoseTheCensusEmits) {
+  const auto parsed = json::parse(openapi_document());
+  ASSERT_TRUE(parsed);
+  const auto& copies = parsed->at("components").at("schemas").at("Copies").at("properties");
+  const auto kinds = [](const json::value& list) {
+    std::set<std::string> out;
+    for (const auto& kind : list.at("items").at("properties").at("kind").at("enum").as_array()) out.insert(std::string(kind.as_string()));
+    return out;
+  };
+  std::set<std::string> counted, uncounted;
+  for (const auto kind : repo::stored_kinds) (repo::counted(kind) ? counted : uncounted).insert(std::string(repo::kind_name(kind)));
+  EXPECT_EQ(kinds(copies.at("objects")), counted);
+  EXPECT_EQ(kinds(copies.at("uncounted")), uncounted);
 }
 
 TEST_F(ApiServiceTest, AnAdministratorMakesAUserWhoseTokenMakesAndReadsItsRepository) {
