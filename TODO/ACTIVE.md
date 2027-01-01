@@ -109,8 +109,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   on it). At e64a5df (build/logs/settings-red-e64a5df.log): 8a failed as
   designed (the batch offered actions past the lowered value); 8b passed,
   as it does today (the route already answers 411 to no Content-Length):
-  it guards the route's new 64 GiB body limit; red 2 failed in setup. The
-  f683a3a run is the red record.
+  it guards the route's new 64 GiB body limit; red 2 failed in setup.
+  Red record f683a3a (build/logs/settings-red-f683a3a.log): red 2 failed
+  as designed (the snapshot took 2, the next ls-refs still filtered to
+  refs/heads/main); 8a as designed (the batch offered 101 bytes past
+  100); 8b passed, the guard.
   Implementation, read from the code (next, after the red run):
   - MaintenanceOptions takes `directory::CurrentValues settings` as the
     others do, replacing `index_rule` (repo/ already includes directory/:
