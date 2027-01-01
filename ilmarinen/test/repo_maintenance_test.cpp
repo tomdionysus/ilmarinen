@@ -23,7 +23,8 @@
 // When a node maintains which is repo_maintenance_schedule_test.cpp's; here,
 // with the store beneath it: a node's start indexes what is behind and rolls
 // up what is due though nobody asks, another node takes over what the lease's
-// holder left when it stopped, and a deleted repository is left alone.
+// holder left when it stopped, and a deleted repository met by the walk or a
+// retry is left alone.
 //
 // A snapshot holds the index the build named, bound to its multi-pack index,
 // on every node, one view shared between loads; none before a build. The
@@ -1302,6 +1303,34 @@ TEST_F(MaintenanceTest, ADeletedRepositoryIsOwedNothing) {
   EXPECT_TRUE(tests[0].finished) << tests[0].why;
   EXPECT_FALSE(tests[0].owed);
   EXPECT_TRUE(ended.empty());
+}
+
+TEST_F(MaintenanceTest, ADeletedRepositoryMetByARetryIsLeftAloneWithNoError) {
+  make();
+  MaintenanceOptions options;
+  options.reach.reader.max_object_size = 1;  // every object past the bound: the build ends short
+  auto failing = Maintenance::make(
+      stores.api(0), [this] { return members(0); }, packs.at(0), files, world.io.get_executor(),
+      dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
+  std::vector<std::pair<RepoId, Maintained>> ended;
+  const auto asked = schedule(0, failing, ended);
+  asked->after_push(a_repo());
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.size() == 1; }));
+  ASSERT_FALSE(ended[0].second.finished);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !waits.empty(); })) << "no retry was armed";
+  ASSERT_EQ(waits.size(), 1u);
+  ASSERT_EQ(asked->standing().retrying, 1u);
+
+  ASSERT_TRUE(commit(0, {DeleteRepo{a_repo()}}).done());
+  waits.front()();
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !tests.empty(); })) << "the retry never came";
+  ASSERT_EQ(tests.size(), 1u);
+  EXPECT_TRUE(tests[0].finished) << tests[0].why;
+  EXPECT_FALSE(tests[0].owed);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return asked->standing().retrying == 0; })) << "still tried again";
+  EXPECT_TRUE(asked->standing().parked.empty());
+  EXPECT_EQ(ended.size(), 1u) << "built after its deletion";
+  EXPECT_EQ(waits.size(), 1u) << "another retry armed";
 }
 
 }  // namespace
