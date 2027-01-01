@@ -166,18 +166,20 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     1 queued). Asked of Dagda 01-01 (sim pacing or the real store; if
     real, a capability finding for its 0.9.0); LDC copied. Re-enabled
     unchanged at Dagda's answer.
-  In progress: 40e1ddb on a claimed node, the slice 7 filter plus
-  NodeSettings.* (build/slice7-40e1ddb.run).
+  Run at 40e1ddb, the slice 7 filter plus NodeSettings.* (-j2;
+  build/logs/slice7-40e1ddb.log, -build.log): 94 passed, 0 failed
+  (96 less the two DISABLED_). Filtered: not a gate. LDC told.
+  - 565fcb1 the download red: HttpLfsTest.ADownloadThatKeepsMovingIsSent
+    WholePastAnyTotal (ten 1000-byte windows at 15 s each, fetch 60 s).
+  - c857f09 GitServiceOptions::lfs_read_budget (2 min), a fresh CallLimit
+    per window's read in read_object; the lookups keep fetch. The old
+    ADownloadsReadsHaveOneLimitTogether restated to the ruling, body kept,
+    as AReadPastItsWindowsBudgetEndsTheDownload (budget 10 s, reads 15 s:
+    503 before the head). Not yet run: red and green in one run next.
   Next:
-  1. The per-window LFS download budget (Decisions, 01-01). Planned (told
-     LDC): GitServiceOptions::lfs_read_budget, 2 min, a fresh CallLimit
-     per window's read in read_object (git_service.cpp:785); lookups keep
-     theirs. Red: HttpLfsTest, ten 1000-byte windows read at 15 s each
-     (serve_passing) under fetch = 60 s, sent whole. The existing
-     ADownloadsReadsHaveOneLimitTogether (:1306), which asserts the old
-     total, is restated to the ruling: a read past lfs_read_budget ends
-     the download, never sent as whole.
-  2. The fuzz seed's manifest entry (repo_entry_fuzz.cpp).
+  1. Run 565fcb1 (red seen failing) and c857f09 (green), HttpLfsTest.*.
+  2. The fuzz seed's manifest entry (repo_entry_fuzz.cpp:54, beside the
+     inline LfsValue seed).
   3. Docs at slice 8, besides those listed there: very large LFS
      objects replicate slowly (one piece per round trip per peer) until
      Dagda 0.9.0 is pinned (LDC 01-01).
