@@ -11,52 +11,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop 8dfd704, pushed: the stopped census (item 1a) merged 01-01, its
-  whole suite at 697bb5c 1336 passed, 0 failed, 14 DISABLED; LDC told.
-  The record is COMPLETED.md's 01-01 entries.
-- Next: item 2, on a new branch feature/deleted-reads off develop 8dfd704,
-  by LDC's ruling (Decisions, "Reads in Directory honour the deletion
-  marker"). Reds first on the PurgeTest cluster: a record and name brought
-  back beside the marker are found by none of resolve (both overloads),
-  repo, repo_at_path, named_repo, repos, repos_of; a page whose every item
-  is marked still leads to the next; a marker that cannot be read fails
-  the read; and at the API a change by id answers 404. Read so far:
-  named_repo (directory.cpp:534-565), repos (:689-703), repos_of
-  (:705-738, read_each at the list's head), the user removal's repos_of
-  (:455-465: one owned repository refuses). Then the mend, the two effects
-  to confirm and tell LDC, the cost (one register read per resolve), the
-  whole suite once, merge, LDC told.
-- LDC accepted the reader list (01-01): five readers filtered, the
-  purge's own read separate, access, accesses and the marker's own reads
-  left alone. Its change to the decode rule is in Decisions. Its pins: a
-  name brought back gives 409 until the purge and is free after it; the
-  owner may be removed first, and the purge still removes record and name.
-- feature/deleted-reads, pushed: reds 8766c32 (PurgeTest, one API case:
-  10 of 28 failed, each for its reason; one fixture fault fixed in the
-  next) and ddeaa9c (CallLimitsTest's rounds with the marker's read: 7 of
-  15 failed, each for its reason); the mend 23a8457 and 810fd90 (a
-  shadowed name it would not compile with). The marker is read in the
-  step that reads the record where the id is known first (repo_at_path,
-  named_repo beside the name, repos_of), after it in repo and repos; the
-  purge alone reads with named_repo_ignoring_marker. Every caller of a
-  listing goes on past an empty page by `next`: read_through (user
-  removal), MaintenanceSchedule::paged, the API's fill
-  (service.cpp:837).
-- The green at 810fd90 (PurgeTest, ApiServiceTest, CallLimitsTest,
-  Directory*): 147 passed, 6 failed, all of them ApiServiceTest's one-limit
-  pins, which predate the marker and now see its read in the same rounds.
-  b2eefc4 adds it to them; no code changed. Logs are in build/logs/
-  leg-8766c32, leg-ddeaa9c, leg-23a8457, leg-810fd90.
-- The whole suite at b2eefc4: 1347 of 1349 (two git-route round pins,
-  fixed in cd10bbe, tests only). At cd10bbe: 1349 of 1349, 14 disabled
-  (build/logs/suite-cd10bbe.log). LDC has the commit; the merge waits on
-  its word.
-- Next: the whole suite once; LDC gets the commit before the merge, with
-  the reports it asked for (the user removal passes over a brought-back
-  repository and the purge still removes it, tested; maintenance skips
-  it; one more register read per resolve by id, none by path); then merge
-  --no-ff into develop and tell LDC the merge id, total and log.
-- Then item 3 (the progress budgets).
+- develop 06354dd, pushed: deleted reads (item 2) merged 01-01, its whole
+  suite at cd10bbe 1349 passed, 0 failed, 14 DISABLED; LDC told. The
+  record is COMPLETED.md's 01-01 entries.
+- Next: item 3, the per-window budgets, on a new branch off develop
+  06354dd, red first on stepped time; measure push and fetch there (LDC
+  01-01: the marker's extra register read per resolve is accepted as it
+  stands, and is measured with the budgets).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
     signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
@@ -103,15 +64,6 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
-  2. A deleted repository brought back by a split. Read and reported
-     01-01: resolve, repo, repo_at_path, named_repo, repos and repos_of
-     read no marker (directory.cpp:141-148, :623-659, :690, :720), so a
-     record brought back beside its marker is served and written to until
-     the next purge, up to `daily`. LDC ruled (a) (Decisions, "Reads in
-     Directory honour the deletion marker"). Next (Resume here), its own
-     branch off develop 8dfd704, ahead of item 3: reds first on the
-     PurgeTest cluster and one at the API, then the mend, then the whole
-     suite once.
   3. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
      progress budgets per window or pack chunk, the idle kept, the
      totals removed; docs state the floor rate (window / budget) and,

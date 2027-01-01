@@ -2,6 +2,34 @@
 
 The record, newest first.
 
+## 2027-01-01: a repository brought back after its deletion stays deleted
+
+Branch feature/deleted-reads, merged as develop 06354dd (parents 8dfd704,
+b7cb4b2), by LDC's ruling (ACTIVE.md, Decisions, "Reads in Directory
+honour the deletion marker"). The five reads (repo, repo_at_path,
+named_repo, repos, repos_of, and both resolve overloads through them) read
+the deletion marker at the head the record was read at; a marker that is
+there is a deletion whatever its bytes, and a marker read that cannot
+happen fails the read. The purge alone reads through
+named_repo_ignoring_marker. Listings drop marked rows, so a directory page
+may be short or empty and not the last; every caller reads on by `next`,
+and the API's fill reads past such pages inside the request's limit, so a
+client never sees one. The name stays taken until the purge: a create at
+such a path answers 409. The cost is one more register read per resolve:
+in an existing round by path, by name and in repos_of; one more round in
+repo by id and in repos.
+
+Reds 8766c32 (10 of 28 failed: nine for their reasons, one fixture fault
+fixed in ddeaa9c) and ddeaa9c (the call-limit rounds, 7 of 15 failed, each
+for its reason); the mend 23a8457 and 810fd90 (-Werror=shadow); b2eefc4
+and cd10bbe bring eight round pins (6 API, 2 git routes) to the marker's
+read, tests only; b7cb4b2 the CHANGELOG and docs/api.md, docs only. The
+named cases at 810fd90: 147 passed, 6 failed (the API pins). The whole
+suite at b2eefc4: 1347 of 1349; at cd10bbe: 1349 passed, 0 failed, 14
+DISABLED, as at 8dfd704. Logs build/logs/leg-8766c32, leg-ddeaa9c,
+leg-23a8457, leg-810fd90, suite-b2eefc4, suite-cd10bbe. LDC read and
+accepted the diff and was sent the merge id.
+
 ## 2027-01-01: a census that stops keeps its count
 
 Branch feature/census-stops, merged as develop 8dfd704 (parents a110387,
