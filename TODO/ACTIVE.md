@@ -133,14 +133,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   and progress cases, LfsCommitBudget). The faults of the tests and stubs
   met on the way are fixed (6ac930c, c413157, 8b6b458, db79ff9; the
   census and refill helpers now write under the per-piece budget, as an
-  upload does). 8151bf0, not yet built, is the version 2 codec and the
-  shard's claim of the op's data pieces, their count checked. Next:
-  1. The rest of the code: name_lfs, lfs_names, read_lfs, the census
-     and refill walks, the progress watch (Completion gains an extend,
-     reset on each piece acknowledged; "no piece written in N ms"),
-     LfsUpload's commit under lfs_commit_budget(pieces claimed), the
-     root's 16 KiB check, and the fuzz seed.
-  2. Green on the same filter, then the whole suite once. Tom
+  upload does). Written, not yet built: 8151bf0 (the version 2 codec,
+  the shard claiming the op's data pieces, their count checked) and
+  a767bd9 (name_lfs, lfs_names, read_lfs; the census and the refill
+  reading each manifest's name list a run of names at a time, the
+  refill's unread manifests in RefillReport::unread; write_pieces'
+  EachPiece moving its deadline at each piece acknowledged, "no piece
+  written in N ms"; the commit under lfs_commit_budget). Next:
+  1. The root's 16 KiB extent check (tools/ilmarinend.cpp, the
+     per-node check removed) and the fuzz seed's manifest entry.
+  2. Build, then green on the slice 7 filter, then the whole suite
+     once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
