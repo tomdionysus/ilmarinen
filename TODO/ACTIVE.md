@@ -139,6 +139,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   commit claims every piece in one commit as today. The census, refill
   and purge read the manifest's name pieces from the store, under the
   reader's bounds. Tom chose that (Decisions, 01-01).
+  Read since (01-01, code only): LfsValue is git::PackBytes (repo/
+  records.h:154), shared with packs, so the manifest form is a value of
+  its own beside it. Entries are at version 1 (records.cpp:26) with a
+  kind byte (:30); the LFS value is written at :73 and read at :160.
+  The refill's walk (refill.cpp:38) and the census's listing
+  (copy_census.cpp:160) take the pieces as they go, with no store read.
+  So a manifest's name pieces are read after the walk, as the packs'
+  indexes are already (refill.cpp:135, copy_census.cpp:142).
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
