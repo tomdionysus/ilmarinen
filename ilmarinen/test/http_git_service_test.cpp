@@ -1301,6 +1301,26 @@ TEST_F(HttpLfsTest, ABatchsLookUpsHaveOneLimitTogether) {
   EXPECT_EQ(many.header("Retry-After"), "1");
 }
 
+// Ten reads of 15 s each, 150 s in all, past the 60 s that bound the
+// lookups: each window's read has a budget of its own, so a download that
+// keeps moving is sent whole however long it takes (LDC, 2027-01-01).
+TEST_F(HttpLfsTest, ADownloadThatKeepsMovingIsSentWholePastAnyTotal) {
+  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(15), [](GitServiceOptions& options) {
+    options.lookup = std::chrono::hours(1);
+    options.fetch = std::chrono::seconds(60);
+    options.lfs_read_bytes = 1000;
+  }));
+  const auto content = lfs_content(10000);
+  const auto oid = lfs_oid(content);
+  ASSERT_EQ(put("public", oid, content, {{"Authorization", alice_token}}).status, 200u);
+  auto connection = connect();
+  const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + oid);
+  ASSERT_TRUE(answered(sent));
+  EXPECT_EQ(*sent->done, "") << "cut while it still moved";
+  EXPECT_EQ(sent->answer().status, 200u);
+  EXPECT_EQ(sent->answer().body, content);
+}
+
 // Five reads of 15 s each, a limit of 60 s: the download is cut, never sent
 // short as if it were whole.
 TEST_F(HttpLfsTest, ADownloadsReadsHaveOneLimitTogether) {
