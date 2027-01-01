@@ -14,12 +14,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - develop 2abfef5, pushed (the settings stand-in held to the node; the
   admin's settings screen at d1f9bb0; the cluster's settings at 0c20410).
 - In progress: feature/census-pages (off develop 2abfef5), LDC told the
-  design 01-01 and the five conditions taken (below). Done so far: red
-  644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
-  the census now says which kinds it counts, copy_census.h `counted`),
-  running on a node; its fix (openapi.json: lfs_piece in the enum, the
-  "not counted yet" sentence gone) waits uncommitted in wt-merge for the
-  red's result. Next: the paging red (interface plus cases, walk
+  design 01-01 and the five conditions taken (below). Done: the kinds
+  red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
+  copy_census.h `counted`), 1 failed for its reason; fix feef403
+  (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*. Next: the paging red (interface plus cases, walk
   unchanged), then the walk, API, CLI, docs/api.md, CHANGELOG, the whole
   suite, merge, LDC told the counts.
   The red's design, worked out 01-01 from copy_census.{h,cpp}:
