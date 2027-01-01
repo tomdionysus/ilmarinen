@@ -126,27 +126,43 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
   Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
   10 to 12, and an extent under 16 KiB refused).
-  Slice 7 finding (01-01, read from the code, before any red): the
-  design's manifest form leaves the data pieces unnamed in the entry, but
-  four readers take them from LfsValue.pieces: the commit's claims
-  (ShardMutation::introduced, repo/shard.cpp:438-442, DATA and brought,
-  which Dagda's Space::claim retains), the copy census, refill and purge.
-  With a manifest they would claim and count only the name-list pieces, and
-  the data pieces would be left unclaimed, so the collector could take
-  them. The design must say how every data piece is claimed and counted
-  before slice 7 is built. Recommendation: AddLfsObject carries the data
-  pieces' names beside the entry's value (the writer has them), so the
-  commit claims every piece in one commit as today. The census, refill
-  and purge read the manifest's name pieces from the store, under the
-  reader's bounds. Tom chose that (Decisions, 01-01).
-  Read since (01-01, code only): LfsValue is git::PackBytes (repo/
-  records.h:154), shared with packs, so the manifest form is a value of
-  its own beside it. Entries are at version 1 (records.cpp:26) with a
-  kind byte (:30); the LFS value is written at :73 and read at :160.
-  The refill's walk (refill.cpp:38) and the census's listing
-  (copy_census.cpp:160) take the pieces as they go, with no store read.
-  So a manifest's name pieces are read after the walk, as the packs'
-  indexes are already (refill.cpp:135, copy_census.cpp:142).
+  Slice 7 (in progress, no code yet; wt-merge clean at 6cfdb60). Tom
+  ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
+  - LfsValue becomes its own struct (repo/records.h:154, now
+    git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
+    so aggregate initialisers stand. Inline: pieces are the data pieces.
+    Manifest: pieces are the name list's, whose bytes are the data
+    pieces' 32-byte names in order, cut at piece_bytes like any object's
+    (a name may span two pieces; capacity is no less than 256*E^2).
+  - Encoding: an entry holding a manifest candidate is written at
+    version 2, each LFS value after a form byte (1 inline, 2 manifest);
+    every other entry stays version 1, byte for byte (red 11 pins them).
+    Version 2 is refused for other kinds and with no manifest candidate.
+    whole() for a manifest: more than 8192 data pieces, length at most
+    the setting's 64 GiB, name pieces ceil(data*32/piece_bytes) and at
+    most 8192.
+  - lfs_store gains name_lfs (data PackBytes to a value: inline, or the
+    name list written then a manifest, the data names kept) and
+    read_lfs (a manifest reads the names of the pieces a range covers,
+    then their bytes). The upload, the git service's reads and the
+    tests use them. AddLfsObject gains `data`, claimed with `pieces`
+    by introduced() (repo/shard.cpp:429).
+  - The census (copy_census.cpp:160) and refill (refill.cpp:38) read a
+    manifest's name list after their walk, as they read pack indexes
+    (:142, :135). Purge writes deleted_lfs() over the key
+    (shard.cpp:581) and needs no change.
+  - SimRepositories gains recut(bytes). AnUploadWhoseCommitThrows
+    (http_git_service_test.cpp:1239) recuts at 32 bytes, where 8193
+    pieces' name list is itself 8193 pieces, past the bound, so the
+    fault stays a defect the guard contains.
+  - Reds: 10 (lfs store, 8193 pieces of 1000 bytes stored on node 0
+    and read, whole and in ranges, on node 1), 11 (golden version-1
+    bytes; a guard, passing before and after), 12 (a manifest whose
+    name-piece count or length is wrong is refused), plus a claims red
+    (shard test) and census and refill reds for a manifest.
+  - Asked Dagda (01-01): can one commit carry about 4.2 million DATA
+    claims (64 GiB at a 16 KiB extent)? If not, a cap in Dagda, to LDC
+    with its cause.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
