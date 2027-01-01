@@ -341,6 +341,9 @@ TEST_F(CopyCensusTest, AnIndexDeletedBesideARepackAcrossASplitListsTheRepackAlon
   ASSERT_TRUE(gone.done()) << gone.why;
   const auto purged = commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}});
   ASSERT_TRUE(purged.done()) << purged.why;
+  // A call to a node cut away ends only at its whole deadline, so the repack
+  // waits until node 1 counts node 0 as gone (as the maintenance tests do).
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return nodes.node(1).context().nodes().active().size() == 2; })) << "node 1 never saw node 0 gone";
   const auto repack = commit(1, {SetMultiPackIndex{repo, repacked}, SetReachIndex{repo, rebuilt}}, true);
   ASSERT_TRUE(repack.done()) << repack.why;
   nodes.network().heal();
