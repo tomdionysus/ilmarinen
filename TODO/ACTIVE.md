@@ -21,7 +21,41 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   "not counted yet" sentence gone) waits uncommitted in wt-merge for the
   red's result. Next: the paging red (interface plus cases, walk
   unchanged), then the walk, API, CLI, docs/api.md, CHANGELOG, the whole
-  suite, merge, LDC told the counts. GET /repos/{id}/copies answers one window of at most 4096
+  suite, merge, LDC told the counts.
+  The red's design, worked out 01-01 from copy_census.{h,cpp}:
+  - CensusCursor {stage m|r|p|l, source (pack or LFS oid hex, empty for
+    m and r), identity, offset}, text "1.<stage>.<source>.<identity>.
+    <offset>", census_cursor_max bounds it; parse_census_cursor and
+    to_string, canonical, with fuzz/census_cursor_fuzz.cpp (round trip).
+  - m and r: candidates sorted by id, identity = the first not done,
+    offset 0. p: offset counts [index, pieces...] (a pack is immutable
+    by id). l: candidates sorted by identity = sha256 of the candidate's
+    value (length, piece size, manifest, pieces), which is stronger than
+    the "manifest or first piece" told to LDC (say so at the red); the
+    offset counts within that candidate (pieces, then data pieces); no
+    candidate of that identity restarts the object at 0. A source gone
+    goes on after its key. An offset past the source's end: refused.
+  - Census gains `unknown` (asked, not answered by the page's deadline:
+    done, so a page always moves on), `next`, `at` (the head), `refused`
+    (422). complete = finished, no next, no unknown. Dedupe within a page
+    only. Asks stream while the window is gathered (in_flight bound); at
+    the deadline the page is the done prefix, next at the first not done;
+    an empty prefix is an error naming the source. count() takes
+    std::optional<CensusCursor> after.
+  - Existing cases whose deadline pages now finish with unknowns (Counts
+    AnsweredAfter..., TheLastCountAnswered..., NoCountEverAnswers...,
+    OneCensusEndedByItsDeadline...) change their assertions, not their
+    claim; the commit says so.
+  - New cases: LFS of lfs_pieces_max+2 over >= 3 pages, complete; resume
+    inside a pack (max_objects 3, each object listed exactly once);
+    manifest superseded between pages (same oid, other seed), no new
+    piece missed; one silent count is unknown and the next page goes on;
+    deadline 0 at a pack cursor is an error naming the pack; offset past
+    the end refused; cursor parse bounds. API (fixture census_limits):
+    pages via next, Link and ?after=, head named, bad or repeated after
+    422, past-end 422. CLI: follows next, rows of every page, exit 1 on a
+    failed page (says how far), on unknowns, on next equal to after; says
+    when the head moved. GET /repos/{id}/copies answers one window of at most 4096
   objects per request, each its own 60 s, with `next` (body and Link);
   ?after=<next> resumes; `complete` when no next. Each page reads its own
   head and names it. The cursor (a versioned parser, with a fuzz target)
