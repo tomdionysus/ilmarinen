@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop a0995d2, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop d029ea8, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -44,49 +44,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - LDC ruled on the 31 (01-01, Decisions). A (b1 and b2) is merged as
   develop a0995d2 (COMPLETED.md): the whole suite 1275 passed, 0 failed,
   12 DISABLED_; check 0 (351, 350).
-- In progress: B, on branch feature/review-tests (worktree build/wt-merge,
-  off develop a0995d2, pushed). Done: b55cd23 (tools/ci.sh says why the
-  CMake templates are outside the format check; LDC accepted), a6cb320
-  (a one-line comment at each of the eight fixed-time waits, LDC's
-  ruling). b4 and the T5 loops wait on Dagda's settle() (Decisions
-  01-01). b9 done: red d30c243 (StoredRepositoryRunTest, 3 cases; on its
-  own 1 passed, 2 failed as intended, LDC accepted), mend 07cbb98 (one
-  answer_until_finished helper used by run and reach_over, LDC's ruling
-  to keep them in one commit); whole suite at 07cbb98 1278 passed, 0
-  failed, 12 DISABLED_ (1275 + 3; logs build/logs/b9-*.log). b6, b7,
-  b11, b12 done, each refusal checked for its whole reason: 0b40a03 (push,
-  missing tree), e0a2791 (LFS unheld pieces, Dagda's
-  Space::data_unheld_refusal), 76dd137 (both fetch walks, a
-  StoredPackError at a damaged entry's offset, fixture names_entry_of),
-  2fdd611 (received pack, seven refusals, refusal_of); the five suites at
-  2fdd611 78 passed, 0 failed, no case added (log
-  build/logs/refusals-2fdd611.log); sent to LDC. b7's other half (pieces
-  read back on another node) is LfsStoreTest.AnUploadIsStoredCommitted
-  AndReadFromAnotherNode; proposed to LDC as covered, no second copy
-  (awaiting its answer). b8, b5, b10 done, each passing on the code as
-  it is: 3f988e4 (both stop cases expect exactly two handlers per call;
-  the real-time wait in one stays the b4 class), ae66739 (each stored
-  range asked once), 103c605 (the census's caller has its own
-  io_context and the answer runs inside it); the three suites at
-  103c605 31 passed, 0 failed (log build/logs/b8-b5-b10-103c605.log);
-  sent to LDC. a3, a6, a1, b3 committed, not yet run: ca1d958 (the two
-  designs the code cites, owed-maintenance and jq, copied unchanged
-  from the plan branch), 0cec37f (the stop case's comment: at Dagda
-  0.8.6 Context::Control::ensure_local still takes no caller's
-  deadline, but each peer is bounded at 30 s and a store stop ends it,
-  and run_paced bounds each call at 60 s, so a fault fails a named
-  check; read at the tag, not traced), 4bf14e4 (the split repack case:
-  after the heal the largest pack named, no rolled source, one new pack
-  per committed roll, each holding all the sources' objects), 94467f3
-  (the five LFS census cases through Dagda's counter; the first checks
-  wanted > 0, held >= 1, a holder per copy). 94467f3 did not build
-  (Hash256 has no hex()); fixed in 01ab96a, the head.
-  Next: B's gate, the whole suite at 01ab96a on a node, check on the
-  Mac; a tightened check that fails goes to LDC before its mend. Then
-  the merge to develop (--no-ff), COMPLETED.md, and LDC told (total,
-  head, log, merge id). Open for LDC: a3's other half (owed-maintenance
-  test 9, a deleted repository met by a retry, has no test; not in
-  LDC's a3 ruling). Review files:
+- B (the review's loose checks) merged as develop d029ea8 (COMPLETED.md):
+  whole suite at 01ab96a 1278 passed, 0 failed, 12 DISABLED_; check 0
+  (352, 351). Open with LDC: b7's second half covered by
+  LfsStoreTest.AnUploadIsStoredCommittedAndReadFromAnotherNode (proposed,
+  no second copy); a3's other half, owed-maintenance test 9's "a deleted
+  repository met by a retry", which has no test. Review files:
   build/audit-5-6/review-repo-tests-{a,b,c}.md.
 - Waiting on Dagda: settle(world, bound) in its fixture, after its G8,
   ahead of G12 (then b4 and the T5 sites: the (a) retry loops become

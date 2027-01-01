@@ -2,6 +2,38 @@
 
 The record, newest first.
 
+## 2027-01-01: the repo tests' loose checks made exact (B)
+
+From the repo-tests review (build/audit-5-6/review-repo-tests-{a,b,c}.md),
+LDC's rulings of 01-01. Branch feature/review-tests, merged as develop
+d029ea8. Gate at 01ab96a: check 0 (352 header blocks, 351 formatted);
+release, the whole suite, 1278 passed, 0 failed, 12 DISABLED_ (log
+build/logs/b-gate-01ab96a.log).
+- b55cd23: tools/ci.sh says why the CMake templates are outside the format
+  check. a6cb320: a comment at each of the eight fixed-time waits (b4 and
+  the T5 loops wait on Dagda's settle()).
+- b9: red d30c243 (StoredRepositoryRunTest, 3 cases; alone 1 passed, 2
+  failed as intended), mend 07cbb98 (answer_until_finished, used by run
+  and reach_over, in one commit by LDC's ruling); whole suite at 07cbb98
+  1278 passed (1275 + 3).
+- b6 0b40a03, b7 e0a2791, b11 76dd137, b12 2fdd611: each refusal checked
+  for its whole reason; the five suites at 2fdd611, 78 passed.
+- b8 3f988e4 (exactly two handlers per stopped call), b5 ae66739 (each
+  stored range asked once), b10 103c605 (the census's caller on its own
+  io_context); the three suites at 103c605, 31 passed.
+- a3 ca1d958: the owed-maintenance and jq designs the code cites, copied
+  unchanged from the plan branch. a6 0cec37f: the stop case's comment as
+  Dagda 0.8.6 reads (ensure_local takes no caller's deadline; each peer
+  bounded at 30 s; run_paced's 60 s bounds each call). a1 4bf14e4: after
+  the split's heal, the largest pack, no rolled source, one new pack per
+  committed roll. b3 94467f3 and 01ab96a: the five LFS census cases count
+  through Dagda's copy count.
+- Every tightened check passed on the code as it was: no production
+  change. Open with LDC: whether b7's second half is covered by
+  LfsStoreTest.AnUploadIsStoredCommittedAndReadFromAnotherNode; a3's
+  other half (owed-maintenance test 9, a deleted repository met by a
+  retry, untested).
+
 ## 2027-01-01: the census deadline on one clock, a cursorless page refused (A)
 
 From the repo-tests review's findings b1 and b2; LDC ruled on each and
