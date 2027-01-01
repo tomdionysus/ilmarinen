@@ -1073,7 +1073,9 @@ TEST_F(CopyCensusTest, NoCountIsAskedWithLessThanItsAskTimeLeftSoNoneIsUnknownFo
   EXPECT_EQ(answered, 4u);
   ASSERT_TRUE(got.next);
   EXPECT_EQ(got.next->stage, CensusCursor::Stage::pack);
-  EXPECT_EQ(got.next->offset, 4u);
+  // A pack cursor counts its index at 0 and its pieces after it; the index is
+  // uncounted and never asked, so four pieces answered leave the fifth, 5.
+  EXPECT_EQ(got.next->offset, 5u);
   packs.at(0).reset();
 }
 
