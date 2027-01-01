@@ -66,6 +66,9 @@ deletions; and a repack that every node takes part in.
 
 - The first screens, over the REST API, built both as a page of its own and
   as a plugin for Tir Admin. No node serves them yet.
+- Settings: the cluster's six settings, each with its value, default and
+  bounds, set or returned to its default. An administrator's alone
+  (`ilmarinen:admin`).
 
 ### For the operator
 

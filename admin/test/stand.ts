@@ -36,6 +36,36 @@ export const ANSWERS: Record<string, Record<string, unknown>> = {
 	},
 };
 
+// The cluster's settings as docs/api.md has them: each with its bounds, and https.idle_ms held at
+// its default, a value inside its bounds refused naming the value in use.
+export type Setting = { name: string; value: number | string | null; default: number | null; set: boolean; bounds: string };
+type Rule = { least: number; most: number } | "url";
+const RULES: Record<string, Rule> = {
+	"lfs.max_object_bytes": { least: 1, most: 2 ** 36 },
+	"ls_refs.max_prefixes": { least: 1, most: 2 ** 20 },
+	"https.public_url": "url",
+	"https.idle_ms": { least: 1000, most: 3600000 },
+	"maintenance.index.max_unnamed_packs": { least: 0, most: 2 ** 20 },
+	"maintenance.index.growth_divisor": { least: 0, most: 2 ** 20 },
+};
+export const settings = (): Setting[] => [
+	{ name: "lfs.max_object_bytes", value: 2147483648, default: 2147483648, set: false, bounds: "a number of bytes, 1 to 68719476736 (64 GiB)" },
+	{ name: "ls_refs.max_prefixes", value: 65536, default: 65536, set: false, bounds: "a number, 1 to 1048576" },
+	{ name: "https.public_url", value: null, default: null, set: false, bounds: "https://<host>[:<port>], with no path" },
+	{ name: "https.idle_ms", value: 120000, default: 120000, set: false, bounds: "milliseconds, 1000 to 3600000" },
+	{ name: "maintenance.index.max_unnamed_packs", value: 16, default: 16, set: false, bounds: "a number, 0 to 1048576" },
+	{ name: "maintenance.index.growth_divisor", value: 4, default: 4, set: false, bounds: "a number, 0 (the objects uncounted) to 1048576" },
+];
+
+// A PUT's refusal, or nothing when the value is taken.
+function refusal(name: string, value: unknown): string | undefined {
+	const rule = RULES[name];
+	if (rule === "url") return typeof value === "string" && /^https:\/\/[^/]+$/.test(value) ? undefined : `${name} must be https://<host>[:<port>], with no path`;
+	if (typeof value !== "number" || !Number.isInteger(value) || value < rule.least || value > rule.most) return `${name} must be ${settings().find(each => each.name === name)?.bounds}`;
+	if (name === "https.idle_ms") return "https.idle_ms is held at 120000 until the git routes take a live idle: every node uses 120000";
+	return undefined;
+}
+
 // How the service treats the next requests; a test sets it.
 export type Service = {
 	scopes: string[];
@@ -43,6 +73,10 @@ export type Service = {
 	refusal: string | undefined;
 	// The credentials the API was sent, in order.
 	seen: string[];
+	// The cluster's settings as the service holds them.
+	settings: Setting[];
+	// Each change the API was asked for, in order, with its body as sent.
+	changes: { method: string; path: string; body: string }[];
 };
 
 const CONSOLE_PAGE = (service: string) => `<!doctype html><html lang="en"><head><title>Console</title><link rel="icon" href="data:,"></head><body><div id="place"></div>
@@ -79,8 +113,33 @@ function file(response: ServerResponse, path: string) {
 	response.writeHead(200, { "Content-Type": TYPES[extname(path)] ?? "application/octet-stream" }).end(readFileSync(path));
 }
 
+async function body(request: IncomingMessage): Promise<string> {
+	const chunks: Buffer[] = [];
+	for await (const chunk of request) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks).toString("utf8");
+}
+
+// The settings routes, as docs/api.md has them.
+async function setting(service: Service, request: IncomingMessage, response: ServerResponse, path: string) {
+	if (path === "/api/v1/settings" && request.method === "GET") return json(response, 200, { settings: service.settings });
+	const held = service.settings.find(each => `/api/v1/settings/${each.name}` === path);
+	if (held === undefined) return json(response, 404, { error: { code: "not_found", message: `no ${path}` } });
+	if (request.method === "GET") return json(response, 200, held);
+	const sent = await body(request);
+	service.changes.push({ method: request.method ?? "", path, body: sent });
+	if (request.method === "DELETE") {
+		Object.assign(held, { value: held.default, set: false });
+		return json(response, 200, held);
+	}
+	const { value } = JSON.parse(sent) as { value: unknown };
+	const refused = refusal(held.name, value);
+	if (refused !== undefined) return json(response, 422, { error: { code: "invalid", message: refused } });
+	Object.assign(held, { value, set: true });
+	json(response, 200, held);
+}
+
 export async function startStand() {
-	const service: Service = { scopes: ["ilmarinen:read"], refusal: undefined, seen: [] };
+	const service: Service = { scopes: ["ilmarinen:read"], refusal: undefined, seen: [], settings: settings(), changes: [] };
 
 	const forge = await listen((request, response, path) => {
 		response.setHeader("Access-Control-Allow-Origin", request.headers.origin === front.origin ? front.origin : "null");
@@ -105,6 +164,7 @@ export async function startStand() {
 		}
 		if (path === "/api/v1/whoami") return json(response, 200, { subject: "person-1", name: "Ada", scopes: service.scopes });
 		if (path in ANSWERS) return json(response, 200, ANSWERS[path]);
+		if (path.startsWith("/api/v1/settings")) return void setting(service, request, response, path);
 		json(response, 404, { error: { code: "not_found", message: `no ${path}` } });
 	});
 	const front: Awaited<ReturnType<typeof listen>> = await listen((_, response) => void response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(CONSOLE_PAGE(forge.origin)));
