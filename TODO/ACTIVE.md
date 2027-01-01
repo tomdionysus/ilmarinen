@@ -35,6 +35,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - https.idle_ms goes live: the git service calls Exchange::set_idle
     per request with the snapshot's idle, the PUT's 422 goes, and the
     red that a PUT changes a live route's idle lands in that commit.
+    Dannan's signature (01-01, not on develop yet): void
+    http::Exchange::set_idle(std::chrono::milliseconds), any thread,
+    first thing in the handler; handler_idle unset follows it. The five
+    git routes call set_idle(live idle); the LFS upload calls
+    set_idle(lfs_store + live idle), as git_service.cpp:959 adds the store.
     0.2.0 is not tagged before this (LDC 01-01).
 - Done: hand check 4, the copy census counts Git LFS objects' pieces,
   merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
