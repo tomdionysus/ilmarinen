@@ -1443,9 +1443,9 @@ TEST_F(HttpLfsTest, AnUploadPastTheValueAsItNowIsIs413WithTheRouteUnchanged) {
   lower_lfs_max(100);
   const auto past = lfs_content(101);
   const auto past_oid = lfs_oid(past);
-  const auto asked = batch("public", "upload", past_oid, past.size(), {{"Authorization", alice_token}});
-  ASSERT_EQ(asked.status, 200u) << asked.body;
-  EXPECT_EQ(object_in(asked).at("error").as_object().at("code").as_int64(), 413);
+  const auto offered = batch("public", "upload", past_oid, past.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(offered.status, 200u) << offered.body;
+  EXPECT_EQ(object_in(offered).at("error").as_object().at("code").as_int64(), 413);
   EXPECT_EQ(put("public", past_oid, past, {{"Authorization", alice_token}}).status, 413u);
   EXPECT_EQ(get("public", past_oid).status, 404u);
 
@@ -1455,7 +1455,9 @@ TEST_F(HttpLfsTest, AnUploadPastTheValueAsItNowIsIs413WithTheRouteUnchanged) {
   const auto whole = lfs_content(90);
   const auto whole_oid = lfs_oid(whole);
   const auto short_body = raw(upload_head(whole_oid, "Content-Length: 90") + whole.substr(0, 50));
-  if (short_body) EXPECT_NE(short_body->status, 200u) << short_body->body;
+  if (short_body) {
+    EXPECT_NE(short_body->status, 200u) << short_body->body;
+  }
   EXPECT_EQ(get("public", whole_oid).status, 404u);
 }
 
