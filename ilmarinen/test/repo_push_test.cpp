@@ -358,6 +358,7 @@ TEST_F(PushTest, APushWhoseReadFailsIsAnsweredOnlyOnceItsOtherReadsAreBack) {
   files.fail_reads(".stored", 0);
   ASSERT_TRUE(held.run_one());
   ASSERT_EQ(files.failed_reads(), 1u) << "what was queued was not a read of the new pack";
+  // Proved by waiting 200 ms: Dagda 0.8.6 gives no report that its threads' work is done, so nothing more happening is shown by waiting.
   dagda::test::run_paced(world, [&] { return pushed.has_value(); }, std::chrono::milliseconds(200));
   ASSERT_FALSE(pushed) << "answered with a read of its pack still queued";
 

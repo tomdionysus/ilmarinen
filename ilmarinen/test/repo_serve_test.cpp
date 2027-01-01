@@ -224,6 +224,7 @@ TEST_F(ServeTest, APushToANodeAloneIsAcknowledgedAndReachesItsPeersWhenTheyRetur
   make();
   ASSERT_TRUE(loaded(2));
   nodes.network().partition({{2}, {0, 1}});
+  // Waits 30 s for the store's work to spread: Dagda 0.8.6 gives no report that its threads' work is done.
   dagda::test::run_paced(world, [] { return false; }, std::chrono::seconds(30));
   const auto other = a_repo(9);
   ASSERT_TRUE(commit(2, {CreateRepo{other, {sha1, "refs/heads/main"}}}).done()) << "the repository was not made on the node alone";
