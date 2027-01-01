@@ -555,7 +555,9 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
 }
 
 // A manifest's entry names its name list's pieces; its data pieces are
-// read through them, and listed as the object's too.
+// read through them, and listed as the object's too. One census lists at
+// most max_objects; the case sets it to hold the manifest's pieces, since
+// a census that pages through a larger repository is its own case.
 TEST_F(CopyCensusTest, AManifestsNameListAndDataPiecesAreListed) {
   const auto repo = RepoId::random();
   ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
@@ -565,7 +567,9 @@ TEST_F(CopyCensusTest, AManifestsNameListAndDataPiecesAreListed) {
   ASSERT_EQ(lfs->data.size(), lfs_pieces_max + 2);
   ASSERT_TRUE(commit(0, {*lfs}).done());
   converge(0, repo);
-  const auto got = count(census_on(0, all_held()), repo);
+  CensusLimits limits;
+  limits.max_objects = 2 * (lfs_pieces_max + 2);
+  const auto got = count(census_on(0, all_held(), limits), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(*lfs));
