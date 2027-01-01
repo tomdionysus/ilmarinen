@@ -22,7 +22,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -81,5 +83,14 @@ struct ClusterValues {
 // The defaults, each of `set` in its place. Throws std::invalid_argument,
 // naming the setting, for a name that is not one or a value it refuses.
 ClusterValues values_of(const std::map<std::string, SettingValue>& set);
+
+// The snapshot a node serves by (node/cluster_settings.h's current()), as its
+// services are handed it: each request or run reads it once.
+using CurrentValues = std::function<std::shared_ptr<const ClusterValues>()>;
+
+// git's values, for a service handed no cluster's settings.
+inline CurrentValues default_values() {
+  return [] { return std::make_shared<const ClusterValues>(); };
+}
 
 }  // namespace ilmarinen::directory

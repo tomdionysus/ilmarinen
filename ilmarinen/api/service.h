@@ -77,6 +77,7 @@
 #include "dannan/http/server.h"
 #include "dannan/status/log.h"
 #include "ilmarinen/api/model.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/peer_check.h"
@@ -115,6 +116,8 @@ struct ApiOptions {
   std::chrono::milliseconds answer{30000};
   // https.public_url: clone URLs; none gives none.
   std::optional<std::string> public_url;
+  // The cluster's settings as they now are, read once a request.
+  directory::CurrentValues settings = directory::default_values();
   // What a 503 tells the client to wait.
   std::chrono::seconds retry_after{1};
   // Kept until the service has gone, whoever held it last (node/last_holder.h).

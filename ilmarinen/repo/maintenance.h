@@ -142,6 +142,8 @@ struct MaintenanceOptions {
   size_t rounds = 4;
   // What a build may leave out before the next is due.
   IndexRule index;
+  // The cluster's rule as it now is (maintenance.index.*), read once a run.
+  std::function<IndexRule()> index_rule = [] { return IndexRule{}; };
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
   RepackOptions repack;

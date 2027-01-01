@@ -93,6 +93,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/http/server.h"
 #include "dannan/status/log.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/upload_pack.h"
@@ -154,6 +155,8 @@ struct GitServiceOptions {
   std::optional<std::string> public_url;
   // The longest LFS object taken (lfs.max_object_bytes): past it, 413.
   uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  // The cluster's settings as they now are, read once a request.
+  directory::CurrentValues settings = directory::default_values();
   lfs::BatchLimits lfs_batch;
   // The bytes of an LFS object read from the store at once.
   uint64_t lfs_read_bytes = uint64_t{1} << 20;
