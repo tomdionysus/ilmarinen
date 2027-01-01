@@ -53,9 +53,18 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   own 1 passed, 2 failed as intended, LDC accepted), mend 07cbb98 (one
   answer_until_finished helper used by run and reach_over, LDC's ruling
   to keep them in one commit); whole suite at 07cbb98 1278 passed, 0
-  failed, 12 DISABLED_ (1275 + 3; logs build/logs/b9-*.log). Then, reds first, one commit each,
-  any tightened check that fails to LDC before its mend: every bare EXPECT_ANY_THROW, EXPECT_THROW or refusal
-  checks its reason (b6, b7, b11, b12); b8 design figures, not lower
+  failed, 12 DISABLED_ (1275 + 3; logs build/logs/b9-*.log). b6, b7,
+  b11, b12 done, each refusal checked for its whole reason: 0b40a03 (push,
+  missing tree), e0a2791 (LFS unheld pieces, Dagda's
+  Space::data_unheld_refusal), 76dd137 (both fetch walks, a
+  StoredPackError at a damaged entry's offset, fixture names_entry_of),
+  2fdd611 (received pack, seven refusals, refusal_of); the five suites at
+  2fdd611 78 passed, 0 failed, no case added (log
+  build/logs/refusals-2fdd611.log); sent to LDC. b7's other half (pieces
+  read back on another node) is LfsStoreTest.AnUploadIsStoredCommitted
+  AndReadFromAnotherNode; proposed to LDC as covered, no second copy.
+  Next, reds first, one commit each, any tightened check that fails to
+  LDC before its mend: b8 design figures, not lower
   bounds; b5's `asked` map read or removed; b10 renamed or given two
   executors; a3 no citation of a file absent on the branch; a6 Dagda
   0.8.6 read for ensure_local's gap, the answer at the comment; a1 design
@@ -722,6 +731,11 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC): b9's mend closes run and reach_over in one commit
+  (07cbb98). Why: the fault is one helper, the reds prove that helper,
+  and reach_over only comes to use it. A tightened check that passes on
+  the current code needs no red of its own; one that fails goes to LDC
+  before its mend.
 - 01-01 (LDC, with Dagda's answer): b4 and the T5 real-time loops wait on
   Dagda's fixture, not converted here. Why: Dagda 0.8.6's sim nodes run
   their threads in real time and report no end of their work
