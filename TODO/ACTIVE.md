@@ -132,8 +132,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   AddLfsObject's `data`, SimRepositories::recut, and the census and
   refill helpers naming through name_lfs. The reds written are records
   (the golden bytes, version 2, forms, the manifest bounds), shard
-  claims, and lfs store red 10. Next, in order:
-  1. The census and refill reds, and the recut of AnUploadWhoseCommit.
+  claims, and lfs store red 10. Written after 806b5c6, not yet
+  committed in wt-merge: the census red
+  (AManifestsNameListAndDataPiecesAreListed), the refill red
+  (AManifestsDataPiecesAreFetchedThroughItsNameList, push() taking a
+  piece count), AnUploadWhoseCommitThrows recut at 32 bytes, and each
+  test LFS piece given its index in its first four bytes, so no two
+  pieces are one object (the content's pattern repeats). Next, in order:
+  1. Check those edits compile by reading, format, commit and push.
   2. The deadline reds (LDC's ruling, below).
   3. Build on a claimed node, watch the reds fail, copy the logs.
   4. The code: whole() and the version-2 codec (with holds_value
