@@ -118,11 +118,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   nodes is red 1's, in ClusterSettingsTest. Gap stated in docs/api.md:
   https.idle_ms stays fixed at route registration (before the first
   read), so today it is git's default until Dannan's Exchange::set_idle
-  or a per-exchange route idle lands. Finding sent to LDC, waiting:
-  red 8b's premise fails, as the upload route answers 411 to a PUT
-  with no Content-Length (git_service.cpp:961-962), so no chunked body
-  is read; recommended 8b become "a chunked upload is 411 with the value
-  lowered". The extent check in ilmarinend.cpp goes with the field, and
+  or a per-exchange route idle lands. LDC ruled 2027-01-01 on the 8b
+  finding (the upload route answers 411 to a PUT with no Content-Length,
+  git_service.cpp:961-962, so no chunked body is read): 8b is "a chunked
+  upload is 411 with the value lowered, and nothing reaches the store";
+  8a carries the 413 against the current value, plus a stated length
+  under the value whose body ends short, refused with nothing stored.
+  Accepting chunked uploads is not this finding's work. The extent check in ilmarinend.cpp goes with the field, and
   slice 7's manifest form closes that window before the merge. Docs of the
   node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
   wait for slice 8. Nothing waits on another session before the reds:
