@@ -43,21 +43,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   cluster-model; develop has none of that code).
 - LDC ruled on the 31 (01-01, Decisions). In progress: A on branch
   feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3).
-  A1 (b1) reds: 4701b3d, then 04f4e7b (three stepped tests' own Asked
-  struct shadowed the fixture's, -Werror=shadow; removed). The census takes
-  an After (root: one_shot; API test: world.after; census fixture:
-  world_timer(), or timer_of(stepped)). Red run on 04f4e7b, census and API
-  filters: 63 passed, 4 failed, the four reds, each for its reason (late
-  count recorded, held 3 not 0; last count late told finished and complete
-  with no "deadline"; no answer ever never told; no timer set). Logs in
-  build/logs/ (census-deadline-red-04f4e7b.log; the failed build
-  census-deadline-red-build-4701b3d.log). Next: send the reds to LDC,
-  apply build/census-mend.py (count() arms after() holding the walk; a
-  count answered past the deadline is dropped; the header's contract),
-  clang-format, run, commit, push.
-- A2 (b2), scripts written, not applied: build/a2-move.py (page_of into
-  repositories.h unchanged), a2-red.py (RepositoriesPageOfTest's two
-  cases, the comment), a2-mend.py (the refusal). Move, red, mend are
+  A1 (b1), branch commits: reds 4701b3d and 04f4e7b (ran red on 04f4e7b:
+  63 passed, 4 failed, the four reds; logs build/logs/census-deadline-red-*);
+  c16069a (deadline tests drain world.io's ready handlers, run_ready(), no
+  real-time bound; LDC accepted); b46b6ab (the first mend, a separate After
+  timer; its filter run is on 2 cores now, log census-deadline-mend);
+  8493525 (LDC ruled 01-01: one clock by construction: the census takes
+  no After, its deadline is Dannan's TimeWait on _packs->time(), started
+  on the strand after `whole`; the five stage `ended` guards stay as
+  discipline, commented at the first); 5a1d276 (finish() cancels the wait).
+  8493525 should fail only "the census's deadline wait outlived the census"
+  (the old 0.16.0 cancel red); 5a1d276 green. Next: run both, filter
+  CopyCensusTest.*:ApiServiceTest.*, send LDC counts and log names, then
+  A2 and the merge of feature/census-deadline to develop.
+- A2 (b2): the move is committed, a65895d (page_of into repositories.h,
+  unchanged). Still to apply: build/a2-red.py (RepositoriesPageOfTest's two
+  cases, the comment), then a2-mend.py (the refusal). Move, red, mend are
   separate commits. LDC ruled 01-01: refuse once, in Repositories' page_of (today
   an anonymous template in repositories.cpp:36-57), finished false naming
   the listing; page_of moves unchanged in shape into repositories.h beside
@@ -731,11 +732,14 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
-- 01-01 (LDC): until the Dannan 0.16.0 pin the census's deadline timer
-  cannot be cancelled (0.14.2's after() returns nothing); it holds the walk
-  to the deadline and its firing after the end does nothing. Why: only a
-  strong hold tells a census nobody answers, and the deadline bounds it.
-  The cancel and its red go in the 0.16.0 pin commit.
+- 01-01 (LDC, superseding the same day's timer-hold ruling): the census's
+  deadline is one clock by construction. It takes no timer port; it waits
+  with Dannan's TimeWait (cancellable, at 0.14.2) on the pack store's time,
+  which its CallLimit reads, and cancels the wait when it ends. Why: one
+  deadline on two clocks let a stage read follow an ended census, and a
+  check that two ports agree is weaker than one port. The stage `ended`
+  guards stay as discipline, and no red is owed for the two-clock case,
+  which cannot be built.
 - 01-01 (LDC): a listing page incomplete with no next is refused in
   page_of, tested as pure logic; Repositories stays concrete, no scripted
   lister. Why: one place covers refs, packs and LFS, and the real listing
