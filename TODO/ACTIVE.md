@@ -76,11 +76,18 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   the refusal builds its own ConfigError); NodeSettings and Ilmarinend
   passed 19 of 19 at be556b2 (build/logs/nodefile-green-be556b2.log).
   NodeSettings's six fields stay at their defaults until slice 6 moves the
-  consumers. Next: the root
-  wires ClusterSettings (tools/ilmarinend.cpp: after open_directory at
-  :433, stopped beside `awaiting` at :351, the node not ready until its
-  first read, as with the shard count); docs of the node file (install.md
-  :66-82, :164, :228-231; deploy/haproxy.cfg:16) wait for slice 8. Nothing waits on another session before the reds:
+  consumers. The root 933a6b3: ClusterSettings starts after the directory
+  opens, with its own DagdaGateHeads and the shard wait's retry; its
+  first read starts AwaitShards (the node not ready until then, "reading
+  the cluster's settings"); after that a failed read warns and keeps the
+  last good values, never unready; stopped first in on_stop, so no wait
+  starts past its barrier. No in-suite test serves a whole node: red 7 is
+  proven by ClusterSettingsTest, and at the cluster gates. Running:
+  build and Ilmarinend, NodeSettings, ClusterSettings at 933a6b3
+  (build/root-settings-933a6b3.run, log to build/logs/). Next: slice 5,
+  the API routes (reds 4, 5), docs/api.md and openapi.json. Docs of the
+  node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
+  wait for slice 8. Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
     it is read at start, the gap stated at the call and in the design.
   - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
