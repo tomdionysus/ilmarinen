@@ -142,14 +142,41 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   written in N ms"; the commit under lfs_commit_budget). The per-node
   LFS check is already gone from tools/ilmarinend.cpp (read 01-01); the
   16 KiB refusal belongs in node::pack_options (node/settings.cpp:170),
-  whose red is 9b53adf (NodeSettings.AnExtentUnder16KiBIs...). In
-  progress: 9b53adf built on a claimed node with the slice 7 filter plus
-  NodeSettings.* (build/slice7-red-9b53adf.run), the first build of the
-  manifest code. Next:
-  1. Fix what that build finds; the 16 KiB check in pack_options
-     (ConfigError naming the extent and repo::lfs_length_max); the fuzz
-     seed's manifest entry (repo_entry_fuzz.cpp).
-  2. Green on the slice 7 filter, then the whole suite once. Tom
+  whose red is 9b53adf (NodeSettings.AnExtentUnder16KiBIs...).
+  Run 01-01 at 9b53adf, the slice 7 filter plus NodeSettings.*
+  (build/logs/slice7-red-9b53adf.log, -build.log): it builds; 91 passed,
+  5 failed. Findings, read from code except where said, to LDC before
+  any fix:
+  - NodeSettings extent red: fails as it should (no check yet).
+  - CopyCensusTest.AManifests...: incomplete because CensusLimits::
+    max_objects defaults to 4096 (copy_census.h:91) and the case has
+    8194 data pieces. The test's fault (its limits). Question for LDC:
+    is one census's 4096 a user-facing cap (predates slice 7)?
+  - LfsStoreTest.AnObjectPast...: the whole 8 MB read under the
+    fixture's 20 s (sim_repositories.h:46) ran out. The test reads in
+    one call; the service reads lfs_read_bytes windows. But the
+    service's download runs under one CallLimit(options().fetch) over
+    the whole object (git_service.cpp:759): a total bound on a
+    download, the class LDC ruled against for uploads. Predates slice 7.
+  - RefillTest.AManifests...: the fixture's settle (60 s of world time,
+    sim_repositories.h:234) did not see 8199 pieces' copies land, then
+    the refill's run deadline passed. Test scale; the refill is made to
+    resume across runs.
+  - LfsPacedTest.AStalledPiece...: the upload did not end within a
+    budget after the stall; TearDown's stop ended it. Cause unproven.
+    Read: Completion's lazy re-arm is right, and TimeWait sees a point
+    already passed (dannan time_wait.cpp:49-50). Open: the re-arm runs
+    on the blocking thread_pool(2) and calls sim WorldClock::wake_at,
+    which schedules a world event from that thread (dannan
+    test/fixtures/sim/world.h:184-227); whether the world's schedule is
+    safe off its own thread is not yet read. Next is to read that,
+    and if still open, one instrumented run of this case alone.
+  Next:
+  1. LDC's answer on the findings; the stall's cause proved.
+  2. The fixes; the 16 KiB check in pack_options (ConfigError naming
+     the extent and repo::lfs_length_max); the fuzz seed's manifest
+     entry (repo_entry_fuzz.cpp).
+  3. Green on the slice 7 filter, then the whole suite once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
