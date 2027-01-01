@@ -108,6 +108,14 @@ The fix adds a second form and replaces nothing:
   reader accepts both. If the tag needs a format version, the version
   goes up and the reader still decodes version 1 as inline. Tom's order:
   "Old data needs to work and be safe. New data needs to be safe."
+- Every data piece is claimed by the commit that names the object: the
+  AddLfsObject carries the data pieces' names beside the entry's value
+  (the writer has them), and the commit's claims (DATA and brought) take
+  them from there, as the inline form's do. The copy census, refill and
+  purge read the manifest's name pieces from the store to find the data
+  pieces (Tom, 2027-01-01: as designed before, the data pieces were named
+  only inside the name-list pieces, which those readers do not read, and
+  so were unclaimed).
 - The manifest reader bounds the data-piece count by ceil(length /
   piece_bytes), and the length by the setting's upper bound, 64 GiB.
 - Capacity: 8192 * (E / 32) * E = 256 * E^2 bytes at piece size E. That
