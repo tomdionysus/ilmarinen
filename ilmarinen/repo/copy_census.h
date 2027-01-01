@@ -10,12 +10,23 @@
 // How many copies of a repository's stored objects the cluster holds (design
 // 4.4: a push is acknowledged by the node that took it, and its copies
 // follow; Dagda's copy count, contract 7, Ilmarinen's ask). The census lists
-// what the repository's record names at one head of its shard: each present
-// pack's index and the pieces its index names, the multi-pack index, the
-// reachability index, and the pieces each Git LFS object's live candidates
-// name (design 4.7), each once; then asks Dagda's copy count of each piece,
-// at most `in_flight` at once. It is what an operator reads to know a push
-// taken by one node alone has reached its copies, before that node may go.
+// what the repository's record names, a page at a time: the multi-pack
+// index's and the reachability index's candidates, each present pack's
+// index and the pieces its index names, and the pieces each Git LFS
+// object's live candidates name, a manifest's data pieces among them
+// (design 4.7); and asks Dagda's copy count of each piece, at most
+// `in_flight` at once, as they are listed. It is what an operator reads to
+// know a push taken by one node alone has reached its copies, before that
+// node may go.
+//
+// Pages (Tom, 2027-01-01: cursor pages, each its own head). A page lists at
+// most `max_objects` and ends with `next`, the cursor the following page
+// starts from, or none at the repository's end. Each page reads its own head
+// and names it: a repository that changes between pages may have an object
+// listed on two pages, or one added behind the cursor not listed. Within a
+// page an object is listed once. The cursor names the source it is in and
+// what its offset counts in (CensusCursor), so a source replaced between
+// pages is started again, never resumed at an offset into something else.
 //
 // Dagda counts copies of DATA objects only (Context::Objects). The indexes
 // are CONTROL objects, put on the node that made them and offered to the
@@ -28,13 +39,17 @@
 // copies the store keeps, and whether this node still owes copies of it.
 //
 // Contract. count() completes on the caller's executor, exactly once, never
-// inline, by the deadline: `finished` false when the record or an index could
-// not be read, or the deadline passed, with `why`. The deadline is a wait on the pack store's
-// time, the one clock every bound of the census reads, so a census is told
-// at it even while nothing answers, and no copy count answered after it is recorded: a late one
-// stays held 0, as Census gives it. Waits as Repositories'
-// reads, PackStore::index and Dagda's copy count do. Thread-safe; immutable;
-// kept alive by each count it starts.
+// inline, by the deadline. The deadline is a wait on the pack store's time,
+// the one clock every bound of the census reads, so a page is told at it
+// even while nothing answers, and no copy count answered after it is
+// recorded. Every page moves on (LDC's condition, 2027-01-01): at the
+// deadline it answers the objects done, in the walk's order, up to the
+// first not done, and `next` is that one; a count asked and not answered
+// is done, listed as `unknown`. A page with nothing done is not `finished`,
+// and `why` names the source it was reading; so is one whose record or
+// index could not be read. A cursor past its source's end is `refused`.
+// Waits as Repositories' reads, PackStore::index and Dagda's copy count do.
+// Thread-safe; immutable; kept alive by each count it starts.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -42,6 +57,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,21 +94,67 @@ struct StoredObject {
   StoredKind kind = StoredKind::pack_index;
 };
 
+// Where a census page starts, version 1. The walk's order: the multi-pack
+// index's candidates and then the reachability index's, each by id; each
+// present pack by id, its index and then its pieces; each Git LFS object
+// by oid, each live candidate by its identity, its pieces and then a
+// manifest's data pieces.
+struct CensusCursor {
+  enum class Stage : uint8_t { multi_pack_index, reach_index, pack, lfs };
+  Stage stage = Stage::multi_pack_index;
+  // The pack's id or the LFS object's oid, as sixty-four lowercase hex
+  // digits; empty for the two indexes, and for a pack or LFS stage from its
+  // first source.
+  std::string source;
+  // For an index, the first candidate not done; for an LFS object, the
+  // candidate the offset counts in (identity_of); zero, which is none, for
+  // a pack, which its id makes immutable, and at a stage's start.
+  dagda::store::ObjectId identity{};
+  // The source's objects done: for a pack, its index and then its pieces;
+  // for an LFS candidate, its pieces and then its data pieces. Zero for an
+  // index.
+  uint64_t offset = 0;
+  friend bool operator==(const CensusCursor&, const CensusCursor&) = default;
+};
+// The longest cursor text; a longer one is refused unread.
+inline constexpr size_t census_cursor_max = 160;
+// "1.<m|r|p|l>.<source>.<identity>.<offset>": an empty source or identity
+// is none, the offset is decimal with no leading zero, and at a stage's
+// start (no source, or an index with no identity) it is 0.
+std::string to_string(const CensusCursor& cursor);
+// The cursor `text` names in its one canonical form; none for any other
+// text, a longer one than census_cursor_max among them. A parser of outside
+// bytes: it reads at most census_cursor_max of them.
+std::optional<CensusCursor> parse_census_cursor(std::string_view text);
+// An LFS candidate's identity: the id of its value's bytes (length, piece
+// size, whether a manifest, its pieces), so two candidates differ in it
+// whenever an offset into one would mean something else in the other.
+dagda::store::ObjectId identity_of(const LfsValue& candidate);
+
 struct Census {
+  // False: the page could not be made, and `why` says where the walk was.
   bool finished = false;
-  // The packs' pieces, each once, with Dagda's copy count.
+  // The cursor named a place past its source's end; `why` says which.
+  bool refused = false;
+  // The pieces, each once within the page, with Dagda's copy count.
   std::vector<StoredCopies> objects;
-  // The pack indexes, the multi-pack and reachability indexes, each once:
-  // CONTROL objects, which Dagda does not count.
+  // The pack indexes, the multi-pack and reachability indexes, each once
+  // within the page: CONTROL objects, which Dagda does not count.
   std::vector<StoredObject> uncounted;
-  // Every object the record names is here; otherwise the census stopped at
-  // `max_objects`.
+  // Pieces whose count was asked and not answered by the page's deadline.
+  std::vector<StoredObject> unknown;
+  // Where the following page starts; none at the repository's end.
+  std::optional<CensusCursor> next;
+  // The head the page read.
+  dagda::heads::HeadIdentity at;
+  // Finished, at the repository's end, and every piece on it counted.
   bool complete = false;
+  // Why a page stopped short of its window, or could not be made.
   std::string why;
 };
 
 struct CensusLimits {
-  // Objects listed by one census, counted or not (discipline 5).
+  // Objects listed by one page, counted or not (discipline 5).
   size_t max_objects = 4096;
   // Copy counts asked at once.
   size_t in_flight = 8;
@@ -109,7 +171,9 @@ class CopyCensus : public std::enable_shared_from_this<CopyCensus> {
   // counter, or a limit of zero.
   CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits = {});
 
-  void count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const;
+  // The page of `repo` that starts at `after`, or its first.
+  void count(const RepoId& repo, const std::optional<CensusCursor>& after, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+             std::function<void(Census)> done) const;
 
  private:
   struct Walk;

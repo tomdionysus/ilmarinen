@@ -1081,7 +1081,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                     guard([self = shared_from_this(), id = *id, asked, census = std::move(census)](access::Resolved resolved) {
                       if (!resolved.finished) return self->unavailable(resolved.why);
                       if (!resolved.repo || !resolved.level) return self->show_named(asked, "copies");
-                      census->count(id, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
+                      census->count(id, std::nullopt, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
                         if (!counted.finished) return self->unavailable("the copy census did not finish: " + counted.why);
                         self->send(Status::ok, copies_json(id, counted));
                       }));

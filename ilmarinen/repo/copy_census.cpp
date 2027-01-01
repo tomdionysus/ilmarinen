@@ -219,7 +219,13 @@ CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::sh
   if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0) throw std::invalid_argument("a copy census's limits are at least 1");
 }
 
-void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const {
+// The red's stubs: the paging is not written yet.
+std::string to_string(const CensusCursor&) { return {}; }
+std::optional<CensusCursor> parse_census_cursor(std::string_view) { return std::nullopt; }
+dagda::store::ObjectId identity_of(const LfsValue&) { return {}; }
+
+void CopyCensus::count(const RepoId& repo, const std::optional<CensusCursor>&, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                       std::function<void(Census)> done) const {
   auto walk = std::make_shared<Walk>();
   walk->census = shared_from_this();
   walk->repo = repo;
