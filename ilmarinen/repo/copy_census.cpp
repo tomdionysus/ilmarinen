@@ -15,7 +15,10 @@
 #include <stdexcept>
 #include <utility>
 
+#include "dagda/store/object_id.h"
 #include "dannan/contract/time_wait.h"
+#include "dannan/encoding/base.h"
+#include "dannan/net/codec.h"
 #include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/lfs_store.h"
 
@@ -37,203 +40,429 @@ std::string_view kind_name(StoredKind kind) noexcept {
   return "unknown";
 }
 
-// One census, on a strand of its own: the record listed, the indexes read,
+bool counted(StoredKind kind) noexcept { return kind == StoredKind::pack_piece || kind == StoredKind::lfs_piece; }
+
+namespace {
+
+using Stage = CensusCursor::Stage;
+
+constexpr size_t hex_digits = 64;
+
+bool zero(const dagda::store::ObjectId& id) noexcept {
+  return std::all_of(id.bytes.begin(), id.bytes.end(), [](uint8_t b) { return b == 0; });
+}
+
+// The key a listing goes on after so that `source`, the hex of an id, is its
+// first: one digit short of it, so below it and above every id below it but
+// those sharing its other digits, which the walk drops.
+std::string before(const std::string& source) { return source.substr(0, hex_digits - 1); }
+
+std::string where(const CensusCursor& at) {
+  switch (at.stage) {
+    case Stage::multi_pack_index:
+      return "the multi-pack index";
+    case Stage::reach_index:
+      return "the reachability index";
+    case Stage::pack:
+      return at.source.empty() ? "the packs" : "the pack " + at.source;
+    case Stage::lfs:
+      return at.source.empty() ? "the LFS objects" : "the LFS object " + at.source;
+  }
+  return "the census";
+}
+
+}  // namespace
+
+dagda::store::ObjectId identity_of(const LfsValue& candidate) {
+  dannan::net::Writer bytes;
+  bytes.u64(candidate.length);
+  bytes.u64(candidate.piece_bytes);
+  bytes.u8(candidate.manifest ? 1 : 0);
+  for (const auto& piece : candidate.pieces) bytes.raw(piece);
+  return dagda::store::object_id(bytes.data());
+}
+
+// One page, on a strand of its own: the record read from the cursor, each
+// object listed with the cursor that starts at it, until the page is full;
 // then the copy counts asked.
 struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
+  enum class State : uint8_t { listed, asked, answered };
+  struct Item {
+    dagda::store::ObjectId id{};
+    StoredKind kind = StoredKind::pack_index;
+    CensusCursor at;
+    State state = State::listed;
+    CopyCount count;
+  };
+
   std::shared_ptr<const CopyCensus> census;
   RepoId repo;
-  // The whole census's, set as it starts.
+  std::optional<CensusCursor> after;
+  std::chrono::milliseconds page_time{0};
+  // The page's, set as it starts.
   std::optional<limit::CallLimit> whole;
   boost::asio::any_io_executor strand;
   boost::asio::any_io_executor caller;
   std::function<void(Census)> done;
 
-  Census out;
+  std::vector<Item> items;
   std::set<dagda::store::ObjectId> listed;
   std::optional<dagda::heads::HeadIdentity> at;
+  // Where the walk is: the cursor a page would start from had it stopped
+  // here, everything listed lying before it.
+  CensusCursor position;
+  // The first object the page had no room for.
+  std::optional<CensusCursor> cut;
+  bool gathered = false;
+  // The present packs, or the LFS objects, of the listing page being walked.
   std::vector<PackId> packs;
-  // The LFS manifests of the page being walked.
-  std::vector<LfsValue> manifests;
-  size_t asked = 0;
-  size_t answered = 0;
-  bool over = false;
+  std::vector<std::pair<LfsOid, LfsSlot>> objects;
+  size_t ask_from = 0;
+  size_t in_flight = 0;
   bool ended = false;
-  // The deadline's wait: it holds the walk until it fires or the census ends.
+  // The deadline's wait: it holds the walk until it fires or the page ends.
   std::shared_ptr<dannan::contract::TimeWait> wait;
 
-  void add(const dagda::store::ObjectId& id, StoredKind kind) {
-    if (listed.contains(id)) return;
-    if (listed.size() >= census->_limits.max_objects) {
-      over = true;
-      return;
+  // The cursor resumes inside `stage`.
+  bool resumes(Stage stage) const { return after && after->stage == stage; }
+
+  // Lists the object at `cursor`; false once the page is full, the walk to
+  // stop there.
+  bool add(const dagda::store::ObjectId& id, StoredKind kind, CensusCursor cursor) {
+    if (cut) return false;
+    if (listed.contains(id)) return true;
+    if (items.size() >= census->_limits.max_objects) {
+      cut = std::move(cursor);
+      return false;
     }
     listed.insert(id);
-    if (kind != StoredKind::pack_piece && kind != StoredKind::lfs_piece) {
-      out.uncounted.push_back({id, kind});
-      return;
-    }
-    StoredCopies copies;
-    copies.id = id;
-    copies.kind = kind;
-    copies.count.id = id;
-    out.objects.push_back(std::move(copies));
+    items.push_back({id, kind, std::move(cursor), State::listed, {}});
+    return true;
   }
 
-  void finish(bool finished, std::string why = {}) {
-    if (ended) return;
-    ended = true;
-    if (wait) wait->cancel();
-    out.finished = finished;
-    out.complete = finished && !over;
-    out.why = std::move(why);
+  void post(Census out) {
     boost::asio::post(caller, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
   }
 
-  void list(std::optional<std::string> from) {
-    const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed listing the packs");
-    census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
-                                 [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
-                                   // Discipline, not a fault's guard: on the one clock, a stage answered
-                                   // after the census ended finds `whole` run out at its next step, so no read
-                                   // follows. This keeps its answer out of `out`, which has gone to the caller.
-                                   if (self->ended) return;
-                                   if (!page.finished) return self->finish(false, "the packs could not be listed: " + page.why);
-                                   self->at = page.at;
-                                   for (const auto& [id, slot] : page.items)
-                                     if (present(slot)) {
-                                       self->packs.push_back(id);
-                                       self->add(id, StoredKind::pack_index);
-                                     }
-                                   if (!page.complete && page.next) return self->list(page.next);
-                                   self->multi();
-                                 });
+  void refuse(std::string why) {
+    if (ended) return;
+    ended = true;
+    if (wait) wait->cancel();
+    Census out;
+    out.refused = true;
+    out.why = std::move(why);
+    if (at) out.at = *at;
+    post(std::move(out));
+  }
+
+  // The page as far as it is done: every object up to the first counted
+  // one never asked, whose cursor is the next page's.
+  void end(std::string why = {}) {
+    if (ended) return;
+    ended = true;
+    if (wait) wait->cancel();
+    Census out;
+    if (at) out.at = *at;
+    size_t done_count = 0;
+    std::optional<CensusCursor> next;
+    for (auto& item : items) {
+      if (counted(item.kind) && item.state == State::listed) {
+        next = item.at;
+        break;
+      }
+      ++done_count;
+      if (!counted(item.kind))
+        out.uncounted.push_back({item.id, item.kind});
+      else if (item.state == State::answered)
+        out.objects.push_back({item.id, item.kind, std::move(item.count)});
+      else
+        out.unknown.push_back({item.id, item.kind});
+    }
+    if (!next) {
+      if (cut)
+        next = cut;
+      else if (!gathered)
+        next = position;
+    }
+    if (done_count == 0 && next) {
+      out.why = (why.empty() ? std::string("the page ended before anything was done") : why) + ", at " + where(*next);
+      return post(std::move(out));
+    }
+    out.finished = true;
+    out.next = std::move(next);
+    out.complete = !out.next && out.unknown.empty();
+    out.why = std::move(why);
+    post(std::move(out));
+  }
+
+  // A read's failure: the page ends as far as it is done.
+  void failed(std::string why) { end(std::move(why)); }
+
+  void start() {
+    position = after ? *after : CensusCursor{};
+    if (!after || after->stage == Stage::multi_pack_index) return multi();
+    if (after->stage == Stage::reach_index) return reach();
+    if (after->stage == Stage::pack) return list(after->source.empty() ? std::nullopt : std::optional<std::string>(before(after->source)));
+    lfs(after->source.empty() ? std::nullopt : std::optional<std::string>(before(after->source)));
+  }
+
+  // An index's candidates by id, each once, deletions dropped, from the
+  // cursor's on.
+  std::vector<PackId> from_cursor(std::vector<PackId> ids, Stage stage) const {
+    std::erase_if(ids, [](const PackId& id) { return zero(id); });
+    std::sort(ids.begin(), ids.end());
+    ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+    if (resumes(stage) && !zero(after->identity)) std::erase_if(ids, [&](const PackId& id) { return id < after->identity; });
+    return ids;
   }
 
   void multi() {
     const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed reading the multi-pack index");
+    if (!left) return end("the deadline passed reading the multi-pack index");
     census->_repositories->multi_pack_index(repo, at, *left, strand, [self = shared_from_this()](Found<MidxSlot> found) {
+      // Discipline, not a fault's guard: on the one clock, a read answered
+      // after the page ended finds `whole` run out at its next step, so no
+      // read follows. This keeps its answer out of a page gone to the caller.
       if (self->ended) return;
-      if (!found.finished) return self->finish(false, "the multi-pack index could not be read: " + found.why);
+      if (!found.finished) return self->failed("the multi-pack index could not be read: " + found.why);
+      if (!self->at) self->at = found.at;
+      std::vector<PackId> ids;
       if (found.value)
-        for (const auto& candidate : found.value->candidates) self->add(candidate.value, StoredKind::multi_pack_index);
+        for (const auto& candidate : found.value->candidates) ids.push_back(candidate.value);
+      for (const auto& id : self->from_cursor(std::move(ids), Stage::multi_pack_index))
+        if (!self->add(id, StoredKind::multi_pack_index, {Stage::multi_pack_index, {}, id, 0})) return self->ask();
+      self->position = {Stage::reach_index, {}, {}, 0};
       self->reach();
     });
   }
 
   void reach() {
     const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed reading the reachability index");
+    if (!left) return end("the deadline passed reading the reachability index");
     census->_repositories->reach_index(repo, at, *left, strand, [self = shared_from_this()](Found<ReachSlot> found) {
       if (self->ended) return;
-      if (!found.finished) return self->finish(false, "the reachability index could not be read: " + found.why);
+      if (!found.finished) return self->failed("the reachability index could not be read: " + found.why);
+      if (!self->at) self->at = found.at;
+      std::vector<PackId> ids;
       if (found.value)
-        for (const auto& candidate : found.value->candidates) self->add(candidate.value.index, StoredKind::reach_index);
-      self->load(0);
+        for (const auto& candidate : found.value->candidates) ids.push_back(candidate.value.index);
+      for (const auto& id : self->from_cursor(std::move(ids), Stage::reach_index))
+        if (!self->add(id, StoredKind::reach_index, {Stage::reach_index, {}, id, 0})) return self->ask();
+      self->position = {Stage::pack, {}, {}, 0};
+      self->list(std::nullopt);
     });
   }
 
-  // The pieces each pack's index names, one index at a time.
-  void load(size_t next) {
-    if (over) return ask();
-    if (next == packs.size()) return lfs(std::nullopt);
+  void list(std::optional<std::string> from) {
     const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed reading the pack indexes");
-    census->_packs->index(packs[next], *left, strand, [self = shared_from_this(), next](IndexRead read) {
+    if (!left) return end("the deadline passed listing the packs");
+    census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
+                                 [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
+                                   if (self->ended) return;
+                                   if (!page.finished) return self->failed("the packs could not be listed: " + page.why);
+                                   if (!self->at) self->at = page.at;
+                                   self->packs.clear();
+                                   for (const auto& [id, slot] : page.items) {
+                                     if (!present(slot)) continue;
+                                     if (self->resumes(Stage::pack) && !self->after->source.empty() && dagda::store::to_string(id) < self->after->source)
+                                       continue;
+                                     self->packs.push_back(id);
+                                   }
+                                   std::optional<std::string> next;
+                                   if (!page.complete && page.next) next = page.next;
+                                   self->load(0, std::move(next));
+                                 });
+  }
+
+  // The listing page's packs, one index at a time: each pack's index and
+  // then its pieces.
+  void load(size_t i, std::optional<std::string> next) {
+    if (i == packs.size()) {
+      if (next) return list(std::move(next));
+      position = {Stage::lfs, {}, {}, 0};
+      return lfs(std::nullopt);
+    }
+    const auto source = dagda::store::to_string(packs[i]);
+    uint64_t offset = 0;
+    if (resumes(Stage::pack) && after->source == source) offset = after->offset;
+    position = {Stage::pack, source, {}, offset};
+    const auto left = whole->left();
+    if (!left) return end("the deadline passed reading the pack indexes");
+    census->_packs->index(packs[i], *left, strand, [self = shared_from_this(), i, next = std::move(next), source, offset](IndexRead read) mutable {
       if (self->ended) return;
-      if (!read.finished) return self->finish(false, "the pack index " + dagda::store::to_string(self->packs[next]) + " could not be read: " + read.why);
-      for (const auto& piece : read.index->pack_bytes().pieces) self->add(object_of(piece), StoredKind::pack_piece);
-      self->load(next + 1);
+      if (!read.finished) return self->failed("the pack index " + source + " could not be read: " + read.why);
+      const auto& pieces = read.index->pack_bytes().pieces;
+      if (offset > 1 + pieces.size()) return self->refuse("the cursor's offset " + std::to_string(offset) + " is past the end of the pack " + source);
+      // The cursor is spent once its pack is reached.
+      if (self->resumes(Stage::pack)) self->after.reset();
+      if (offset == 0 && !self->add(self->packs[i], StoredKind::pack_index, {Stage::pack, source, {}, 0})) return self->ask();
+      for (uint64_t j = offset == 0 ? 0 : offset - 1; j < pieces.size(); ++j)
+        if (!self->add(object_of(pieces[j]), StoredKind::pack_piece, {Stage::pack, source, {}, j + 1})) return self->ask();
+      self->position = {Stage::pack, source, {}, 1 + pieces.size()};
+      self->load(i + 1, std::move(next));
     });
   }
 
-  // The pieces each LFS object's live candidates name, at the packs' head: a
-  // candidate written apart on two nodes is still to be held.
+  // The LFS objects by oid, each live candidate by identity: its pieces, and
+  // then a manifest's data pieces, read from its name list a run at a time.
   void lfs(std::optional<std::string> from) {
-    if (over) return ask();
     const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed listing the LFS objects");
+    if (!left) return end("the deadline passed listing the LFS objects");
     census->_repositories->lfs_objects(repo, std::move(from), census->_limits.page, at, *left, strand,
                                        [self = shared_from_this()](Listing<std::pair<LfsOid, LfsSlot>> page) {
                                          if (self->ended) return;
-                                         if (!page.finished) return self->finish(false, "the LFS objects could not be listed: " + page.why);
-                                         for (const auto& [oid, slot] : page.items)
-                                           for (const auto& candidate : slot.candidates) {
-                                             if (candidate.value == deleted_lfs()) continue;
-                                             for (const auto& piece : candidate.value.pieces) self->add(object_of(piece), StoredKind::lfs_piece);
-                                             if (candidate.value.manifest) self->manifests.push_back(candidate.value);
-                                           }
+                                         if (!page.finished) return self->failed("the LFS objects could not be listed: " + page.why);
+                                         if (!self->at) self->at = page.at;
+                                         self->objects.clear();
+                                         for (auto& [oid, slot] : page.items) {
+                                           if (self->resumes(Stage::lfs) && !self->after->source.empty() && dannan::encoding::hex(oid) < self->after->source)
+                                             continue;
+                                           self->objects.emplace_back(oid, std::move(slot));
+                                         }
                                          std::optional<std::string> next;
                                          if (!page.complete && page.next) next = page.next;
-                                         self->data(0, 0, std::move(next));
+                                         self->object(0, std::move(next));
                                        });
   }
 
-  // A page's manifests' data pieces, read from their name lists a run of
-  // names at a time, before the next page: what is held is one page's.
-  void data(size_t i, uint64_t first, std::optional<std::string> next) {
-    if (over || i == manifests.size()) {
-      manifests.clear();
-      return next ? lfs(std::move(next)) : ask();
+  struct Candidate {
+    dagda::store::ObjectId identity{};
+    LfsValue value;
+  };
+
+  static uint64_t total(const LfsValue& value) { return value.pieces.size() + (value.manifest ? data_pieces(value) : 0); }
+
+  void object(size_t i, std::optional<std::string> next) {
+    if (i == objects.size()) {
+      if (next) return lfs(std::move(next));
+      gathered = true;
+      return ask();
     }
-    const uint64_t count = data_pieces(manifests[i]);
-    if (first == count) return data(i + 1, 0, std::move(next));
+    const auto source = dannan::encoding::hex(objects[i].first);
+    std::vector<Candidate> candidates;
+    for (const auto& candidate : objects[i].second.candidates) {
+      if (candidate.value == deleted_lfs()) continue;
+      candidates.push_back({identity_of(candidate.value), candidate.value});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.identity < b.identity; });
+    candidates.erase(std::unique(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.identity == b.identity; }),
+                     candidates.end());
+    size_t from = 0;
+    uint64_t offset = 0;
+    if (resumes(Stage::lfs) && after->source == source && !zero(after->identity)) {
+      const auto found = std::find_if(candidates.begin(), candidates.end(), [&](const Candidate& c) { return c.identity == after->identity; });
+      // A candidate superseded between pages: the object is listed from its
+      // start, so none of the new candidate's pieces is passed over.
+      if (found != candidates.end()) {
+        if (after->offset > total(found->value))
+          return refuse("the cursor's offset " + std::to_string(after->offset) + " is past the end of the LFS object " + source);
+        from = static_cast<size_t>(found - candidates.begin());
+        offset = after->offset;
+      }
+    }
+    if (resumes(Stage::lfs)) after.reset();
+    auto held = std::make_shared<std::vector<Candidate>>(std::move(candidates));
+    candidate(i, std::move(next), source, held, from, offset);
+  }
+
+  void candidate(size_t i, std::optional<std::string> next, std::string source, std::shared_ptr<std::vector<Candidate>> candidates, size_t c, uint64_t offset) {
+    if (c == candidates->size()) return object(i + 1, std::move(next));
+    const auto& value = (*candidates)[c].value;
+    const auto identity = (*candidates)[c].identity;
+    for (uint64_t j = offset; j < value.pieces.size(); ++j)
+      if (!add(object_of(value.pieces[j]), StoredKind::lfs_piece, {Stage::lfs, source, identity, j})) return ask();
+    position = {Stage::lfs, source, identity, std::max<uint64_t>(offset, value.pieces.size())};
+    if (!value.manifest) {
+      position.offset = total(value);
+      return candidate(i, std::move(next), std::move(source), std::move(candidates), c + 1, 0);
+    }
+    data(i, std::move(next), std::move(source), std::move(candidates), c, position.offset - value.pieces.size());
+  }
+
+  void data(size_t i, std::optional<std::string> next, std::string source, std::shared_ptr<std::vector<Candidate>> candidates, size_t c, uint64_t first) {
+    const auto& value = (*candidates)[c].value;
+    const uint64_t count = data_pieces(value);
+    if (first >= count) {
+      position = {Stage::lfs, source, (*candidates)[c].identity, total(value)};
+      return candidate(i, std::move(next), std::move(source), std::move(candidates), c + 1, 0);
+    }
     const auto left = whole->left();
-    if (!left) return finish(false, "the deadline passed reading the LFS name lists");
+    if (!left) return end("the deadline passed reading the LFS name lists");
     const uint64_t run = std::min<uint64_t>(count - first, lfs_pieces_max);
-    lfs_names(census->_packs, manifests[i], first, run, *left, strand,
-              [self = shared_from_this(), i, first, run, next = std::move(next)](LfsNames got) mutable {
+    lfs_names(census->_packs, value, first, run, *left, strand,
+              [self = shared_from_this(), i, next = std::move(next), source = std::move(source), candidates, c, first, run](LfsNames got) mutable {
                 if (self->ended) return;
-                if (!got.finished) return self->finish(false, "an LFS object's name list could not be read: " + got.why);
-                for (const auto& piece : got.names) self->add(object_of(piece), StoredKind::lfs_piece);
-                self->data(i, first + run, std::move(next));
+                if (!got.finished) return self->failed("the name list of the LFS object " + source + " could not be read: " + got.why);
+                const auto pieces = (*candidates)[c].value.pieces.size();
+                const auto identity = (*candidates)[c].identity;
+                for (uint64_t k = 0; k < got.names.size(); ++k)
+                  if (!self->add(object_of(got.names[k]), StoredKind::lfs_piece, {Stage::lfs, source, identity, pieces + first + k})) return self->ask();
+                self->position = {Stage::lfs, source, identity, pieces + first + run};
+                self->data(i, std::move(next), std::move(source), std::move(candidates), c, first + run);
               });
   }
 
+  // The counts, at most in_flight at once, each given the ask time (or the
+  // page's, if less), none begun with less than that left: one not answered
+  // has had its whole time and is unknown, never cut short by where it fell.
   void ask() {
     if (ended) return;
-    if (answered == out.objects.size()) return finish(true);
-    while (asked < out.objects.size() && asked - answered < census->_limits.in_flight) {
+    const auto time = std::min(census->_limits.ask, page_time);
+    bool stopped = false;
+    while (in_flight < census->_limits.in_flight) {
+      while (ask_from < items.size() && !counted(items[ask_from].kind)) ++ask_from;
+      if (ask_from == items.size()) break;
       const auto left = whole->left();
-      if (!left) return finish(false, "the deadline passed asking the copy counts");
-      const size_t at_index = asked++;
-      census->_counter(out.objects[at_index].id, *left, strand, [self = shared_from_this(), at_index](CopyCount count) {
-        // The deadline ended the census with this count still being asked: `out` has gone to the caller.
+      if (!left || *left < time) {
+        stopped = true;
+        break;
+      }
+      const size_t i = ask_from++;
+      items[i].state = State::asked;
+      ++in_flight;
+      census->_counter(items[i].id, time, strand, [self = shared_from_this(), i](CopyCount count) {
+        // The deadline ended the page with this count still being asked.
         if (self->ended) return;
-        // Answered after the deadline, though before its timer ran: never recorded.
-        if (!self->whole->left()) return self->finish(false, "the deadline passed asking the copy counts");
-        self->out.objects[at_index].count = std::move(count);
-        ++self->answered;
+        // Answered after the deadline, though before its timer ran: never
+        // recorded, so unknown.
+        if (!self->whole->left()) return self->end("the deadline passed asking the copy counts");
+        self->items[i].count = std::move(count);
+        self->items[i].state = State::answered;
+        --self->in_flight;
         self->ask();
       });
     }
+    if (in_flight == 0) end(stopped ? "the page's time left was less than a copy count's" : "");
   }
 };
 
 CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits)
     : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _limits(limits) {
   if (!_repositories || !_packs || !_counter) throw std::invalid_argument("a copy census needs the repositories, the pack store and a copy counter");
-  if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0) throw std::invalid_argument("a copy census's limits are at least 1");
+  if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0 || _limits.ask.count() <= 0)
+    throw std::invalid_argument("a copy census's limits are at least 1");
 }
 
-void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const {
+void CopyCensus::count(const RepoId& repo, const std::optional<CensusCursor>& after, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                       std::function<void(Census)> done) const {
   auto walk = std::make_shared<Walk>();
   walk->census = shared_from_this();
   walk->repo = repo;
+  walk->after = after;
+  walk->page_time = deadline;
   walk->whole.emplace(_packs->time(), deadline);
   walk->strand = boost::asio::make_strand(executor);
   walk->caller = std::move(executor);
   walk->done = std::move(done);
-  // The deadline ends the census even while nothing answers: a wait on the
+  // The deadline ends the page even while nothing answers: a wait on the
   // clock `whole` reads, started on the strand after it, so it fires only
   // once `whole` has run out. Started there because the strand alone touches
   // the walk.
   boost::asio::post(walk->strand, [walk, deadline] {
     const auto& time = walk->census->_packs->time();
-    walk->wait = dannan::contract::TimeWait::start(walk->strand, time, time.now() + deadline,
-                                                   [walk] { walk->finish(false, "the deadline passed before the census ended"); });
-    walk->list(std::nullopt);
+    walk->wait =
+        dannan::contract::TimeWait::start(walk->strand, time, time.now() + deadline, [walk] { walk->end("the deadline passed before the page ended"); });
+    walk->start();
   });
 }
 

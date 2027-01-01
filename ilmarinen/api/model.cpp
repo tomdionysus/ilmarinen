@@ -365,6 +365,12 @@ json::value repo_json(const directory::Repo& repo, std::string_view owner_name, 
   return out;
 }
 
+namespace {
+
+json::object head_json(const dagda::heads::HeadIdentity& head) { return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}}; }
+
+}  // namespace
+
 json::value copies_json(const directory::RepoId& repo, const repo::Census& census) {
   const auto nodes = [](const std::vector<dannan::identity::NodeId>& ids) {
     json::array out;
@@ -385,19 +391,22 @@ json::value copies_json(const directory::RepoId& repo, const repo::Census& censu
                                       {"absent", nodes(count.absent)},
                                       {"owed", count.owed}});
   }
-  json::array uncounted;
-  for (const auto& stored : census.uncounted)
-    uncounted.emplace_back(json::object{{"id", dagda::store::to_string(stored.id)}, {"kind", std::string(repo::kind_name(stored.kind))}});
+  const auto named = [](const std::vector<repo::StoredObject>& stored) {
+    json::array out;
+    for (const auto& one : stored) out.emplace_back(json::object{{"id", dagda::store::to_string(one.id)}, {"kind", std::string(repo::kind_name(one.kind))}});
+    return out;
+  };
   return json::object{{"repository", dannan::identity::to_string(repo)},
                       {"complete", census.complete},
                       {"short", short_of},
                       {"objects", std::move(objects)},
-                      {"uncounted", std::move(uncounted)}};
+                      {"uncounted", named(census.uncounted)},
+                      {"unknown", named(census.unknown)},
+                      {"next", census.next ? json::value(repo::to_string(*census.next)) : json::value(nullptr)},
+                      {"head", head_json(census.at)}};
 }
 
 namespace {
-
-json::object head_json(const dagda::heads::HeadIdentity& head) { return {{"generation", head.generation}, {"hash", dannan::encoding::hex(head.hash.bytes)}}; }
 
 json::value figure_json(const node::Figure& figure) { return figure ? json::value(*figure) : json::value(nullptr); }
 
@@ -555,16 +564,26 @@ Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query) 
     if (value == 0) return wrong;
     out.per_page = std::min(value, page_max);
   }
-  if (const auto given = query.count("after"); given != 0) {
-    const auto& text = query.find("after")->second;
-    if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "after must be given once: a page's cursor, as its Link field gave it"};
-    out.after = text;
-  }
+  auto after = read_after(query);
+  if (auto* wrong = std::get_if<Problem>(&after)) return std::move(*wrong);
+  out.after = std::get<std::optional<std::string>>(std::move(after));
   return out;
+}
+
+Read<std::optional<std::string>> read_after(const std::multimap<std::string, std::string>& query) {
+  const auto given = query.count("after");
+  if (given == 0) return std::optional<std::string>();
+  const auto& text = query.find("after")->second;
+  if (given != 1 || text.empty()) return Problem{std::string(code_invalid), "after must be given once: a page's cursor, as its Link field gave it"};
+  return std::optional<std::string>(text);
 }
 
 std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after) {
   return "<" + public_url.value_or("") + std::string(path) + "?per_page=" + std::to_string(per_page) + "&after=" + std::string(after) + ">; rel=\"next\"";
+}
+
+std::string after_link(const std::optional<std::string>& public_url, std::string_view path, std::string_view after) {
+  return "<" + public_url.value_or("") + std::string(path) + "?after=" + std::string(after) + ">; rel=\"next\"";
 }
 
 json::value readme_json(const repo::Readme& readme, const std::optional<std::vector<uint8_t>>& content) {

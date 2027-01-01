@@ -73,6 +73,18 @@ once, with `kind` `pack_piece` or `lfs_piece`. The pack indexes, the
 multi-pack index and the reachability index are the store's CONTROL
 objects, which it does not count, and are listed as uncounted.
 
+The census comes a page at a time. `next` is the cursor the following page
+starts from, and `null` on the last; a page that has one also has a `Link`
+field, `<...?after=...>; rel="next"`. Ask again with `after` as it was given
+until `next` is `null`. Each page reads the repository's head afresh and
+names it in `head`, so a repository that changes while it is counted may have
+an object on two pages, or one added behind the cursor on none. `unknown`
+lists the counts asked and not answered in time. `complete` is true only on
+the last page, and only when it has nothing in `unknown`; the census as a
+whole passes when no page had an unknown or a `short`. A page the node could not make in time is
+`503`; ask again with the same `after`. An `after` that is not a cursor of
+this census, or one that points past the end of what it names, is `422`.
+
 The `/api/v1/node` paths are for an operator who restores or upgrades a node.
 Each speaks for the node that answers and names it in `node`: a load balancer
 may send the request to any, so ask the node itself. A check that does not
