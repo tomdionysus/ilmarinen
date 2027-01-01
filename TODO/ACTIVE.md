@@ -43,17 +43,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   cluster-model; develop has none of that code).
 - LDC ruled on the 31 (01-01, Decisions). In progress: A on branch
   feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3).
-  A1 (b1) reds committed and pushed, 4701b3d, not yet run (queued for 2
-  cores, any node): the census takes an After (root: one_shot; API test:
-  world.after; census fixture: world_timer(), or timer_of(stepped)); four
-  reds in repo_copy_census_test.cpp (late counts held 0; last count late
-  leaves it incomplete; no answer ever told at the deadline, not 1 ms
-  before; ended early, told once and unchanged after the deadline). The
-  mend is written, unapplied: build/census-mend.py (count() arms after()
-  holding the walk; a count answered past the deadline is dropped; the
-  header's contract). Next: run the reds (census filter) with leg.sh, copy
-  logs to build/logs/, send to LDC, apply the mend, run, commit.
-- A2 (b2), LDC ruled 01-01: refuse once, in Repositories' page_of (today
+  A1 (b1) reds: 4701b3d, then 04f4e7b (three stepped tests' own Asked
+  struct shadowed the fixture's, -Werror=shadow; removed). The census takes
+  an After (root: one_shot; API test: world.after; census fixture:
+  world_timer(), or timer_of(stepped)). Red run on 04f4e7b, census and API
+  filters: 63 passed, 4 failed, the four reds, each for its reason (late
+  count recorded, held 3 not 0; last count late told finished and complete
+  with no "deadline"; no answer ever never told; no timer set). Logs in
+  build/logs/ (census-deadline-red-04f4e7b.log; the failed build
+  census-deadline-red-build-4701b3d.log). Next: send the reds to LDC,
+  apply build/census-mend.py (count() arms after() holding the walk; a
+  count answered past the deadline is dropped; the header's contract),
+  clang-format, run, commit, push.
+- A2 (b2), scripts written, not applied: build/a2-move.py (page_of into
+  repositories.h unchanged), a2-red.py (RepositoriesPageOfTest's two
+  cases, the comment), a2-mend.py (the refusal). Move, red, mend are
+  separate commits. LDC ruled 01-01: refuse once, in Repositories' page_of (today
   an anonymous template in repositories.cpp:36-57), finished false naming
   the listing; page_of moves unchanged in shape into repositories.h beside
   Listing, tested directly on a dagda::HeadListing built with
