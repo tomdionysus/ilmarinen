@@ -31,7 +31,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
      left; the page finishes once in-flight asks answer, next at the
      first never asked. Red of its own on stepped time: in_flight 1,
      ask 100 ms, answers after 40 ms, deadline 250 ms: four answered,
-     no unknown, finished, next at pack offset 4 (the index and three pieces), each ask's wait 100 ms.
+     no unknown, finished, next at pack offset 5 (the index, never asked, and four pieces), each ask's wait 100 ms.
      Today every ask gets the whole page's remaining time
      (copy_census.cpp:203), so this is a real change.
   2. complete is per page. The CLI carries unknowns across pages and
@@ -40,8 +40,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   3. finished false with no next means ask again with the same after
      (docs/api.md); the CLI treats it as a failure naming the source, a
      case in the CLI red.
-  LDC's second answer: the expected offset is 4, since the index is asked
-  (copy_census.cpp:108, :203). The zero-candidate fault gets a red of its
+  The ask red's offset: db43ed7 expects 4 (a misreading conceded to LDC);
+  the index is uncounted, never asked (copy_census.cpp:73-75, :199-203),
+  so it is 5, set by a commit of its own. 5c8b2b0 and db43ed7 do not
+  build (GCC -Wdangling-else); the reds count from 9f99e98, the merge
+  says so. The zero-candidate fault gets a red of its
   own (a deleted multi-pack and a deleted reach candidate, neither listed,
   the census complete), seen failing at its own commit; today's walk lists
   them as objects nobody could count (copy_census.cpp:122, :134).
