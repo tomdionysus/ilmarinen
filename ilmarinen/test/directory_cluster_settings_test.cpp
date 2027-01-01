@@ -16,6 +16,8 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "ilmarinen/directory/cluster_settings.h"
 
@@ -42,6 +44,9 @@ TEST(ClusterSettings, AnUnsetSettingIsItsDefault) {
   EXPECT_EQ(values.idle, std::chrono::milliseconds(120000));
   EXPECT_EQ(values.max_unnamed_packs, 16u);
   EXPECT_EQ(values.growth_divisor, 4u);
+  for (const char* name :
+       {"lfs.max_object_bytes", "ls_refs.max_prefixes", "https.idle_ms", "maintenance.index.max_unnamed_packs", "maintenance.index.growth_divisor"})
+    ASSERT_NE(find_setting(name), nullptr) << name;
   EXPECT_EQ(find_setting("lfs.max_object_bytes")->number_default, values.lfs_max_object_bytes);
   EXPECT_EQ(find_setting("ls_refs.max_prefixes")->number_default, values.ls_refs_max_prefixes);
   EXPECT_EQ(find_setting("https.idle_ms")->number_default, static_cast<uint64_t>(values.idle.count()));
@@ -68,7 +73,7 @@ TEST(ClusterSettings, EachSetValueTakesItsPlace) {
 }
 
 TEST(ClusterSettings, AValueOutOfBoundsOrOfTheOtherFormIsRefusedNamingTheSetting) {
-  const std::map<std::string, SettingValue> refused{
+  const std::vector<std::pair<std::string, SettingValue>> refused{
       {"lfs.max_object_bytes", uint64_t{0}},
       {"lfs.max_object_bytes", (uint64_t{1} << 36) + 1},
       {"ls_refs.max_prefixes", (uint64_t{1} << 20) + 1},
@@ -78,6 +83,7 @@ TEST(ClusterSettings, AValueOutOfBoundsOrOfTheOtherFormIsRefusedNamingTheSetting
       {"maintenance.index.growth_divisor", (uint64_t{1} << 20) + 1},
   };
   for (const auto& [name, value] : refused) {
+    ASSERT_NE(find_setting(name), nullptr) << name;
     const auto why = refusal(*find_setting(name), value);
     EXPECT_NE(why.find(name), std::string::npos) << name << ": " << why;
     EXPECT_THROW((void)values_of({{name, value}}), std::invalid_argument) << name;
@@ -89,6 +95,7 @@ TEST(ClusterSettings, AValueOutOfBoundsOrOfTheOtherFormIsRefusedNamingTheSetting
     EXPECT_EQ(refusal(spec, spec.most), "") << spec.name;
     EXPECT_NE(refusal(spec, std::string("16")), "") << spec.name << ": a text where a number belongs";
   }
+  ASSERT_NE(find_setting("https.public_url"), nullptr);
   const auto& url = *find_setting("https.public_url");
   EXPECT_NE(refusal(url, uint64_t{443}), "");
   for (const char* bad : {"http://git.example.org", "https://git.example.org/x", ""}) EXPECT_NE(refusal(url, std::string(bad)), "") << bad;
