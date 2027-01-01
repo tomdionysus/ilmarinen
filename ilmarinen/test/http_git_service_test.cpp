@@ -331,6 +331,7 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     options.push = std::chrono::milliseconds(60000);
     options.lfs_max_object_bytes = lfs_max;
     options.index = index_rule;
+    options.settings = [this] { return cluster; };
     options.held = services.hold("git");
     if (parts.change) parts.change(options);
     git = GitService::make(parts.directory, packs.at(0), world.io.get_executor(), parts.blocking, options, dannan::status::ScopedLogger(log_sink, "http"),
@@ -565,6 +566,8 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
   repo::RepoId open_repo, closed_repo;
   uint64_t lfs_max = uint64_t{2} << 30;
   repo::IndexRule index_rule;
+  // The cluster's settings as the service reads them, replaced whole as a change lands.
+  std::shared_ptr<const directory::ClusterValues> cluster = std::make_shared<const directory::ClusterValues>();
   // Declared before the service, which writes to both.
   std::shared_ptr<dannan::test::RecordingSink> log_sink = std::make_shared<dannan::test::RecordingSink>();
   std::atomic<uint64_t> faults{0};
@@ -1187,6 +1190,42 @@ class HttpLfsTest : public HttpGitServiceTest {
     return exchange(bhttp::verb::get, "/alice/" + repo + ".git/info/lfs/objects/" + oid, std::move(fields));
   }
 
+  // The value as a PUT of lfs.max_object_bytes leaves it, the route as it was added.
+  void lower_lfs_max(uint64_t bytes) {
+    auto lowered = *cluster;
+    lowered.lfs_max_object_bytes = bytes;
+    cluster = std::make_shared<const directory::ClusterValues>(lowered);
+  }
+
+  // `bytes` sent as they are, the client's writes then ended: the answer, or
+  // empty when the server closed with none.
+  std::optional<Answer> raw(const std::string& bytes) {
+    auto client = std::shared_ptr<dannan::listen::Carrier>(listener->inject(world.io.get_executor()).client);
+    auto held = std::make_shared<std::string>(bytes);
+    auto buffer = std::make_shared<boost::beast::flat_buffer>();
+    auto parser = std::make_shared<bhttp::response_parser<bhttp::string_body>>();
+    auto ended = std::make_shared<std::optional<bool>>();
+    boost::asio::async_write(*client, boost::asio::buffer(*held), [client, held, buffer, parser, ended](boost::system::error_code error, size_t) {
+      boost::system::error_code ignored;
+      if (!error) client->shutdown_send(ignored);
+      bhttp::async_read(*client, *buffer, *parser, [client, buffer, parser, ended](boost::system::error_code failed, size_t) { *ended = !failed; });
+    });
+    if (!dagda::test::run_paced(world, [&] { return ended->has_value(); })) {
+      ADD_FAILURE() << "the raw exchange never ended";
+      return std::nullopt;
+    }
+    if (!**ended) return std::nullopt;
+    Answer out;
+    out.status = parser->get().result_int();
+    out.body = parser->get().body();
+    return out;
+  }
+
+  std::string upload_head(const std::string& oid, const std::string& framing) const {
+    return "PUT /alice/public.git/info/lfs/objects/" + oid + " HTTP/1.1\r\nHost: git.example.org\r\nAuthorization: " + alice_token +
+           "\r\nContent-Type: application/octet-stream\r\n" + framing + "\r\n\r\n";
+  }
+
   Answer verify(const std::string& repo, const std::string& oid, uint64_t size, std::vector<std::pair<std::string, std::string>> fields = {}) {
     fields.push_back(lfs_type);
     return exchange(bhttp::verb::post, "/alice/" + repo + ".git/info/lfs/objects/verify", std::move(fields),
@@ -1392,6 +1431,45 @@ TEST_F(HttpLfsTest, BoundsContentTypesAndTheLocksApi) {
   EXPECT_EQ(malformed.status, 422u);
   EXPECT_EQ(malformed.header("Content-Type"), "application/vnd.git-lfs+json");
   EXPECT_EQ(exchange(bhttp::verb::post, "/alice/public.git/info/lfs/locks/verify", {lfs_type, {"Authorization", alice_token}}, "{}").status, 404u);
+}
+
+// Red 8a (TODO/2027-01-01-cluster-settings.md): the value lowered, as a PUT of
+// lfs.max_object_bytes lowers it, with the route as it was added: past the
+// value as it now is, the batch's object and the upload's Content-Length are
+// 413; at it, the upload is taken; a stated length under it whose body ends
+// short is refused and stores nothing, so the stated length is the whole bound.
+TEST_F(HttpLfsTest, AnUploadPastTheValueAsItNowIsIs413WithTheRouteUnchanged) {
+  serve();
+  lower_lfs_max(100);
+  const auto past = lfs_content(101);
+  const auto past_oid = lfs_oid(past);
+  const auto asked = batch("public", "upload", past_oid, past.size(), {{"Authorization", alice_token}});
+  ASSERT_EQ(asked.status, 200u) << asked.body;
+  EXPECT_EQ(object_in(asked).at("error").as_object().at("code").as_int64(), 413);
+  EXPECT_EQ(put("public", past_oid, past, {{"Authorization", alice_token}}).status, 413u);
+  EXPECT_EQ(get("public", past_oid).status, 404u);
+
+  const auto at = lfs_content(100);
+  EXPECT_EQ(put("public", lfs_oid(at), at, {{"Authorization", alice_token}}).status, 200u);
+
+  const auto whole = lfs_content(90);
+  const auto whole_oid = lfs_oid(whole);
+  const auto short_body = raw(upload_head(whole_oid, "Content-Length: 90") + whole.substr(0, 50));
+  if (short_body) EXPECT_NE(short_body->status, 200u) << short_body->body;
+  EXPECT_EQ(get("public", whole_oid).status, 404u);
+}
+
+// Red 8b (LDC's ruling): an upload states its length, so a chunked one is 411,
+// with the value lowered and the route unchanged, and nothing is stored.
+TEST_F(HttpLfsTest, AChunkedUploadIs411AndStoresNothing) {
+  serve();
+  lower_lfs_max(100);
+  const auto content = lfs_content(101);
+  const auto oid = lfs_oid(content);
+  const auto chunked = raw(upload_head(oid, "Transfer-Encoding: chunked") + "65\r\n" + content + "\r\n0\r\n\r\n");
+  ASSERT_TRUE(chunked);
+  EXPECT_EQ(chunked->status, 411u) << chunked->body;
+  EXPECT_EQ(get("public", oid).status, 404u);
 }
 
 // Law 1, at the route: a handler that throws as it starts ends its own request, answered 500,

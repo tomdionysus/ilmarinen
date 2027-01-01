@@ -88,6 +88,7 @@
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/cluster_settings.h"
 #include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/protocol/pkt_line.h"
@@ -336,6 +337,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     options.spool = spool;
     options.lookup = deadline;
     options.held = services.hold("git");
+    options.settings = git_settings;
     git = http::GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
                                  faults, damage, files, entropy, &wall);
     git->serve_repositories(repositories.at(0));
@@ -343,12 +345,14 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
 
   // One exchange over a connection of its own.
   Answer exchange(bhttp::verb method, const std::string& target, std::optional<std::string> authorization = std::nullopt,
-                  std::optional<std::string> body = std::nullopt, std::string content_type = "application/json") {
+                  std::optional<std::string> body = std::nullopt, std::string content_type = "application/json",
+                  std::vector<std::pair<std::string, std::string>> fields = {}) {
     auto injected = listener->inject(world.io.get_executor());
     auto client = std::shared_ptr<dannan::listen::Carrier>(std::move(injected.client));
     auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
     request->set(bhttp::field::host, "git.example.org");
     if (authorization) request->set(bhttp::field::authorization, *authorization);
+    for (const auto& [name, value] : fields) request->set(name, value);
     if (body) {
       request->set(bhttp::field::content_type, content_type);
       request->body() = *body;
@@ -502,6 +506,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
   std::shared_ptr<http::GitService> git;
+  // What with_git() hands the git service: git's values unless a case serves another snapshot.
+  directory::CurrentValues git_settings = directory::default_values();
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
   directory::User root;
@@ -1844,6 +1850,61 @@ TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRea
       world, [&](auto executor, auto done) { names->repo_at_path("root", "engine", deadline, executor, done); });
   ASSERT_TRUE(held && held->value);
   EXPECT_EQ(dannan::identity::to_string(held->value->record.id), std::string(made.at("id").as_string()));
+}
+
+// Red 2 (TODO/2027-01-01-cluster-settings.md), on one node: this fixture opens
+// the directory on node 0 alone, and across nodes is red 1's. A PUT is taken
+// by the node's snapshot as the directory's head moves, with no restart, and
+// the next ls-refs is served by it: past the lowered prefix bound, by git's
+// rule, the prefixes are dropped and every ref is listed.
+TEST_F(ApiServiceTest, ASettingPutIsServedByTheNextRequestWithNoRestart) {
+  auto& context = stores.api(0);
+  node::DagdaGateHeads heads(context);
+  size_t read = 0;
+  const auto settings = node::ClusterSettings::start(
+      heads, names->space(),
+      [this](std::chrono::milliseconds wait, boost::asio::any_io_executor executor, std::function<void(directory::Found<node::ClusterSettings::Set>)> done) {
+        names->settings(wait, std::move(executor), std::move(done));
+      },
+      time, deadline, [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
+      node::DirectoryWatch::Retry{std::chrono::milliseconds(1000), std::chrono::milliseconds(60000)}, world.io.get_executor(), [](std::string) {},
+      [&read] { ++read; });
+  struct Stopped {
+    std::shared_ptr<node::ClusterSettings> settings;
+    ~Stopped() { settings->stop(); }
+  } stopped{settings};
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return read > 0; })) << "the settings were never read";
+  git_settings = [settings] { return settings->current(); };
+  with_git();
+  serve();
+
+  const auto made = make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::public_);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, made.id, r.pack);
+  ASSERT_TRUE(pack);
+  const auto none = git::ObjectId::null(git::ObjectFormat::sha1);
+  const auto pushed = commit(0,
+                             {*pack, repo::UpdateRef{made.id, "refs/heads/main", none, r.c3}, repo::UpdateRef{made.id, "refs/heads/topic", none, r.c3},
+                              repo::UpdateRef{made.id, "refs/tags/v1", none, r.c3}},
+                             true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  const auto ls_refs = [&] {
+    const auto answer = exchange(bhttp::verb::post, "/root/engine.git/git-upload-pack", std::nullopt,
+                                 protocol::encode_data("command=ls-refs\n") + protocol::encode_data("object-format=sha1\n") + protocol::encode_delim() +
+                                     protocol::encode_data("ref-prefix refs/heads/main\n") + protocol::encode_data("ref-prefix refs/x/\n") +
+                                     protocol::encode_data("ref-prefix refs/y/\n") + protocol::encode_flush(),
+                                 "application/x-git-upload-pack-request", {{"Git-Protocol", "version=2"}});
+    EXPECT_EQ(answer.status, 200u) << answer.body;
+    return answer.body;
+  };
+  const auto before = ls_refs();
+  EXPECT_NE(before.find(" refs/heads/main"), std::string::npos) << before;
+  EXPECT_EQ(before.find(" refs/heads/topic"), std::string::npos) << "three prefixes are under git's bound: " << before;
+
+  ASSERT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":2})").status, 200u);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return settings->current()->ls_refs_max_prefixes == 2; })) << "the snapshot never took the PUT";
+  const auto after = ls_refs();
+  for (const auto* ref : {" refs/heads/main", " refs/heads/topic", " refs/tags/v1"}) EXPECT_NE(after.find(ref), std::string::npos) << ref << ": " << after;
 }
 
 // A byte every 8 s is progress to the server's idle limit, and would hold its place for ever.
