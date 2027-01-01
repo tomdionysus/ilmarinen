@@ -292,8 +292,8 @@ void named_repo_read(const std::shared_ptr<Registers>& registers, const dannan::
           }
           return {};
         },
-        [named, marked, done](std::string why) {
-          if (!why.empty()) return done(failed<Named<Repo>>(std::move(why)));
+        [named, marked, done](std::string read_why) {
+          if (!read_why.empty()) return done(failed<Named<Repo>>(std::move(read_why)));
           if (*marked) return done(found<Named<Repo>>(std::nullopt));
           done(found<Named<Repo>>(std::move(*named)));
         });
