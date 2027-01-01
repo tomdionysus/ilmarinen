@@ -18,14 +18,31 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
   copy_census.h `counted`), 1 failed for its reason; fix feef403
   (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*.
-  In progress (wt-merge, uncommitted): the paging red's interface,
-  copy_census.h (CensusCursor, to_string, parse_census_cursor,
-  identity_of, Census.refused/unknown/next/at, count(repo, after, ...))
-  with stub bodies in copy_census.cpp; service.cpp passes nullopt. Next:
-  the other count() callers, the red tests above, check, the red run at
-  its own commit. Owed to LDC at the red: the LFS identity is the hash of
-  the candidate's value (not "manifest or first piece"), and asked but
-  unanswered counts are done, listed unknown. Next: the paging red (interface plus cases, walk
+  Census red 5c8b2b0 pushed (CopyCensusTest.*, CensusCursorTest.*,
+  FuzzSmoke.*; fuzz/census_cursor_fuzz.cpp), running on a build node in
+  the background, output build/scratch/census-red.out; on its notice copy
+  the log to build/logs/census-red-5c8b2b0.log, release the claim, check
+  each failure is the stub's.
+  LDC (01-01, after the red) accepted the whole-value identity and the
+  unknown reading, and added:
+  1. An ask is unknown only after its own full ask time. Plan: a new
+     CensusLimits.ask (ms; configurable like the others), each count
+     given min(ask, page deadline); no ask starts with less than that
+     left; the page finishes once in-flight asks answer, next at the
+     first never asked. Red of its own on stepped time: in_flight 1,
+     ask 100 ms, answers after 40 ms, deadline 250 ms: four answered,
+     no unknown, finished, next at pack offset 5, each ask's wait 100 ms.
+     Today every ask gets the whole page's remaining time
+     (copy_census.cpp:203), so this is a real change.
+  2. complete is per page. The CLI carries unknowns across pages and
+     exits non-zero on any; docs/api.md says to follow next while there
+     is one, not to loop until complete.
+  3. finished false with no next means ask again with the same after
+     (docs/api.md); the CLI treats it as a failure naming the source, a
+     case in the CLI red.
+  Then: reply to LDC; the implementation (walk order m, r, p, l; zero
+  midx or reach candidates are deletions and are skipped, a finding to
+  report with the green); the API and CLI reds and code; docs; merge. Next: the paging red (interface plus cases, walk
   unchanged), then the walk, API, CLI, docs/api.md, CHANGELOG, the whole
   suite, merge, LDC told the counts.
   The red's design, worked out 01-01 from copy_census.{h,cpp}:
