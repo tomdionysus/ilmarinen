@@ -120,9 +120,12 @@ must be; `https.public_url` has no default, shown as `null`. A `PUT` and a
 `DELETE` answer with the setting as it now is. A name that is not one of these
 is `404`; a value of the wrong type or outside `bounds` is `422`, naming the
 bounds, and nothing is written. Every node reads a change as it lands, with
-no restart, except `https.idle_ms`: a git route's idle deadline is fixed as the
-node starts, so a change to it is taken at each node's next start. A node's
-file or flags that name one of the six are refused at start.
+no restart. `https.idle_ms` is the exception: every node's git routes keep
+120000 ms (two minutes) for now, as they are added, so a `PUT` of it inside its
+bounds is `422`, naming the value in use, and nothing is written; it is listed
+with that value and `set` false. A load balancer's timeouts must be at least
+120 s. A node's file, flags or variables that name one of the six are refused
+at start, naming the key, where it was given and its `PUT`.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A

@@ -276,6 +276,15 @@ Read<RepoChange> read_repo_change(std::string_view body) {
   return out;
 }
 
+// A setting no node uses yet, whose default is in force on every node: until
+// the git routes take a live idle (Dannan's Exchange::set_idle), each keeps
+// its registration's, 120000 ms, so https.idle_ms is neither written nor
+// shown as anything else (LDC, 2027-01-01). An answer never lists a value
+// that changes nothing.
+namespace {
+bool held_at_default(const directory::SettingSpec& spec) { return std::string_view(spec.name) == "https.idle_ms"; }
+}  // namespace
+
 Read<directory::SettingValue> read_setting_value(const directory::SettingSpec& spec, std::string_view body) {
   auto object = object_of(body);
   if (auto* problem = std::get_if<Problem>(&object)) return *problem;
@@ -295,13 +304,17 @@ Read<directory::SettingValue> read_setting_value(const directory::SettingSpec& s
     return invalid(takes);
   auto why = directory::refusal(spec, out);
   if (!why.empty()) return invalid(std::move(why));
+  if (held_at_default(spec))
+    return invalid(std::string(spec.name) + " is held at " + std::to_string(spec.number_default) + " until the git routes take a live idle: every node uses " +
+                   std::to_string(spec.number_default));
   return out;
 }
 
 json::value setting_json(const directory::SettingSpec& spec, const std::optional<directory::SettingValue>& set) {
   const json::value fallback = spec.form == directory::SettingForm::number ? json::value(spec.number_default) : json::value(nullptr);
-  const json::value value = set ? std::visit([](const auto& held) { return json::value(held); }, *set) : fallback;
-  return json::object{{"name", spec.name}, {"value", value}, {"default", fallback}, {"set", set.has_value()}, {"bounds", spec.bounds}};
+  const bool shown = set && !held_at_default(spec);
+  const json::value value = shown ? std::visit([](const auto& held) { return json::value(held); }, *set) : fallback;
+  return json::object{{"name", spec.name}, {"value", value}, {"default", fallback}, {"set", shown}, {"bounds", spec.bounds}};
 }
 
 json::value settings_json(const std::map<std::string, directory::SettingValue>& set) {

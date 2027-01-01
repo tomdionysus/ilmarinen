@@ -462,7 +462,7 @@
       },
       "put": {
         "summary": "Set a cluster setting",
-        "description": "An administrator's admin token only. The value must be of the setting's type and inside its bounds; otherwise 422 names the bounds and nothing is written. Every node reads it as it lands, with no restart.",
+        "description": "An administrator's admin token only. The value must be of the setting's type and inside its bounds; otherwise 422 names the bounds and nothing is written. Every node reads it as it lands, with no restart, except https.idle_ms: every node's git routes keep 120000 ms for now, so a value inside its bounds is 422, naming the value in use, and nothing is written.",
         "operationId": "setSetting",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingValue"}}}},
         "responses": {
