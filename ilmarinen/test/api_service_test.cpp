@@ -2053,5 +2053,25 @@ TEST_F(ApiServiceTest, ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWr
   for (const auto& shown : held.at("settings").as_array()) EXPECT_FALSE(shown.at("set").as_bool()) << shown;
 }
 
+// Until the git routes take a live idle (Dannan's Exchange::set_idle), every
+// node's routes keep 120000 ms: a PUT of https.idle_ms inside its bounds is
+// refused, naming why and the value in force, and nothing is written, so no
+// answer lists a value that changes nothing (LDC, 2027-01-01). Outside its
+// bounds it is refused for them, as red 4 has it.
+TEST_F(ApiServiceTest, AnIdleInsideItsBoundsIs422UntilTheGitRoutesTakeALiveIdle) {
+  serve();
+  const auto answer = put("/api/v1/settings/https.idle_ms", root_admin, R"({"value":5000})");
+  EXPECT_EQ(answer.status, 422u) << answer.body;
+  EXPECT_EQ(answer.code(), "invalid") << answer.body;
+  const auto message = std::string(answer.value().at("error").at("message").as_string());
+  EXPECT_NE(message.find("held at 120000 until the git routes take a live idle"), std::string::npos) << message;
+  EXPECT_TRUE(settings_held().empty());
+  const auto read = get("/api/v1/settings/https.idle_ms", root_admin);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  const auto shown = read.value();
+  EXPECT_EQ(shown.at("value"), json::value(120000));
+  EXPECT_FALSE(shown.at("set").as_bool());
+}
+
 }  // namespace
 }  // namespace ilmarinen::api
