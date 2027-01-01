@@ -42,9 +42,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   listing goes on past an empty page by `next`: read_through (user
   removal), MaintenanceSchedule::paged, the API's fill
   (service.cpp:837).
-- In progress: the green at 810fd90 (PurgeTest, ApiServiceTest,
-  CallLimitsTest, Directory*) on a node, -j1. Logs are in build/logs/
-  leg-8766c32, leg-ddeaa9c, leg-23a8457.
+- The green at 810fd90 (PurgeTest, ApiServiceTest, CallLimitsTest,
+  Directory*): 147 passed, 6 failed, all of them ApiServiceTest's one-limit
+  pins, which predate the marker and now see its read in the same rounds.
+  b2eefc4 adds it to them; no code changed. Logs are in build/logs/
+  leg-8766c32, leg-ddeaa9c, leg-23a8457, leg-810fd90.
+- In progress: the whole suite once at b2eefc4 on a node, -j2.
 - Next: the whole suite once; LDC gets the commit before the merge, with
   the reports it asked for (the user removal passes over a brought-back
   repository and the purge still removes it, tested; maintenance skips
