@@ -17,7 +17,9 @@
 #include <utility>
 #include <vector>
 
+#include "dannan/http/fields.h"
 #include "dannan/json/json.h"
+#include "ilmarinen/cli/flags.h"
 #include "ilmarinen/cli/json_output.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/table.h"
@@ -168,7 +170,7 @@ json::value answer_to(const Session& session, const Forge::Ask& ask) {
 std::vector<std::string> peers_fields() { return {"caughtUp", "expected", "figures", "maintenance", "node", "owed", "spaces"}; }
 std::vector<std::string> claims_fields() { return {"complete", "named", "node", "spaces", "unclaimed"}; }
 std::vector<std::string> refill_fields() { return {"complete", "fetched", "held", "missing", "named", "node", "spaces", "unlisted", "unvisited"}; }
-std::vector<std::string> copies_fields() { return {"complete", "objects", "repository", "short", "uncounted", "unknown"}; }
+std::vector<std::string> copies_fields() { return {"complete", "from", "objects", "repository", "short", "stopped", "uncounted", "unknown"}; }
 
 int peers(const Session& session, const Arguments& arguments) {
   const auto given = arguments.value("expect");
@@ -236,8 +238,65 @@ int refill(const Session& session, const Arguments& arguments) {
   return report(session, output, answer, out);
 }
 
+// Whole seconds, for what is said.
+std::string in_seconds(std::chrono::milliseconds length) { return std::to_string(length.count() / 1000) + " s"; }
+
+// A page of the census, asked again while the node answers that it could not
+// make it yet (503), until `retry_for` from that first 503 (TODO/ACTIVE.md,
+// Decisions, "A census that stops"). The wait is the larger of Retry-After and
+// a backoff from 1 s, the backoff alone held to the time left; a Retry-After
+// past the time left stops at once. Law 2: the operator is kept no longer than
+// the bound; discipline 2: backoff, a budget, a stop that is said, and
+// `--after` to take it up; discipline 5: at least one ask again, whatever the
+// setting. Any other failure is thrown at once.
+json::value census_page(const Session& session, const Forge::Ask& ask, std::chrono::milliseconds retry_for, size_t number,
+                        const std::optional<std::string>& after) {
+  using std::chrono::milliseconds;
+  std::optional<dannan::contract::TimePoint> deadline;
+  milliseconds backoff(1000);
+  for (;;) {
+    const auto answer = session.forge.ask(ask);
+    if (answer.status != 503) {
+      if (answer.status > 299) throw HttpFailure(answer);
+      const auto read = json::parse(answer.body);
+      if (!read) throw std::runtime_error(ask.host + " answered with something that is not JSON");
+      return *read;
+    }
+    const auto now = session.time.now();
+    if (!deadline) deadline = now + retry_for;
+    const std::string failed = HttpFailure(answer).what();
+    if (now >= *deadline) throw std::runtime_error(failed + "; not made within --retry-for");
+    const auto left = std::chrono::duration_cast<milliseconds>(*deadline - now);
+    // Whole seconds, bounded before any arithmetic; one that cannot be read is not said.
+    const std::string said(answer.headers[boost::beast::http::field::retry_after]);
+    std::optional<milliseconds> asked;
+    if (!said.empty() && said.find_first_not_of("0123456789") == std::string::npos) {
+      if (said.size() > 9)
+        throw std::runtime_error(failed + "; the forge asked for more than the " + in_seconds(left) + " left of --retry-for: raise --retry-for to wait for it");
+      asked = milliseconds(std::stoull(said) * 1000);
+      if (*asked > left)
+        throw std::runtime_error(failed + "; the forge asked to wait " + in_seconds(*asked) + ", more than the " + in_seconds(left) +
+                                 " left of --retry-for: raise --retry-for to wait for it");
+    }
+    const auto wait = std::max(asked.value_or(milliseconds(0)), std::min(backoff, left));
+    session.terminal.error("page " + std::to_string(number) + " of the census (" + (after ? "after " + *after : std::string("from the start")) +
+                           ") is not ready: asking again in " + in_seconds(wait) + ", " + in_seconds(left - wait) + " left of --retry-for\n");
+    session.pause.wait(wait);
+    backoff = std::min(backoff * 2, milliseconds(std::chrono::hours(24)));
+  }
+}
+
 int copies(const Session& session, const Arguments& arguments) {
   const auto output = JsonOutput::asked(arguments, copies_fields(), session.surroundings);
+  std::chrono::milliseconds retry_for = std::chrono::minutes(2);
+  if (const auto given = arguments.value("retry-for")) {
+    retry_for = duration_of(*given, "retry-for");
+    if (retry_for < std::chrono::seconds(1) || retry_for > std::chrono::hours(24))
+      throw UsageError("invalid argument \"" + *given + "\" for \"--retry-for\" flag: from \"1s\" to \"24h\"");
+  }
+  const auto from = arguments.value("after");
+  if (from && !repo::parse_census_cursor(*from))
+    throw UsageError("invalid argument \"" + *from + "\" for \"--after\" flag: a cursor that a census gave as its next");
   const auto which = find_repository(arguments.positional().empty() ? std::nullopt : std::optional(arguments.positional().front()), session.environment,
                                      session.configuration, session.git);
   Forge::Ask ask;
@@ -249,71 +308,112 @@ int copies(const Session& session, const Arguments& arguments) {
   if (id.size() != 32 || id.find_first_not_of("0123456789abcdef") != std::string::npos)
     throw std::runtime_error(ask.host + " answered with something that is not a repository");
   // The census comes in pages (docs/api.md): each is followed by its `next`
-  // while there is one, and they are counted as one answer.
+  // while there is one, and they are counted as one answer. A page is read
+  // whole before any of it is added; a census that stops keeps what it had
+  // counted, and says the cursor to take it up from.
   const std::string census = "repos/" + id + "/copies";
   json::array objects, uncounted, unknown;
   uint64_t short_of = 0;
   bool complete = false;
   std::optional<uint64_t> first_generation, last_generation;
   std::set<std::string> seen;
-  std::optional<std::string> after;
+  std::optional<std::string> after = from;
+  if (from) seen.insert(*from);
   size_t pages = 0;
+  struct Stop {
+    std::optional<std::string> after;
+    std::string why;
+  };
+  std::optional<Stop> stopped;
   for (;;) {
     ask.path = after ? census + "?after=" + *after : census;
     json::value answer;
     try {
-      answer = answer_to(session, ask);
+      answer = census_page(session, ask, retry_for, pages + 1, after);
     } catch (const std::exception& failed) {
       if (pages == 0) throw;
-      session.terminal.error("the census stopped after " + std::to_string(pages) + (pages == 1 ? " page" : " pages") + " at " + *after + ": " + failed.what() +
-                             "\n");
-      return 1;
+      stopped = Stop{after, failed.what()};
+      break;
     }
-    const Evidence check(ask.host, answer);
+    json::array these_objects, these_uncounted, these_unknown;
+    uint64_t these_short = 0;
+    bool this_complete = false;
+    uint64_t generation = 0;
+    const json::value* next = nullptr;
+    try {
+      const Evidence check(ask.host, answer);
+      const auto& page = answer.as_object();
+      // Each is read as evidence first, so a page that is no census throws.
+      const auto gather = [&](const char* name, json::array& into) {
+        (void)check.each(name);
+        for (const auto& each : page.at(name).as_array()) into.push_back(each);
+      };
+      gather("objects", these_objects);
+      gather("uncounted", these_uncounted);
+      gather("unknown", these_unknown);
+      these_short = check.count("short");
+      this_complete = check.flag("complete");
+      generation = check.in("head").count("generation");
+      next = page.if_contains("next");
+      if (!next || !(next->is_null() || next->is_string())) throw std::runtime_error(ask.host + " answered with something that is not this check");
+    } catch (const std::exception& failed) {
+      if (pages == 0) throw;
+      stopped = Stop{after, failed.what()};
+      break;
+    }
     ++pages;
-    const auto& page = answer.as_object();
-    // Each is read as evidence first, so a page that is no census throws.
-    const auto gather = [&](const char* name, json::array& into) {
-      (void)check.each(name);
-      for (const auto& each : page.at(name).as_array()) into.push_back(each);
-    };
-    gather("objects", objects);
-    gather("uncounted", uncounted);
-    gather("unknown", unknown);
-    short_of += check.count("short");
-    complete = check.flag("complete");
-    const auto generation = check.in("head").count("generation");
+    for (auto& each : these_objects) objects.push_back(std::move(each));
+    for (auto& each : these_uncounted) uncounted.push_back(std::move(each));
+    for (auto& each : these_unknown) unknown.push_back(std::move(each));
+    short_of += these_short;
+    complete = this_complete;
     if (!first_generation) first_generation = generation;
     last_generation = generation;
-    const auto* const next = page.if_contains("next");
-    if (!next) throw std::runtime_error(ask.host + " answered with something that is not this check");
     if (next->is_null()) break;
-    const auto cursor = check.text("next");
-    if (!repo::parse_census_cursor(cursor)) throw std::runtime_error(ask.host + " answered with a next page that is not a cursor");
+    const std::string cursor(next->as_string());
+    if (!repo::parse_census_cursor(cursor)) {
+      stopped = Stop{after, ask.host + " answered with a next page that is not a cursor"};
+      break;
+    }
     if (after && cursor == *after) {
-      session.terminal.error("the census stopped after " + std::to_string(pages) + " pages: " + ask.host + " named the page it answered as the next, " +
-                             cursor + "\n");
-      return 1;
+      stopped = Stop{after, ask.host + " named the page it answered as the next, " + cursor};
+      break;
     }
     if (!seen.insert(cursor).second) {
-      session.terminal.error("the census stopped after " + std::to_string(pages) + " pages: " + ask.host + " named a page already read as the next, " + cursor +
-                             "\n");
-      return 1;
+      stopped = Stop{after, ask.host + " named a page already read as the next, " + cursor};
+      break;
     }
     after = cursor;
   }
-  const json::value answer = json::object{
-      {"repository", id}, {"complete", complete && unknown.empty()}, {"short", short_of}, {"objects", objects}, {"uncounted", uncounted}, {"unknown", unknown}};
+  // A census taken up from a cursor ran clean when it reached its end with
+  // nothing unknown, but it is no whole one: what came before was not counted.
+  const bool ran_clean = !stopped && complete && unknown.empty();
+  json::value stop = nullptr;
+  if (stopped) stop = json::object{{"after", stopped->after ? json::value(*stopped->after) : json::value(nullptr)}, {"pages", pages}, {"why", stopped->why}};
+  const json::value answer = json::object{{"repository", id},
+                                          {"complete", ran_clean && !from},
+                                          {"from", from ? json::value(*from) : json::value(nullptr)},
+                                          {"short", short_of},
+                                          {"objects", objects},
+                                          {"uncounted", uncounted},
+                                          {"unknown", unknown},
+                                          {"stopped", stop}};
   const Evidence check(ask.host, answer);
 
   const auto counted = check.each("objects");
-  Finding out{check.flag("complete") && short_of == 0, {}, Table({"ID", "KIND", "WANTED", "HELD", "HOLDERS", "UNANSWERED", "ABSENT", "OWED"})};
+  Finding out{ran_clean && short_of == 0, {}, Table({"ID", "KIND", "WANTED", "HELD", "HOLDERS", "UNANSWERED", "ABSENT", "OWED"})};
   for (const auto& each : counted)
     out.table.row({each.text("id"), each.text("kind"), each.number("wanted"), each.number("held"), each.ids("holders"), each.ids("unanswered"),
                    each.ids("absent"), each.yes_no("owed")});
-  out.summary = which.path() + ": " + std::to_string(short_of) + " of " + std::to_string(counted.size()) +
-                " objects counted have fewer copies than the store keeps" + (complete || !unknown.empty() ? "" : "; the count was NOT finished") + "; " +
-                std::to_string(uncounted.size()) + " are not counted";
+  out.summary =
+      which.path() + ": " + std::to_string(short_of) + " of " + std::to_string(counted.size()) + " objects counted have fewer copies than the store keeps";
+  if (from) out.summary += ", counted from " + *from;
+  if (stopped)
+    out.summary += "; the count was NOT finished: it stopped after " + std::to_string(pages) + (pages == 1 ? " page" : " pages") + " at " +
+                   (stopped->after ? *stopped->after : std::string("the start")) + ": " + stopped->why + (stopped->after ? "" : "; start again");
+  else if (!complete && unknown.empty())
+    out.summary += "; the count was NOT finished";
+  out.summary += "; " + std::to_string(uncounted.size()) + " are not counted";
   if (!unknown.empty()) out.summary += "; " + std::to_string(unknown.size()) + " not known: asked, and not answered in time";
   if (first_generation != last_generation)
     out.summary +=
@@ -380,10 +480,16 @@ Command node_command(Forge& forge, Configuration& configuration, const dannan::c
   one.summary = "How many copies of a repository the cluster holds";
   one.description =
       "Count the nodes that hold each piece of a repository's packs. The packs' indexes are not counted, and the summary says how many. Without an argument, "
-      "the repository of the current directory.";
+      "the repository of the current directory. The census comes in pages, followed to the end. A page the node could not make yet is asked again, waiting "
+      "as long as it says or longer, each wait said on the error stream, for about `--retry-for`: no ask starts after it, and one begun may run its own "
+      "10 minutes. A census that stops prints what it had counted, exit code 1, and in JSON `stopped` gives the cursor to take it up from with `--after`. "
+      "One taken up gives `from`, the cursor, and is never `complete`, since what came before was not counted; it is exit code 0 when its part ran to "
+      "the end with nothing short or unknown.";
   one.operands = "[<repository>]";
   one.most = 1;
-  one.flags = json_flags(true);
+  one.flags = {{"after", 0, value, "cursor", "Count from a cursor that a census gave, where one stopped"},
+               {"retry-for", 0, value, "duration", "How long to ask again for a page the node could not make yet, from \"1s\" to \"24h\" (default \"2m\")"}};
+  for (auto& each : json_flags(true)) one.flags.push_back(std::move(each));
   one.json_fields = copies_fields();
   one.pages = always;
   one.run = [session](const Arguments& arguments) { return copies(session, arguments); };
