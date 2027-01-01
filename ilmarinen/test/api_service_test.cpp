@@ -1891,7 +1891,8 @@ TEST_F(ApiServiceTest, TheClusterSettingsAreListedReadPutAndDeletedByAnAdministr
   serve();
   const auto listed = get("/api/v1/settings", root_admin);
   ASSERT_EQ(listed.status, 200u) << listed.body;
-  const auto& all = listed.value().at("settings").as_array();
+  const auto shown = listed.value();
+  const auto& all = shown.at("settings").as_array();
   ASSERT_EQ(all.size(), directory::cluster_settings.size());
   for (size_t i = 0; i < all.size(); ++i) expect_setting(all[i], directory::cluster_settings[i], default_of(directory::cluster_settings[i]), false);
 
@@ -1973,7 +1974,9 @@ TEST_F(ApiServiceTest, ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWr
     EXPECT_EQ(answer.status, 422u) << each.name << " " << each.body << ": " << answer.body;
     EXPECT_EQ(answer.code(), "invalid") << each.body;
     const auto message = std::string(answer.value().at("error").at("message").as_string());
-    if (each.bounds) EXPECT_NE(message.find(std::string(directory::find_setting(each.name)->bounds)), std::string::npos) << each.body << ": " << message;
+    if (each.bounds) {
+      EXPECT_NE(message.find(std::string(directory::find_setting(each.name)->bounds)), std::string::npos) << each.body << ": " << message;
+    }
     EXPECT_EQ(message.find("leak"), std::string::npos) << message;
     EXPECT_EQ(message.find("1048577"), std::string::npos) << message;
   }
@@ -1982,7 +1985,8 @@ TEST_F(ApiServiceTest, ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWr
   EXPECT_TRUE(settings_held().empty());
   const auto listed = get("/api/v1/settings", root_admin);
   ASSERT_EQ(listed.status, 200u) << listed.body;
-  for (const auto& shown : listed.value().at("settings").as_array()) EXPECT_FALSE(shown.at("set").as_bool()) << shown;
+  const auto held = listed.value();
+  for (const auto& shown : held.at("settings").as_array()) EXPECT_FALSE(shown.at("set").as_bool()) << shown;
 }
 
 }  // namespace
