@@ -2,6 +2,389 @@
 
 The record, newest first.
 
+## 2027-01-01: the cluster's settings (finding 4, slices 1 to 8)
+
+Branch feature/cluster-settings, merged as develop 0c20410. The six
+settings every node must hold alike (https.public_url,
+lfs.max_object_bytes, ls_refs.max_prefixes, https.idle_ms,
+maintenance.index.max_unnamed_packs and .growth_divisor) live in the
+store, under /api/v1/settings, and a node file naming one is refused;
+Git LFS objects past one record's pieces are stored as a manifest; an
+LFS download reads each 1 MiB window under its own 2 min budget;
+https.idle_ms is held at 120000 (PUT 422) until the Dannan 0.16.0 pin.
+Last commits: 565fcb1/c857f09 (download red and fix), 78506e4 (fuzz
+seed), 8f10492/6c99748 (the example file red and fix), f1ccc19/0d05ec2
+(the idle hold red and fix), f95cbc5, 7e16796, e53128c (slice 8 docs).
+Reds seen failing at their own commits: build/logs/red-example-8f10492*,
+red-idle-f1ccc19*. Filtered at f95cbc5: 186 passed, 0 failed
+(green-slice8-f95cbc5*). Gate at e53128c: check 0; release, the whole
+suite, 1310 passed, 0 failed, 14 DISABLED_ (1279 and 12 before; the two
+new DISABLED_ are LfsPacedTest's stall case, until the Dannan pin, and
+RefillTest's manifest case, until the Dagda 0.9.0 pin; log
+build/logs/whole-e53128c.log, -build.log). LDC told.
+
+The slice record, as the plan held it:
+
+- In progress: finding 4, branch feature/cluster-settings (worktree
+  build/wt-merge) off develop 469e38d, pushed; the design is copied in
+  (cc65eb4; red 8 split into Content-Length and chunked, d8704a0). Slice 1
+  landed (9cd74c3). Slice 2: reds 28e50fc and 08332b4 seen failing
+  (build/logs/settings-red-08332b4.log, settings-red-dir-08332b4.log: 4
+  ClusterSettings and 3 Directory reds fail, the records red crashes on its
+  stub); code cfdda06; a run of ClusterSettings, DirectoryRecords,
+  DirectoryTest and NodeSettings at cfdda06 passed 67 and failed 1, a test
+  fault (a read on a space with no head), mended in fe25f8b.
+  Slice 3: 410308d takes AwaitShards's watch, retries and barrier out as
+  node/directory_watch.h; at 410308d AwaitShards, AwaitStop, NodeInit,
+  CallLimits and the slice 2 suites passed 98 of 98
+  (build/logs/watch-split-410308d.log). ClusterSettings's reds 2312efa
+  seen failing, 5 of 5 on the stub (build/logs/snapshot-red-2312efa.log);
+  its body 2b4e427: those suites and ClusterSettingsTest passed 103 of 103
+  (build/logs/snapshot-green-2b4e427.log).
+  Slice 4: red 3 73240da seen failing, 5 of 19 in NodeSettings and
+  Ilmarinend, each because nothing was refused
+  (build/logs/nodefile-red-73240da.log); four NodeSettings tests of the
+  six keys now check the cluster's bounds equal the node file's and that
+  the node refuses them (none deleted; the count holds). Code be556b2:
+  the six stay known to the reader only to be refused, naming key and
+  route, never the value (Dannan's Settings::refuse prints the value, so
+  the refusal builds its own ConfigError); NodeSettings and Ilmarinend
+  passed 19 of 19 at be556b2 (build/logs/nodefile-green-be556b2.log).
+  NodeSettings's six fields stay at their defaults until slice 6 moves the
+  consumers. The root 933a6b3: ClusterSettings starts after the directory
+  opens, with its own DagdaGateHeads and the shard wait's retry; its
+  first read starts AwaitShards (the node not ready until then, "reading
+  the cluster's settings"); after that a failed read warns and keeps the
+  last good values, never unready; stopped first in on_stop, so no wait
+  starts past its barrier. No in-suite test serves a whole node: red 7 is
+  proven by ClusterSettingsTest, and at the cluster gates. Slice 4 done:
+  Ilmarinend, NodeSettings and ClusterSettings passed 28 of 28 at 933a6b3
+  (build/logs/root-settings-933a6b3.log).
+  Slice 5: reds 2c143d4 (ApiServiceTest
+  TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator and
+  ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten), made
+  to build under -Werror at 066e26b, failed as designed (404: no route;
+  build/logs/api-settings-red-066e26b.log). The code and docs are 95e3386
+  (model.h and .cpp: read_setting_value, setting_json, settings_json;
+  service.cpp: list, get, put and delete_setting and four routes;
+  docs/api.md rows and a paragraph; openapi.json the two paths and the
+  SettingName, SettingValue, Setting and Settings schemas); 95e3386 did
+  not build (model.h lacked cluster_settings.h), mended in c2fa5ac. Slice
+  5 done: ApiServiceTest.* and ApiModel* passed 67 of 67 at c2fa5ac
+  (build/logs/api-settings-green-c2fa5ac.log). Shape: {"name", "value",
+  "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
+  as it now is; non-admin 404 and anonymous 401, as the node routes.
+  Slice 6, in progress, on feature/cluster-settings (pushed). Interface
+  36534ea: directory::CurrentValues and default_values() in
+  directory/cluster_settings.h, `settings` in GitServiceOptions and
+  ApiOptions, `index_rule` in MaintenanceOptions, none read yet. Reds
+  d30fb0f (mended e64a5df: -Werror shadow and braces; f683a3a: red 2 made
+  its repository with make_repo, directory alone, so the refs' commit was
+  refused, now api_repo; 8a asserts the batch's error instead of throwing
+  on it). At e64a5df (build/logs/settings-red-e64a5df.log): 8a failed as
+  designed (the batch offered actions past the lowered value); 8b passed,
+  as it does today (the route already answers 411 to no Content-Length):
+  it guards the route's new 64 GiB body limit; red 2 failed in setup.
+  Red record f683a3a (build/logs/settings-red-f683a3a.log): red 2 failed
+  as designed (the snapshot took 2, the next ls-refs still filtered to
+  refs/heads/main); 8a as designed (the batch offered 101 bytes past
+  100); 8b passed, the guard.
+  Green 01-01 at ee09fd1 (pushed): the consumers as shaped below, and one
+  change the shape missed: the server serves before the root's last
+  statement on several io threads, so ClusterSettings is made before the
+  services (git's values until the first read) and its watch started last,
+  as before; a `cluster_settings` assigned after serving would have been
+  read racily. The filtered run (HttpGitServiceTest*, HttpLfsTest*,
+  ApiServiceTest.*, Maintenance*, RepackRun*, Push*, NodeSettings*,
+  Ilmarinend*, ClusterSettings*) passed 227, 2 DISABLED_ (the two JSON
+  404/405 cases), red 2, 8a and 8b among them
+  (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
+  Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
+  10 to 12, and an extent under 16 KiB refused).
+  Slice 7 (in progress), feature/cluster-settings in wt-merge. The reds
+  are written and seen failing (c413157, db79ff9; build/logs/slice7-red-*:
+  43 cases, 33 passed, 10 failed, each for the design's reason: records,
+  shard claims, lfs store red 10, census, refill, LfsPacedTest's stall
+  and progress cases, LfsCommitBudget). The faults of the tests and stubs
+  met on the way are fixed (6ac930c, c413157, 8b6b458, db79ff9; the
+  census and refill helpers now write under the per-piece budget, as an
+  upload does). Written, not yet built: 8151bf0 (the version 2 codec,
+  the shard claiming the op's data pieces, their count checked) and
+  a767bd9 (name_lfs, lfs_names, read_lfs; the census and the refill
+  reading each manifest's name list a run of names at a time, the
+  refill's unread manifests in RefillReport::unread; write_pieces'
+  EachPiece moving its deadline at each piece acknowledged, "no piece
+  written in N ms"; the commit under lfs_commit_budget). The per-node
+  LFS check is already gone from tools/ilmarinend.cpp (read 01-01); the
+  16 KiB refusal belongs in node::pack_options (node/settings.cpp:170),
+  whose red is 9b53adf (NodeSettings.AnExtentUnder16KiBIs...).
+  Run 01-01 at 9b53adf, the slice 7 filter plus NodeSettings.*
+  (build/logs/slice7-red-9b53adf.log, -build.log): it builds; 91 passed,
+  5 failed. Findings, read from code except where said, to LDC before
+  any fix:
+  Landed since on feature/cluster-settings (pushed):
+  - 0ce1836 pack_options refuses an extent under 16 KiB
+    (lfs_extent_least, node/settings.h), naming it and lfs_length_max.
+  - 569ef5e LfsPacedTest stall case DISABLED_ (12 to 13): at Dannan
+    0.14.2 sim::Time does not watch (TimeSource::watch returns 0), so a
+    TimeWait polls a real timer for world ms; re-enabled at the pin.
+  - de274ec the manifest census case sets max_objects (the census
+    paging is its own work, after slice 8).
+  - ca42864 LfsStoreTest reads in windows of 1 MiB, each under its own
+    deadline, as a download reads.
+  - 40e1ddb RefillTest manifest case DISABLED_ (13 to 14): the push's
+    settle fails first, the sim store landing about 5 DATA copies a
+    second (287 of 8199 in 60 s of world time, 8105 prompt copies owed,
+    1 queued). Asked of Dagda 01-01 (sim pacing or the real store; if
+    real, a capability finding for its 0.9.0); LDC copied. Re-enabled
+    unchanged at Dagda's answer.
+  Run at 40e1ddb, the slice 7 filter plus NodeSettings.* (-j2;
+  build/logs/slice7-40e1ddb.log, -build.log): 94 passed, 0 failed
+  (96 less the two DISABLED_). Filtered: not a gate. LDC told.
+  - 565fcb1 the download red: HttpLfsTest.ADownloadThatKeepsMovingIsSent
+    WholePastAnyTotal (ten 1000-byte windows at 15 s each, fetch 60 s).
+  - c857f09 GitServiceOptions::lfs_read_budget (2 min), a fresh CallLimit
+    per window's read in read_object; the lookups keep fetch. The old
+    ADownloadsReadsHaveOneLimitTogether restated to the ruling, body kept,
+    as AReadPastItsWindowsBudgetEndsTheDownload (budget 10 s, reads 15 s:
+    503 before the head). Not yet run: red and green in one run next.
+  - Run HttpLfsTest.* (-j2; build/logs/lfsread-*.log): red 565fcb1 11
+    passed, 1 failed (the new case, cut mid-body: "read: partial
+    message"); green 78506e4 12 passed, 0 failed. LDC told.
+  - 78506e4 the fuzz seed: a manifest candidate at the least extent
+    (8193 data pieces of 16 KiB, 17 name pieces). Run at the minor's fuzz.
+  - Finding, the example node file (config/config.yaml, installed as
+    /etc/ilmarinen/config.yaml) set https.idle_ms, refused since
+    be556b2: a node started as shipped exited 2. Red 8f10492
+    (NodeSettings.TheExampleNodeFileNamesNoClusterSetting, not yet
+    run); fix 6c99748 (the six leave the example, a comment names the
+    PUT). LDC ruled the upgrade path, below.
+  - Finding, https.idle_ms is read by nothing in production
+    (ClusterValues::idle's only readers are tests; the git routes take
+    GitServiceOptions::idle, fixed 120000, git_service.cpp:885-980). A
+    PUT of it is stored and changes nothing. LDC ruled (b), below.
+  - The idle hold (Decisions, 01-01): red f1ccc19
+    (ApiServiceTest.AnIdleInsideItsBoundsIs422UntilTheGitRoutesTakeALiveIdle,
+    seen failing, below); fix 0d05ec2 (api/model.cpp: a PUT inside the bounds
+    is 422 "https.idle_ms is held at 120000 until the git routes take a
+    live idle: every node uses 120000", the listing shows 120000, set
+    false, whatever is stored; docs/api.md and openapi.json's
+    setSetting say so, LB timeouts at least 120 s). Goes at the pin.
+  - The two reds seen failing at their own commits (logs build/logs/red-example-8f10492*, red-idle-f1ccc19*):
+    the example file's message held "a cluster setting"; the idle PUT
+    answered 200, set true. LDC accepted.
+  - Slice 8 docs f95cbc5, 7e16796, e53128c: install.md's cluster
+    settings section and Upgrading, the LFS bounds (16 MiB extent fixed
+    by the store at this pin, 4,096 pieces at most, inside Dagda's
+    tested 50,000; 503 only for a commit that cannot happen now),
+    haproxy.cfg, the man page, CHANGELOG 0.2.0. LDC accepted e53128c.
+  - The store's claims cap (LDC 01-01, read from code): ClaimDebts'
+    2^18 bound is on Dagda's working branch, not 0.8.6; it counts the
+    claims kept too, so it is transient unless one commit alone passes
+    it, and reaches Ilmarinen as a message only. Asked of Dagda 01-01,
+    LDC copied: after 0.9.0's windowed claims, does a never-fits
+    refusal remain? If none: the transient one as its own outcome with
+    its counts; Ilmarinen answers 503 and logs them, no 422. If one
+    does: its own outcome; at the pin the LFS upload's 422 red lands
+    first (413 is taken, git_service.cpp:974), naming the piece count
+    and the bound, then the fix. Dagda answered 01-01 (by design, not
+    built): none remains, since owed claims become one small record per
+    commit, so one commit always fits and a full ledger is transient. The
+    refusal becomes its own outcome with the fresh and kept counts, the
+    bound and the members behind; a NodeOptions bound (named in Dagda's
+    red list) lets a test fill it with a few commits. At the 0.9.0 pin:
+    red first, the LFS upload answers 503 with Retry-After and logs
+    those counts; no 422 is built.
+  Next:
+  1. One run (LDC 01-01: each red built and run at its own commit and
+     seen failing for its reason before its fix counts; logs to
+     build/logs/): NodeSettings.TheExampleNodeFileNamesNoClusterSetting
+     at 8f10492, the idle case at f1ccc19, then NodeSettings.*,
+     ApiServiceTest.*, HttpLfsTest.* and the slice 7 filter green at the
+     head; then the whole suite once (expect 14 DISABLED_), the merge,
+     LDC told (total, head, log, merge id), the COMPLETED.md handoff.
+     The reds are done; the filters run green at f95cbc5 (running).
+  2. The admin settings page (open from before).
+  Queued after slice 8 (LDC 01-01, with the census paging): fetch's 6 h
+  and push's 1 h totals (git_service.h:122-127) become progress budgets
+  per window or pack chunk, the idle kept, the totals removed; docs
+  state the floor rate (window / budget) and, until then, that the
+  totals stand. Red first on stepped time.
+  Dagda 0.9.0 (answered 01-01): replication is one object at a time in
+  series (presence, copy, durable acknowledgement) in the real store, a
+  capability mend beside the large-commit claims: batched presence,
+  pipelined copies per lane, batched acknowledgements; red is our
+  8,199-piece shape. At the 0.9.0 pin re-enable RefillTest.DISABLED_
+  AManifestsDataPiecesAreFetchedThroughItsNameList, unchanged.
+  3. Green on the slice 7 filter, then the whole suite once. Tom
+  ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
+  - LfsValue becomes its own struct (repo/records.h:154, now
+    git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
+    so aggregate initialisers stand. Inline: pieces are the data pieces.
+    Manifest: pieces are the name list's, whose bytes are the data
+    pieces' 32-byte names in order, cut at piece_bytes like any object's
+    (a name may span two pieces; capacity is no less than 256*E^2).
+  - Encoding: an entry holding a manifest candidate is written at
+    version 2, each LFS value after a form byte (1 inline, 2 manifest);
+    every other entry stays version 1, byte for byte (red 11 pins them).
+    Version 2 is refused for other kinds and with no manifest candidate.
+    whole() for a manifest: more than 8192 data pieces, length at most
+    the setting's 64 GiB, name pieces ceil(data*32/piece_bytes) and at
+    most 8192.
+  - lfs_store gains name_lfs (data PackBytes to a value: inline, or the
+    name list written then a manifest, the data names kept) and
+    read_lfs (a manifest reads the names of the pieces a range covers,
+    then their bytes). The upload, the git service's reads and the
+    tests use them. AddLfsObject gains `data`, claimed with `pieces`
+    by introduced() (repo/shard.cpp:429).
+  - The census (copy_census.cpp:160) and refill (refill.cpp:38) read a
+    manifest's name list after their walk, as they read pack indexes
+    (:142, :135). Purge writes deleted_lfs() over the key
+    (shard.cpp:581) and needs no change.
+  - SimRepositories gains recut(bytes). AnUploadWhoseCommitThrows
+    (http_git_service_test.cpp:1239) recuts at 32 bytes, where 8193
+    pieces' name list is itself 8193 pieces, past the bound, so the
+    fault stays a defect the guard contains.
+  - Reds: 10 (lfs store, 8193 pieces of 1000 bytes stored on node 0
+    and read, whole and in ranges, on node 1), 11 (golden version-1
+    bytes; a guard, passing before and after), 12 (a manifest whose
+    name-piece count or length is wrong is refused), plus a claims red
+    (shard test) and census and refill reds for a manifest.
+  - Dagda, 01-01 (traced in code, nothing run; largest tested 50,000
+    ids a commit): one commit of about 4.2 million DATA claims (64 GiB
+    at a 16 KiB extent) is not to be relied on. Causes, in Dagda:
+    claims owed elsewhere capped at 2^18 (the commit refused past it),
+    prompt owed claims bounded at 32 MiB (late past it), claim_data's
+    ranked records per object (gigabytes at that count), and the whole
+    claim under one deadline, unmeasured. A cap in Dagda, sent to LDC
+    01-01; Dagda holds a red at 2^22 pieces in its plan. Ilmarinen's
+    manifest is built to the 64 GiB bound regardless; its tests stay at
+    a few thousand pieces, inside every Dagda bound.
+    LDC accepted (01-01), with three conditions, in the design under
+    "The piece cap". First, until Dagda's fix is pinned, slice 8's
+    docs state the 50,000-piece tested figure for small extents and
+    how the refusal looks. Second, an oversized commit is refused whole
+    with Dagda's evidence, proved by a red if a fixture can lower the
+    bound. Third, at the fix's pin, one gate case at 64 GiB and a
+    16 KiB extent.
+  - Dagda takes the claims mend for 0.9.0. It claims in windows, holding
+    64 MiB per commit, and a retry carries on where it stopped. Its red
+    at 2^22 uses Ilmarinen's commit budget: 60 s plus 1 s per 1,000
+    pieces claimed (4,262 s there). Dagda reports a measured rate over
+    1 ms a piece, which then goes to Tom.
+  - Finding (01-01, read from code, sent to LDC): lfs_store, a fixed 30
+    minutes (http/git_service.h:160) set by no setting, covers the
+    piece writes and the commit together. 64 GiB would need 36 MB/s
+    sustained. LDC ruled the fix (01-01): bound progress, not the total,
+    because a rate is still a cap and any rate is a guess.
+    - Each piece write gets a fixed budget, fit for one write of an
+      extent to Dagda. A stalled store fails within one budget; a slow
+      upload that keeps making progress never fails.
+    - The client's side is bounded already by https.idle_ms.
+    - The commit gets a budget per attempt: 60 s plus 1 s per 1,000
+      pieces claimed. A failed attempt's evidence passes through, and
+      the retry resumes by Dagda's rule.
+    - Both budgets are constants in the code, each with its reason.
+      There is no new setting, and nothing goes to Tom.
+    - Reds, on stepped time with no sleep: a stalled piece write fails
+      within one budget; an upload that keeps progressing passes the
+      old 30 minutes; the commit's budget grows with the piece count.
+    - Found 01-01 (read from code), LDC accepted as planned: the LFS
+      route's idle, lfs_store + idle (http/git_service.cpp:960), still
+      bounds the whole storing over HTTP, since no byte moves meanwhile.
+      At the Dannan 0.16.0 pin the route's handler_idle goes to 0, the
+      lfs_store option goes, and the HTTP red (outlasting 30 minutes) is
+      written in that commit. write_pieces' derived backstop is accepted.
+      Slice 8 docs add (LDC): the answer is silent while the object is
+      stored, so the site proxy's server timeout must cover the storing
+      of the largest object, figured from the per-piece budget.
+  Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
+  0.16.0, after row 10: called before the body is read or the answer
+  begun, it replaces the route's idle for that exchange. At the 0.16.0
+  pin the git service calls it per request with the snapshot's idle.
+  Dannan sends the final signature and its rule for the handler's idle
+  first.
+  Implementation, read from the code (next, after the red run):
+  - MaintenanceOptions takes `directory::CurrentValues settings` as the
+    others do, replacing `index_rule` (repo/ already includes directory/:
+    purge.h, records.h); repo/snapshot.h gains index_rule_of(ClusterValues).
+    maintenance.cpp :240, :421, :728 read it once a run.
+  - git_service.cpp: Call gains `values`, read once in call_for (:863);
+    :257 index, :638 public_url, :666 the batch's bound, :363 upload_v2's
+    limits copy with max_prefixes from values. The upload route (:952-970):
+    body_limit 64 GiB (the setting's top), call made first, the 413 against
+    call->values. GitServiceOptions loses public_url, lfs_max_object_bytes
+    and index.
+  - api/service.cpp :503, :539, :845, :949, :1019: public_url from a
+    snapshot read once a call; ApiOptions loses public_url; the test's
+    limits() at :216 serves it through `settings`.
+  - NodeSettings loses https.public_url, https.idle, lfs_max_object_bytes,
+    ls_refs_max_prefixes and index (settings.h :90, :93, :104-105, :109);
+    git_options.idle stays git's default (the gap above). ilmarinend.cpp
+    :429, :451-457 (the extent check goes), :462; the root wires
+    `[&cluster_settings] { return cluster_settings->current(); }`.
+  - Tests: http_git_service_test.cpp :332-333 and :629-630 (index_rule
+    and lfs_max into `cluster`), repo_maintenance_test.cpp :147,
+    node_settings_test.cpp :153 (the field is gone; :157 holds the claim).
+  Its shape, read from the
+  code: directory::CurrentValues, a function returning the snapshot, is a
+  `settings` field of GitServiceOptions, ApiOptions and
+  MaintenanceOptions, defaulting to git's values as the structs' other
+  fields default (the test fixtures set it; the root wires
+  `[&cluster_settings] { return cluster_settings->current(); }`, which is
+  safe: cluster_settings is never reset, and git answers 503 until the
+  shards open after the first read). Each request or run reads it once.
+  public_url, lfs_max_object_bytes and index leave the options, and
+  v2_request.max_prefixes is taken from the snapshot per request; the six
+  leave NodeSettings. The LFS upload route's body limit becomes 64 GiB,
+  the handler refusing 413 on a Content-Length past the current value
+  (red 8a, with the batch's 413 too). Red 2 is proven on one node in
+  ApiServiceTest (its fixture opens the directory on node 0 alone): a PUT
+  of ls_refs.max_prefixes 2, the snapshot following on the directory's
+  head, and the next ls-refs with 3 prefixes listing every ref; across
+  nodes is red 1's, in ClusterSettingsTest. Gap stated in docs/api.md:
+  https.idle_ms stays fixed at route registration (before the first
+  read), so today it is git's default until Dannan's Exchange::set_idle
+  or a per-exchange route idle lands. LDC ruled 2027-01-01 on the 8b
+  finding (the upload route answers 411 to a PUT with no Content-Length,
+  git_service.cpp:961-962, so no chunked body is read): 8b is "a chunked
+  upload is 411 with the value lowered, and nothing reaches the store";
+  8a carries the 413 against the current value, plus a stated length
+  under the value whose body ends short, refused with nothing stored.
+  Accepting chunked uploads is not this finding's work. The extent check in ilmarinend.cpp goes with the field, and
+  slice 7's manifest form closes that window before the merge. Docs of the
+  node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
+  wait for slice 8. Nothing waits on another session before the reds:
+  - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
+    it is read at start, the gap stated at the call and in the design.
+  - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
+    10 to 12. docs/ states one extent size per cluster (Dagda's rule).
+  Order of slices, each red first (built and seen failing on a node), then
+  the code, then a filtered run:
+  1. A move commit: valid_public_url from node/settings to a new
+     directory/cluster_settings.h (the node file stops reading the key).
+  2. Records and Directory: Setting {variant<u64, string>} as record kind
+     13 at `settings/<name>` (records.h); directory/cluster_settings.h holds
+     the six SettingSpecs (name, number or text, bounds, default, the
+     bounds' text), find_setting, refusal(spec, value), ClusterValues (the
+     six, defaults from node/settings.h:35-70) and values_of(map). Directory
+     gains set_setting (throws invalid_argument for an unknown name or a
+     refused value), clear_setting (remove), settings() (one list of
+     `settings/`, most = 6 + 2, skipping settings/shards; an unknown name,
+     a refused value or an incomplete page fails the read naming the key).
+     Tests in directory_records_test.cpp and directory_test.cpp.
+  3. node/cluster_settings.h: ClusterSettings, AwaitShards's machinery
+     (await_shards.cpp, 190 lines) that never ends: current() (defaults
+     before the first read), trouble(), a ready callback on the first
+     finished read, stop() a barrier. Reds 1, 6, 7, 9.
+  4. The node file refuses the six keys (red 3); the root wires it.
+  5. The API routes (reds 4, 5), docs/api.md, openapi.json.
+  6. The consumers read current() per request or run (red 2), the LFS 413
+     (reds 8a, 8b), the route's body limit becomes 64 GiB.
+  7. The LFS manifest form (reds 10 to 12), ilmarinend.cpp:445's check
+     goes, a node under a 16 KiB extent is refused.
+  8. The admin settings page.
+
 ## 2027-01-01: a deleted repository met by a retry is left alone
 
 Design test 9's second half (the owed-maintenance design; LDC's ruling on
