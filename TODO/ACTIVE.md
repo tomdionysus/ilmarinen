@@ -32,23 +32,26 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
   passed, 0 failed, 12 DISABLED_; COMPLETED.md). LDC reviews the results
   after Tom's code-query tool day.
-- Hand check 3 waits on Tom's answer to finding 4: the receive caps are seen
-  by clients, so the split decides where they live.
-- In progress (01-01): the repo-tests review rerun, read only, two readers
-  on develop 4a9d5c3's tree (build/audit-5-6/review-repo-tests-{a,b}.md).
-  Then plan steps 5 to 7.
+- Done 01-01: the repo-tests review rerun, read only, 31 findings, sent to
+  LDC before any fix: build/audit-5-6/review-repo-tests-a.md (10, develop
+  4a9d5c3's tree), -b.md (14, the same tree), -c.md (7, the eleven window
+  files on feature/cluster-model 2716ba1 and feature/pack-bounds 1e27702,
+  LDC's order). Checked here by reading: b1 (a count answered after the
+  census's deadline is recorded; copy_census.cpp:155-168), b4 (the new LFS
+  case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
+  c1 (no production ControlReads answers not_found or gone on
+  cluster-model; develop has none of that code).
+- Next, in order: LDC's word on the review's findings; finding 4 (the six
+  cluster-wide settings, Decisions 01-01), reds first: two nodes read one
+  value, a PUT seen on another node on stepped time, a cluster key in a
+  node's file refused at start, an out-of-bounds PUT refused; docs say a
+  site's HAProxy idle timeout is at least https.idle_ms. Then hand check 3
+  (the receive caps as settings). Then plan steps 5 to 7; finding 4 lands
+  before step 7.
 - Every red and gate log is copied back to build/logs/ on the Mac when its
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
   saturn's api-not-found-red.log and api-405-red.log are to be copied when it
   returns; the neptune rerun (api-reds-neptune.log) already settled them.
-- Finding 4's recommendation sent to LDC for Tom 12-31 (read on develop
-  2aaf1ae): six cluster-wide settings (lfs.max_object_bytes,
-  ls_refs.max_prefixes, https.public_url, https.idle_ms,
-  maintenance.index.*) move to the directory's settings/<name>, written by
-  init, changed by a root-admin REST route, seen live through the
-  directory's head watch, refused in a node's file; the rest stay per
-  node. To land before step 7's reinstall. Waiting on Tom: the split
-  (idle_ms), live or at start, and the order.
 - Sent and settled with LDC: jq's bounds ACCEPTED (each with its refusal test); the
   JSON input depth (Dannan's 32) is a finding fixed at the Dannan 0.16.0 pin, with
   its own setting (not jq.max_value_depth) and a red proving parse, use and destroy
@@ -75,8 +78,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
      reds at the cap and one past.
   4. LFS objects uncounted in copy_census.h:19-25: close now (CONTROL indexes
      uncounted are Dagda's G9/H15).
-  Finding 4 (settings in Dagda): a short recommendation to LDC for Tom (which
-  move, how a disagreement shows meanwhile, cost). Finding 5 at Dagda 0.9.0.
+  Finding 4 (settings in Dagda): ruled 01-01 (Decisions). Finding 5 at Dagda 0.9.0.
 
 **The Opus 5.6 audit, 2026-12-29** (Tom's order through LDC). The window is
 2026-12-23T21:02Z to 12-28T15:30Z. The findings list is
@@ -239,10 +241,9 @@ was not loosened. "Do not touch" is lifted, audit fixes first. In order:
 4d. Then the whole-code review of the 5.6 window (Tom via LDC 12-29: no
    sabotage, idiocy or bullshit left), read only, findings before fixes:
    881 commits, 281 code files (build/audit-5-6/window-files.txt,
-   window-commits.txt). Before the reinstall plan. Five of six reviews
-   are written (build/audit-5-6/review-{core,web,node,repo,cli}.md); the
-   repo-tests one never wrote its file (checked 12-30) and is to be run
-   again. The IoC check's missing timer pattern is mended (2a8b08b,
+   window-commits.txt). Before the reinstall plan. The six reviews
+   are written (build/audit-5-6/review-{core,web,node,repo,cli}.md, and
+   the repo tests in review-repo-tests-{a,b,c}.md, 01-01). The IoC check's missing timer pattern is mended (2a8b08b,
    feature/rule-cases); the real-clock wait in node/last_holder.h:58 and the
    missing statics and globals patterns are mended on feature/ioc-waits (4c).
    No other real-clock wait, mutable static or singleton found by name. Each left files unread (listed in its review),
@@ -684,6 +685,14 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (Tom, by the question tool through LDC, confirmed here): finding 4.
+  Six settings go cluster-wide in the directory's settings/<name>:
+  lfs.max_object_bytes, ls_refs.max_prefixes, https.public_url,
+  https.idle_ms, maintenance.index.max_unnamed_packs and
+  maintenance.index.growth_divisor; the rest stay per node. Live, no
+  restart: each node holds a snapshot refreshed by Heads::watch. It lands
+  before plan step 7's reinstall. Why: stack rule 2 (configuration lives in
+  Dagda), and these six are ones nodes must agree on.
 - 12-31 (LDC): the API JSON finding waits for the Dannan 0.16.0 pin. A fallback in
   Ilmarinen today would have to copy the core's own 404 and 405 (rule 3), and a
   catch-all route would turn a 405 into a 404 and take git paths such as
