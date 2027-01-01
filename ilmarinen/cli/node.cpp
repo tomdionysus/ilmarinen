@@ -11,6 +11,7 @@
 #include <charconv>
 #include <chrono>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "ilmarinen/cli/json_output.h"
 #include "ilmarinen/cli/repository.h"
 #include "ilmarinen/cli/table.h"
+#include "ilmarinen/repo/census_cursor.h"
 
 namespace ilmarinen::cli {
 namespace {
@@ -164,7 +166,7 @@ json::value answer_to(const Session& session, const Forge::Ask& ask) {
 std::vector<std::string> peers_fields() { return {"caughtUp", "expected", "figures", "maintenance", "node", "owed", "spaces"}; }
 std::vector<std::string> claims_fields() { return {"complete", "named", "node", "spaces", "unclaimed"}; }
 std::vector<std::string> refill_fields() { return {"complete", "fetched", "held", "missing", "named", "node", "spaces", "unlisted", "unvisited"}; }
-std::vector<std::string> copies_fields() { return {"complete", "objects", "repository", "short", "uncounted"}; }
+std::vector<std::string> copies_fields() { return {"complete", "objects", "repository", "short", "uncounted", "unknown"}; }
 
 int peers(const Session& session, const Arguments& arguments) {
   const auto given = arguments.value("expect");
@@ -244,18 +246,76 @@ int copies(const Session& session, const Arguments& arguments) {
   const auto id = Evidence(ask.host, named).text("id");
   if (id.size() != 32 || id.find_first_not_of("0123456789abcdef") != std::string::npos)
     throw std::runtime_error(ask.host + " answered with something that is not a repository");
-  ask.path = "repos/" + id + "/copies";
-  const auto answer = answer_to(session, ask);
+  // The census comes in pages (docs/api.md): each is followed by its `next`
+  // while there is one, and they are counted as one answer.
+  const std::string census = "repos/" + id + "/copies";
+  json::array objects, uncounted, unknown;
+  uint64_t short_of = 0;
+  bool complete = false;
+  std::optional<uint64_t> first_generation, last_generation;
+  std::set<std::string> seen;
+  std::optional<std::string> after;
+  size_t pages = 0;
+  for (;;) {
+    ask.path = after ? census + "?after=" + *after : census;
+    json::value answer;
+    try {
+      answer = answer_to(session, ask);
+    } catch (const std::exception& failed) {
+      if (pages == 0) throw;
+      session.terminal.error("the census stopped after " + std::to_string(pages) + (pages == 1 ? " page" : " pages") + " at " + *after + ": " + failed.what() +
+                             "\n");
+      return 1;
+    }
+    const Evidence check(ask.host, answer);
+    ++pages;
+    const auto& page = answer.as_object();
+    // Each is read as evidence first, so a page that is no census throws.
+    const auto gather = [&](const char* name, json::array& into) {
+      (void)check.each(name);
+      for (const auto& each : page.at(name).as_array()) into.push_back(each);
+    };
+    gather("objects", objects);
+    gather("uncounted", uncounted);
+    gather("unknown", unknown);
+    short_of += check.count("short");
+    complete = check.flag("complete");
+    const auto generation = check.in("head").count("generation");
+    if (!first_generation) first_generation = generation;
+    last_generation = generation;
+    const auto* const next = page.if_contains("next");
+    if (!next) throw std::runtime_error(ask.host + " answered with something that is not this check");
+    if (next->is_null()) break;
+    const auto cursor = check.text("next");
+    if (!repo::parse_census_cursor(cursor)) throw std::runtime_error(ask.host + " answered with a next page that is not a cursor");
+    if (after && cursor == *after) {
+      session.terminal.error("the census stopped after " + std::to_string(pages) + " pages: " + ask.host + " named the page it answered as the next, " +
+                             cursor + "\n");
+      return 1;
+    }
+    if (!seen.insert(cursor).second) {
+      session.terminal.error("the census stopped after " + std::to_string(pages) + " pages: " + ask.host + " named a page already read as the next, " + cursor +
+                             "\n");
+      return 1;
+    }
+    after = cursor;
+  }
+  const json::value answer = json::object{
+      {"repository", id}, {"complete", complete && unknown.empty()}, {"short", short_of}, {"objects", objects}, {"uncounted", uncounted}, {"unknown", unknown}};
   const Evidence check(ask.host, answer);
 
   const auto counted = check.each("objects");
-  Finding out{check.flag("complete") && check.count("short") == 0, {}, Table({"ID", "KIND", "WANTED", "HELD", "HOLDERS", "UNANSWERED", "ABSENT", "OWED"})};
+  Finding out{check.flag("complete") && short_of == 0, {}, Table({"ID", "KIND", "WANTED", "HELD", "HOLDERS", "UNANSWERED", "ABSENT", "OWED"})};
   for (const auto& each : counted)
     out.table.row({each.text("id"), each.text("kind"), each.number("wanted"), each.number("held"), each.ids("holders"), each.ids("unanswered"),
                    each.ids("absent"), each.yes_no("owed")});
-  out.summary = which.path() + ": " + check.number("short") + " of " + std::to_string(counted.size()) +
-                " objects counted have fewer copies than the store keeps" + (check.flag("complete") ? "" : "; the count was NOT finished") + "; " +
-                std::to_string(check.each("uncounted").size()) + " are not counted";
+  out.summary = which.path() + ": " + std::to_string(short_of) + " of " + std::to_string(counted.size()) +
+                " objects counted have fewer copies than the store keeps" + (complete || !unknown.empty() ? "" : "; the count was NOT finished") + "; " +
+                std::to_string(uncounted.size()) + " are not counted";
+  if (!unknown.empty()) out.summary += "; " + std::to_string(unknown.size()) + " not known: asked, and not answered in time";
+  if (first_generation != last_generation)
+    out.summary +=
+        "; the repository changed while it was counted (generation " + std::to_string(*first_generation) + " to " + std::to_string(*last_generation) + ")";
   return report(session, output, answer, out);
 }
 
