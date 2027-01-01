@@ -53,8 +53,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - In progress: finding 4, branch feature/cluster-settings (worktree
   build/wt-merge) off develop 469e38d, pushed; the design is copied in
   (cc65eb4; red 8 split into Content-Length and chunked, d8704a0). Slice 1
-  landed (9cd74c3); slice 2's tests and stubs are 28e50fc, next their red
-  run on a node, then the code. Nothing waits on another session before the reds:
+  landed (9cd74c3). Slice 2: reds 28e50fc and 08332b4 seen failing
+  (build/logs/settings-red-08332b4.log, settings-red-dir-08332b4.log: 4
+  ClusterSettings and 3 Directory reds fail, the records red crashes on its
+  stub); code cfdda06; a run of ClusterSettings, DirectoryRecords,
+  DirectoryTest and NodeSettings at cfdda06 passed 67 and failed 1, a test
+  fault (a read on a space with no head), mended in fe25f8b, not yet re-run.
+  Slice 3 began: 410308d takes AwaitShards's watch, retries and barrier out
+  as node/directory_watch.h, not yet built (next: ClusterSettings on it,
+  its reds, then one run of the node suites and the directory suites). Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
     it is read at start, the gap stated at the call and in the design.
   - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
@@ -747,6 +754,11 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- ClusterSettings and the shard wait share one watch (node/directory_watch.h,
+  2027-01-01): the design's "follows AwaitShards" would otherwise copy 190
+  lines of watch, retry and barrier; AwaitShards keeps its interface and its
+  tests guard the split.
 
 - 01-01 (LDC): the LFS piece cap is mended by an added manifest form for
   objects past 8192 pieces. The inline form and its bytes are kept, and
