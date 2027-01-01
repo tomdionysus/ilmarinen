@@ -2,6 +2,30 @@
 
 The record, newest first.
 
+## 2027-01-01: a census that stops keeps its count
+
+Branch feature/census-stops, merged as develop 8dfd704 (parents a110387,
+697bb5c), by the design LDC accepted with eight points (ACTIVE.md,
+Decisions, "A census that stops"). `ilm node copies` reads each page whole
+before adding it. A failure, a page that is no census, or a next that is no
+cursor after the first page stops the census: what was counted is printed,
+it exits 1, the summary says where it stopped and why, and JSON's `stopped`
+gives {after, pages, why}. A 503 is asked again with the same cursor. The
+wait is the larger of Retry-After and a backoff from 1 s, for about
+--retry-for (1 s to 24 h, default 2 m) from the page's first 503, and each
+wait is a line on stderr. `--after` takes a census up, gives `from`, and is
+never complete. New: the Pause port (cli/ports.h) and SleepingPause;
+node_command takes Pause& and the steady TimeSource; duration_of moved to
+flags.{h,cpp}; census_cursor.cpp includes <algorithm>.
+- Red c5e2d82 (CliNode*:CliPager*): 27 passed, the 8 new cases failed, each
+  for its reason. a55cba6 did not build: it included dannan/http/fields.h,
+  which is in Dannan's working tree and not in the pinned tag (d33b5c2
+  drops it). Green d33b5c2: 35 of 35.
+- Whole suite at 697bb5c: 1336 passed, 0 failed, 14 DISABLED (1329 before,
+  plus 7 new). Logs: build/logs/leg-c5e2d82.log, leg-a55cba6.log,
+  leg-d33b5c2.log, suite-697bb5c.log.
+- docs/api.md and CHANGELOG say what ilm does.
+
 ## 2027-01-01: the copy census's pages
 
 Branch feature/census-pages, merged as develop a110387 (parents 2abfef5,

@@ -11,22 +11,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop a110387, pushed (the copy census's pages, merged 01-01: the
-  whole suite at 257fb93 1329 passed, 0 failed, 14 DISABLED; LDC told).
-- In progress: item 1a on feature/census-stops (wt-merge, off develop
-  a110387), the design LDC accepted 01-01 (Decisions, "A census that
-  stops"). Pushed: 3e19421 (census_cursor.cpp includes <algorithm>),
-  6541e66 (duration_of moves from api.cpp to flags.{h,cpp}, naming its
-  flag), c5e2d82 (the red: the Pause port and SleepingPause, node_command
-  takes Pause& and const TimeSource&, FakePause on SteppedTime, the
-  census fixture's 503s, Retry-After and time per ask, and a case for
-  each of the eight points). The red is on a node now (leg-c5e2d82,
-  CliNode*:CliPager*). The code is written, not applied:
-  build/scratch/stops_code.py (census_page asks again; copies keeps the
-  count, --after, --retry-for, from and stopped). Then green on the
-  filter, docs/api.md and CHANGELOG, check, the whole suite once, merge,
-  LDC told commit, total and log.
-  log. The census's record is COMPLETED.md's 01-01 entry.
+- develop 8dfd704, pushed: the stopped census (item 1a) merged 01-01, its
+  whole suite at 697bb5c 1336 passed, 0 failed, 14 DISABLED; LDC told.
+  The record is COMPLETED.md's 01-01 entries.
+- Next: item 2, on a new branch feature/deleted-reads off develop 8dfd704,
+  by LDC's ruling (Decisions, "Reads in Directory honour the deletion
+  marker"). Reds first on the PurgeTest cluster: a record and name brought
+  back beside the marker are found by none of resolve (both overloads),
+  repo, repo_at_path, named_repo, repos, repos_of; a page whose every item
+  is marked still leads to the next; a marker that cannot be read fails
+  the read; and at the API a change by id answers 404. Read so far:
+  named_repo (directory.cpp:534-565), repos (:689-703), repos_of
+  (:705-738, read_each at the list's head), the user removal's repos_of
+  (:455-465: one owned repository refuses). Then the mend, the two effects
+  to confirm and tell LDC, the cost (one register read per resolve), the
+  whole suite once, merge, LDC told.
+- Then item 3 (the progress budgets).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
     signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
@@ -73,24 +73,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
-  1a. In progress (Resume here), before 0.2.0 (LDC's finding, 01-01):
-     `ilm node copies` drops what earlier pages found when a later page
-     fails, and never asks a 503 again though api.md tells clients to.
-     (1) A census that stops reports what it had counted, as not
-     finished, exits non-zero, in the table and the JSON, the JSON with
-     the cursor it stopped at. (2) A 503 page is asked again with the same
-     after, with the client's usual waits if it has them, within a stated
-     bound derived from the page's own 60 s; any other failure stops at
-     once. Keep APageThatFailsStopsTheCensusAndSaysWhere; if its 503 case
-     changes under the bound, say how before touching it. Nit in the same
-     change: census_cursor.cpp uses std::copy without <algorithm>.
   2. A deleted repository brought back by a split. Read and reported
      01-01: resolve, repo, repo_at_path, named_repo, repos and repos_of
      read no marker (directory.cpp:141-148, :623-659, :690, :720), so a
      record brought back beside its marker is served and written to until
      the next purge, up to `daily`. LDC ruled (a) (Decisions, "Reads in
-     Directory honour the deletion marker"). Its own branch off develop
-     after census-stops merges, ahead of item 3: reds first on the
+     Directory honour the deletion marker"). Next (Resume here), its own
+     branch off develop 8dfd704, ahead of item 3: reds first on the
      PurgeTest cluster and one at the API, then the mend, then the whole
      suite once.
   3. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
