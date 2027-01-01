@@ -1878,14 +1878,14 @@ TEST_F(ApiServiceTest, ASettingPutIsServedByTheNextRequestWithNoRestart) {
   with_git();
   serve();
 
-  const auto made = make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::public_);
+  const auto made = api_repo(root_write, "root", "engine", "public");
   repo::testing::StoredRepository r;
-  const auto pack = store_pack(0, made.id, r.pack);
+  const auto pack = store_pack(0, made, r.pack);
   ASSERT_TRUE(pack);
   const auto none = git::ObjectId::null(git::ObjectFormat::sha1);
   const auto pushed = commit(0,
-                             {*pack, repo::UpdateRef{made.id, "refs/heads/main", none, r.c3}, repo::UpdateRef{made.id, "refs/heads/topic", none, r.c3},
-                              repo::UpdateRef{made.id, "refs/tags/v1", none, r.c3}},
+                             {*pack, repo::UpdateRef{made, "refs/heads/main", none, r.c3}, repo::UpdateRef{made, "refs/heads/topic", none, r.c3},
+                              repo::UpdateRef{made, "refs/tags/v1", none, r.c3}},
                              true);
   ASSERT_TRUE(pushed.done()) << pushed.why;
   const auto ls_refs = [&] {

@@ -1445,7 +1445,9 @@ TEST_F(HttpLfsTest, AnUploadPastTheValueAsItNowIsIs413WithTheRouteUnchanged) {
   const auto past_oid = lfs_oid(past);
   const auto offered = batch("public", "upload", past_oid, past.size(), {{"Authorization", alice_token}});
   ASSERT_EQ(offered.status, 200u) << offered.body;
-  EXPECT_EQ(object_in(offered).at("error").as_object().at("code").as_int64(), 413);
+  const auto object = object_in(offered);
+  ASSERT_TRUE(object.contains("error")) << "the batch offered what is past the value: " << offered.body;
+  EXPECT_EQ(object.at("error").as_object().at("code").as_int64(), 413);
   EXPECT_EQ(put("public", past_oid, past, {{"Authorization", alice_token}}).status, 413u);
   EXPECT_EQ(get("public", past_oid).status, 404u);
 
