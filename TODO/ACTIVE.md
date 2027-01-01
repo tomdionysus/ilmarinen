@@ -69,11 +69,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   range asked once), 103c605 (the census's caller has its own
   io_context and the answer runs inside it); the three suites at
   103c605 31 passed, 0 failed (log build/logs/b8-b5-b10-103c605.log);
-  sent to LDC. Next, reds first, one commit each, any tightened check
-  that fails to LDC before its mend: a3 no citation of a file absent on the branch; a6 Dagda
-  0.8.6 read for ensure_local's gap, the answer at the comment; a1 design
-  test 6's roll-up after the heal; b3 the LFS cases through Dagda's
-  counter. Review files:
+  sent to LDC. a3, a6, a1, b3 committed, not yet run: ca1d958 (the two
+  designs the code cites, owed-maintenance and jq, copied unchanged
+  from the plan branch), 0cec37f (the stop case's comment: at Dagda
+  0.8.6 Context::Control::ensure_local still takes no caller's
+  deadline, but each peer is bounded at 30 s and a store stop ends it,
+  and run_paced bounds each call at 60 s, so a fault fails a named
+  check; read at the tag, not traced), 4bf14e4 (the split repack case:
+  after the heal the largest pack named, no rolled source, one new pack
+  per committed roll, each holding all the sources' objects), 94467f3
+  (the five LFS census cases through Dagda's counter; the first checks
+  wanted > 0, held >= 1, a holder per copy). 94467f3 did not build
+  (Hash256 has no hex()); fixed in 01ab96a, the head.
+  Next: B's gate, the whole suite at 01ab96a on a node, check on the
+  Mac; a tightened check that fails goes to LDC before its mend. Then
+  the merge to develop (--no-ff), COMPLETED.md, and LDC told (total,
+  head, log, merge id). Open for LDC: a3's other half (owed-maintenance
+  test 9, a deleted repository met by a retry, has no test; not in
+  LDC's a3 ruling). Review files:
   build/audit-5-6/review-repo-tests-{a,b,c}.md.
 - Waiting on Dagda: settle(world, bound) in its fixture, after its G8,
   ahead of G12 (then b4 and the T5 sites: the (a) retry loops become
