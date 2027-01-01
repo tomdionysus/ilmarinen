@@ -7,6 +7,7 @@
 
 #include "ilmarinen/repo/census_cursor.h"
 
+#include <algorithm>
 #include <vector>
 
 #include "dannan/encoding/base.h"
