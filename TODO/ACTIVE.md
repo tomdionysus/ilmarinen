@@ -82,9 +82,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   the cluster's settings"); after that a failed read warns and keeps the
   last good values, never unready; stopped first in on_stop, so no wait
   starts past its barrier. No in-suite test serves a whole node: red 7 is
-  proven by ClusterSettingsTest, and at the cluster gates. Running:
-  build and Ilmarinend, NodeSettings, ClusterSettings at 933a6b3
-  (build/root-settings-933a6b3.run, log to build/logs/). Next: slice 5,
+  proven by ClusterSettingsTest, and at the cluster gates. Slice 4 done:
+  Ilmarinend, NodeSettings and ClusterSettings passed 28 of 28 at 933a6b3
+  (build/logs/root-settings-933a6b3.log). Next: slice 5,
   the API routes (reds 4, 5), docs/api.md and openapi.json. Docs of the
   node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
   wait for slice 8. Nothing waits on another session before the reds:
