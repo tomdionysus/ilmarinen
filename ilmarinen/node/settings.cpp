@@ -36,19 +36,19 @@ config::Setting setting(std::string key, Kind kind, std::string what) {
   return {std::move(key), kind, std::move(flag), std::move(variable), std::move(what)};
 }
 
+// The six are the cluster's (directory/cluster_settings.h), set through
+// the API. They stay known to the reader only so that a node that names
+// one is refused, never left to think its value is used.
+constexpr const char* cluster_setting = "a cluster setting, refused here: PUT /api/v1/settings/<key>";
+
 constexpr int64_t blocking_threads_max = 64;
-constexpr uint64_t https_idle_least = 1000;
-constexpr uint64_t https_idle_most = 3600000;
 constexpr int64_t drain_grace_most = 600000;
 // Dannan's node.drain_ms default (supervise/node_program.cpp).
 constexpr int64_t drain_default_ms = 30000;
-constexpr int64_t lfs_object_most = int64_t{1} << 36;
 constexpr int64_t gate_backoff_least = 1000;
 constexpr int64_t gate_backoff_most = 3600000;
 constexpr int64_t retry_most = 3600000;
 constexpr int64_t retry_longest_least = 1000;
-constexpr int64_t unnamed_packs_most = int64_t{1} << 20;
-constexpr int64_t growth_divisor_most = int64_t{1} << 20;
 
 }  // namespace
 
@@ -62,25 +62,21 @@ void add_settings(config::Reader& reader) {
            setting("storage.blocking_threads", Kind::value, "threads for the store's blocking calls, 1 to 64"),
            setting("init.shards", Kind::value, "the shard count `ilmarinend init` makes the cluster with, 1 to 1024; fixed after"),
            setting("init.admin", Kind::value, "the name of the administrator `ilmarinend init` makes; default admin"),
-           setting("https.public_url", Kind::value, "the cluster's URL as its clients call it, https://<host>[:<port>]"),
+           setting("https.public_url", Kind::value, cluster_setting),
            setting("https.trusted_proxies", Kind::list, "load balancers (CIDRs) whose PROXY v2 header and forwarded fields are believed"),
-           setting("https.idle_ms", Kind::value, "a git transfer's no-progress deadline in milliseconds, 1000 to 3600000"),
+           setting("https.idle_ms", Kind::value, cluster_setting),
            setting("https.drain_grace_ms", Kind::value,
                    "how long a stopping node serves on after it says it is not ready, 0 to 600000, under node.drain_ms; default 15000"),
-           setting("lfs.max_object_bytes", Kind::value, "the longest Git LFS object taken, 1 to 64 GiB; default 2 GiB"),
-           setting("ls_refs.max_prefixes", Kind::value,
-                   "the ref-prefixes one ls-refs may name before it is answered with every ref, as git does, 1 to 1048576; default 65536"),
+           setting("lfs.max_object_bytes", Kind::value, cluster_setting),
+           setting("ls_refs.max_prefixes", Kind::value, cluster_setting),
            setting("gate.backoff_most_ms", Kind::value,
                    "the longest wait before a node coming into service asks afresh after failed reads, 1000 to 3600000; default 30000"),
            setting("await.retry_first_ms", Kind::value,
                    "the wait before a starting node reads the shard count again after a read that could not happen, 1 to 3600000; default 1000"),
            setting("await.retry_longest_ms", Kind::value,
                    "the longest that wait grows to, doubling at each failure in a row, 1000 to 3600000 and not under the first; default 60000"),
-           setting("maintenance.index.max_unnamed_packs", Kind::value,
-                   "packs a repository's indexes may leave out before they are built again, 0 to 1048576; default 16"),
-           setting(
-               "maintenance.index.growth_divisor", Kind::value,
-               "they are also built again once the packs left out hold more than one part in this many of the objects, 0 (uncounted) to 1048576; default 4"),
+           setting("maintenance.index.max_unnamed_packs", Kind::value, cluster_setting),
+           setting("maintenance.index.growth_divisor", Kind::value, cluster_setting),
        })
     reader.settings.push_back(std::move(s));
   dannan::supervise::add_listener_settings(reader, std::string(settings_prefix), "https", https_default_port);
@@ -92,6 +88,10 @@ void require_node(const config::Settings& settings, const dannan::NodeConfig& no
 }
 
 NodeSettings node_settings(const config::Settings& settings, const dannan::NodeConfig& node) {
+  for (const auto& spec : directory::cluster_settings) {
+    const std::string key(spec.name);
+    if (const auto* value = settings.find(key)) throw config::ConfigError(value->source + ": " + key + " is a cluster setting: PUT /api/v1/settings/" + key);
+  }
   NodeSettings out;
   if (const auto spool = settings.path_of("storage.spool.path"))
     out.spool = *spool;
@@ -103,10 +103,6 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     if (!directory::valid_owner_name(*admin)) throw settings.refuse("init.admin", "a user name: letters, digits and single hyphens, 1 to 39");
     out.init_admin = *admin;
   }
-  if (const auto url = settings.text("https.public_url")) {
-    if (!directory::valid_public_url(*url)) throw settings.refuse("https.public_url", "https://<host>[:<port>], with no path");
-    out.https.public_url = *url;
-  }
   out.https.listener = dannan::supervise::listener_settings(settings, "https", https_default_port);
   for (const auto& text : settings.list("https.trusted_proxies")) {
     try {
@@ -115,13 +111,10 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
       throw settings.refuse("https.trusted_proxies", "a list of addresses or CIDRs");
     }
   }
-  if (const auto idle = settings.number("https.idle_ms", https_idle_least, https_idle_most)) out.https.idle = std::chrono::milliseconds(*idle);
   if (const auto grace = settings.number("https.drain_grace_ms", 0, drain_grace_most)) out.https.drain_grace = std::chrono::milliseconds(*grace);
   const auto drain = settings.number("node.drain_ms", 0, INT64_MAX).value_or(drain_default_ms);
   if (out.https.drain_grace.count() >= static_cast<int64_t>(drain))
     throw settings.refuse("https.drain_grace_ms", "shorter than node.drain_ms (" + std::to_string(drain) + "), or the drain ends before the listener closes");
-  if (const auto most = settings.number("lfs.max_object_bytes", 1, lfs_object_most)) out.lfs_max_object_bytes = static_cast<uint64_t>(*most);
-  if (const auto most = settings.number("ls_refs.max_prefixes", 1, 1 << 20)) out.ls_refs_max_prefixes = static_cast<size_t>(*most);
   if (const auto most = settings.number("gate.backoff_most_ms", gate_backoff_least, gate_backoff_most))
     out.gate_backoff_most = std::chrono::milliseconds(*most);
   if (const auto first = settings.number("await.retry_first_ms", 1, retry_most)) out.await_retry_first = std::chrono::milliseconds(*first);
@@ -129,9 +122,6 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.await_retry_longest = std::chrono::milliseconds(*longest);
   if (out.await_retry_longest < out.await_retry_first)
     throw settings.refuse("await.retry_longest_ms", "not under await.retry_first_ms (" + std::to_string(out.await_retry_first.count()) + ")");
-  if (const auto packs = settings.number("maintenance.index.max_unnamed_packs", 0, unnamed_packs_most))
-    out.index.max_unnamed_packs = static_cast<size_t>(*packs);
-  if (const auto part = settings.number("maintenance.index.growth_divisor", 0, growth_divisor_most)) out.index.growth_divisor = static_cast<uint32_t>(*part);
   return out;
 }
 

@@ -32,24 +32,12 @@
 //   https.trusted_proxies: the load balancers (CIDRs) whose PROXY protocol v2
 //     header is required and believed, and whose forwarded fields are
 //     (design 6.4); empty by default.
-//   https.idle_ms: a git route's no-progress deadline, 1000 to 3600000,
-//     default 120000 (design 6.4); a load balancer's timeouts must be at least
-//     this.
 //   https.drain_grace_ms: how long a stopping node serves on once it says it
 //     is not ready, before its listener closes, 0 to 600000, default 15000;
 //     shorter than node.drain_ms (default 30000). The default is HAProxy's
 //     check, (fall + 1) x inter = (2 + 1) x 5 s: by then every load balancer
 //     has marked the node down and sends it nothing new. A change to that
 //     check changes this (the haproxy.cfg backend says so too).
-//   https.public_url: what the cluster is called by its clients (design 6.4),
-//     `https://<host>[:<port>]` with no path, as the REST API's clone URLs
-//     give it; none: no clone URL is given, and an LFS action's URL is
-//     the request's own host.
-//   lfs.max_object_bytes: the longest Git LFS object taken (design 6.5), 1
-//     to 64 GiB, default 2 GiB; never past what lfs_pieces_max pieces of
-//     this node's extent size hold.
-//   ls_refs.max_prefixes: the ref-prefixes of one ls-refs past which every
-//     ref is listed, as git does; 1 to 1048576, default git's 65536.
 //   gate.backoff_most_ms: the longest a node coming into service waits
 //     before it asks afresh whether a space has caught up, after reads of
 //     its peers' heads fail in a row (node/caught_up_gate.h), 1000 to
@@ -59,14 +47,13 @@
 //     1 to 3600000, default 1000; it doubles at each failure in a row up to
 //   await.retry_longest_ms: 1000 to 3600000 and not under the first, default
 //     60000. The wait never gives up while the node starts.
-//   maintenance.index.max_unnamed_packs: the packs a repository's multi-pack
-//     index may leave unnamed before both its indexes are built again, 0 to
-//     1048576, default 16; 0 builds them after
-//     every push. A larger number writes less and lets a clone or fetch walk
-//     more; it changes no answer (repo/snapshot.h, IndexRule).
-//   maintenance.index.growth_divisor: they are also built again once the
-//     unnamed packs hold more than one part in this many of the objects the
-//     named ones hold, 0 to 1048576, default 4; 0 leaves the objects uncounted.
+//
+// https.public_url, https.idle_ms, lfs.max_object_bytes,
+// ls_refs.max_prefixes and maintenance.index.{max_unnamed_packs,
+// growth_divisor} are the cluster's (directory/cluster_settings.h), set
+// through PUT /api/v1/settings/<key>: a node that names one is refused at
+// start, naming the key and its route, so a value an operator set is never
+// silently ignored.
 //
 // The Dagda store is the one Lir's is (its state in "dagda" under the node's
 // state directory, its key derived from the cluster key, heads on), with its
