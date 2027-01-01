@@ -733,9 +733,7 @@ The plan's section 7, each with its recommendation:
 
 - 01-01 (LDC): b9's mend closes run and reach_over in one commit
   (07cbb98). Why: the fault is one helper, the reds prove that helper,
-  and reach_over only comes to use it. A tightened check that passes on
-  the current code needs no red of its own; one that fails goes to LDC
-  before its mend.
+  and reach_over only comes to use it.
 - 01-01 (LDC, with Dagda's answer): b4 and the T5 real-time loops wait on
   Dagda's fixture, not converted here. Why: Dagda 0.8.6's sim nodes run
   their threads in real time and report no end of their work
