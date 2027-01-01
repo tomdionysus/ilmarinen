@@ -129,6 +129,23 @@ The fix adds a second form and replaces nothing:
 - tools/ilmarinend.cpp:445's per-node check goes. A node whose extent is
   under 16 KiB is refused at start, naming its extent and the setting's
   upper bound. The PUT's bounds are the setting's alone.
+- The claims' scale (Dagda, 01-01, traced in its code, not run): one
+  commit claims every data piece and name piece. At Dagda's default
+  extent, 16 MiB, 64 GiB is 4,096 pieces, inline and inside every Dagda
+  bound. Only a small extent is affected: 64 GiB at 16 KiB is about 4.2
+  million claims in one commit. Dagda has tested 50,000 ids in a commit.
+  Past 2^18 claims owed to members that do not hold the pieces, Dagda
+  refuses the commit whole. Below that, memory and the single deadline
+  are unmeasured. This is Dagda's cap, sent to LDC. LDC's conditions:
+  - Until Dagda's fix is in a pinned tag, the setting's docs say so in
+    plain terms: a node with a small extent may not commit an object of
+    more than 50,000 pieces (length divided by the extent), and the
+    docs say how the refusal looks.
+  - An oversized commit is refused whole, with Dagda's evidence passed
+    through and nothing half-written. A red proves it, if a fixture can
+    lower the bound within Dagda's present code; otherwise there is none.
+  - Once Dagda's fix is pinned, one case runs at the design's real count
+    (64 GiB at a 16 KiB extent), in the gate, with no sampled substitute.
 
 Dagda's, not built here: a piece written at one node's extent must fit on
 every node holding a copy. A cluster with mixed extent sizes may refuse a
