@@ -31,6 +31,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - Re-enable LfsPacedTest.DISABLED_AStalledPieceWriteEndsTheUploadWithin
     OneBudget and see it pass with its assertions unchanged; if it fails,
     that is a finding, not a retune (LDC 01-01).
+  - https.idle_ms goes live: the git service calls Exchange::set_idle
+    per request with the snapshot's idle, the PUT's 422 goes, and the
+    red that a PUT changes a live route's idle lands in that commit.
+    0.2.0 is not tagged before this (LDC 01-01).
 - Done: hand check 4, the copy census counts Git LFS objects' pieces,
   merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
   passed, 0 failed, 12 DISABLED_; COMPLETED.md). LDC reviews the results
