@@ -43,15 +43,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   f99c838 did not build, GCC 14 -Wfree-nonheap-object), 32c72b5 (a
   -Wshadow; f133d24 did not build). Green at 32c72b5: 31 of 31 with
   CopyCensusTest.*:CensusCursorTest.*:FuzzSmoke.* (log
-  census-green-32c72b5.log), LDC told. IN PROGRESS: the API red,
-  6dfff1c (ApiServiceTest.ACopyCensusComesInPagesEachNamingTheNext; the
-  fixture's census_limits, max_objects 2; next, head, unknown, a Link
-  `<path?after=c>; rel="next"` with no per_page; 422 for a malformed,
-  empty, wrong-stage or repeated after), running on a node, log to be
-  build/logs/api-red-6dfff1c.log. NEXT, in order: see it fail for its
-  reason, tell LDC; the API code (?after= read as read_page reads it,
-  model.cpp:558-561; head_json, model.cpp:400; the service at
-  service.cpp:1084 passes the cursor); then the CLI, docs/api.md,
+  census-green-32c72b5.log), LDC told. The API: red 6dfff1c did not
+  build (GCC -Wdangling-reference at api_service_test.cpp:1360); 3884535
+  keeps the body, and there it failed for its reason at :1362 (no next,
+  head, unknown; log api-red-3884535.log), LDC told. Code 65707cf
+  (read_after, shared with read_page; parse_census_cursor refusing is
+  422, a census `refused` is 422, not finished stays 503: ask again with
+  the same after; the body gains unknown, next, head; after_link, the
+  Link with only after). Its run: 70 of 71, the one failure the test's
+  own (it expected a relative Link; the fixture's node has a public URL,
+  so the Link is absolute as a list's is; log api-green-65707cf.log),
+  corrected by d1737db. The CLI red 1ccf889 (CliNodeCensus: five cases;
+  the counted-by-id case's pages gain unknown, next, head). IN PROGRESS:
+  one leg at d1737db, filter ApiServiceTest.*:ApiModel.*:CliNode*, the
+  API green and the CLI red together (log leg-d1737db.log). The CLI code
+  is written, held as build/scratch/cli-census-code.patch (leg.sh needs a
+  clean, attached-after tree: no commit in wt-merge while a leg runs).
+  NEXT, in order: see the CLI red fail for its reasons, tell LDC; apply
+  the patch, commit, its green; then docs/api.md,
   openapi.json, CHANGELOG, the whole suite, the merge.
   Implementation design (copy_census.cpp): gather, then ask. Each item
   carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
@@ -168,6 +177,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   And a test compares openapi.json's kind enum with the kinds the code
   emits, red first, in the openapi fix's commit.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
+  - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
+    signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
+    the roster carries the agreed drift, a joining node is not ready until a
+    majority answers a clock probe, GET /api/v1/dannan/clock gains drift_ms
+    and verdict, PUT sets drift_ms. Ilmarinen answered: nothing here reads
+    them; admin/test/stand.ts:33-36 fakes the clock answer and is brought to
+    0.16.0's shape at the pin (asked whether offset_bound_ms stays).
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
     clock, from dannan::admin::Common.
