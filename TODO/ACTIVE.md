@@ -26,6 +26,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (:455-465: one owned repository refuses). Then the mend, the two effects
   to confirm and tell LDC, the cost (one register read per resolve), the
   whole suite once, merge, LDC told.
+- LDC accepted 8dfd704 (01-01) and asked for every Directory read and
+  whether each honours the marker, before the mend. Sent 01-01: repo,
+  repo_at_path, named_repo (the API's), repos and repos_of get it wrong
+  today and each gets a red. access and accesses need no filter of their
+  own: access is read only for a record already filtered, and accesses
+  has only the purge as its caller. The marker's own reads are left as
+  they are. Purge::record gets the unfiltered read. Its answer is
+  awaited before the mend; the reds go ahead.
 - Then item 3 (the progress budgets).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
