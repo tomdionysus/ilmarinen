@@ -36,6 +36,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <boost/asio/io_context.hpp>
 #include <functional>
 #include <memory>
 #include <set>
@@ -291,12 +292,21 @@ TEST_F(CopyCensusTest, ADeadlineAlreadyPassedFailsOnTheCallersExecutorNeverInlin
   const auto repo = RepoId::random();
   ASSERT_GE(push(repo).size(), 1u);
   const auto census = census_on(0, dagda_counter(0));
-  bool inline_done = true;
+  // The caller's own executor, apart from the world's, which runs the store.
+  boost::asio::io_context caller;
   auto result = std::make_shared<std::optional<Census>>();
-  census->count(repo, std::chrono::milliseconds(0), world.io.get_executor(), [result](Census got) { *result = std::move(got); });
-  inline_done = result->has_value();
-  EXPECT_FALSE(inline_done);
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return result->has_value(); }));
+  auto on_callers = std::make_shared<bool>(false);
+  census->count(repo, std::chrono::milliseconds(0), caller.get_executor(), [result, on_callers, &caller](Census got) {
+    *on_callers = caller.get_executor().running_in_this_thread();
+    *result = std::move(got);
+  });
+  EXPECT_FALSE(result->has_value()) << "answered inline";
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] {
+    caller.restart();
+    caller.poll();
+    return result->has_value();
+  }));
+  EXPECT_TRUE(*on_callers) << "answered off the caller's executor";
   EXPECT_FALSE((*result)->finished);
   EXPECT_FALSE((*result)->why.empty());
 }
