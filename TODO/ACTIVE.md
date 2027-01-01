@@ -57,14 +57,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   the counted-by-id case's pages gain unknown, next, head). The leg at
   d1737db did not build (GCC -Wrange-loop-construct, cli_node_test.cpp:257,
   a loop copying each string; log leg-d1737db.log); 95b7d28 takes each by
-  reference. IN PROGRESS: one leg at 95b7d28, filter
-  ApiServiceTest.*:ApiModel.*:CliNode*, the API green and the CLI red
-  together (log leg-95b7d28.log). The CLI code
-  is written, held as build/scratch/cli-census-code.patch (leg.sh needs a
-  clean, attached-after tree: no commit in wt-merge while a leg runs).
-  NEXT, in order: see the CLI red fail for its reasons, tell LDC; apply
-  the patch, commit, its green; then docs/api.md,
-  openapi.json, CHANGELOG, the whole suite, the merge.
+  reference. At 95b7d28: 79 passed, the 5 CliNodeCensus cases failed for
+  their reason (one page read; log leg-95b7d28.log), LDC told. 9def476
+  splits the cursor into repo/census_cursor; 44af8fc is the CLI code,
+  using parse_census_cursor. IN PROGRESS: its green, filter
+  CliNode*:CliPager*:ApiServiceTest.*:ApiModel.*:CopyCensusTest.*:
+  CensusCursorTest.*:FuzzSmoke.* (log leg-44af8fc.log). No commit in wt-merge while a leg
+  runs: leg.sh holds it detached. NEXT, in order: tell LDC the green;
+  docs/api.md, openapi.json, CHANGELOG; the whole suite; the merge.
   Implementation design (copy_census.cpp): gather, then ask. Each item
   carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
   Stages: m and r (candidates sorted, unique, zero dropped, those >= the
@@ -918,10 +918,10 @@ The plan's section 7, each with its recommendation:
   the page's cursor is still good and nothing in it was counted. A bad
   cursor and a census `refused` are 422. A head that moves between pages
   is said in ilm's summary and does not fail the check: each page reads
-  its own head, as Tom ruled. ilm bounds a `next` at 160 characters,
-  census_cursor_max's value written beside a comment: the CLI does not
-  link the repo subsystem, and the cap only refuses a reply no node
-  sends.
+  its own head, as Tom ruled. ilm checks each `next` with the forge's own
+  parse_census_cursor before it goes into a path. The cursor stands in
+  repo/census_cursor.h, which needs only Dagda's object id, so nothing
+  of its bound or form is copied.
 - **The copy census pages by cursor** (Tom, 2027-01-01, on LDC's 4096-window
   ruling): one window per request, each its own limit, `next` until
   complete, since one answer of a whole census would have no bound on its
