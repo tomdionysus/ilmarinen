@@ -201,7 +201,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
   1. The census paging (in progress, above).
-  2. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
+  2. A deleted repository brought back by a split (LDC 01-01, after the
+     census merges, before any mend): read whether access::resolve honours
+     the deletion marker in the window when a split brings a directory
+     record back before the next purge (purge.h:18-21,
+     repo_purge_test.cpp:15-16). If it does not, a deleted repository can
+     be fetched from or pushed to for that time. Report to LDC what the
+     code does and what purge.h and the docs promise; no mend before that.
+  3. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
      progress budgets per window or pack chunk, the idle kept, the
      totals removed; docs state the floor rate (window / budget) and,
      until then, that the totals stand. Red first on stepped time.
