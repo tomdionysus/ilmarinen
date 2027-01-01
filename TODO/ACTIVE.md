@@ -52,8 +52,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   3a56b95: 1279 passed, 0 failed, 12 DISABLED_; COMPLETED.md).
 - In progress: finding 4, branch feature/cluster-settings (worktree
   build/wt-merge) off develop 469e38d, pushed; the design is copied in
-  (cc65eb4; red 8 split into Content-Length and chunked, d8704a0). No code
-  yet. Nothing waits on another session before the reds:
+  (cc65eb4; red 8 split into Content-Length and chunked, d8704a0). Slice 1
+  landed (9cd74c3); slice 2's tests and stubs are 28e50fc, next their red
+  run on a node, then the code. Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
     it is read at start, the gap stated at the call and in the design.
   - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
