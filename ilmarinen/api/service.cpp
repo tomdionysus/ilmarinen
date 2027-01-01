@@ -1107,6 +1107,70 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                         }));
   }
 
+  // The cluster's settings, an administrator's only, as the node's checks
+  // are: false when the answer is already sent.
+  bool settings_allowed() {
+    if (!user) return unauthenticated(), false;
+    if (!administer) return not_found("path"), false;
+    return true;
+  }
+  // The setting the path names; none when the answer is already sent.
+  const directory::SettingSpec* setting_named() {
+    if (!settings_allowed()) return nullptr;
+    const auto* spec = directory::find_setting(exchange->parameters().at("name"));
+    if (!spec) not_found("setting");
+    return spec;
+  }
+  using SettingsSet = std::map<std::string, directory::SettingValue>;
+  void read_settings(std::function<void(const SettingsSet&)> then) {
+    const auto rest = left(*lookup, "reading the settings");
+    if (!rest) return;
+    names()->settings(*rest, strand, guard([self = shared_from_this(), then = std::move(then)](directory::Found<SettingsSet> found) {
+      if (!found.finished) return self->unavailable("the settings could not be read: " + found.why);
+      then(found.value.value_or(SettingsSet{}));
+    }));
+  }
+
+  void list_settings() {
+    if (!settings_allowed()) return;
+    read_settings([self = shared_from_this()](const SettingsSet& set) { self->send(Status::ok, settings_json(set)); });
+  }
+
+  void get_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    read_settings([self = shared_from_this(), spec](const SettingsSet& set) {
+      const auto it = set.find(std::string(spec->name));
+      self->send(Status::ok, setting_json(*spec, it == set.end() ? std::nullopt : std::optional<directory::SettingValue>(it->second)));
+    });
+  }
+
+  void put_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    body([self = shared_from_this(), spec](std::string text) {
+      auto read = read_setting_value(*spec, text);
+      directory::SettingValue value;
+      if (!self->take(read, value)) return;
+      self->names()->set_setting(spec->name, value, self->options().write, self->strand, self->guard([self, spec, value](directory::Written written) {
+        if (!written.done()) return self->unavailable(std::string(spec->name) + " could not be written: " + written.why);
+        self->log().info(std::string(spec->name) + " set");
+        self->send(Status::ok, setting_json(*spec, value));
+      }));
+    });
+  }
+
+  // Returns the setting to its default: the same answer when it held it already.
+  void delete_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    names()->clear_setting(spec->name, options().write, strand, guard([self = shared_from_this(), spec](directory::Written written) {
+                             if (!written.done()) return self->unavailable(std::string(spec->name) + " could not be cleared: " + written.why);
+                             self->log().info(std::string(spec->name) + " returned to its default");
+                             self->send(Status::ok, setting_json(*spec, std::nullopt));
+                           }));
+  }
+
   void get_claims() { walk_claims(false); }
   void make_claims() { walk_claims(true); }
 
@@ -1320,6 +1384,10 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/refill", handle(false, &Call::refill), small);
+  router.add(dannan::http::Verb::get, "/api/v1/settings", handle(false, &Call::list_settings), small);
+  router.add(dannan::http::Verb::get, "/api/v1/settings/{name}", handle(false, &Call::get_setting), small);
+  router.add(dannan::http::Verb::put, "/api/v1/settings/{name}", handle(false, &Call::put_setting), small);
+  router.add(dannan::http::Verb::delete_, "/api/v1/settings/{name}", handle(false, &Call::delete_setting), small);
 }
 
 }  // namespace ilmarinen::api
