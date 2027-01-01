@@ -34,8 +34,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   after Tom's code-query tool day.
 - Hand check 3 waits on Tom's answer to finding 4: the receive caps are seen
   by clients, so the split decides where they live.
-- Next, in order: the repo-tests
-  review rerun; plan steps 5 to 7.
+- In progress (01-01): the repo-tests review rerun, read only, two readers
+  on develop 4a9d5c3's tree (build/audit-5-6/review-repo-tests-{a,b}.md).
+  Then plan steps 5 to 7.
 - Every red and gate log is copied back to build/logs/ on the Mac when its
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
   saturn's api-not-found-red.log and api-405-red.log are to be copied when it
