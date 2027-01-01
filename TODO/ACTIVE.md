@@ -164,13 +164,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     resume across runs.
   - LfsPacedTest.AStalledPiece...: the upload did not end within a
     budget after the stall; TearDown's stop ended it. Cause unproven.
-    Read: Completion's lazy re-arm is right, and TimeWait sees a point
-    already passed (dannan time_wait.cpp:49-50). Open: the re-arm runs
-    on the blocking thread_pool(2) and calls sim WorldClock::wake_at,
-    which schedules a world event from that thread (dannan
-    test/fixtures/sim/world.h:184-227); whether the world's schedule is
-    safe off its own thread is not yet read. Next is to read that,
-    and if still open, one instrumented run of this case alone.
+    The pin is Dannan 0.14.2, whose sim::Time has only now() and
+    wake_within() (no wake_at, no watch): Dannan's develop reads do not
+    apply. Next: read TimeWait at the 0.14.2 tag (git show; the index
+    reads the working tree), then, if still open, one instrumented run
+    of this case alone. Findings 2-5 sent to LDC 01-01; its answer waits.
   Next:
   1. LDC's answer on the findings; the stall's cause proved.
   2. The fixes; the 16 KiB check in pack_options (ConfigError naming
