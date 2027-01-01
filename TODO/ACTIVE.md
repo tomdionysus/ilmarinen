@@ -54,9 +54,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   own (it expected a relative Link; the fixture's node has a public URL,
   so the Link is absolute as a list's is; log api-green-65707cf.log),
   corrected by d1737db. The CLI red 1ccf889 (CliNodeCensus: five cases;
-  the counted-by-id case's pages gain unknown, next, head). IN PROGRESS:
-  one leg at d1737db, filter ApiServiceTest.*:ApiModel.*:CliNode*, the
-  API green and the CLI red together (log leg-d1737db.log). The CLI code
+  the counted-by-id case's pages gain unknown, next, head). The leg at
+  d1737db did not build (GCC -Wrange-loop-construct, cli_node_test.cpp:257,
+  a loop copying each string; log leg-d1737db.log); 95b7d28 takes each by
+  reference. IN PROGRESS: one leg at 95b7d28, filter
+  ApiServiceTest.*:ApiModel.*:CliNode*, the API green and the CLI red
+  together (log leg-95b7d28.log). The CLI code
   is written, held as build/scratch/cli-census-code.patch (leg.sh needs a
   clean, attached-after tree: no commit in wt-merge while a leg runs).
   NEXT, in order: see the CLI red fail for its reasons, tell LDC; apply
@@ -906,6 +909,15 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- **A census page the node could not finish is 503, asked again with the
+  same after** (2027-01-01): not a 200 body with finished false, because
+  the page's cursor is still good and nothing in it was counted. A bad
+  cursor and a census `refused` are 422. A head that moves between pages
+  is said in ilm's summary and does not fail the check: each page reads
+  its own head, as Tom ruled. ilm bounds a `next` at 160 characters,
+  census_cursor_max's value written beside a comment: the CLI does not
+  link the repo subsystem, and the cap only refuses a reply no node
+  sends.
 - **The copy census pages by cursor** (Tom, 2027-01-01, on LDC's 4096-window
   ruling): one window per request, each its own limit, `next` until
   complete, since one answer of a whole census would have no bound on its
