@@ -73,9 +73,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   the node refuses them (none deleted; the count holds). Code be556b2:
   the six stay known to the reader only to be refused, naming key and
   route, never the value (Dannan's Settings::refuse prints the value, so
-  the refusal builds its own ConfigError). Not yet run green. NodeSettings's
-  six fields stay at their defaults until slice 6 moves the consumers.
-  Next: one run of NodeSettings and Ilmarinend at be556b2; then the root
+  the refusal builds its own ConfigError); NodeSettings and Ilmarinend
+  passed 19 of 19 at be556b2 (build/logs/nodefile-green-be556b2.log).
+  NodeSettings's six fields stay at their defaults until slice 6 moves the
+  consumers. Next: the root
   wires ClusterSettings (tools/ilmarinend.cpp: after open_directory at
   :433, stopped beside `awaiting` at :351, the node not ready until its
   first read, as with the shard count); docs of the node file (install.md
