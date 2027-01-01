@@ -272,8 +272,8 @@ be at least the time the slowest node takes to store `lfs.max_object_bytes`.
 A commit that cannot happen now (the store's peers out of reach, or its
 deadline passed) is answered `503` with `Retry-After`, "this node cannot serve
 the repository now; try again", and the node logs the store's reason with the
-repository's path. The store holds no bound on one commit's pieces that an
-object of 4,096 can meet; it has been tested with 50,000 in one commit. A large Git LFS object reaches a node that lacks it one piece at a
+repository's path. An object of 4,096 pieces is inside what the store has
+been tested with, 50,000 in one commit. A large Git LFS object reaches a node that lacks it one piece at a
 time from each peer, so it is slow to replicate.
 
 Deleting a repository or a Git LFS file does not give its disk space back:
