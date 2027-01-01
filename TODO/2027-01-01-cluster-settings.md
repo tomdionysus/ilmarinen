@@ -102,12 +102,18 @@ The fix adds a second form and replaces nothing:
   pieces. Its bytes are unchanged and it keeps its single read.
 - An object past 8192 pieces is written in the manifest form. The entry
   holds, inline, the pieces of the object's name list: at most 8192
-  names. The name list is itself cut at the writer's piece size, each
-  piece holding piece_bytes / 32 names of data pieces.
+  names. The name list's bytes, the data pieces' 32-byte names in order,
+  are cut at the writer's piece size like any object's, so a name may
+  span two pieces; read by byte range, that costs nothing.
 - The entry's LFS value takes a kind tag, inline or manifest, and the
   reader accepts both. If the tag needs a format version, the version
   goes up and the reader still decodes version 1 as inline. Tom's order:
   "Old data needs to work and be safe. New data needs to be safe."
+  It does: an entry holding a manifest candidate is written at version
+  2, each LFS value after a form byte (1 inline, 2 manifest), and every
+  other entry stays version 1, byte for byte. Version 2 is refused for
+  any other kind, and for an entry with no manifest candidate, so each
+  entry still has one encoding.
 - Every data piece is claimed by the commit that names the object: the
   AddLfsObject carries the data pieces' names beside the entry's value
   (the writer has them), and the commit's claims (DATA and brought) take
@@ -118,7 +124,7 @@ The fix adds a second form and replaces nothing:
   so were unclaimed).
 - The manifest reader bounds the data-piece count by ceil(length /
   piece_bytes), and the length by the setting's upper bound, 64 GiB.
-- Capacity: 8192 * (E / 32) * E = 256 * E^2 bytes at piece size E. That
+- Capacity: 8192 * E / 32 data pieces of E bytes, 256 * E^2 bytes. That
   is 64 GiB at E = 16 KiB and 64 PiB at 16 MiB.
 - tools/ilmarinend.cpp:445's per-node check goes. A node whose extent is
   under 16 KiB is refused at start, naming its extent and the setting's
