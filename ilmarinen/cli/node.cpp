@@ -17,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#include "dannan/http/fields.h"
 #include "dannan/json/json.h"
 #include "ilmarinen/cli/flags.h"
 #include "ilmarinen/cli/json_output.h"
