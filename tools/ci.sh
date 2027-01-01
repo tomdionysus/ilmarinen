@@ -132,6 +132,7 @@ case "$step" in
       fi
     done
     [ "$missing" = 0 ]
+    # The CMake templates (*.h.in) are left out: clang-format splits their @VAR@ substitutions.
     sources=$(git ls-files '*.h' '*.cpp')
     counted "files read by clang-format" "$sources"
     echo "$sources" | xargs clang-format --dry-run -Werror
