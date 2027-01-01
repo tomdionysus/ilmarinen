@@ -459,6 +459,8 @@ TEST_F(RepositoriesStopTest, WhatTheStoreAnswersAfterTheStopReachesNobody) {
     turn();
     return ran >= 2 * told.size();
   })) << "the store never answered";
+  // Two for each call: the cut, then the store's own answer, which reaches nobody.
+  EXPECT_EQ(ran, 2 * told.size());
   expect_each_told_once();
 }
 
@@ -474,7 +476,8 @@ TEST_F(RepositoriesStopTest, WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesN
   EXPECT_TRUE(told.empty()) << "answered inline";
   turn();
   expect_each_told_once();
-  EXPECT_GT(ran, told.size()) << "the store's own answers never came";
+  // Two for each call: the cut, then the store's own answer as it went.
+  EXPECT_EQ(ran, 2 * told.size()) << "the store's own answers did not each come once";
 }
 
 // The names of a page's entries, as refs() makes them.
