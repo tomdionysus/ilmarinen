@@ -34,6 +34,8 @@ struct Session {
   const dannan::config::Environment& environment;
   Terminal& terminal;
   Runner& git;
+  Pause& pause;
+  const dannan::contract::TimeSource& time;
   const Surroundings& surroundings;
 };
 
@@ -321,10 +323,10 @@ int copies(const Session& session, const Arguments& arguments) {
 
 }  // namespace
 
-Command node_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git,
-                     const Surroundings& surroundings) {
+Command node_command(Forge& forge, Configuration& configuration, const dannan::config::Environment& environment, Terminal& terminal, Runner& git, Pause& pause,
+                     const dannan::contract::TimeSource& time, const Surroundings& surroundings) {
   constexpr auto toggle = Flag::Kind::toggle, value = Flag::Kind::value;
-  const Session session{forge, configuration, environment, terminal, git, surroundings};
+  const Session session{forge, configuration, environment, terminal, git, pause, time, surroundings};
   const auto always = [](const Arguments&) { return true; };
   const Flag hostname{"hostname", 0, value, "string", "The forge to ask, or one node of it by a name of its own"};
 

@@ -56,6 +56,7 @@ int main(int argc, char** argv) try {
   cli::StreamTerminal streams(STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO, environment);
   cli::DiskFiles files(dannan::storage::posix_file_system());
   cli::ProcessRunner runner;
+  cli::SleepingPause pause;
   cli::HttpRequester requester(context, resolve, {}, dannan::contract::steady_time_source());
 
   const std::string version(kVersion);
@@ -79,7 +80,7 @@ int main(int argc, char** argv) try {
   commands.push_back(cli::repo_command(forge, configuration, environment, terminal, runner, surroundings, self));
   commands.push_back(cli::user_command(forge, configuration, terminal, surroundings));
   commands.push_back(cli::token_command(forge, configuration, files, terminal, surroundings));
-  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, surroundings));
+  commands.push_back(cli::node_command(forge, configuration, environment, terminal, runner, pause, dannan::contract::steady_time_source(), surroundings));
   auto root = cli::root_command(version, std::move(commands), terminal);
   cli::page_output(root, terminal);
   root.commands.push_back(cli::manuals_command(root, version, files));
