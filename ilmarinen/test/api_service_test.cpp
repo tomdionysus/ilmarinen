@@ -1374,7 +1374,7 @@ TEST_F(ApiServiceTest, ACopyCensusComesInPagesEachNamingTheNext) {
     }
     const std::string next(page.at("next").as_string());
     ASSERT_NE(after, next) << "a page named itself as the next";
-    EXPECT_EQ(answer.header("Link"), "<" + path + "?after=" + next + ">; rel=\"next\"");
+    EXPECT_EQ(answer.header("Link"), "<https://git.example.org" + path + "?after=" + next + ">; rel=\"next\"") << "absolute, as a list's is";
     after = next;
   }
   EXPECT_GT(pages, 0u) << "one page held what the bound does not allow";
