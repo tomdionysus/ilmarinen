@@ -11,7 +11,8 @@
 // lists them), the node, signals and the drain. This is the composition root (design, section 3):
 // every component is made here and given its collaborators.
 //
-// Serving, it opens the directory and waits for the cluster's shard count (node/await_shards.h),
+// Serving, it opens the directory, reads the cluster's settings (node/cluster_settings.h), which it
+// keeps reading as they change, then waits for the cluster's shard count (node/await_shards.h),
 // then opens the K shard spaces; until they are open its readiness check `ilmarinen.repos` is not
 // ready, saying why, and it stays not ready until every shard space and the directory's has caught
 // up with its peers and taken their heads (node/caught_up_gate.h). Smart HTTP (http/git_service.h) is served on the HTTPS listener from the
@@ -38,6 +39,7 @@
 // work against foreground, is for repack when it comes.
 
 #include <algorithm>
+#include <atomic>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <cstdio>
@@ -68,6 +70,7 @@
 #include "ilmarinen/http/git_service.h"
 #include "ilmarinen/node/await_shards.h"
 #include "ilmarinen/node/caught_up_gate.h"
+#include "ilmarinen/node/cluster_settings.h"
 #include "ilmarinen/node/counters.h"
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/init.h"
@@ -312,6 +315,10 @@ int main(int argc, char** argv) {
   // The wait's port onto the store's heads; stopped, the wait asks it nothing more.
   std::unique_ptr<node::DagdaGateHeads> awaiting_heads;
   std::shared_ptr<node::AwaitShards> awaiting;
+  // The cluster's settings, read before the shard count and kept fresh after;
+  // its own port onto the heads, as the wait has.
+  std::unique_ptr<node::DagdaGateHeads> settings_heads;
+  std::shared_ptr<node::ClusterSettings> cluster_settings;
   Serving serving;
   std::shared_ptr<node::ShardOpening> opening;
   // Told when the last request open on a service has let it go.
@@ -348,9 +355,12 @@ int main(int argc, char** argv) {
       refusals.reset();
       git.reset();
       api_service.reset();
+      // First: past its barrier it starts no wait.
+      if (cluster_settings) cluster_settings->stop();
       if (awaiting) awaiting->stop();
       awaiting.reset();
       awaiting_heads.reset();
+      settings_heads.reset();
       // Stopped with no lock held: each stop waits for what it has running.
       std::shared_ptr<node::CaughtUpGate> gate;
       std::shared_ptr<repo::Purge> purge;
@@ -431,7 +441,7 @@ int main(int argc, char** argv) {
     if (!settings.https.listener.tls) throw dannan::config::ConfigError("https.tls.certificate and https.tls.key are required: ilmarinend serves TLS only");
     directory_registers = std::make_unique<ilmarinen::directory::DagdaDirectoryRegisters>(store->context());
     directory = open_directory(*directory_registers, steady_time, program.io().get_executor());
-    context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
+    context.readiness().set(readiness_check, dannan::status::Health::not_ready, "reading the cluster's settings");
 
     // Smart HTTP, answering 503 until the shard spaces are open.
     http::GitServiceOptions git_options;
@@ -588,22 +598,47 @@ int main(int argc, char** argv) {
             program_ptr->stop();
           }
         });
-    awaiting_heads = std::make_unique<node::DagdaGateHeads>(store->context());
-    awaiting = node::AwaitShards::start(
-        *awaiting_heads, directory->space(),
+    // The shard count is waited for once the settings are first read, so a node never serves git's
+    // defaults over a smaller limit set cluster-wide; every later read replaces them as it lands.
+    const auto await_shards = [&, log] {
+      context.readiness().set(readiness_check, dannan::status::Health::not_ready, "waiting for the cluster's shard count");
+      awaiting_heads = std::make_unique<node::DagdaGateHeads>(store->context());
+      awaiting = node::AwaitShards::start(
+          *awaiting_heads, directory->space(),
+          [directory](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                      std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
+            directory->shards(deadline, std::move(executor), std::move(done));
+          },
+          steady_time, open_deadline, [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
+          node::AwaitShards::Retry{settings.await_retry_first, settings.await_retry_longest}, program.io().get_executor(),
+          [&context, log](std::string why) {
+            log.warn(why);
+            context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+          },
+          [opened = opening, log](uint32_t shards) {
+            log.info("the cluster has " + std::to_string(shards) + " shards; opening them");
+            opened->open(shards);
+          });
+    };
+    settings_heads = std::make_unique<node::DagdaGateHeads>(store->context());
+    auto settings_read = std::make_shared<std::atomic<bool>>(false);
+    cluster_settings = node::ClusterSettings::start(
+        *settings_heads, directory->space(),
         [directory](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                    std::function<void(ilmarinen::directory::Found<ilmarinen::directory::Shards>)> done) {
-          directory->shards(deadline, std::move(executor), std::move(done));
+                    std::function<void(ilmarinen::directory::Found<node::ClusterSettings::Set>)> done) {
+          directory->settings(deadline, std::move(executor), std::move(done));
         },
         steady_time, open_deadline, [&context](std::chrono::milliseconds delay, std::function<void()> fn) { context.time().after(delay, std::move(fn)); },
-        node::AwaitShards::Retry{settings.await_retry_first, settings.await_retry_longest}, program.io().get_executor(),
-        [&context, log](std::string why) {
+        node::DirectoryWatch::Retry{settings.await_retry_first, settings.await_retry_longest}, program.io().get_executor(),
+        // Once read, a node serves on the last good values: a later failure is told, not a reason to stop serving.
+        [&context, log, settings_read](std::string why) {
           log.warn(why);
-          context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
+          if (!settings_read->load()) context.readiness().set(readiness_check, dannan::status::Health::not_ready, why);
         },
-        [opened = opening, log](uint32_t shards) {
-          log.info("the cluster has " + std::to_string(shards) + " shards; opening them");
-          opened->open(shards);
+        [settings_read, await_shards, log] {
+          settings_read->store(true);
+          log.info("the cluster's settings are read");
+          await_shards();
         });
   };
 
