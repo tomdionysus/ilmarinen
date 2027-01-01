@@ -138,7 +138,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   pieces' names beside the entry's value (the writer has them), so the
   commit claims every piece in one commit as today. The census, refill
   and purge read the manifest's name pieces from the store, under the
-  reader's bounds. Waiting on Tom.
+  reader's bounds. Tom chose that (Decisions, 01-01).
   Implementation, read from the code (next, after the red run):
   - MaintenanceOptions takes `directory::CurrentValues settings` as the
     others do, replacing `index_rule` (repo/ already includes directory/:
@@ -882,6 +882,16 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- 01-01 (Tom, asked): a manifest-form LFS object's data pieces are named
+  by its AddLfsObject, beside the entry's value, so the one commit claims
+  every piece (DATA and brought) as the inline form does. The copy census,
+  refill and purge read the manifest's name pieces from the store, under
+  the reader's bounds. Reason: as designed, the data pieces were named
+  only inside the name-list pieces, which the commit's claims, census,
+  refill and purge do not read, so the collector could take them.
+  The alternative, a claim by Dagda that follows references, waits on
+  Dagda.
 
 - ClusterSettings and the shard wait share one watch (node/directory_watch.h,
   2027-01-01): the design's "follows AwaitShards" would otherwise copy 190
