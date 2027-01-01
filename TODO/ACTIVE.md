@@ -61,11 +61,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     Exchange, and whether it fits 0.16.0. Until then it is read at start,
     with the gap stated at the call and in the design. If Dannan says no
     for 0.16.0, it goes to LDC and then Tom.
-  - The piece cap: find what lfs_pieces_max protects (records.h:81-83:
-    8192 names of 32 bytes kept within an entry's bound; read at
-    records.cpp:164 and 449). Derive the bound from the cluster's
-    lfs.max_object_bytes and the node's extent, and send LDC the reason
-    and the derived bound BEFORE the red.
+  - The piece cap: ruled (Decisions 01-01), the how in the design
+    (2027-01-01-cluster-settings.md, "The piece cap"), reds 10 to 12
+    there. docs/ says one extent size per cluster (Dagda's rule), in the
+    finding-4 branch.
 - At the Dagda 0.9.0 pin (Dagda's answer 01-01): PackStore passes the
   deadline it holds into Context::Control::ensure_local(id, deadline) in
   index and reach, and reads given_up when the copy is not held. Then
@@ -730,6 +729,17 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC): the LFS piece cap is mended by an added manifest form for
+  objects past 8192 pieces. The inline form and its bytes are kept, and
+  the reader takes both; a version-1 entry reads back unchanged. Why:
+  Tom's "Old data needs to work and be safe. New data needs to be safe.",
+  and a cluster setting's bounds must not depend on a node's extent.
+- 01-01 (Dagda): one extent size per cluster, enforced by Dagda (a node
+  whose extent differs from the members' refuses to open its store; red
+  first, in Dagda's queue). Ilmarinen builds nothing for it; cutting
+  pieces at store.extent_size is right on one extent size. Why: the
+  extent is the largest object any node must hold, read or repair, and
+  reads are sized by the reader's own extent.
 - 01-01 (LDC, on the cluster-settings design 9d21a27): (1) idle_ms: ask
   Dannan for a per-exchange idle in 0.16.0. Tom's "live, no restart" is
   met at the reinstall, which waits for 0.16.0, so Tom is asked only if

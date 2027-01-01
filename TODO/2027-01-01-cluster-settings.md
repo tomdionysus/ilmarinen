@@ -118,7 +118,9 @@ The fix adds a second form and replaces nothing:
 
 Dagda's, not built here: a piece written at one node's extent must fit on
 every node holding a copy. A cluster with mixed extent sizes may refuse a
-copy of any large object, pack pieces included. Reported to Dagda.
+copy of any large object, pack pieces included. Dagda answered: one
+extent size per cluster, enforced by Dagda at store open; Ilmarinen's docs
+state the rule and nothing here checks it.
 
 ## Limits this imposes
 
