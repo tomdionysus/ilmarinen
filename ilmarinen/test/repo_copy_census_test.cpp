@@ -485,9 +485,10 @@ TEST_F(CopyCensusTest, TheLastCountAnsweredAfterTheDeadlineLeavesTheCensusIncomp
     EXPECT_EQ(object.count.held, 3u) << dagda::store::to_string(object.id);
   }
   // Nothing of the pack is left for a page after it.
-  if (told.front().next)
+  if (told.front().next) {
     for (const auto& [id, times] : times_listed(pages(census_on(0, all_held()), repo, told.front().next)))
       EXPECT_EQ(named.count(id), 0u) << dagda::store::to_string(id) << " listed again";
+  }
   packs.at(0).reset();
 }
 
