@@ -180,6 +180,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     with Dagda's evidence, proved by a red if a fixture can lower the
     bound. Third, at the fix's pin, one gate case at 64 GiB and a
     16 KiB extent.
+  - Dagda takes the claims mend for 0.9.0. It claims in windows, holding
+    64 MiB per commit, and a retry carries on where it stopped. Its red
+    at 2^22 uses Ilmarinen's commit budget: 60 s plus 1 s per 1,000
+    pieces claimed (4,262 s there). Dagda reports a measured rate over
+    1 ms a piece, which then goes to Tom.
+  - Finding (01-01, read from code, sent to LDC): lfs_store, a fixed 30
+    minutes (http/git_service.h:160) set by no setting, covers the
+    piece writes and the commit together. 64 GiB would need 36 MB/s
+    sustained. The fix, in slice 7: the writes' deadline scales with the
+    length at a configurable rate, and the commit gets the budget above.
+    If the rate must be cluster-wide, that is Tom's question first.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
