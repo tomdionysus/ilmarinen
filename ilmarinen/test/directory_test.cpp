@@ -1128,7 +1128,11 @@ TEST_F(DirectoryTest, AClusterSettingOutOfBoundsOrUnknownIsRefusedBeforeAnything
                std::invalid_argument);
   EXPECT_THROW(at(0).set_setting("shards", uint64_t{5}, deadline, world.io.get_executor(), [&](Written w) { none(0, w); }), std::invalid_argument);
   EXPECT_THROW(at(0).clear_setting("shards", deadline, world.io.get_executor(), [&](Written w) { none(0, w); }), std::invalid_argument);
-  const auto read = call<Found<std::map<std::string, SettingValue>>>(world, [&](auto executor, auto done) { at(0).settings(deadline, executor, done); });
+  // Nothing was written but the shard count, which a read needs a head for and which is no setting.
+  using Set = std::map<std::string, SettingValue>;
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{16}, deadline, executor, done); }).done());
+  const auto read =
+      eventually<Set>(0, [&](auto executor, auto done) { at(0).settings(deadline, executor, done); }, [&](const Found<Set>& found) { return found.finished; });
   ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
   EXPECT_TRUE(read->value && read->value->empty());
 }
