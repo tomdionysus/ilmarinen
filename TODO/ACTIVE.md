@@ -173,6 +173,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     01-01; Dagda holds a red at 2^22 pieces in its plan. Ilmarinen's
     manifest is built to the 64 GiB bound regardless; its tests stay at
     a few thousand pieces, inside every Dagda bound.
+    LDC accepted (01-01), with three conditions, in the design under
+    "The piece cap". First, until Dagda's fix is pinned, slice 8's
+    docs state the 50,000-piece tested figure for small extents and
+    how the refusal looks. Second, an oversized commit is refused whole
+    with Dagda's evidence, proved by a red if a fixture can lower the
+    bound. Third, at the fix's pin, one gate case at 64 GiB and a
+    16 KiB extent.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
