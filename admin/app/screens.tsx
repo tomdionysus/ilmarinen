@@ -12,12 +12,14 @@
 import { Link, Outlet, type RouteObject } from "react-router";
 import { AdminShell, type Copy, dannanRoutes, dannanSections, Overview, useApi, useLoad, visible } from "tir-admin-ui";
 import type { IlmarinenApi } from "./api.ts";
+import { Settings } from "./settings.tsx";
 
 const SERVICE = "ilmarinen";
 
 const SECTIONS = [
 	{ to: "/", label: "Overview" },
 	...dannanSections(SERVICE).map(section => ({ ...section, to: `/${section.to}` })),
+	{ to: "/settings", label: "Settings", scope: `${SERVICE}:admin` },
 ];
 
 // Only the sections the caller's scopes reach are shown, and none that need a scope until the
@@ -53,6 +55,7 @@ export function screens(embedded: boolean, copy: Copy): RouteObject[] {
 			children: [
 				{ index: true, element: <Overview service={SERVICE} copy={copy} dannan /> },
 				...dannanRoutes(SERVICE, { copy }),
+				{ path: "settings", element: <Settings /> },
 				{ path: "*", element: <NotFound /> },
 			],
 		},
