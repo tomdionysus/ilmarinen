@@ -298,11 +298,19 @@ TEST_F(CopyCensusTest, ARepositoryWithNoPacksIsAnEmptyCompleteCensus) {
 
 TEST_F(CopyCensusTest, ADeletedMultiPackIndexOrReachabilityIndexIsNoObjectToCount) {
   // The zero id, which no object has, is either index's deletion
-  // (records.h): a repository whose indexes were deleted holds nothing of
-  // them, and its census lists neither.
+  // (records.h), written only by the purge of a deleted repository. A
+  // caller still meets it: the copies route finds the repository live in
+  // the directory and then counts its record, so a delete and purge landing
+  // between the two, or between two pages, leave the census the deletions.
+  // They are no objects, and its census lists neither.
   const auto repo = RepoId::random();
+  PackId midx{}, reach{};
+  midx.bytes.fill(0x63);
+  reach.bytes.fill(0x64);
   ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
-  ASSERT_TRUE(commit(0, {SetMultiPackIndex{repo, PackId{}}, SetReachIndex{repo, PackId{}}}, true).done());
+  ASSERT_TRUE(commit(0, {SetMultiPackIndex{repo, midx}, SetReachIndex{repo, reach}}, true).done());
+  ASSERT_TRUE(commit(0, {DeleteRepo{repo}}).done());
+  ASSERT_TRUE(commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}}).done());
   converge(0, repo);
   const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
