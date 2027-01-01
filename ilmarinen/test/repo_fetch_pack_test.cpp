@@ -263,6 +263,8 @@ TEST(FetchPackTest, ADeltaStoredBeforeItsBaseGoesAfterItAsADelta) {
       }
     }
     ASSERT_TRUE(pack.finished());
+    // The delta held back until its base is written is not read again for it.
+    for (const auto& [range, times] : asked) EXPECT_EQ(times, 1) << "offset " << range.first << ", length " << range.second;
     EXPECT_EQ(pack.reused_deltas(), 1u);
     EXPECT_EQ(pack.rebuilt(), 0u);
     const auto read = read_back(out);
