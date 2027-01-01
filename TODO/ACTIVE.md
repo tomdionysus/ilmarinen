@@ -188,9 +188,20 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - Finding (01-01, read from code, sent to LDC): lfs_store, a fixed 30
     minutes (http/git_service.h:160) set by no setting, covers the
     piece writes and the commit together. 64 GiB would need 36 MB/s
-    sustained. The fix, in slice 7: the writes' deadline scales with the
-    length at a configurable rate, and the commit gets the budget above.
-    If the rate must be cluster-wide, that is Tom's question first.
+    sustained. LDC ruled the fix (01-01): bound progress, not the total,
+    because a rate is still a cap and any rate is a guess.
+    - Each piece write gets a fixed budget, fit for one write of an
+      extent to Dagda. A stalled store fails within one budget; a slow
+      upload that keeps making progress never fails.
+    - The client's side is bounded already by https.idle_ms.
+    - The commit gets a budget per attempt: 60 s plus 1 s per 1,000
+      pieces claimed. A failed attempt's evidence passes through, and
+      the retry resumes by Dagda's rule.
+    - Both budgets are constants in the code, each with its reason.
+      There is no new setting, and nothing goes to Tom.
+    - Reds, on stepped time with no sleep: a stalled piece write fails
+      within one budget; an upload that keeps progressing passes the
+      old 30 minutes; the commit's budget grows with the piece count.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
