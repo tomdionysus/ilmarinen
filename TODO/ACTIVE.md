@@ -28,6 +28,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   complete with default limits over at least three pages; the API and
   CLI page cases. Own commit: openapi.json's copies route still says LFS
   is not counted and its kind enum lacks lfs_piece (reported to LDC).
+  LDC accepted, with five conditions (01-01), each red first:
+  1. The cursor names the identity its offset counts in (the LFS
+     candidate's manifest or first piece, an index candidate's object
+     id); another identity restarts that source at 0. Red: a manifest
+     replaced between two pages, no piece of the new one missed.
+  2. Every page makes progress: out of time with objects done, it
+     answers them with `next`; with none, an error naming the source,
+     never `next` equal to `after`. Red: one silent source, the client
+     does not loop. (So each listed object carries its position.)
+  3. An object whose count could not be asked is listed as unknown, not
+     skipped. The CLI exits non-zero when a page failed or the walk did
+     not reach complete, and says how far it got.
+  4. The CLI keeps no set of what it saw: its totals are of listings, and
+     it says when the head changed between pages.
+  5. The parser bounds the cursor's length; an offset past the source's
+     end is 422. A case resumes inside a pack, besides the LFS one.
+  And a test compares openapi.json's kind enum with the kinds the code
+  emits, red first, in the openapi fix's commit.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
