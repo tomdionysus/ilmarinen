@@ -38,6 +38,7 @@
 #include <string>
 #include <vector>
 
+#include "dagda/heads/space.h"
 #include "dagda/test/fixtures/sim_nodes.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
@@ -314,7 +315,9 @@ TEST_F(RepositoriesTest, AnLfsObjectStoredIsReadBackOnAnotherNode) {
   // The commit claims the pieces it names: pieces no node holds are refused.
   git::PackName piece{};
   piece.fill(0x51);
-  EXPECT_FALSE(commit(0, {AddLfsObject{a_repo(), oid, LfsValue{5, 4, {piece, piece}}}}).done());
+  const auto unheld = commit(0, {AddLfsObject{a_repo(), oid, LfsValue{5, 4, {piece, piece}}}});
+  EXPECT_FALSE(unheld.done());
+  EXPECT_NE(unheld.why.find(dagda::heads::Space::data_unheld_refusal), std::string::npos) << unheld.why;
   // An object of length zero names none (pieces written: repo_lfs_store_test).
   const LfsValue bytes{};
   const auto stored = commit(0, {AddLfsObject{a_repo(), oid, bytes}});
