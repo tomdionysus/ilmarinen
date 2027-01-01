@@ -26,7 +26,8 @@
 //   deadline ends before anything is done names where it was and gives no
 //   next; a cursor past its source's end is refused; a cursor is read in its
 //   one canonical form only, and an LFS candidate's identity differs
-//   whenever its value does; no count is asked with less than its ask time
+//   whenever its value does; a deleted multi-pack or reachability index
+//   is no object to count; no count is asked with less than its ask time
 //   left, so none is unknown only for where it fell in a page, and a page
 //   deadline shorter than the ask time is each count's time;
 // - a Git LFS object's pieces (design 4.7: DATA, as a pack's are) are listed
@@ -293,6 +294,23 @@ TEST_F(CopyCensusTest, ARepositoryWithNoPacksIsAnEmptyCompleteCensus) {
   EXPECT_TRUE(got->complete);
   EXPECT_TRUE(got->objects.empty());
   EXPECT_TRUE(got->uncounted.empty());
+}
+
+TEST_F(CopyCensusTest, ADeletedMultiPackIndexOrReachabilityIndexIsNoObjectToCount) {
+  // The zero id, which no object has, is either index's deletion
+  // (records.h): a repository whose indexes were deleted holds nothing of
+  // them, and its census lists neither.
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  ASSERT_TRUE(commit(0, {SetMultiPackIndex{repo, PackId{}}, SetReachIndex{repo, PackId{}}}, true).done());
+  converge(0, repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_TRUE(got->objects.empty());
+  EXPECT_TRUE(got->uncounted.empty());
+  EXPECT_TRUE(got->unknown.empty());
+  EXPECT_FALSE(got->next);
 }
 
 TEST_F(CopyCensusTest, NoMoreThanInFlightCountsAreAskedAtOnceAndEachIsReportedAsGiven) {
