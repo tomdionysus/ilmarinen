@@ -501,12 +501,11 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
               [self = shared_from_this(), i, next = std::move(next), source = std::move(source), candidates, c, first, run](LfsNames got) mutable {
                 if (self->ended) return;
                 if (!got.finished) return self->failed("the name list of the LFS object " + source + " could not be read: " + got.why);
-                const auto& value = (*candidates)[c].value;
+                const auto pieces = (*candidates)[c].value.pieces.size();
                 const auto identity = (*candidates)[c].identity;
                 for (uint64_t k = 0; k < got.names.size(); ++k)
-                  if (!self->add(object_of(got.names[k]), StoredKind::lfs_piece, {Stage::lfs, source, identity, value.pieces.size() + first + k}))
-                    return self->ask();
-                self->position = {Stage::lfs, source, identity, value.pieces.size() + first + run};
+                  if (!self->add(object_of(got.names[k]), StoredKind::lfs_piece, {Stage::lfs, source, identity, pieces + first + k})) return self->ask();
+                self->position = {Stage::lfs, source, identity, pieces + first + run};
                 self->data(i, std::move(next), std::move(source), std::move(candidates), c, first + run);
               });
   }
