@@ -61,6 +61,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - Done 01-01: finding 4, the cluster's settings (slices 1 to 8), merged
   as develop 0c20410; LDC told (COMPLETED.md has the record). Whole
   suite at e53128c 1310 passed, 0 failed, 14 DISABLED_.
+- In progress: feature/settings-contract (worktree build/wt-merge) off
+  develop d1f9bb0. Red 0ae5135: the stand-in refuses with "<name> must be
+  <bounds>", the service with "<name> takes <bounds>"; the contract test
+  now reads the settings routes from a real node (listing, a set and its
+  return, the digits-as-text 422, the idle hold). Next: run tools/ci.sh admin
+  at 0ae5135 and see the red fail, then change the stand-in to the service's
+  words, run green, merge, and tell LDC. Also tell Tir Admin of its client's
+  2^53 cap (tir-admin-ui 0.1.7 src/lib/api.ts:41 JSON.stringifies each body).
 - Next, in order (LDC 01-01):
   1. The census paging: windows of 4096, red first.
   2. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
@@ -759,6 +767,14 @@ The plan's section 7, each with its recommendation:
   red that a PUT changes a live route's idle lands in that commit. Not
   routes registered after the first read: it changes ee09fd1's start
   order for a gap the pin closes.
+- 01-01 (LDC asked, mine): the settings screen keeps its text path for
+  digits past 2^53 and does not judge bounds itself, because the
+  service's 422 reaches the operator verbatim (Messages shows the error's
+  message; the admin test pins the exact text). Every numeric setting's
+  upper bound is at most 2^36, so no settable value takes that path.
+- 01-01 (mine, LDC accepted): the settings section is at ilmarinen:admin,
+  because the routes are an administrator's alone. The 7 contract it.fails
+  are honest waits on the Dannan 0.16.0 pin (LDC accepted).
 - 01-01 (LDC, then Dagda): a commit the store can never take must not
   answer 503 "try again", since a retry never succeeds and git-lfs
   retries for ever; 503 is only for a transient fault. Dagda answered
