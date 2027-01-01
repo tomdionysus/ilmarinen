@@ -425,7 +425,8 @@ class ShardMutation final : public dagda::heads::Mutation {
 
   // A pack added names its index, CONTROL, and its extents, DATA a node
   // present must hold; a multi-pack or reachability index named is CONTROL
-  // too, and an LFS object's pieces are DATA.
+  // too, and an LFS object's pieces are DATA: its value's, and for a
+  // manifest the data pieces its name list names, which the op carries.
   dagda::heads::Introduced introduced(const dagda::heads::MutationContext& context) const override {
     (void)context;
     dagda::heads::Introduced out;
@@ -436,10 +437,11 @@ class ShardMutation final : public dagda::heads::Mutation {
     }
     out.control.insert(out.control.end(), _indexes.begin(), _indexes.end());
     for (const auto* lfs : _lfs)
-      for (const auto& piece : lfs->bytes.pieces) {
-        out.data.push_back(object_of(piece));
-        out.brought.push_back(object_of(piece));
-      }
+      for (const auto* pieces : {&lfs->bytes.pieces, &lfs->data})
+        for (const auto& piece : *pieces) {
+          out.data.push_back(object_of(piece));
+          out.brought.push_back(object_of(piece));
+        }
     return out;
   }
 
@@ -625,6 +627,8 @@ void check_operation(const Operation& operation) {
           if (op.extents.size() > 65536) throw std::invalid_argument("repository commit: a pack of more extents than the bound");
         } else if constexpr (std::is_same_v<O, AddLfsObject>) {
           if (!whole(op.bytes)) throw std::invalid_argument("repository commit: an LFS object whose pieces are not what its length takes");
+          if (op.data.size() != (op.bytes.manifest ? data_pieces(op.bytes) : 0))
+            throw std::invalid_argument("repository commit: an LFS object's data pieces other than its manifest names");
         } else if constexpr (std::is_same_v<O, SetMultiPackIndex> || std::is_same_v<O, SetReachIndex>) {
           if (op.index == PackId{}) throw std::invalid_argument("repository commit: an index under the zero id");
         } else if constexpr (std::is_same_v<O, SetHead>) {
