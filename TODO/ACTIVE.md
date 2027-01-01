@@ -15,19 +15,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   whole suite at 257fb93 1329 passed, 0 failed, 14 DISABLED; LDC told).
 - In progress: item 1a on feature/census-stops (wt-merge, off develop
   a110387), the design LDC accepted 01-01 (Decisions, "A census that
-  stops"). Pushed: 3e19421 (census_cursor.cpp includes <algorithm>).
-  Committed, not pushed: 6541e66 (duration_of moves from api.cpp to
-  flags.{h,cpp}, naming its flag). Uncommitted, the red being written:
-  cli/ports.h Pause; cli/system.{h,cpp} SleepingPause; node_command takes
-  Pause& and const TimeSource& (node.h, node.cpp's Session, tools/ilm.cpp
-  wires SleepingPause and dannan::contract::steady_time_source(),
-  cli_pager_test.cpp's call). Still to write for the red: the pager
-  fixture's `pause` and `time` members; cli_fakes.h FakePause (records
-  each wait, steps a dannan::test::SteppedTime); cli_node_test.cpp's
-  fixture (503 counts, Retry-After, time per ask) and the cases of the
-  eight points; the 503 part of APageThatFailsStopsTheCensusAndSaysWhere
-  (always 503: waits 1,2,4,8,16,32,57 s, 10 asks). Then the red on a
-  node, the code, the whole suite once, merge, LDC told commit, total and
+  stops"). Pushed: 3e19421 (census_cursor.cpp includes <algorithm>),
+  6541e66 (duration_of moves from api.cpp to flags.{h,cpp}, naming its
+  flag), c5e2d82 (the red: the Pause port and SleepingPause, node_command
+  takes Pause& and const TimeSource&, FakePause on SteppedTime, the
+  census fixture's 503s, Retry-After and time per ask, and a case for
+  each of the eight points). The red is on a node now (leg-c5e2d82,
+  CliNode*:CliPager*). The code is written, not applied:
+  build/scratch/stops_code.py (census_page asks again; copies keeps the
+  count, --after, --retry-for, from and stopped). Then green on the
+  filter, docs/api.md and CHANGELOG, check, the whole suite once, merge,
+  LDC told commit, total and log.
   log. The census's record is COMPLETED.md's 01-01 entry.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
