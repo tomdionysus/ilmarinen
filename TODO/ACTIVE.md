@@ -41,13 +41,37 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
   c1 (no production ControlReads answers not_found or gone on
   cluster-model; develop has none of that code).
-- Next, in order: LDC's word on the review's findings; finding 4 (the six
-  cluster-wide settings, Decisions 01-01), reds first: two nodes read one
-  value, a PUT seen on another node on stepped time, a cluster key in a
-  node's file refused at start, an out-of-bounds PUT refused; docs say a
-  site's HAProxy idle timeout is at least https.idle_ms. Then hand check 3
-  (the receive caps as settings). Then plan steps 5 to 7; finding 4 lands
-  before step 7.
+- LDC ruled on the 31 (01-01, Decisions). In progress: A1 on branch
+  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3),
+  nothing written yet. Design, as read: CopyCensus takes an After (the
+  root's context.time().after, as Purge and the schedule do); count() arms
+  it for the deadline, holding the walk, and on firing posts finish(false)
+  to the walk's strand, so a count answered later is never recorded and
+  finish(true) cannot follow. Reds (repo_copy_census_test.cpp): every count
+  compared (held 0 for the late ones, after the deadline test at :260-312);
+  the last answer arriving late; a census no count ever answers ends at its
+  deadline. A2: a listing page incomplete with no next (copy_census.cpp:96,
+  :150) refused by name, red first. A's reds go to LDC before the mends.
+- Then B (develop tests, one batch): a1 design test 6's roll-up after the
+  heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
+  time; b9 run helpers fail unfinished (stored_repository.h run,
+  reach_over); every bare EXPECT_ANY_THROW/EXPECT_THROW/refusal checks its
+  reason; design figures not lower bounds; b5's map read or removed; b10
+  renamed or two executors; a3 no citation of a file absent on the branch;
+  a6 Dagda 0.8.6 read for ensure_local's gap, the answer at the comment. A
+  tightened check that fails is a fault: to LDC before mending.
+- Then finding 4 (Decisions 01-01), reds first: two nodes read one value, a
+  PUT seen on another node on stepped time, a cluster key in a node's file
+  refused at start, an out-of-bounds PUT refused; docs: a site's HAProxy
+  idle timeout at least https.idle_ms. Then hand check 3. Then plan steps 5
+  to 7; finding 4 lands before step 7.
+- C (feature/cluster-model, blocks its merge, not develop work now): c1 ask
+  Dagda whether 0.9.0 can answer "every member asked, none holds" with
+  evidence (then the adapters map it and a red uses the real adapter; else
+  docs and headers say unreachable, to Tom); c3 headers say no adapter yet,
+  waiting on Dagda 0.9.0's lease contract; c2 observe the second push's
+  write with the script in force. develop's docs/api.md has no not_found or
+  gone promise (checked 01-01; :99-101 is on cluster-model only).
 - Every red and gate log is copied back to build/logs/ on the Mac when its
   run ends (LDC, 12-31), so a node that drops does not take the evidence.
   saturn's api-not-found-red.log and api-405-red.log are to be copied when it
@@ -685,6 +709,12 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC): the 31 repo-tests findings are all accepted. Order: A, the
+  production faults on develop (b1 census late answers, b2 page with no
+  next), reds to LDC before mends; B, develop's test findings in one batch;
+  C, feature/cluster-model's findings block that branch's merge. Why: a
+  fault in what ships comes before a loose test, and a branch merges only
+  with real adapters tested.
 - 01-01 (Tom, by the question tool through LDC, confirmed here): finding 4.
   Six settings go cluster-wide in the directory's settings/<name>:
   lfs.max_object_bytes, ls_refs.max_prefixes, https.public_url,
