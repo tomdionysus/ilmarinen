@@ -13,7 +13,21 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 **Now (01-01, after compaction read this first).**
 - develop 2abfef5, pushed (the settings stand-in held to the node; the
   admin's settings screen at d1f9bb0; the cluster's settings at 0c20410).
-  Nothing in progress.
+- In progress: feature/census-pages (off develop 2abfef5), LDC told the
+  design 01-01. GET /repos/{id}/copies answers one window of at most 4096
+  objects per request, each its own 60 s, with `next` (body and Link);
+  ?after=<next> resumes; `complete` when no next. Each page reads its own
+  head and names it. The cursor (a versioned parser, with a fuzz target)
+  is the key before the source, the source's key and an offset into it,
+  since a listing's next is exclusive (repositories.h:72-115); a source
+  gone by then starts its successor at 0. Walk order: midx and reach
+  candidates; each present pack (index, then pieces); each LFS object
+  (candidates' pieces, then the manifest's data pieces). The CLI's
+  `copies` follows next. Red first (interface in the red commit, walk
+  unchanged): an LFS object of lfs_pieces_max + 2 data pieces censused
+  complete with default limits over at least three pages; the API and
+  CLI page cases. Own commit: openapi.json's copies route still says LFS
+  is not counted and its kind enum lacks lfs_piece (reported to LDC).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
@@ -49,7 +63,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
-  1. The census paging: windows of 4096, red first.
+  1. The census paging (in progress, above).
   2. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
      progress budgets per window or pack chunk, the idle kept, the
      totals removed; docs state the floor rate (window / budget) and,
@@ -729,6 +743,13 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- **The copy census pages by cursor** (Tom, 2027-01-01, on LDC's 4096-window
+  ruling): one window per request, each its own limit, `next` until
+  complete, since one answer of a whole census would have no bound on its
+  size or time. **Each page reads its own head** (Tom, same day): a page
+  never fails because history moved on; a repeat or a miss across pages,
+  when sources change between them, is stated in the docs.
 
 - 01-01 (LDC, on the example node file and https.idle_ms): (1) the
   refusal at start stands; it names the key, the file and the PUT, and
