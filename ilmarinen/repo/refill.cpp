@@ -16,6 +16,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "ilmarinen/repo/lfs_store.h"
+
 namespace ilmarinen::repo {
 
 using dagda::store::ObjectId;
@@ -25,6 +27,7 @@ ShardData shard_data(const dagda::heads::Tree<Entry>& tree, const ShardHead& hea
   if (!head.root) return {};
   std::set<PackId> packs;
   std::set<ObjectId> pieces;
+  std::vector<LfsValue> manifests;
   tree.walk(
       *head.root, nodes,
       [&](const std::string& key, const Entry& entry) {
@@ -36,11 +39,12 @@ ShardData shard_data(const dagda::heads::Tree<Entry>& tree, const ShardHead& hea
           for (const auto& candidate : lfs->candidates) {
             if (candidate.value == deleted_lfs()) continue;
             for (const auto& piece : candidate.value.pieces) pieces.insert(object_of(piece));
+            if (candidate.value.manifest) manifests.push_back(candidate.value);
           }
         }
       },
       pause);
-  return {{packs.begin(), packs.end()}, {pieces.begin(), pieces.end()}};
+  return {{packs.begin(), packs.end()}, {pieces.begin(), pieces.end()}, std::move(manifests)};
 }
 
 // One run: the walk, then the CONTROL objects, the packs' indexes read for
@@ -59,6 +63,11 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
   std::vector<PackId> packs;
   // How many of `packs` have had their indexes read, or tried.
   size_t listed = 0;
+  std::vector<LfsValue> manifests;
+  // How many of `manifests` have had their name lists read, or tried, and
+  // how many names of the one being read.
+  size_t lists_read = 0;
+  uint64_t names_read = 0;
   std::set<ObjectId> pieces;
 
   // What is left of the deadline; none once it has passed or stop() was called.
@@ -75,6 +84,7 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
     out.named = control.size() + pieces.size();
     out.unvisited = out.named - out.held - out.fetched - out.missing.size();
     out.unlisted.insert(out.unlisted.end(), packs.begin() + static_cast<std::ptrdiff_t>(listed), packs.end());
+    out.unread += manifests.size() - lists_read;
     boost::asio::post(caller, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
   }
 
@@ -105,6 +115,7 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
         auto data = shard_data(refill->_owner->tree(), head, *nodes, in_time);
         packs = std::move(data.packs);
         pieces.insert(data.lfs_pieces.begin(), data.lfs_pieces.end());
+        manifests = std::move(data.manifests);
       } else if (held->spec().tree) {
         std::vector<ObjectId> read;
         if (const auto root = held->fields(view).root) held->spec().tree->collect_nodes(*root, *nodes, read, in_time);
@@ -126,7 +137,7 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
 
   // The pieces each pack's index lists, one index at a time.
   void list() {
-    if (listed == packs.size()) return bring_data(pieces.begin());
+    if (listed == packs.size()) return name();
     const auto left = remaining();
     if (!left) return finish(false, ended("reading the packs' indexes"));
     refill->_packs->index(packs[listed], *left, strand, [self = shared_from_this()](IndexRead read) {
@@ -138,6 +149,35 @@ struct Refill::Run : std::enable_shared_from_this<Refill::Run> {
         self->failed(pack, read.why);
       }
       self->list();
+    });
+  }
+
+  // The data pieces each LFS manifest's name list names, a run of names at
+  // a time, one list at a time.
+  void name() {
+    if (lists_read == manifests.size()) return bring_data(pieces.begin());
+    const auto& value = manifests[lists_read];
+    const uint64_t count = data_pieces(value);
+    if (names_read == count) {
+      ++lists_read;
+      names_read = 0;
+      return name();
+    }
+    const auto left = remaining();
+    if (!left) return finish(false, ended("reading the LFS objects' name lists"));
+    const uint64_t run = std::min<uint64_t>(count - names_read, lfs_pieces_max);
+    lfs_names(refill->_packs, value, names_read, run, *left, strand, [self = shared_from_this(), run](LfsNames got) {
+      if (got.finished) {
+        for (const auto& piece : got.names) self->pieces.insert(object_of(piece));
+        self->names_read += run;
+      } else {
+        const auto& list = self->manifests[self->lists_read];
+        self->failed(list.pieces.empty() ? ObjectId{} : object_of(list.pieces.front()), got.why);
+        ++self->out.unread;
+        ++self->lists_read;
+        self->names_read = 0;
+      }
+      self->name();
     });
   }
 

@@ -7,12 +7,16 @@
 
 #include "ilmarinen/repo/lfs_store.h"
 
+#include <algorithm>
 #include <array>
 #include <boost/asio/post.hpp>
+#include <cstring>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
+
+#include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::repo {
 
@@ -27,6 +31,39 @@ std::string spool_name(const Entropy& entropy) {
   std::string out = "lfs-";
   for (int shift = 60; shift >= 0; shift -= 4) out += digits[(n >> shift) & 0xf];
   return out;
+}
+
+constexpr uint64_t name_bytes = sizeof(git::PackName);
+
+// A manifest's name list as the bytes write_pieces cuts into pieces: the data
+// pieces' names in order, read from where the upload's pieces left them, not
+// copied.
+class NameList : public SpoolInput {
+ public:
+  explicit NameList(std::shared_ptr<const std::vector<git::PackName>> names) : _names(std::move(names)) {}
+
+  std::vector<uint8_t> read(uint64_t offset, size_t length) override {
+    if (offset > _names->size() * name_bytes || length > _names->size() * name_bytes - offset)
+      throw std::runtime_error("an LFS object's name list: a read past its " + std::to_string(_names->size()) + " names");
+    std::vector<uint8_t> out(length);
+    for (size_t at = 0; at < length;) {
+      const uint64_t byte = offset + at;
+      const auto& name = (*_names)[static_cast<size_t>(byte / name_bytes)];
+      const auto from = static_cast<size_t>(byte % name_bytes);
+      const size_t take = std::min(length - at, name.size() - from);
+      std::memcpy(out.data() + at, name.data() + from, take);
+      at += take;
+    }
+    return out;
+  }
+
+ private:
+  const std::shared_ptr<const std::vector<git::PackName>> _names;
+};
+
+template <class T>
+void answer(const boost::asio::any_io_executor& executor, std::function<void(T)> done, T out) {
+  boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
 }
 
 }  // namespace
@@ -79,8 +116,6 @@ void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor ex
 
 void LfsUpload::finish(boost::asio::any_io_executor executor, Finished done) {
   _executor = std::move(executor);
-  // Not yet written: the whole bounded, as before.
-  _whole.emplace(_packs->time(), std::chrono::minutes(30));
   _done = std::move(done);
   boost::asio::post(_blocking, [self = shared_from_this()] {
     LfsStored refused;
@@ -107,36 +142,32 @@ void LfsUpload::finish(boost::asio::any_io_executor executor, Finished done) {
     }
     if (!refused.why.empty()) return boost::asio::post(self->_executor, [self, refused = std::move(refused)]() mutable { self->end(std::move(refused)); });
     boost::asio::post(self->_executor, [self] {
-      if (self->_size == 0) return self->commit(LfsValue{});
-      const auto rest = self->_whole->left();
-      if (!rest) {
-        LfsStored late;
-        late.why = "the upload: past its deadline";
-        return self->end(std::move(late));
-      }
-      self->_packs->write_pieces(self->_spool_in, self->_size, *rest, self->_executor, [self](PiecesWritten written) {
+      if (self->_size == 0) return self->commit(LfsNamed{true, LfsValue{}, {}, {}});
+      self->_packs->write_pieces(self->_spool_in, self->_size, PackStore::EachPiece{lfs_piece_budget}, self->_executor, [self](PiecesWritten written) {
         if (!written.finished) {
           LfsStored failed;
           failed.why = "the object could not be stored: " + written.why;
           return self->end(std::move(failed));
         }
-        self->commit(LfsValue{written.bytes.length, written.bytes.piece_bytes, std::move(written.bytes.pieces)});
+        name_lfs(self->_packs, std::move(written.bytes), self->_executor, [self](LfsNamed named) {
+          if (!named.finished) {
+            LfsStored failed;
+            failed.why = "the object could not be stored: " + named.why;
+            return self->end(std::move(failed));
+          }
+          self->commit(std::move(named));
+        });
       });
     });
   });
 }
 
-void LfsUpload::commit(LfsValue bytes) {
-  const auto rest = _whole->left();
-  if (!rest) {
-    LfsStored late;
-    late.why = "the upload: past its deadline";
-    return end(std::move(late));
-  }
+void LfsUpload::commit(LfsNamed named) {
   // Called from a completion: what the commit throws ends this upload as
   // its fault, never on the event loop (law 1).
   try {
-    commit_now(std::move(bytes), *rest);
+    const auto budget = lfs_commit_budget(named.value.pieces.size() + named.data.size());
+    commit_now(std::move(named.value), std::move(named.data), budget);
   } catch (const std::exception& error) {
     LfsStored out;
     out.why = error.what();
@@ -145,19 +176,20 @@ void LfsUpload::commit(LfsValue bytes) {
   }
 }
 
-void LfsUpload::commit_now(LfsValue bytes, std::chrono::milliseconds rest) {
-  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes), {}}}, true, rest, _executor, [self = shared_from_this()](Committed committed) {
-    LfsStored out;
-    if (committed.done()) {
-      out.result = LfsStored::Result::stored;
-    } else if (!committed.outcomes.empty() && committed.outcomes.front() == Outcome::missing) {
-      out.why = "no such repository";
-    } else {
-      out.why = "the object could not be committed: " + committed.why;
-    }
-    out.committed = std::move(committed);
-    self->end(std::move(out));
-  });
+void LfsUpload::commit_now(LfsValue bytes, std::vector<git::PackName> data, std::chrono::milliseconds budget) {
+  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes), std::move(data)}}, true, budget, _executor,
+                        [self = shared_from_this()](Committed committed) {
+                          LfsStored out;
+                          if (committed.done()) {
+                            out.result = LfsStored::Result::stored;
+                          } else if (!committed.outcomes.empty() && committed.outcomes.front() == Outcome::missing) {
+                            out.why = "no such repository";
+                          } else {
+                            out.why = "the object could not be committed: " + committed.why;
+                          }
+                          out.committed = std::move(committed);
+                          self->end(std::move(out));
+                        });
 }
 
 void LfsUpload::end(LfsStored out) {
@@ -168,11 +200,7 @@ void LfsUpload::end(LfsStored out) {
   done(std::move(out));
 }
 
-std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed) {
-  // Not yet written.
-  (void)pieces_claimed;
-  return std::chrono::minutes(30);
-}
+std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed) { return std::chrono::milliseconds(60'000) + std::chrono::milliseconds(pieces_claimed); }
 
 std::optional<LfsValue> served_bytes(const LfsSlot& slot) {
   for (const auto& candidate : slot.candidates)
@@ -181,28 +209,83 @@ std::optional<LfsValue> served_bytes(const LfsSlot& slot) {
 }
 
 void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, boost::asio::any_io_executor executor, std::function<void(LfsNamed)> done) {
-  (void)packs;
-  LfsNamed out;
-  out.finished = true;
-  out.value = LfsValue{written.length, written.piece_bytes, std::move(written.pieces)};
-  boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+  if (written.pieces.size() <= lfs_pieces_max) {
+    LfsNamed out;
+    out.finished = true;
+    out.value = LfsValue{written.length, written.piece_bytes, std::move(written.pieces)};
+    return answer(executor, std::move(done), std::move(out));
+  }
+  auto names = std::make_shared<const std::vector<git::PackName>>(std::move(written.pieces));
+  const uint64_t list = names->size() * name_bytes;
+  packs->write_pieces(std::make_shared<NameList>(names), list, PackStore::EachPiece{lfs_piece_budget}, executor,
+                      [names, length = written.length, piece_bytes = written.piece_bytes, done = std::move(done)](PiecesWritten listed) {
+                        LfsNamed out;
+                        if (!listed.finished) {
+                          out.why = "its name list: " + listed.why;
+                        } else if (listed.bytes.piece_bytes != piece_bytes) {
+                          // One store cuts both; a value has one piece size.
+                          out.why =
+                              "its name list was cut at " + std::to_string(listed.bytes.piece_bytes) + " bytes, its data at " + std::to_string(piece_bytes);
+                        } else {
+                          out.finished = true;
+                          out.value = LfsValue{length, piece_bytes, std::move(listed.bytes.pieces), true};
+                          out.data = *names;
+                        }
+                        done(std::move(out));
+                      });
 }
 
 void lfs_names(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t first, uint64_t count, std::chrono::milliseconds deadline,
                boost::asio::any_io_executor executor, std::function<void(LfsNames)> done) {
-  (void)packs;
-  (void)where;
-  (void)first;
-  (void)count;
-  (void)deadline;
   LfsNames out;
-  out.why = "not yet read";
-  boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+  const uint64_t data = where.manifest && whole(where) ? data_pieces(where) : 0;
+  if (data == 0) {
+    out.why = "an LFS value that is no whole manifest";
+    return answer(executor, std::move(done), std::move(out));
+  }
+  if (first > data || count > data - first) {
+    out.why = "data pieces " + std::to_string(first) + " to " + std::to_string(first + count) + " of a manifest of " + std::to_string(data);
+    return answer(executor, std::move(done), std::move(out));
+  }
+  if (count == 0) {
+    out.finished = true;
+    return answer(executor, std::move(done), std::move(out));
+  }
+  packs->read(git::PackBytes{data * name_bytes, where.piece_bytes, where.pieces}, first * name_bytes, count * name_bytes, deadline, std::move(executor),
+              [count, done = std::move(done)](RangeRead read) {
+                LfsNames got;
+                if (!read.finished) {
+                  got.why = "its name list: " + read.why;
+                } else {
+                  got.finished = true;
+                  got.names.resize(static_cast<size_t>(count));
+                  for (size_t i = 0; i < got.names.size(); ++i) std::memcpy(got.names[i].data(), read.bytes.data() + i * name_bytes, name_bytes);
+                }
+                done(std::move(got));
+              });
 }
 
 void read_lfs(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline,
               boost::asio::any_io_executor executor, PackStore::Read done) {
-  packs->read(git::PackBytes{where.length, where.piece_bytes, where.pieces}, offset, length, deadline, std::move(executor), std::move(done));
+  if (!where.manifest)
+    return packs->read(git::PackBytes{where.length, where.piece_bytes, where.pieces}, offset, length, deadline, std::move(executor), std::move(done));
+  if (!whole(where)) throw std::invalid_argument("lfs store: a manifest whose pieces are not what its length takes");
+  if (offset > where.length || length > where.length - offset) throw std::invalid_argument("lfs store: a range past the object");
+  if (length == 0) return answer(executor, std::move(done), RangeRead{true, {}, {}});
+  // The data pieces the range covers, named first, then read as the one
+  // run of pieces they are; both within the one deadline.
+  const uint64_t piece_bytes = where.piece_bytes;
+  const uint64_t first = offset / piece_bytes;
+  const uint64_t last = (offset + length - 1) / piece_bytes;
+  const uint64_t run = std::min((last + 1) * piece_bytes, where.length) - first * piece_bytes;
+  auto limit = std::make_shared<limit::CallLimit>(packs->time(), deadline);
+  lfs_names(packs, where, first, last - first + 1, deadline, executor,
+            [packs, limit, piece_bytes, first, run, at = offset - first * piece_bytes, length, executor, done = std::move(done)](LfsNames named) mutable {
+              if (!named.finished) return done(RangeRead{false, {}, named.why});
+              const auto rest = limit->left();
+              if (!rest) return done(RangeRead{false, {}, "reading an LFS object: past its deadline"});
+              packs->read(git::PackBytes{run, piece_bytes, std::move(named.names)}, at, length, *rest, executor, std::move(done));
+            });
 }
 
 }  // namespace ilmarinen::repo

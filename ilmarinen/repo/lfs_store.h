@@ -30,8 +30,8 @@
 // Contract. Each call takes the caller's executor and completes there, once,
 // never inline. `feed` is called again only once the last feed completed,
 // and `finish` once, after the last; a feed past the object's length is
-// refused, and so is the finish after it. `finish` takes a deadline and is
-// failed when it passes (the commit may yet land). The spool file is removed
+// refused, and so is the finish after it. `finish` is bounded by progress, as
+// finish() says, and failed when a bound passes (the commit may yet land). The spool file is removed
 // when the upload ends or is dropped.
 //
 // Waits: the spool's writes on `blocking`, then as PackStore::write_pieces
@@ -50,7 +50,6 @@
 
 #include "dannan/identity/crypto.h"
 #include "dannan/sched/work.h"
-#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/spool.h"
@@ -70,6 +69,15 @@ struct LfsStored {
   // What the commit threw, when it did: a defect, not a refusal (the
   // length is bounded before it). Set with `why`, the result `failed`.
   std::string fault;
+};
+
+// An object's value for its commit, and a manifest's data pieces, which its
+// AddLfsObject carries for the commit's claims (none inline).
+struct LfsNamed {
+  bool finished = false;
+  LfsValue value;
+  std::vector<git::PackName> data;
+  std::string why;
 };
 
 class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
@@ -103,8 +111,8 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
  private:
   void end(LfsStored out);
-  void commit(LfsValue bytes);
-  void commit_now(LfsValue bytes, std::chrono::milliseconds rest);
+  void commit(LfsNamed named);
+  void commit_now(LfsValue bytes, std::vector<git::PackName> data, std::chrono::milliseconds budget);
 
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
@@ -125,8 +133,6 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The finish's, on its executor.
   boost::asio::any_io_executor _executor;
-  // The whole finish's, by the pack store's time source.
-  std::optional<limit::CallLimit> _whole;
   Finished _done;
 };
 
@@ -134,8 +140,6 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 // whose pieces are what its length takes; none if no candidate's are.
 std::optional<LfsValue> served_bytes(const LfsSlot& slot);
 
-// An object's value for its commit, and a manifest's data pieces, which its
-// AddLfsObject carries for the commit's claims (none inline).
 // How long one piece's write to the store may take before the upload fails:
 // enough for an extent of the largest size a node may be set to, acknowledged
 // on a slow device. It bounds progress, not the whole, so an object of any
@@ -148,13 +152,6 @@ inline constexpr std::chrono::milliseconds lfs_piece_budget{std::chrono::minutes
 // pieces of 16 KiB and their 8192 name pieces. A failed attempt's evidence
 // is passed on; a retry resumes by the store's rule.
 std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed);
-
-struct LfsNamed {
-  bool finished = false;
-  LfsValue value;
-  std::vector<git::PackName> data;
-  std::string why;
-};
 
 // Names the object whose data pieces `written` holds: inline up to
 // lfs_pieces_max pieces, else a manifest, its name list written first, as

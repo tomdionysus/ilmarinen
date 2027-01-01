@@ -238,6 +238,10 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   using IndexDone = std::function<void(std::shared_ptr<const git::PackIndex>, std::string why)>;
   using ReachDone = std::function<void(std::shared_ptr<const ReachView>, std::string why)>;
 
+  // Every write_pieces form: bounded by `deadline` as a whole, or, when
+  // `each`, by `deadline` from the last piece acknowledged.
+  void write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline, bool each,
+                       boost::asio::any_io_executor executor, Wrote done);
   // One piece, from the cache or the store, `expected` bytes long; `done` on
   // `executor`'s thread or the store's completion, not posted.
   void piece(const dagda::store::ObjectId& id, uint64_t expected, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, PieceDone done);
