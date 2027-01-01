@@ -84,7 +84,8 @@ struct Listing {
 };
 
 // A page of `prefix`'s entries as items, each kept only when `item` gives
-// one; an entry not of the kind fails the page.
+// one; an entry not of the kind fails the page, and so does a page that
+// stopped with no cursor to go on from.
 template <class T, class Make>
 Listing<T> page_of(dagda::HeadListing<Entry>&& got, const std::string& prefix, Make item) {
   Listing<T> out;
@@ -101,10 +102,18 @@ Listing<T> page_of(dagda::HeadListing<Entry>&& got, const std::string& prefix, M
     }
     out.items.push_back(std::move(*made));
   }
-  out.finished = true;
   out.stopped = got.page.stopped;
   out.complete = got.page.complete();
-  if (!out.complete && got.page.next.after) out.next = got.page.next.after->substr(prefix.size());
+  if (!out.complete) {
+    // A walk stopped before its first item on a listing's first page: going
+    // on would start it again, and ending would take it for the whole.
+    if (!got.page.next.after) {
+      out.why = "the listing of " + prefix + " stopped with no cursor to go on from";
+      return out;
+    }
+    out.next = got.page.next.after->substr(prefix.size());
+  }
+  out.finished = true;
   return out;
 }
 
