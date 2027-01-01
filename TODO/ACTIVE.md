@@ -181,9 +181,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   3. Docs at slice 8, besides those listed there: very large LFS
      objects replicate slowly (one piece per round trip per peer) until
      Dagda 0.9.0 is pinned (LDC 01-01).
-  Open with LDC: whether fetch's 6 h and push's 1 h totals
-  (git_service.h:122-127) become progress budgets, as their own work
-  after slice 8 (sent 01-01).
+  Queued after slice 8 (LDC 01-01, with the census paging): fetch's 6 h
+  and push's 1 h totals (git_service.h:122-127) become progress budgets
+  per window or pack chunk, the idle kept, the totals removed; docs
+  state the floor rate (window / budget) and, until then, that the
+  totals stand. Red first on stepped time.
   Dagda 0.9.0 (answered 01-01): replication is one object at a time in
   series (presence, copy, durable acknowledgement) in the real store, a
   capability mend beside the large-commit claims: batched presence,
@@ -1039,6 +1041,9 @@ The plan's section 7, each with its recommendation:
     DISABLED_ until Dagda answers on its sim's replication rate.
   - The paced stall case is DISABLED_ with its cause until the Dannan
     pin, then re-enabled unchanged. Nothing merges carrying a red.
+  - lfs_read_budget is a GitServiceOptions field for wiring and tests,
+    not an operator setting; its default's reason is in its comment.
+  - Fetch and push totals: as above (Resume here), after slice 8.
   Reason: capability parity (no cap from our internals), and "bound
   progress, not the total".
 - 01-01 (Tom, asked): a manifest-form LFS object's data pieces are named
