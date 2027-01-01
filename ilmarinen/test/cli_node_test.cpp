@@ -254,7 +254,7 @@ TEST_F(CliNodeCensus, ANextThatIsNoStepOnIsNotFollowed) {
   EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "a page that names itself as the next";
   EXPECT_EQ(requester.asked.size(), 3u);
   EXPECT_NE(terminal.complained.find("named the page it answered as the next"), std::string::npos) << terminal.complained;
-  for (const std::string wrong : {std::string("../users"), std::string("1.p.D..1"), std::string("1.p.d..1&x=y"), std::string(161, 'a')}) {
+  for (const auto& wrong : {std::string("../users"), std::string("1.p.D..1"), std::string("1.p.d..1&x=y"), std::string(161, 'a')}) {
     pages[census] = page('e', "false", "", wrong);
     EXPECT_EQ(run({"copies", "ada/engine"}), 1) << wrong;
     EXPECT_EQ(requester.asked.size(), 2u) << "a next that is no cursor goes into no path: " << wrong;
