@@ -146,7 +146,7 @@ void LfsUpload::commit(LfsValue bytes) {
 }
 
 void LfsUpload::commit_now(LfsValue bytes, std::chrono::milliseconds rest) {
-  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes)}}, true, rest, _executor, [self = shared_from_this()](Committed committed) {
+  _repositories->commit({AddLfsObject{_repo, _oid, std::move(bytes), {}}}, true, rest, _executor, [self = shared_from_this()](Committed committed) {
     LfsStored out;
     if (committed.done()) {
       out.result = LfsStored::Result::stored;

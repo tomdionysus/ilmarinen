@@ -112,7 +112,7 @@ struct AddLfsObject {
   RepoId repo;
   LfsOid oid{};
   LfsValue bytes;
-  std::vector<git::PackName> data;
+  std::vector<git::PackName> data{};
 };
 
 // Points HEAD at `head`, a full ref name: a ref that exists, or any while the
