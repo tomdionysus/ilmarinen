@@ -18,6 +18,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/execution.hpp>
@@ -106,16 +107,24 @@ class LfsStoreTest : public testing::SimRepositories {
   }
 
   // `length` bytes of the object from `offset`, all of it by default, read
-  // through node `i`'s pack store.
+  // through node `i`'s pack store in windows of the git service's default
+  // (GitServiceOptions::lfs_read_bytes), each under its own deadline, as a
+  // download reads.
   std::vector<uint8_t> read(size_t i, const LfsValue& where, uint64_t offset = 0, std::optional<uint64_t> length = std::nullopt) {
-    const uint64_t size = length.value_or(where.length - offset);
-    if (size == 0) return {};
-    const auto got = call<RangeRead>(world, [&](auto executor, auto done) { read_lfs(packs.at(i), where, offset, size, deadline, executor, done); });
-    if (!got || !got->finished) {
-      ADD_FAILURE() << "read: " << (got ? got->why : "never answered");
-      return {};
+    constexpr uint64_t window = uint64_t{1} << 20;
+    const uint64_t end = offset + length.value_or(where.length - offset);
+    std::vector<uint8_t> out;
+    for (uint64_t at = offset; at < end;) {
+      const uint64_t size = std::min(window, end - at);
+      const auto got = call<RangeRead>(world, [&](auto executor, auto done) { read_lfs(packs.at(i), where, at, size, deadline, executor, done); });
+      if (!got || !got->finished) {
+        ADD_FAILURE() << "read at " << at << ": " << (got ? got->why : "never answered");
+        return {};
+      }
+      out.insert(out.end(), got->bytes.begin(), got->bytes.end());
+      at += size;
     }
-    return got->bytes;
+    return out;
   }
 };
 
