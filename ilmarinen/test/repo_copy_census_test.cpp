@@ -531,9 +531,9 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
   // Dagda's own count: a copy wanted, one held at least, each holder named.
   for (const auto& object : got->objects) {
     EXPECT_EQ(object.count.id, object.id);
-    EXPECT_GT(object.count.wanted, 0u) << object.id.hex();
-    EXPECT_GE(object.count.held, 1u) << object.id.hex();
-    EXPECT_EQ(object.count.holders.size(), object.count.held) << object.id.hex();
+    EXPECT_GT(object.count.wanted, 0u);
+    EXPECT_GE(object.count.held, 1u);
+    EXPECT_EQ(object.count.holders.size(), object.count.held);
   }
   EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
 }
