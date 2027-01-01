@@ -53,6 +53,11 @@
 //   {"error": {"code", "message"}}, signed in or not; a path served under another method is 405
 //   method_not_allowed with Allow naming those methods, as JSON too (both wait on the Dannan
 //   0.16.0 pin: a Router::fallback that may decline, or add_last).
+// - the cluster's settings (TODO/2027-01-01-cluster-settings.md, "The API"; reds 4 and 5) are an
+//   administrator's admin token's only, as the node's checks are: each of the six listed and read
+//   with its value, its default, whether it is set, and its bounds; put and deleted by name, a
+//   DELETE returning it to its default. An unknown name is 404; a value of the wrong form or out
+//   of its bounds is 422 naming the bounds, never the value, and nothing is written.
 
 #include <gtest/gtest.h>
 
@@ -417,6 +422,19 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   }
   Answer remove(const std::string& target, std::optional<std::string> authorization) {
     return exchange(bhttp::verb::delete_, target, std::move(authorization));
+  }
+  Answer put(const std::string& target, std::optional<std::string> authorization, std::string body) {
+    return exchange(bhttp::verb::put, target, std::move(authorization), std::move(body));
+  }
+  // The cluster's settings as the directory holds them.
+  std::map<std::string, directory::SettingValue> settings_held() {
+    const auto read = call<directory::Found<std::map<std::string, directory::SettingValue>>>(
+        world, [&](auto executor, auto done) { names->settings(deadline, executor, done); });
+    if (!read || !read->finished) {
+      ADD_FAILURE() << "the settings were not read: " << (read ? read->why : "never answered");
+      return {};
+    }
+    return read->value.value_or(std::map<std::string, directory::SettingValue>{});
   }
   // Puts each ref in the repository, or takes it away.
   void set_refs(const directory::RepoId& id, const std::vector<std::string>& refs, bool there = true) {
@@ -1851,6 +1869,120 @@ TEST_F(ApiServiceTest, ABodySentAByteAtATimeIsRefusedAfterItsLimit) {
   ASSERT_TRUE(ended->has_value()) << "still waiting for the body after 48 s";
   EXPECT_EQ(**ended, "");
   EXPECT_EQ(parser->get().result_int(), 408u);
+}
+
+// One setting as the API shows it, checked against its spec: unset, its value is its default.
+void expect_setting(const json::value& shown, const directory::SettingSpec& spec, const json::value& value, bool set) {
+  EXPECT_EQ(shown.at("name").as_string(), spec.name);
+  EXPECT_EQ(shown.at("value"), value) << spec.name;
+  EXPECT_EQ(shown.at("set").as_bool(), set) << spec.name;
+  EXPECT_EQ(shown.at("bounds").as_string(), spec.bounds);
+  if (spec.form == directory::SettingForm::number)
+    EXPECT_EQ(shown.at("default"), json::value(spec.number_default)) << spec.name;
+  else
+    EXPECT_TRUE(shown.at("default").is_null()) << spec.name;
+}
+
+json::value default_of(const directory::SettingSpec& spec) {
+  return spec.form == directory::SettingForm::number ? json::value(spec.number_default) : json::value(nullptr);
+}
+
+TEST_F(ApiServiceTest, TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator) {
+  serve();
+  const auto listed = get("/api/v1/settings", root_admin);
+  ASSERT_EQ(listed.status, 200u) << listed.body;
+  const auto& all = listed.value().at("settings").as_array();
+  ASSERT_EQ(all.size(), directory::cluster_settings.size());
+  for (size_t i = 0; i < all.size(); ++i) expect_setting(all[i], directory::cluster_settings[i], default_of(directory::cluster_settings[i]), false);
+
+  const auto* prefixes = directory::find_setting("ls_refs.max_prefixes");
+  ASSERT_TRUE(prefixes);
+  const auto put_answer = put("/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":100})");
+  ASSERT_EQ(put_answer.status, 200u) << put_answer.body;
+  expect_setting(put_answer.value(), *prefixes, json::value(100), true);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"ls_refs.max_prefixes", uint64_t{100}}}));
+  const auto read = get("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  expect_setting(read.value(), *prefixes, json::value(100), true);
+
+  const auto* url = directory::find_setting("https.public_url");
+  ASSERT_TRUE(url);
+  const auto url_put = put("/api/v1/settings/https.public_url", root_admin, R"({"value":"https://git.example.org:8443"})");
+  ASSERT_EQ(url_put.status, 200u) << url_put.body;
+  expect_setting(url_put.value(), *url, json::value("https://git.example.org:8443"), true);
+
+  // Red 5: a DELETE returns it to its default, and so says.
+  const auto deleted = remove("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(deleted.status, 200u) << deleted.body;
+  expect_setting(deleted.value(), *prefixes, json::value(prefixes->number_default), false);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"https.public_url", std::string("https://git.example.org:8443")}}));
+  const auto after = get("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(after.status, 200u) << after.body;
+  expect_setting(after.value(), *prefixes, json::value(prefixes->number_default), false);
+  // Deleting one that holds its default already is the same answer.
+  EXPECT_EQ(remove("/api/v1/settings/ls_refs.max_prefixes", root_admin).status, 200u);
+
+  for (const auto& path : {std::string("/api/v1/settings/no.such"), std::string("/api/v1/settings/shards")}) {
+    EXPECT_EQ(get(path, root_admin).status, 404u) << path;
+    EXPECT_EQ(put(path, root_admin, R"({"value":1})").status, 404u) << path;
+    EXPECT_EQ(remove(path, root_admin).status, 404u) << path;
+  }
+
+  // Anyone else is told there is no such path; anonymous is asked for a token.
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  for (const auto& token : {ada_write, root_write}) {
+    EXPECT_EQ(get("/api/v1/settings", token).status, 404u);
+    EXPECT_EQ(get("/api/v1/settings/ls_refs.max_prefixes", token).status, 404u);
+    EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", token, R"({"value":5})").status, 404u);
+    EXPECT_EQ(remove("/api/v1/settings/https.public_url", token).status, 404u);
+  }
+  EXPECT_EQ(get("/api/v1/settings").status, 401u);
+  EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", std::nullopt, R"({"value":5})").status, 401u);
+  EXPECT_EQ(remove("/api/v1/settings/https.public_url", std::nullopt).status, 401u);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"https.public_url", std::string("https://git.example.org:8443")}}));
+}
+
+// Red 4.
+TEST_F(ApiServiceTest, ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten) {
+  serve();
+  struct Refused {
+    std::string name;
+    std::string body;
+    // A value refused names the bounds; a body of the wrong shape names what is wrong with it.
+    bool bounds = true;
+  };
+  const std::vector<Refused> refused{
+      {"ls_refs.max_prefixes", R"({"value":0})"},
+      {"ls_refs.max_prefixes", R"({"value":1048577})"},
+      {"ls_refs.max_prefixes", R"({"value":-1})"},
+      {"ls_refs.max_prefixes", R"({"value":1.5})"},
+      {"ls_refs.max_prefixes", R"({"value":"100"})"},
+      {"ls_refs.max_prefixes", R"({"value":null})"},
+      {"ls_refs.max_prefixes", R"({"value":true})"},
+      {"ls_refs.max_prefixes", R"({"value":18446744073709551615})"},
+      {"ls_refs.max_prefixes", R"({})", false},
+      {"ls_refs.max_prefixes", R"({"value":100,"other":1})", false},
+      {"lfs.max_object_bytes", R"({"value":68719476737})"},
+      {"https.idle_ms", R"({"value":999})"},
+      {"https.public_url", R"({"value":"http://leak.example.org"})"},
+      {"https.public_url", R"({"value":"https://leak.example.org/a/path"})"},
+      {"https.public_url", R"({"value":5})"},
+  };
+  for (const auto& each : refused) {
+    const auto answer = put("/api/v1/settings/" + each.name, root_admin, each.body);
+    EXPECT_EQ(answer.status, 422u) << each.name << " " << each.body << ": " << answer.body;
+    EXPECT_EQ(answer.code(), "invalid") << each.body;
+    const auto message = std::string(answer.value().at("error").at("message").as_string());
+    if (each.bounds) EXPECT_NE(message.find(std::string(directory::find_setting(each.name)->bounds)), std::string::npos) << each.body << ": " << message;
+    EXPECT_EQ(message.find("leak"), std::string::npos) << message;
+    EXPECT_EQ(message.find("1048577"), std::string::npos) << message;
+  }
+  EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", root_admin, "not json").status, 400u);
+  EXPECT_EQ(exchange(bhttp::verb::put, "/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":5})", "text/plain").status, 415u);
+  EXPECT_TRUE(settings_held().empty());
+  const auto listed = get("/api/v1/settings", root_admin);
+  ASSERT_EQ(listed.status, 200u) << listed.body;
+  for (const auto& shown : listed.value().at("settings").as_array()) EXPECT_FALSE(shown.at("set").as_bool()) << shown;
 }
 
 }  // namespace
