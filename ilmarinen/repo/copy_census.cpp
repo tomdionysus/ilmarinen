@@ -86,6 +86,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     if (!left) return finish(false, "the deadline passed listing the packs");
     census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
                                  [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
+                                   // The deadline's timer ended the census while this was read: `out` has gone to the caller.
+                                   if (self->ended) return;
                                    if (!page.finished) return self->finish(false, "the packs could not be listed: " + page.why);
                                    self->at = page.at;
                                    for (const auto& [id, slot] : page.items)
@@ -102,6 +104,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the multi-pack index");
     census->_repositories->multi_pack_index(repo, at, *left, strand, [self = shared_from_this()](Found<MidxSlot> found) {
+      if (self->ended) return;
       if (!found.finished) return self->finish(false, "the multi-pack index could not be read: " + found.why);
       if (found.value)
         for (const auto& candidate : found.value->candidates) self->add(candidate.value, StoredKind::multi_pack_index);
@@ -113,6 +116,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the reachability index");
     census->_repositories->reach_index(repo, at, *left, strand, [self = shared_from_this()](Found<ReachSlot> found) {
+      if (self->ended) return;
       if (!found.finished) return self->finish(false, "the reachability index could not be read: " + found.why);
       if (found.value)
         for (const auto& candidate : found.value->candidates) self->add(candidate.value.index, StoredKind::reach_index);
@@ -127,6 +131,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     const auto left = whole->left();
     if (!left) return finish(false, "the deadline passed reading the pack indexes");
     census->_packs->index(packs[next], *left, strand, [self = shared_from_this(), next](IndexRead read) {
+      if (self->ended) return;
       if (!read.finished) return self->finish(false, "the pack index " + dagda::store::to_string(self->packs[next]) + " could not be read: " + read.why);
       for (const auto& piece : read.index->pack_bytes().pieces) self->add(object_of(piece), StoredKind::pack_piece);
       self->load(next + 1);
@@ -141,6 +146,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     if (!left) return finish(false, "the deadline passed listing the LFS objects");
     census->_repositories->lfs_objects(repo, std::move(from), census->_limits.page, at, *left, strand,
                                        [self = shared_from_this()](Listing<std::pair<LfsOid, LfsSlot>> page) {
+                                         if (self->ended) return;
                                          if (!page.finished) return self->finish(false, "the LFS objects could not be listed: " + page.why);
                                          for (const auto& [oid, slot] : page.items)
                                            for (const auto& candidate : slot.candidates) {
@@ -162,6 +168,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
       census->_counter(out.objects[at_index].id, *left, strand, [self = shared_from_this(), at_index](CopyCount count) {
         // The deadline ended the census with this count still being asked: `out` has gone to the caller.
         if (self->ended) return;
+        // Answered after the deadline, though before its timer ran: never recorded.
+        if (!self->whole->left()) return self->finish(false, "the deadline passed asking the copy counts");
         self->out.objects[at_index].count = std::move(count);
         ++self->answered;
         self->ask();
@@ -186,6 +194,12 @@ void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, b
   walk->strand = boost::asio::make_strand(executor);
   walk->caller = std::move(executor);
   walk->done = std::move(done);
+  // The deadline ends the census even while nothing answers. Until the pin
+  // reaches Dannan 0.16.0, whose timer can be cancelled, the timer holds the
+  // walk until the deadline, even after the census ends: only a strong hold
+  // tells a census nobody answers at its deadline, and every census has one,
+  // so the hold is bounded. Once the census has ended, its firing does nothing.
+  _after(deadline, [walk] { boost::asio::post(walk->strand, [walk] { walk->finish(false, "the deadline passed before the census ended"); }); });
   boost::asio::post(walk->strand, [walk] { walk->list(std::nullopt); });
 }
 

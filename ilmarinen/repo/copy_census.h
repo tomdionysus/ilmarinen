@@ -29,7 +29,10 @@
 //
 // Contract. count() completes on the caller's executor, exactly once, never
 // inline, by the deadline: `finished` false when the record or an index could
-// not be read, or the deadline passed, with `why`. Waits as Repositories'
+// not be read, or the deadline passed, with `why`. The deadline is a timer of
+// the pack store's time, so a census is told at it even while nothing
+// answers, and no copy count answered after it is recorded: a late one
+// stays held 0, as Census gives it. Waits as Repositories'
 // reads, PackStore::index and Dagda's copy count do. Thread-safe; immutable;
 // kept alive by each count it starts.
 
