@@ -1820,12 +1820,12 @@ TEST_F(ApiServiceTest, TheUserOfANameIsFoundInOneLimit) {
 
 TEST_F(ApiServiceTest, EveryRepositoryAndItsOwnerIsListedInOneLimit) {
   make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
-  expect_one_limit(200, {{"list repo/"}, {"get user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/repositories", root_admin); });
+  expect_one_limit(200, {{"list repo/"}, {"get deleted-repo/"}, {"get user/"}, {"get owner-name/"}}, [&] { return get("/api/v1/repositories", root_admin); });
 }
 
 TEST_F(ApiServiceTest, AUsersOwnRepositoriesAreListedInOneLimit) {
   make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
-  expect_one_limit(200, {{"list repo-name/"}, {"get repo/"}}, [&] { return get("/api/v1/user/repos", root_write); });
+  expect_one_limit(200, {{"list repo-name/"}, {"get repo/", "get deleted-repo/"}}, [&] { return get("/api/v1/user/repos", root_write); });
 }
 
 // The owner, its name, two readings of its list, and a grant read for each
@@ -1840,10 +1840,10 @@ TEST_F(ApiServiceTest, AnOwnersRepositoriesAreListedInOneLimit) {
                     {"get user/"},
                     {"get owner-name/"},
                     {"list repo-name/"},
-                    {"get repo/"},
+                    {"get repo/", "get deleted-repo/"},
                     {"get access/"},
                     {"list repo-name/"},
-                    {"get repo/"},
+                    {"get repo/", "get deleted-repo/"},
                     {"get access/"}},
                    [&] {
                      const auto answer = get("/api/v1/users/ada/repos?per_page=1", asks);
@@ -1856,7 +1856,7 @@ TEST_F(ApiServiceTest, AnOwnersRepositoriesAreListedInOneLimit) {
 
 TEST_F(ApiServiceTest, ARepositoryIsReadByItsNameInOneLimit) {
   make_repo(directory::Owner::of(root.id), "engine", directory::Visibility::private_);
-  expect_one_limit(200, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}, {"get user/"}, {"get owner-name/"}},
+  expect_one_limit(200, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}, {"get access/"}, {"get user/"}, {"get owner-name/"}},
                    [&] { return get("/api/v1/repos/root/engine", root_write); });
 }
 
@@ -1866,8 +1866,8 @@ TEST_F(ApiServiceTest, AReadmesRepositoryIsReadInOneLimit) {
   serve();
   api_repo(root_write, "root", "engine");
   expect_one_limit(
-      404, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}}, [&] { return get("/api/v1/repos/root/engine/readme", root_write); },
-      true);
+      404, {{"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}, {"get access/"}},
+      [&] { return get("/api/v1/repos/root/engine/readme", root_write); }, true);
 }
 
 // A body of another type is refused once the asker is known to administer
@@ -1877,7 +1877,15 @@ TEST_F(ApiServiceTest, WhoAdministersIsReadInOneLimit) {
   const auto ada = make_user("ada");
   // What the token may see, what its user holds, then the record to change.
   expect_one_limit(415,
-                   {{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}, {"get repo/"}, {"get access/"}, {"get repo/"}, {"get repo-name/"}},
+                   {{"get owner-name/"},
+                    {"get repo-name/"},
+                    {"get repo/", "get deleted-repo/"},
+                    {"get access/"},
+                    {"get repo/"},
+                    {"get deleted-repo/"},
+                    {"get access/"},
+                    {"get repo/"},
+                    {"get repo-name/", "get deleted-repo/"}},
                    [&] { return exchange(bhttp::verb::patch, "/api/v1/repos/root/engine", root_write, "{}", "text/plain"); });
   expect_one_limit(415, {{"get user/"}, {"get owner-name/"}},
                    [&] { return exchange(bhttp::verb::patch, "/api/v1/users/" + dannan::identity::to_string(ada.id), root_admin, "{}", "text/plain"); });
