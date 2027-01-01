@@ -37,7 +37,8 @@ export const ANSWERS: Record<string, Record<string, unknown>> = {
 };
 
 // The cluster's settings as docs/api.md has them: each with its bounds, and https.idle_ms held at
-// its default, a value inside its bounds refused naming the value in use.
+// its default, a value inside its bounds refused naming the value in use. A refusal is in the
+// service's words (directory/cluster_settings.cpp, refusal), which contract.test.ts checks.
 export type Setting = { name: string; value: number | string | null; default: number | null; set: boolean; bounds: string };
 type Rule = { least: number; most: number } | "url";
 const RULES: Record<string, Rule> = {
@@ -60,8 +61,8 @@ export const settings = (): Setting[] => [
 // A PUT's refusal, or nothing when the value is taken.
 function refusal(name: string, value: unknown): string | undefined {
 	const rule = RULES[name];
-	if (rule === "url") return typeof value === "string" && /^https:\/\/[^/]+$/.test(value) ? undefined : `${name} must be https://<host>[:<port>], with no path`;
-	if (typeof value !== "number" || !Number.isInteger(value) || value < rule.least || value > rule.most) return `${name} must be ${settings().find(each => each.name === name)?.bounds}`;
+	if (rule === "url") return typeof value === "string" && /^https:\/\/[^/]+$/.test(value) ? undefined : `${name} takes https://<host>[:<port>], with no path`;
+	if (typeof value !== "number" || !Number.isInteger(value) || value < rule.least || value > rule.most) return `${name} takes ${settings().find(each => each.name === name)?.bounds}`;
 	if (name === "https.idle_ms") return "https.idle_ms is held at 120000 until the git routes take a live idle: every node uses 120000";
 	return undefined;
 }
