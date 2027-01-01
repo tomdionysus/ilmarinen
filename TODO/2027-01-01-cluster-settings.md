@@ -1,4 +1,4 @@
-# Cluster-wide settings: design for finding 4 (proposed, not built)
+# Cluster-wide settings: design for finding 4 (accepted by LDC, not built)
 
 Tom's ruling of 2027-01-01 (ACTIVE.md, Decisions) sends six settings to the
 directory, where every node reads the same value, changed live with no
@@ -86,16 +86,39 @@ otherwise meet different limits and different URLs.
    a chunked body against it. The batch already checks sizes against the
    value (git_service.cpp:666).
 
-## A question for the ruling
+## The piece cap (LDC ruled, 2027-01-01)
 
-lfs.max_object_bytes is bounded today by lfs_pieces_max pieces of the
-node's own extent size (tools/ilmarinend.cpp:445). The extent size is per
-node, and the cluster value cannot see the other nodes' extents.
-Recommended: the pieces cap is Ilmarinen's own internal limit, and by the
-capability principle it is fixed where it is, not imposed on the user. It
-is reported to LDC as a cap. Until then a PUT is refused past what the
-answering node's pieces hold. A node whose extent holds less refuses it at
-start and at each refresh, named in its node checks.
+lfs_pieces_max (8192, repo/records.h:81-83) protects the bounded reader of
+a repository entry. An LFS object's record (its length, its piece size,
+then the pieces' 32-byte names) is held inline in one tree entry, and an
+entry's encoding is bounded at entry_bytes_max, 512 KiB (repo/shard.h:47).
+8192 names are 256 KiB. So the largest object was 8192 times the writing
+node's extent size: 128 GiB at the default 16 MiB, and less than 64 GiB
+at any extent under 8 MiB. A cluster value's validity would then have
+depended on the node answering the PUT.
+
+The fix adds a second form and replaces nothing:
+- The inline form stays exactly as it is, for objects of up to 8192
+  pieces. Its bytes are unchanged and it keeps its single read.
+- An object past 8192 pieces is written in the manifest form. The entry
+  holds, inline, the pieces of the object's name list: at most 8192
+  names. The name list is itself cut at the writer's piece size, each
+  piece holding piece_bytes / 32 names of data pieces.
+- The entry's LFS value takes a kind tag, inline or manifest, and the
+  reader accepts both. If the tag needs a format version, the version
+  goes up and the reader still decodes version 1 as inline. Tom's order:
+  "Old data needs to work and be safe. New data needs to be safe."
+- The manifest reader bounds the data-piece count by ceil(length /
+  piece_bytes), and the length by the setting's upper bound, 64 GiB.
+- Capacity: 8192 * (E / 32) * E = 256 * E^2 bytes at piece size E. That
+  is 64 GiB at E = 16 KiB and 64 PiB at 16 MiB.
+- tools/ilmarinend.cpp:445's per-node check goes. A node whose extent is
+  under 16 KiB is refused at start, naming its extent and the setting's
+  upper bound. The PUT's bounds are the setting's alone.
+
+Dagda's, not built here: a piece written at one node's extent must fit on
+every node holding a copy. A cluster with mixed extent sizes may refuse a
+copy of any large object, pack pieces included. Reported to Dagda.
 
 ## Limits this imposes
 
@@ -122,3 +145,8 @@ directory's deadline.
 8. An LFS upload past the current value is 413, after a PUT lowered it
    and with the route unchanged.
 9. stop() during a read or a retry: nothing more is called.
+10. An object past 8192 pieces at a small extent is stored on one node
+    and read back on another.
+11. An inline object's entry is unchanged in its bytes, and a version-1
+    entry written by today's encoder reads back the same.
+12. A manifest whose piece count disagrees with its length is refused.
