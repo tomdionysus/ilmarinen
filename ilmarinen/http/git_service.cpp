@@ -791,10 +791,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     const auto left = ends.left();
     if (!left) return failed("past the download's deadline");
     try {
-      service->_packs->read(*where, offset, length, *left, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
-        if (!got.finished) return failed(got.why);
-        then(std::move(got.bytes));
-      }));
+      repo::read_lfs(service->_packs, *where, offset, length, *left, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
+                       if (!got.finished) return failed(got.why);
+                       then(std::move(got.bytes));
+                     }));
     } catch (const std::exception& error) {
       failed(error.what());
     }

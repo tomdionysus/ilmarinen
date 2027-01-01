@@ -119,7 +119,7 @@ void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_e
           failed.why = "the object could not be stored: " + written.why;
           return self->end(std::move(failed));
         }
-        self->commit(std::move(written.bytes));
+        self->commit(LfsValue{written.bytes.length, written.bytes.piece_bytes, std::move(written.bytes.pieces)});
       });
     });
   });
@@ -171,6 +171,33 @@ std::optional<LfsValue> served_bytes(const LfsSlot& slot) {
   for (const auto& candidate : slot.candidates)
     if (whole(candidate.value)) return candidate.value;
   return std::nullopt;
+}
+
+void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+              std::function<void(LfsNamed)> done) {
+  (void)packs;
+  (void)deadline;
+  LfsNamed out;
+  out.finished = true;
+  out.value = LfsValue{written.length, written.piece_bytes, std::move(written.pieces)};
+  boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+}
+
+void lfs_names(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t first, uint64_t count, std::chrono::milliseconds deadline,
+               boost::asio::any_io_executor executor, std::function<void(LfsNames)> done) {
+  (void)packs;
+  (void)where;
+  (void)first;
+  (void)count;
+  (void)deadline;
+  LfsNames out;
+  out.why = "not yet read";
+  boost::asio::post(executor, [done = std::move(done), out = std::move(out)]() mutable { done(std::move(out)); });
+}
+
+void read_lfs(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline,
+              boost::asio::any_io_executor executor, PackStore::Read done) {
+  packs->read(git::PackBytes{where.length, where.piece_bytes, where.pieces}, offset, length, deadline, std::move(executor), std::move(done));
 }
 
 }  // namespace ilmarinen::repo

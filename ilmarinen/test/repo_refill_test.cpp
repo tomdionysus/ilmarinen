@@ -39,6 +39,7 @@
 
 #include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/directory/directory.h"
+#include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/repo/refill.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
@@ -157,9 +158,11 @@ class RefillTest : public testing::SimRepositories {
     return put ? put->id : ObjectId{};
   }
 
-  std::optional<AddLfsObject> store_lfs(const RepoId& repo) {
+  // Bytes of `pieces_of` pieces written through node 0, and the commit that
+  // would name them as an LFS object.
+  std::optional<AddLfsObject> store_lfs(const RepoId& repo, size_t pieces_of = 3) {
     const auto file = spool / "lfs";
-    std::vector<uint8_t> content(2 * piece_bytes + 500);
+    std::vector<uint8_t> content((pieces_of - 1) * piece_bytes + 500);
     for (size_t i = 0; i < content.size(); ++i) content[i] = static_cast<uint8_t>((i * 131 + i / 1000) & 0xff);
     files.put(file, content);
     const auto written =
@@ -169,7 +172,12 @@ class RefillTest : public testing::SimRepositories {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
       return std::nullopt;
     }
-    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, written->bytes};
+    const auto named = call<LfsNamed>(world, [&](auto executor, auto done) { name_lfs(packs.at(0), written->bytes, deadline, executor, done); });
+    if (!named || !named->finished) {
+      ADD_FAILURE() << "lfs named: " << (named ? named->why : "never answered");
+      return std::nullopt;
+    }
+    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, named->value, named->data};
   }
 
   LocalStore control_of(size_t i) {

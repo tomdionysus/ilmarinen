@@ -279,6 +279,41 @@ TEST_F(RepoShardTest, AnLfsObjectStoredNamesItsPiecesForTheClaims) {
   EXPECT_THROW((void)owner.mutation({AddLfsObject{a_repo(), oid, {10, 8, {piece}}}}, false), std::invalid_argument);
 }
 
+// Tom, 2027-01-01: the op carries a manifest's data pieces, so the commit
+// claims them with its name list's and the collector never takes them.
+TEST_F(RepoShardTest, AManifestClaimsItsNameListAndEveryDataPiece) {
+  LfsOid oid{};
+  oid.fill(0x48);
+  const uint64_t count = lfs_pieces_max + 1;
+  LfsValue bytes;
+  bytes.length = count * 1024;
+  bytes.piece_bytes = 1024;
+  bytes.manifest = true;
+  git::PackName name{};
+  name.fill(0x49);
+  bytes.pieces.assign((count * 32 + 1023) / 1024, name);
+  git::PackName data{};
+  data.fill(0x4a);
+  const std::vector<git::PackName> pieces(count, data);
+
+  const auto added = attempt(made(), {AddLfsObject{a_repo(), oid, bytes, pieces}}, {author(1), 3});
+  dagda::store::ObjectId name_object{};
+  name_object.bytes.fill(0x49);
+  dagda::store::ObjectId data_object{};
+  data_object.bytes.fill(0x4a);
+  std::vector<dagda::store::ObjectId> claimed(bytes.pieces.size(), name_object);
+  claimed.insert(claimed.end(), count, data_object);
+  EXPECT_EQ(added.introduced.data, claimed);
+  EXPECT_EQ(added.introduced.brought, claimed);
+  // The entry names the name list alone; the data pieces are read through it.
+  EXPECT_EQ(values(std::get<LfsSlot>(read(added.state, lfs_key(a_repo(), oid))->slot)), std::vector<LfsValue>{bytes});
+
+  // Data pieces other than the manifest's count, or any beside an inline
+  // value, are refused before any commit.
+  EXPECT_THROW((void)owner.mutation({AddLfsObject{a_repo(), oid, bytes, std::vector<git::PackName>(count - 1, data)}}, false), std::invalid_argument);
+  EXPECT_THROW((void)owner.mutation({AddLfsObject{a_repo(), oid, LfsValue{10, 8, {data, data}}, {data}}}, false), std::invalid_argument);
+}
+
 TEST_F(RepoShardTest, ARepackNamesItsMultiPackIndexAndPackInOneCommit) {
   PackId midx{};
   midx.bytes.fill(0x60);

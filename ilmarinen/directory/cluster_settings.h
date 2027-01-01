@@ -52,8 +52,12 @@ struct SettingSpec {
   std::string_view bounds;
 };
 
+// The most lfs.max_object_bytes may be set to: the longest LFS object a
+// repository entry names (repo/records.h).
+inline constexpr uint64_t lfs_object_bytes_most = uint64_t{1} << 36;
+
 inline constexpr std::array<SettingSpec, 6> cluster_settings{{
-    {"lfs.max_object_bytes", SettingForm::number, 1, uint64_t{1} << 36, uint64_t{2} << 30, "a number of bytes, 1 to 68719476736 (64 GiB)"},
+    {"lfs.max_object_bytes", SettingForm::number, 1, lfs_object_bytes_most, uint64_t{2} << 30, "a number of bytes, 1 to 68719476736 (64 GiB)"},
     {"ls_refs.max_prefixes", SettingForm::number, 1, uint64_t{1} << 20, 65536, "a number, 1 to 1048576"},
     {"https.public_url", SettingForm::text, 0, 0, 0, "https://<host>[:<port>], with no path"},
     {"https.idle_ms", SettingForm::number, 1000, 3600000, 120000, "milliseconds, 1000 to 3600000"},

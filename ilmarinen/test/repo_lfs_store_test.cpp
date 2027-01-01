@@ -21,6 +21,7 @@
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -100,9 +101,12 @@ class LfsStoreTest : public testing::SimRepositories {
     return std::nullopt;
   }
 
-  std::vector<uint8_t> read(size_t i, const LfsValue& where) {
-    if (where.length == 0) return {};
-    const auto got = call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(where, 0, where.length, deadline, executor, done); });
+  // `length` bytes of the object from `offset`, all of it by default, read
+  // through node `i`'s pack store.
+  std::vector<uint8_t> read(size_t i, const LfsValue& where, uint64_t offset = 0, std::optional<uint64_t> length = std::nullopt) {
+    const uint64_t size = length.value_or(where.length - offset);
+    if (size == 0) return {};
+    const auto got = call<RangeRead>(world, [&](auto executor, auto done) { read_lfs(packs.at(i), where, offset, size, deadline, executor, done); });
     if (!got || !got->finished) {
       ADD_FAILURE() << "read: " << (got ? got->why : "never answered");
       return {};
@@ -123,6 +127,33 @@ TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
   EXPECT_EQ(where->length, bytes.size());
   EXPECT_EQ(where->pieces.size(), 3u);
   EXPECT_EQ(read(2, *where), bytes);
+  EXPECT_TRUE(files.files().empty());
+}
+
+// An object past lfs_pieces_max pieces is named by a manifest (TODO/
+// 2027-01-01-cluster-settings.md, "The piece cap"): stored on one node,
+// another finds its name list and reads its bytes, whole and by range.
+TEST_F(LfsStoreTest, AnObjectPastThePieceBoundIsNamedByAManifest) {
+  const uint64_t data = lfs_pieces_max + 2;
+  const auto bytes = content_of((data - 1) * piece_bytes + 500);
+  auto uploading = started(0, a_repo(), oid_of(bytes), bytes.size());
+  ASSERT_FALSE(feed(*uploading, bytes, 64 * 1024));
+  const auto uploaded = finish(*uploading);
+  ASSERT_TRUE(uploaded);
+  ASSERT_EQ(uploaded->result, LfsStored::Result::stored) << uploaded->why;
+  const auto where = found(1, oid_of(bytes));
+  ASSERT_TRUE(where) << "node 1 never found the object";
+  EXPECT_TRUE(where->manifest);
+  EXPECT_EQ(where->length, bytes.size());
+  EXPECT_EQ(where->pieces.size(), (data * 32 + piece_bytes - 1) / piece_bytes);
+  EXPECT_EQ(data_pieces(*where), data);
+  EXPECT_EQ(read(1, *where), bytes);
+  // Across data pieces 30 to 32: piece 31's name spans the name list's first
+  // two pieces.
+  const uint64_t from = 30 * piece_bytes + 900;
+  EXPECT_EQ(read(1, *where, from, 1500), std::vector<uint8_t>(bytes.begin() + from, bytes.begin() + from + 1500));
+  // The last byte alone.
+  EXPECT_EQ(read(1, *where, bytes.size() - 1, 1), std::vector<uint8_t>{bytes.back()});
   EXPECT_TRUE(files.files().empty());
 }
 

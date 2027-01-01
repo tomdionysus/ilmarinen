@@ -108,6 +108,20 @@ class SimRepositories : public ::testing::Test {
     packs.at(i) = std::make_shared<PackStore>(stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
   }
 
+  // Every node's pack store made again to cut pieces of `bytes`, before
+  // anything holds the old ones: each old one stopped and kept until the
+  // stores stop, as a call still out may hold it.
+  void recut(uint64_t bytes) {
+    for (size_t i = 0; i < packs.size(); ++i) {
+      packs.at(i)->stop();
+      (void)outlive_stores(packs.at(i));
+      PackStoreOptions pack_options;
+      pack_options.piece_bytes = bytes;
+      auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
+      packs.at(i) = std::make_shared<PackStore>(stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
+    }
+  }
+
   static dannan::test::sim::NetworkFaults faults() {
     dannan::test::sim::NetworkFaults out;
     out.max_delay_ms = 10;

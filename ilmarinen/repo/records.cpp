@@ -449,6 +449,11 @@ bool whole(const LfsValue& bytes) noexcept {
   return count <= lfs_pieces_max && bytes.pieces.size() == count;
 }
 
+uint64_t data_pieces(const LfsValue& bytes) noexcept {
+  if (bytes.piece_bytes == 0) return 0;
+  return bytes.length / bytes.piece_bytes + (bytes.length % bytes.piece_bytes != 0 ? 1 : 0);
+}
+
 // ---- Encoding ---------------------------------------------------------------
 
 Bytes encode(const Entry& entry) {

@@ -47,6 +47,7 @@
 
 #include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -144,12 +145,23 @@ class CopyCensusTest : public testing::SimRepositories {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
       return std::nullopt;
     }
-    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, written->bytes};
+    const auto named = call<LfsNamed>(world, [&](auto executor, auto done) { name_lfs(packs.at(i), written->bytes, deadline, executor, done); });
+    if (!named || !named->finished) {
+      ADD_FAILURE() << "lfs named: " << (named ? named->why : "never answered");
+      return std::nullopt;
+    }
+    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, named->value, named->data};
   }
 
   static std::set<dagda::store::ObjectId> pieces_of(const LfsValue& bytes) {
     std::set<dagda::store::ObjectId> out;
     for (const auto& piece : bytes.pieces) out.insert(object_of(piece));
+    return out;
+  }
+  // Every piece the object's commit claims: its value's and its data's.
+  static std::set<dagda::store::ObjectId> pieces_of(const AddLfsObject& op) {
+    auto out = pieces_of(op.bytes);
+    for (const auto& piece : op.data) out.insert(object_of(piece));
     return out;
   }
 
