@@ -195,32 +195,37 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     (ClusterValues::idle's only readers are tests; the git routes take
     GitServiceOptions::idle, fixed 120000, git_service.cpp:885-980). A
     PUT of it is stored and changes nothing. LDC ruled (b), below.
+  - The idle hold (Decisions, 01-01): red f1ccc19
+    (ApiServiceTest.AnIdleInsideItsBoundsIs422UntilTheGitRoutesTakeALiveIdle,
+    not yet run); fix 0d05ec2 (api/model.cpp: a PUT inside the bounds
+    is 422 "https.idle_ms is held at 120000 until the git routes take a
+    live idle: every node uses 120000", the listing shows 120000, set
+    false, whatever is stored; docs/api.md and openapi.json's
+    setSetting say so, LB timeouts at least 120 s). Goes at the pin.
   Next:
-  1. The idle 422 (Decisions, 01-01): red first in ApiServiceTest (a
-     PUT of https.idle_ms is 422 naming why and the value in force;
-     GET lists it with the value in force, 120000), then the code, then
-     docs/api.md and openapi.json (setSetting's "every node reads it"
-     excepts it).
-  2. The slice 8 docs: install.md step 4 loses the six (:66-82), a
+  1. The slice 8 docs: install.md step 4 loses the six (:66-82), a
      section on the cluster's settings after "Making the cluster", a new
      "Upgrading" section (each of the six to remove from the node file
      and its PUT; the refusal reads "<file>: <key> is a cluster setting:
      PUT /api/v1/settings/<key>"), :164 and :228-231, LB timeouts at
      least 120 s; deploy/haproxy.cfg:16; man/ilmarinend.8:78; CHANGELOG
-     0.2.0 (the six, the upgrade, the 422). Also one extent per cluster
-     (the extent is Dagda's store.extent_size, no Ilmarinen key: read
-     how it is set before writing it), the 16 KiB least, condition 1's
-     50,000-piece text and how the refusal looks, the LFS store's
+     0.2.0 (the six, the upgrade, the idle hold). Also one extent per
+     cluster (the extent is Dagda's store.extent_size, no Ilmarinen key:
+     read how it is set before writing it), the 16 KiB least, condition
+     1's 50,000-piece text and how the refusal looks, the LFS store's
      silent answer (the proxy's server timeout must cover the storing
      of the largest object, from lfs_piece_budget), slow replication of
-     large LFS objects until Dagda 0.9.0, the download bound (each 1 MiB
-     window's read has 2 min; the lookups fetch's 6 h).
-  3. One run: 8f10492's red seen failing at 8f10492, then the idle red
-     and all of it green; then the whole suite once (expect 14
-     DISABLED_), the merge, LDC told, the COMPLETED.md handoff.
-  3. Docs at slice 8, besides those listed there: very large LFS
-     objects replicate slowly (one piece per round trip per peer) until
-     Dagda 0.9.0 is pinned (LDC 01-01).
+     large LFS objects (one piece per round trip per peer) until Dagda
+     0.9.0, the download bound (each 1 MiB window's read has 2 min; the
+     lookups fetch's 6 h).
+  2. One run (LDC 01-01: each red built and run at its own commit and
+     seen failing for its reason before its fix counts; logs to
+     build/logs/): NodeSettings.TheExampleNodeFileNamesNoClusterSetting
+     at 8f10492, the idle case at f1ccc19, then NodeSettings.*,
+     ApiServiceTest.*, HttpLfsTest.* and the slice 7 filter green at the
+     head; then the whole suite once (expect 14 DISABLED_), the merge,
+     LDC told (total, head, log, merge id), the COMPLETED.md handoff.
+  3. The admin settings page (open from before).
   Queued after slice 8 (LDC 01-01, with the census paging): fetch's 6 h
   and push's 1 h totals (git_service.h:122-127) become progress budgets
   per window or pack chunk, the idle kept, the totals removed; docs
