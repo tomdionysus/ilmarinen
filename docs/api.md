@@ -120,7 +120,9 @@ must be; `https.public_url` has no default, shown as `null`. A `PUT` and a
 `DELETE` answer with the setting as it now is. A name that is not one of these
 is `404`; a value of the wrong type or outside `bounds` is `422`, naming the
 bounds, and nothing is written. Every node reads a change as it lands, with
-no restart; a node's file or flags that name one of them are refused at start.
+no restart, except `https.idle_ms`: a git route's idle deadline is fixed as the
+node starts, so a change to it is taken at each node's next start. A node's
+file or flags that name one of the six are refused at start.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A
