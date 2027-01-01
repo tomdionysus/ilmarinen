@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop 4a9d5c3, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop a0995d2, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -41,30 +41,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
   c1 (no production ControlReads answers not_found or gone on
   cluster-model; develop has none of that code).
-- LDC ruled on the 31 (01-01, Decisions). A is finished on branch
-  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3,
-  pushed, head 60ac93c); next is its merge to develop with the gate
-  (check and release), then the record in COMPLETED.md. LDC wants, with
-  the merge id: the whole suite's total at the tested head, the head and
-  the log name. That run is done: 60ac93c, unfiltered, 1275 passed, 0
-  failed, 12 DISABLED_ (build/logs/census-deadline-suite-60ac93c.log).
-  - A1 (b1), the census deadline: reds 4701b3d and 04f4e7b (63 passed, 4
-    failed, the four reds); c16069a (deadline tests drain ready handlers,
-    run_ready(), no real-time bound); b46b6ab (first mend, separate After:
-    67 passed); 8493525 (one clock by construction, a TimeWait on
-    _packs->time(), no cancel: 66 passed, 1 failed, the intended red at
-    repo_copy_census_test.cpp:439, a watcher outlived the census);
-    5a1d276 (finish() cancels the wait: 67 passed). Filter
-    CopyCensusTest.*:ApiServiceTest.*; logs build/logs/census-*. LDC
-    accepted all three.
-  - A2 (b2), a listing page stopped with no cursor: a65895d moves page_of
-    unchanged into repositories.h beside Listing; ec4b4e7 the red
-    (RepositoriesPageOfTest: no cursor refused red at :486 and :488, a
-    cursor followed green; 10 passed, 1 failed; log page-of-red-ec4b4e7);
-    60ac93c the refusal, finished false, "the listing of <prefix> stopped
-    with no cursor to go on from". The test comment says why the simulated
-    store cannot reach it (Heads::list starts each page at `from`; the sim
-    nodes take no time source from a test; LDC raises that with Dagda).
+- LDC ruled on the 31 (01-01, Decisions). A (b1 and b2) is merged as
+  develop a0995d2 (COMPLETED.md): the whole suite 1275 passed, 0 failed,
+  12 DISABLED_; check 0 (351, 350). Next is B.
 - Then B (develop tests, one batch): a1 design test 6's roll-up after the
   heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
   time; b9 run helpers fail unfinished (stored_repository.h run,

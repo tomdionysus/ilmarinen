@@ -2,6 +2,37 @@
 
 The record, newest first.
 
+## 2027-01-01: the census deadline on one clock, a cursorless page refused (A)
+
+From the repo-tests review's findings b1 and b2; LDC ruled on each and
+accepted every run below. Branch feature/census-deadline, merged as
+develop a0995d2.
+- A1 (b1: a count answered after the census's deadline was recorded).
+  Reds 4701b3d, then 04f4e7b (three local Asked structs shadowed
+  -Werror=shadow): 63 passed, 4 failed, the four reds. c16069a: the
+  deadline tests drain the fixture's ready handlers (run_ready()) in
+  place of Dagda's wall-clock run_paced bound. b46b6ab, the first mend
+  (a separate After timer and five stage `ended` guards): 67 passed.
+  8493525: one clock by construction, LDC's ruling: the census takes no
+  After; its deadline is Dannan's TimeWait on the pack store's time,
+  started on the strand; the guards stay as discipline. Without the
+  cancel: 66 passed, 1 failed, the intended red (a watcher outlived the
+  census, repo_copy_census_test.cpp:439). 5a1d276, finish() cancels the
+  wait: 67 passed. Filter CopyCensusTest.*:ApiServiceTest.*.
+- A2 (b2: a listing page stopped by its deadline with no cursor was taken
+  as the whole). a65895d moves page_of unchanged into repositories.h
+  beside Listing. Red ec4b4e7 (RepositoriesPageOfTest, built on pure
+  dagda::HeadListing pages): the refusal case red, the cursor case green,
+  10 passed, 1 failed. 60ac93c: page_of refuses it, finished false, "the
+  listing of <prefix> stopped with no cursor to go on from".
+- Gate: the whole suite at 60ac93c, no filter, 1275 passed, 0 failed, 12
+  DISABLED_ (1270 before, plus the five new cases). The merge a0995d2 has
+  60ac93c's tree; check 0 there (351 header blocks, 350 formatted), run in
+  the worktree. A check first run by hand on a node read 350 files: the
+  node's index is another branch's and lacked node_await_shards_test.cpp;
+  that file was checked alone (header and format clean) and the check
+  rerun in the worktree. Logs: build/logs/census-*.log, page-of-red-*.log.
+
 ## 2026-12-31: the copy census counts Git LFS objects (hand check 4)
 
 LDC accepted the cases, with a fifth for paging. Its review of the results
