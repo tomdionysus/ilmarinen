@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { BASE_PATH, startStand, TOKEN } from "./stand.ts";
+import { BASE_PATH, settings, startStand, TOKEN } from "./stand.ts";
 
 type Stand = { manifest: { contract: number; version: string; entry: string }; contract: number; root: ShadowRoot; asked: { acr?: string; maxAge?: number }[]; undo: () => void };
 declare global {
@@ -39,7 +39,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	Object.assign(stand.service, { scopes: ["ilmarinen:read"], refusal: undefined, seen: [] });
+	Object.assign(stand.service, { scopes: ["ilmarinen:read"], refusal: undefined, seen: [], settings: settings(), changes: [] });
 	context = await browser.newContext();
 	page = await context.newPage();
 	page.setDefaultTimeout(5_000);
@@ -130,6 +130,81 @@ describe("the plugin in a console", () => {
 		expect(await state()).toEqual({ following: 1, drawn: 1 });
 		await page.evaluate(() => window.stand.undo());
 		expect(await state()).toEqual({ following: 0, drawn: 0 });
+	});
+});
+
+// The cluster's settings (TODO/2027-01-01-cluster-settings.md, "The API"; docs/api.md): the six,
+// each with its value, its default, whether it is set and its bounds; set by PUT with the value in
+// its own type, returned to the default by DELETE; a refusal is the service's, shown as it gave it,
+// and what is shown is what the service answered. An administrator's alone (ilmarinen:admin).
+describe("the cluster's settings", () => {
+	const row = (name: string) => page.getByRole("row", { name: new RegExp(`^${name.replaceAll(".", "\\.")}\\b`) });
+	const open = async (name: string) => {
+		stand.service.scopes = ["ilmarinen:admin"];
+		await inConsole("/settings");
+		await row(name).click();
+	};
+
+	it("lists the six, each with its value, its default, whether it is set and its bounds", async () => {
+		stand.service.scopes = ["ilmarinen:admin"];
+		await inConsole();
+		await page.getByRole("link", { name: "Settings", exact: true }).click();
+		expect(new URL(page.url()).pathname).toBe(`${BASE_PATH}/settings`);
+		await row("lfs.max_object_bytes").waitFor();
+		expect(await page.getByRole("table", { name: "Settings" }).locator("tbody tr").count()).toBe(6);
+		expect(await row("lfs.max_object_bytes").locator("td").allTextContents()).toEqual(["lfs.max_object_bytes", "2147483648", "2147483648", "no", "a number of bytes, 1 to 68719476736 (64 GiB)"]);
+		expect(await row("https.public_url").locator("td").allTextContents()).toEqual(["https.public_url", "not set", "none", "no", "https://<host>[:<port>], with no path"]);
+	});
+
+	it("is not offered to a caller without ilmarinen:admin", async () => {
+		stand.service.scopes = ["ilmarinen:read"];
+		await inConsole();
+		await region("You").getByText("Ada", { exact: true }).waitFor();
+		expect(await page.getByRole("link", { name: "Settings", exact: true }).count()).toBe(0);
+	});
+
+	it("sets a number as a JSON number, and shows the setting as the service answered", async () => {
+		await open("lfs.max_object_bytes");
+		await page.getByRole("textbox", { name: "Value", exact: true }).fill("1048576");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await row("lfs.max_object_bytes").getByRole("cell", { name: "yes", exact: true }).waitFor();
+		expect(stand.service.changes).toEqual([{ method: "PUT", path: "/api/v1/settings/lfs.max_object_bytes", body: '{"value":1048576}' }]);
+		expect(await row("lfs.max_object_bytes").locator("td").nth(1).textContent()).toBe("1048576");
+	});
+
+	it("sets https.public_url as a JSON string", async () => {
+		await open("https.public_url");
+		await page.getByRole("textbox", { name: "Value", exact: true }).fill("https://git.example.com");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await row("https.public_url").getByRole("cell", { name: "https://git.example.com", exact: true }).waitFor();
+		expect(stand.service.changes).toEqual([{ method: "PUT", path: "/api/v1/settings/https.public_url", body: '{"value":"https://git.example.com"}' }]);
+	});
+
+	it("shows the service's refusal as it gave it, and the setting as it was", async () => {
+		await open("https.idle_ms");
+		await page.getByRole("textbox", { name: "Value", exact: true }).fill("5000");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await page.getByText("https.idle_ms is held at 120000 until the git routes take a live idle: every node uses 120000").waitFor();
+		expect(await row("https.idle_ms").locator("td").allTextContents()).toEqual(["https.idle_ms", "120000", "120000", "no", "milliseconds, 1000 to 3600000"]);
+	});
+
+	it("leaves to the service a number no JavaScript number holds exactly, sending its digits as they were typed", async () => {
+		await open("lfs.max_object_bytes");
+		await page.getByRole("textbox", { name: "Value", exact: true }).fill("18446744073709551616");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await page.getByText("lfs.max_object_bytes must be a number of bytes, 1 to 68719476736 (64 GiB)").waitFor();
+		expect(stand.service.changes).toEqual([{ method: "PUT", path: "/api/v1/settings/lfs.max_object_bytes", body: '{"value":"18446744073709551616"}' }]);
+	});
+
+	it("returns a setting to its default once asked, by DELETE", async () => {
+		Object.assign(stand.service.settings[1], { value: 100, set: true });
+		await open("ls_refs.max_prefixes");
+		await page.getByRole("button", { name: "Return to default", exact: true }).click();
+		expect(stand.service.changes).toEqual([]);
+		await page.getByRole("dialog").getByRole("button", { name: "Return", exact: true }).click();
+		await row("ls_refs.max_prefixes").getByRole("cell", { name: "no", exact: true }).waitFor();
+		expect(stand.service.changes).toEqual([{ method: "DELETE", path: "/api/v1/settings/ls_refs.max_prefixes", body: "" }]);
+		expect(await row("ls_refs.max_prefixes").locator("td").nth(1).textContent()).toBe("65536");
 	});
 });
 
