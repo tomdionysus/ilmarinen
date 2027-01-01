@@ -51,7 +51,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   compared (held 0 for the late ones, after the deadline test at :260-312);
   the last answer arriving late; a census no count ever answers ends at its
   deadline. A2: a listing page incomplete with no next (copy_census.cpp:96,
-  :150) refused by name, red first. A's reds go to LDC before the mends.
+  :150) refused by name, red first. A's reds go to LDC before the mends. LDC's condition (01-01):
+  a census that ends early (every count in, or stopped by its owner)
+  cancels its timer, and a firing after the end does nothing; one stepped
+  case: all answers in, clock stepped past the deadline, result told once
+  and unchanged. In progress: the After parameter is added to
+  copy_census.h/.cpp (uncommitted); the root, api_service_test and the
+  census fixture are still to pass it.
 - Then B (develop tests, one batch): a1 design test 6's roll-up after the
   heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
   time; b9 run helpers fail unfinished (stored_repository.h run,
@@ -65,10 +71,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   refused at start, an out-of-bounds PUT refused; docs: a site's HAProxy
   idle timeout at least https.idle_ms. Then hand check 3. Then plan steps 5
   to 7; finding 4 lands before step 7.
-- C (feature/cluster-model, blocks its merge, not develop work now): c1 ask
-  Dagda whether 0.9.0 can answer "every member asked, none holds" with
-  evidence (then the adapters map it and a red uses the real adapter; else
-  docs and headers say unreachable, to Tom); c3 headers say no adapter yet,
+- C (feature/cluster-model, blocks its merge, not develop work now): c1, Dagda
+  answered 01-01 (read from its feature/space-references, 0.9.0 untagged):
+  DATA can prove absence, Objects::read or ensure_local with
+  ReadOptions::settle_absence, gone only when settled, given_up empty,
+  claimed false and absent covers every member (compared with membership,
+  not with who answered); CONTROL cannot (Control::ensure_local asks
+  present peers once, no second round or claimed flag), so a lost CONTROL
+  object stays unreachable and that gap goes to Tom; Dagda has put
+  settle_absence on Control::ensure_local to LDC, no release promised; c3 headers say no adapter yet,
   waiting on Dagda 0.9.0's lease contract; c2 observe the second push's
   write with the script in force. develop's docs/api.md has no not_found or
   gone promise (checked 01-01; :99-101 is on cluster-model only).
