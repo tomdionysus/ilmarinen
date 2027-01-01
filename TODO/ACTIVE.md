@@ -60,11 +60,16 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   reference. At 95b7d28: 79 passed, the 5 CliNodeCensus cases failed for
   their reason (one page read; log leg-95b7d28.log), LDC told. 9def476
   splits the cursor into repo/census_cursor; 44af8fc is the CLI code,
-  using parse_census_cursor. IN PROGRESS: its green, filter
+  using parse_census_cursor. Its green: 130 of 130 with
   CliNode*:CliPager*:ApiServiceTest.*:ApiModel.*:CopyCensusTest.*:
-  CensusCursorTest.*:FuzzSmoke.* (log leg-44af8fc.log). No commit in wt-merge while a leg
-  runs: leg.sh holds it detached. NEXT, in order: tell LDC the green;
-  docs/api.md, openapi.json, CHANGELOG; the whole suite; the merge.
+  CensusCursorTest.*:FuzzSmoke.* (log leg-44af8fc.log), LDC told. 257fb93:
+  the docs (api.md, openapi.json, CHANGELOG); check on the Mac, exit 0,
+  363 files. IN PROGRESS: the whole suite once at 257fb93 (log
+  suite-257fb93.log). No commit in wt-merge while a leg runs: leg.sh
+  holds it detached. NEXT: the merge to develop (message as planned:
+  5c8b2b0, db43ed7, f99c838, f133d24, 6dfff1c and d1737db did not build;
+  ad4509a withdrawn; 65707cf's run red through the test's own error),
+  LDC told the total, head, log and merge id; COMPLETED.md's entry.
   Implementation design (copy_census.cpp): gather, then ask. Each item
   carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
   Stages: m and r (candidates sorted, unique, zero dropped, those >= the
