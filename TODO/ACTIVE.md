@@ -18,7 +18,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
   copy_census.h `counted`), 1 failed for its reason; fix feef403
   (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*.
-  Now (wt-merge, feature/census-pages, pushed to 2eeab95). The reds at
+  Now (wt-merge, feature/census-pages, pushed to 32c72b5). The reds at
   9f99e98: 29 ran, 14 passed, 15 failed, each for its reason (LDC
   accepted; log build/logs/census-red-9f99e98.log). f0f0cbc sets the ask
   case's offset to 5. The zero case: ad4509a's setup was refused at its
@@ -26,26 +26,25 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   never ran; 64c4b91 reaches the deletions through delete and purge and
   passes on the current walk (a slot of deletions only reads as none,
   repositories.cpp:151; log zero-red-64c4b91.log), so it is a guard, not
-  a red. c10e85f is meant as the real red: a repack across a split
-  beside a delete and purge leaves a live slot with the zero candidate.
-  It has not yet failed for its reason: at c10e85f and 2eeab95 (which
-  prints the setup's why) node 1's repack commit, made inside the split,
-  is not done at the deadline ("the deadline passed with the mutation
-  still running", test :345; logs split-red-c10e85f.log and
-  split-red-2eeab95.log). Read so far: the index ops are CONTROL in the
-  mutation's introduced() (shard.cpp:430-446); what the commit waits on
-  while split is not yet read. An uncommitted edit in wt-merge starts the
-  repack inside the split and waits for its answer after the heal;
-  before it is committed, read the wait's mechanism (if the mutation
-  re-reads the head after the heal it is ordered after the purge and the
-  concurrency is lost) and check the helpers it names (world.io,
-  run_paced's arguments). Then run the case, see it fail listing the
-  zero id, and tell LDC: 64c4b91 passes and why; c10e85f's failing line;
-  ad4509a withdrawn in the merge message. Then
-  the implementation, drafted in build/scratch/copy_census_walk.cpp
-  (checked against copy_census.h, object_id.h and base.h), copied over
-  copy_census.cpp; then the green with the census filter; then the API
-  red and code (a census_limits fixture member at api_service_test.cpp
+  a red. c10e85f is the split case: a repack across a split beside a
+  delete and purge leaves a live slot with the zero candidate. It failed
+  in setup at c10e85f and 2eeab95 (the repack commit ran out its
+  deadline); c548508 waits until node 1 counts node 0 as gone (the cause
+  taken from the maintenance tests' comment, repo_maintenance_test.cpp
+  :265-267, not read in Dagda's commit path), and there it fails for its
+  reason: the zero id listed as a multi-pack index (:365; log
+  split-red-c548508.log). LDC accepted it, and f26b589's comment says:
+  only the multi-pack zero shows because the old walk lists an id once
+  whatever its kind; the case guards the walk, since the copies route
+  resolves through the directory, which the case never writes (404), and
+  a caller could meet the zero only through a directory record a split
+  brings back before the next purge (Next, item 2). DONE: the walk,
+  f99c838 (the draft), f133d24 (Dannan's net::Writer for identity_of;
+  f99c838 did not build, GCC 14 -Wfree-nonheap-object), 32c72b5 (a
+  -Wshadow; f133d24 did not build). Green at 32c72b5: 31 of 31 with
+  CopyCensusTest.*:CensusCursorTest.*:FuzzSmoke.* (log
+  census-green-32c72b5.log), LDC told. NEXT, in order:
+  the API red and code (a census_limits fixture member at api_service_test.cpp
   :280-284, ?after= read as read_page reads it, model.cpp:558-561, 422
   for a bad, repeated or refused cursor; the body gains next, head
   (head_json, model.cpp:400) and unknown; a Link without per_page, as
