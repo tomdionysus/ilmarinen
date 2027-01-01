@@ -193,10 +193,21 @@ class Directory {
 
   // Repositories: create_repo writes the repository and claims its name
   // under its owner.
+  //
+  // Every read of a repository here but the purge's own honours a deletion's
+  // marker: a record with one beside it, at the head the record was read at,
+  // is none. Only its presence counts, whatever its bytes, for only a deletion
+  // writes it; the purge is where a damaged one is told of. A marker whose
+  // read cannot happen fails the read. A name a split brought back with its
+  // record stays taken, so create_repo answers a conflict for it until the
+  // purge removes them.
   void create_repo(const Repo& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   void repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Entry<Repo>> done) const;
   // The repository, and whether its name under its owner is still its own.
   void named_repo(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<Repo>> done) const;
+  // The same, whether or not a marker stands beside it: the purge's own read,
+  // to remove what a split brought back. The purge is its only caller.
+  void named_repo_ignoring_marker(const RepoId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Named<Repo>> done) const;
   // Replaces the repository's record, on condition that it is as `read` found
   // it. Another name is claimed, and the old one released if it was held: a
   // conflict when another repository of the owner has it. The id, the owner,
@@ -222,7 +233,8 @@ class Directory {
 
   // Every repository in id order (`next` an id's text), and an owner's in
   // order of folded name (`next` a folded name). A name whose repository is
-  // gone is not listed.
+  // gone, or a repository marked deleted, is not listed: a page may then hold
+  // none and still not be the last.
   void repos(std::optional<RepoId> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
              Page<Entry<Repo>> done) const;
   void repos_of(const Owner& owner, std::optional<std::string> after, size_t limit, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,

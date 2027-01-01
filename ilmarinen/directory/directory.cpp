@@ -238,6 +238,68 @@ void list_first(const Registers& registers, const std::string& prefix, std::opti
   registers.list(prefix, std::move(from), most, *within, executor, std::move(done));
 }
 
+// `record`, unless the deletion's marker of `id` stands at the head `at`:
+// then none. The marker's read is one step of the call `limit` bounds.
+void unmarked(const Registers& registers, const dagda::heads::HeadIdentity& at, const RepoId& id, const limit::CallLimit& limit, const Executor& executor,
+              Found<Entry<Repo>> record, std::function<void(Found<Entry<Repo>>)> done) {
+  auto marked = std::make_shared<bool>(false);
+  read_each(
+      registers, at, {deleted_repo_key(id)}, limit, executor,
+      [marked](size_t, const RegisterRead& read) -> std::string {
+        *marked = read.value.has_value();
+        return {};
+      },
+      [marked, record = std::move(record), done = std::move(done)](std::string why) {
+        if (!why.empty()) return done(failed<Entry<Repo>>(std::move(why)));
+        if (*marked) return done(found<Entry<Repo>>(std::nullopt));
+        done(record);
+      });
+}
+
+// The repository with the name's register beside it, read at the record's
+// head, and when `honour_marker` the deletion's marker with the name.
+void named_repo_read(const std::shared_ptr<Registers>& registers, const dannan::contract::TimeSource& time, const RepoId& id, bool honour_marker,
+                     Deadline deadline, Executor executor, std::function<void(Found<Named<Repo>>)> done) {
+  const auto key = repo_key(id);
+  const limit::CallLimit limit(time, deadline);
+  const auto first = limit.left();
+  if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Named<Repo>>(late(key))); });
+  registers->get(key, *first, executor, [registers, key, id, honour_marker, limit, executor, done = std::move(done)](RegisterRead read) {
+    if (!read.finished) return done(failed<Named<Repo>>(read.why));
+    if (!read.value) return done(found<Named<Repo>>(std::nullopt));
+    std::optional<Repo> repo;
+    std::string why;
+    if (!decoded<Repo>(key, *read.value, decode_repo, repo, why)) return done(failed<Named<Repo>>(why));
+    auto named = std::make_shared<Named<Repo>>(Named<Repo>{{std::move(*repo), read.value->version()}, false, std::nullopt});
+    const auto name_key = repo_name_key(named->entry.record.owner, named->entry.record.name);
+    std::vector<std::string> keys{name_key};
+    if (honour_marker) keys.push_back(deleted_repo_key(id));
+    auto marked = std::make_shared<bool>(false);
+    read_each(
+        *registers, read.at, keys, limit, executor,
+        [name_key, named, marked](size_t i, const RegisterRead& held) -> std::string {
+          if (i == 1) {
+            *marked = held.value.has_value();
+            return {};
+          }
+          if (!held.value) return {};
+          std::optional<RepoName> holder;
+          std::string name_why;
+          if (!decoded<RepoName>(name_key, *held.value, decode_repo_name, holder, name_why)) return name_why;
+          if (holder->repo == named->entry.record.id) {
+            named->holds_name = true;
+            named->name_version = held.value->version();
+          }
+          return {};
+        },
+        [named, marked, done](std::string read_why) {
+          if (!read_why.empty()) return done(failed<Named<Repo>>(std::move(read_why)));
+          if (*marked) return done(found<Named<Repo>>(std::nullopt));
+          done(found<Named<Repo>>(std::move(*named)));
+        });
+  });
+}
+
 // A page of what `user` owns by its index under `index`: each record, under
 // `records`, at the head the page was read at, passing over an entry whose
 // record is gone or another user's.
@@ -532,35 +594,11 @@ void Directory::create_repo(const Repo& repo, Deadline deadline, Executor execut
 }
 
 void Directory::named_repo(const RepoId& id, Deadline deadline, Executor executor, Read<Named<Repo>> done) const {
-  const auto key = repo_key(id);
-  const limit::CallLimit limit(_time, deadline);
-  const auto first = limit.left();
-  if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Named<Repo>>(late(key))); });
-  _registers->get(key, *first, executor, [registers = _registers, key, limit, executor, done = std::move(done)](RegisterRead read) {
-    if (!read.finished) return done(failed<Named<Repo>>(read.why));
-    if (!read.value) return done(found<Named<Repo>>(std::nullopt));
-    std::optional<Repo> repo;
-    std::string why;
-    if (!decoded<Repo>(key, *read.value, decode_repo, repo, why)) return done(failed<Named<Repo>>(why));
-    Named<Repo> named{{std::move(*repo), read.value->version()}, false, std::nullopt};
-    // The name's register, at the head the record was read at.
-    const auto name_key = repo_name_key(named.entry.record.owner, named.entry.record.name);
-    const auto left = limit.left();
-    if (!left) return done(failed<Named<Repo>>(late(name_key)));
-    registers->get_at(read.at, name_key, *left, executor, [name_key, named = std::move(named), done](RegisterRead name) mutable {
-      if (!name.finished) return done(failed<Named<Repo>>(name.why));
-      if (name.value) {
-        std::optional<RepoName> holder;
-        std::string name_why;
-        if (!decoded<RepoName>(name_key, *name.value, decode_repo_name, holder, name_why)) return done(failed<Named<Repo>>(name_why));
-        if (holder->repo == named.entry.record.id) {
-          named.holds_name = true;
-          named.name_version = name.value->version();
-        }
-      }
-      done(found<Named<Repo>>(std::move(named)));
-    });
-  });
+  named_repo_read(_registers, _time, id, true, deadline, std::move(executor), std::move(done));
+}
+
+void Directory::named_repo_ignoring_marker(const RepoId& id, Deadline deadline, Executor executor, Read<Named<Repo>> done) const {
+  named_repo_read(_registers, _time, id, false, deadline, std::move(executor), std::move(done));
 }
 
 void Directory::update_repo(const Named<Repo>& read, const Repo& repo, Deadline deadline, Executor executor, Wrote done) const {
@@ -622,12 +660,21 @@ void Directory::forget_deleted_repo(const Entry<DeletedRepo>& read, Deadline dea
 
 void Directory::repo(const RepoId& id, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   const auto key = repo_key(id);
-  _registers->get(key, deadline, executor, [key, done = std::move(done)](RegisterRead read) { repo_from(key, read, done); });
+  const limit::CallLimit limit(_time, deadline);
+  const auto first = limit.left();
+  if (!first) return boost::asio::post(executor, [key, done = std::move(done)] { done(failed<Entry<Repo>>(late(key))); });
+  _registers->get(key, *first, executor, [registers = _registers, key, id, limit, executor, done = std::move(done)](RegisterRead read) {
+    repo_from(key, read, [registers, at = read.at, id, limit, executor, done](Found<Entry<Repo>> record) {
+      if (!record.finished || !record.value) return done(std::move(record));
+      unmarked(*registers, at, id, limit, executor, std::move(record), done);
+    });
+  });
 }
 
 void Directory::repo_at_path(std::string_view owner_name, std::string_view name, Deadline deadline, Executor executor, Read<Entry<Repo>> done) const {
   // Three registers, read at the head the first was read at: the owner's
-  // name, the repository's name under that owner, then the repository.
+  // name, the repository's name under that owner, then the repository with
+  // its deletion's marker.
   const auto owner_key = owner_name_key(owner_name);
   const limit::CallLimit limit(_time, deadline);
   auto by_name = [registers = _registers, limit, executor, done](dagda::heads::HeadIdentity at, std::string name_key, RegisterRead read) {
@@ -637,9 +684,23 @@ void Directory::repo_at_path(std::string_view owner_name, std::string_view name,
     std::string why;
     if (!decoded<RepoName>(name_key, *read.value, decode_repo_name, named, why)) return done(failed<Entry<Repo>>(why));
     const auto key = repo_key(named->repo);
-    const auto left = limit.left();
-    if (!left) return done(failed<Entry<Repo>>(late(key)));
-    registers->get_at(at, key, *left, executor, [key, done](RegisterRead repo_read) { repo_from(key, repo_read, done); });
+    auto record = std::make_shared<Found<Entry<Repo>>>();
+    auto marked = std::make_shared<bool>(false);
+    read_each(
+        *registers, at, {key, deleted_repo_key(named->repo)}, limit, executor,
+        [key, record, marked](size_t i, const RegisterRead& held) -> std::string {
+          if (i == 1) {
+            *marked = held.value.has_value();
+            return {};
+          }
+          repo_from(key, held, [record](Found<Entry<Repo>> got) { *record = std::move(got); });
+          return record->finished ? std::string() : record->why;
+        },
+        [record, marked, done](std::string read_why) {
+          if (!read_why.empty()) return done(failed<Entry<Repo>>(std::move(read_why)));
+          if (*marked) return done(found<Entry<Repo>>(std::nullopt));
+          done(std::move(*record));
+        });
   };
   const auto first = limit.left();
   if (!first) return boost::asio::post(executor, [owner_key, done] { done(failed<Entry<Repo>>(late(owner_key))); });
@@ -686,20 +747,37 @@ void Directory::users(std::optional<UserId> after, size_t most, Deadline deadlin
              });
 }
 
-void Directory::repos(std::optional<RepoId> after, size_t limit, Deadline deadline, Executor executor, Page<Entry<Repo>> done) const {
+void Directory::repos(std::optional<RepoId> after, size_t most, Deadline deadline, Executor executor, Page<Entry<Repo>> done) const {
+  const limit::CallLimit limit(_time, deadline);
   const auto prefix = repo_prefix();
   std::optional<std::string> from;
   if (after) from = repo_key(*after);
-  _registers->list(prefix, std::move(from), limit, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
-    auto out = page_of<Entry<Repo>>(list, prefix);
-    if (!list.finished) return done(std::move(out));
-    for (const auto& [key, held] : list.page.items) {
-      std::optional<Repo> repo;
-      if (!decoded<Repo>(key, held, decode_repo, repo, out.why)) return done(refused(std::move(out)));
-      out.items.push_back({std::move(*repo), held.version()});
-    }
-    done(std::move(out));
-  });
+  list_first(*_registers, prefix, std::move(from), most, limit, executor,
+             [registers = _registers, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
+               auto out = std::make_shared<Listed<Entry<Repo>>>(page_of<Entry<Repo>>(list, prefix));
+               if (!list.finished) return done(std::move(*out));
+               // Each deletion's marker, at the head the page was read at.
+               auto rows = std::make_shared<std::vector<Entry<Repo>>>();
+               std::vector<std::string> markers;
+               for (const auto& [key, held] : list.page.items) {
+                 std::optional<Repo> repo;
+                 if (!decoded<Repo>(key, held, decode_repo, repo, out->why)) return done(refused(std::move(*out)));
+                 markers.push_back(deleted_repo_key(repo->id));
+                 rows->push_back({std::move(*repo), held.version()});
+               }
+               auto marked = std::make_shared<std::vector<char>>(markers.size(), 0);
+               read_each(
+                   *registers, list.at, markers, limit, executor,
+                   [marked](size_t i, const RegisterRead& read) -> std::string {
+                     (*marked)[i] = read.value.has_value();
+                     return {};
+                   },
+                   [out, rows, marked, done](std::string why) {
+                     for (size_t i = 0; i < rows->size(); ++i)
+                       if (!(*marked)[i]) out->items.push_back(std::move((*rows)[i]));
+                     done(settled(std::move(*out), std::move(why)));
+                   });
+             });
 }
 
 void Directory::repos_of(const Owner& owner, std::optional<std::string> after, size_t most, Deadline deadline, Executor executor,
@@ -712,26 +790,36 @@ void Directory::repos_of(const Owner& owner, std::optional<std::string> after, s
              [registers = _registers, prefix, limit, executor, done = std::move(done)](dagda::RegisterList list) {
                auto out = std::make_shared<Listed<Entry<Repo>>>(page_of<Entry<Repo>>(list, prefix));
                if (!list.finished) return done(std::move(*out));
-               // Each repository, at the head its name was read at.
+               // Each repository and its deletion's marker, at the head its name
+               // was read at: the records' keys, then the markers'.
                std::vector<std::string> keys;
+               std::vector<std::string> markers;
                for (const auto& [key, held] : list.page.items) {
                  std::optional<RepoName> name;
                  if (!decoded<RepoName>(key, held, decode_repo_name, name, out->why)) return done(refused(std::move(*out)));
                  keys.push_back(repo_key(name->repo));
+                 markers.push_back(deleted_repo_key(name->repo));
                }
-               auto rows = std::make_shared<std::vector<std::optional<Entry<Repo>>>>(keys.size());
+               const size_t n = keys.size();
+               keys.insert(keys.end(), markers.begin(), markers.end());
+               auto rows = std::make_shared<std::vector<std::optional<Entry<Repo>>>>(n);
+               auto marked = std::make_shared<std::vector<char>>(n, 0);
                read_each(
                    *registers, list.at, keys, limit, executor,
-                   [rows, keys](size_t i, const RegisterRead& read) -> std::string {
+                   [rows, marked, keys, n](size_t i, const RegisterRead& read) -> std::string {
+                     if (i >= n) {
+                       (*marked)[i - n] = read.value.has_value();
+                       return {};
+                     }
                      std::string why;
                      std::optional<Repo> repo;
                      if (read.value && decoded<Repo>(keys[i], *read.value, decode_repo, repo, why))
                        (*rows)[i] = Entry<Repo>{std::move(*repo), read.value->version()};
                      return why;
                    },
-                   [out, rows, done](std::string why) {
-                     for (auto& row : *rows)
-                       if (row) out->items.push_back(std::move(*row));
+                   [out, rows, marked, done](std::string why) {
+                     for (size_t i = 0; i < rows->size(); ++i)
+                       if ((*rows)[i] && !(*marked)[i]) out->items.push_back(std::move(*(*rows)[i]));
                      done(settled(std::move(*out), std::move(why)));
                    });
              });

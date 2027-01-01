@@ -997,16 +997,17 @@ TEST_F(HttpGitServiceTest, UntilTheShardSpacesAreOpenEveryGitRouteIs503) {
 // repository, and what the user holds there: that last is not begun when the
 // six before it have used up the limit.
 TEST_F(HttpGitServiceTest, SignInAndAccessHaveOneLimitTogether) {
-  const auto answer = signed_in_to_secret(std::chrono::seconds(60), std::chrono::seconds(10),
-                                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}});
+  const auto answer =
+      signed_in_to_secret(std::chrono::seconds(60), std::chrono::seconds(10),
+                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}});
   EXPECT_EQ(answer.status, 503u) << answer.body;
   EXPECT_EQ(answer.header("Retry-After"), "1");
 }
 
 TEST_F(HttpGitServiceTest, SignInAndAccessInsideTheirLimitAreAnswered) {
-  const auto answer =
-      signed_in_to_secret(std::chrono::seconds(60), std::chrono::milliseconds(100),
-                          {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}});
+  const auto answer = signed_in_to_secret(
+      std::chrono::seconds(60), std::chrono::milliseconds(100),
+      {{"get token/"}, {"get user/"}, {"get owner-name/"}, {"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}, {"get access/"}});
   EXPECT_EQ(answer.status, 200u) << answer.body;
 }
 
