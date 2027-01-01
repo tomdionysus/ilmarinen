@@ -76,10 +76,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   DATA can prove absence, Objects::read or ensure_local with
   ReadOptions::settle_absence, gone only when settled, given_up empty,
   claimed false and absent covers every member (compared with membership,
-  not with who answered); CONTROL cannot (Control::ensure_local asks
-  present peers once, no second round or claimed flag), so a lost CONTROL
-  object stays unreachable and that gap goes to Tom; Dagda has put
-  settle_absence on Control::ensure_local to LDC, no release promised; c3 headers say no adapter yet,
+  not with who answered); CONTROL on 0.8.6 cannot, but LDC ruled
+  (01-01) that Dagda adds settle_absence to Control::ensure_local in 0.9.0
+  (after its G8, two rounds, members away listed), so a CONTROL index or
+  pack maps to gone under the same four conditions. Waits on Dagda 0.9.0;
+  until then unreachable, and the headers say so; c3 headers say no adapter yet,
   waiting on Dagda 0.9.0's lease contract; c2 observe the second push's
   write with the script in force. develop's docs/api.md has no not_found or
   gone promise (checked 01-01; :99-101 is on cluster-model only).
