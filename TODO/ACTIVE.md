@@ -132,22 +132,25 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   AddLfsObject's `data`, SimRepositories::recut, and the census and
   refill helpers naming through name_lfs. The reds written are records
   (the golden bytes, version 2, forms, the manifest bounds), shard
-  claims, and lfs store red 10. Written after 806b5c6, not yet
-  committed in wt-merge: the census red
-  (AManifestsNameListAndDataPiecesAreListed), the refill red
-  (AManifestsDataPiecesAreFetchedThroughItsNameList, push() taking a
-  piece count), AnUploadWhoseCommitThrows recut at 32 bytes, and each
-  test LFS piece given its index in its first four bytes, so no two
-  pieces are one object (the content's pattern repeats). Next, in order:
-  1. Check those edits compile by reading, format, commit and push.
-  2. The deadline reds (LDC's ruling, below).
-  3. Build on a claimed node, watch the reds fail, copy the logs.
-  4. The code: whole() and the version-2 codec (with holds_value
+  claims, and lfs store red 10. Then, pushed: 439472d (the census red,
+  the refill red, AnUploadWhoseCommitThrows recut at 32 bytes, each test
+  LFS piece carrying its index so no two are one object) and 911638d (the
+  deadline reds: LfsPacedTest's stall and progress cases on a counting
+  executor, LfsCommitBudget; LfsUpload::finish and name_lfs without a total
+  deadline; PackStore::EachPiece and its write_pieces form, stubbed to the
+  old 30 minutes; lfs_piece_budget 2 min and lfs_commit_budget, 60 s plus
+  1 ms a piece, stubbed). The old AnUploadPastItsDeadline case became the
+  stall case. Check 0 (360, 359). Next, in order:
+  1. Build on a claimed node, watch the reds fail, copy both logs.
+     The paced cases' counting executor (repo_lfs_store_test.cpp) is
+     untried: a compile failure there is the fixture's, not a red.
+  2. The code (the progress watch: Completion gains an extend, reset on
+     each piece acknowledged; the message "no piece written in N ms"): whole() and the version-2 codec (with holds_value
      excluding manifests from deletion), apply_op's data check,
      introduced() claiming data, name_lfs, lfs_names, read_lfs, the
      census and refill walks, the deadlines, the root's 16 KiB check,
      and the fuzz seed.
-  5. Green. Tom
+  3. Green. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
@@ -220,6 +223,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     - Reds, on stepped time with no sleep: a stalled piece write fails
       within one budget; an upload that keeps progressing passes the
       old 30 minutes; the commit's budget grows with the piece count.
+    - Found 01-01 (read from code), LDC accepted as planned: the LFS
+      route's idle, lfs_store + idle (http/git_service.cpp:960), still
+      bounds the whole storing over HTTP, since no byte moves meanwhile.
+      At the Dannan 0.16.0 pin the route's handler_idle goes to 0, the
+      lfs_store option goes, and the HTTP red (outlasting 30 minutes) is
+      written in that commit. write_pieces' derived backstop is accepted.
+      Slice 8 docs add (LDC): the answer is silent while the object is
+      stored, so the site proxy's server timeout must cover the storing
+      of the largest object, figured from the per-piece budget.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
