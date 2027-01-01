@@ -74,32 +74,6 @@ dannan::http::Headers headers_of(const std::vector<std::string>& given) {
   return out;
 }
 
-// "90s", "10m", "1h30m", "500ms".
-std::chrono::milliseconds duration_of(const std::string& text) {
-  constexpr uint64_t longest = uint64_t{1000} * 3600 * 24 * 365;
-  uint64_t total = 0;
-  const char* at = text.data();
-  const char* const end = text.data() + text.size();
-  while (at != end) {
-    uint64_t count = 0;
-    const auto read = std::from_chars(at, end, count);
-    const std::string_view rest(read.ptr, static_cast<size_t>(end - read.ptr));
-    const auto [unit, length] = rest.starts_with("ms")  ? std::pair<uint64_t, int>(1, 2)
-                                : rest.starts_with('s') ? std::pair<uint64_t, int>(1000, 1)
-                                : rest.starts_with('m') ? std::pair<uint64_t, int>(60 * 1000, 1)
-                                : rest.starts_with('h') ? std::pair<uint64_t, int>(3600 * 1000, 1)
-                                                        : std::pair<uint64_t, int>(0, 0);
-    if (read.ec != std::errc() || unit == 0 || count > longest / unit) {
-      total = 0;
-      break;
-    }
-    total = std::min(longest, total + count * unit);
-    at = read.ptr + length;
-  }
-  if (total == 0) throw UsageError("invalid argument \"" + text + "\" for \"--timeout\" flag: a time is written \"90s\", \"10m\" or \"1h30m\"");
-  return std::chrono::milliseconds(total);
-}
-
 bool is_json(const ClientResponse& answer) {
   const std::string type(answer.headers[field::content_type]);
   for (size_t at = type.find("json"); at != std::string::npos; at = type.find("json", at + 1)) {
@@ -243,7 +217,7 @@ struct Api {
                      formed.empty() ? std::nullopt : std::optional<Template>(Template(formed))};
 
     Forge::Ask ask;
-    if (const auto limit = given.value("timeout")) ask.deadline = duration_of(*limit);
+    if (const auto limit = given.value("timeout")) ask.deadline = duration_of(*limit, "timeout");
     const auto fill = [this](const std::string& text) { return fill_placeholders(text, placeholder); };
     auto fields =
         read_fields(given.list("raw-field"), given.list("field"), {[this](const std::string& name) { return open_file(files, terminal, name); }, fill});

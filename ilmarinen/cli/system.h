@@ -88,6 +88,12 @@ class StreamTerminal : public Terminal {
   std::string _read;
 };
 
+// Sleeps on the steady clock. Stateless.
+class SleepingPause final : public Pause {
+ public:
+  void wait(std::chrono::milliseconds length) override;
+};
+
 // Finds the program on the PATH. A program ended by a signal has the status a
 // shell gives it, 128 and the signal. Its error stream is always this
 // program's own. Throws std::runtime_error when it cannot be run.

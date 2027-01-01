@@ -44,6 +44,14 @@ class Requester {
   virtual dannan::contract::Outcome<dannan::http::ClientResponse> send(dannan::http::ClientRequest request, const Allowance& allowance) = 0;
 };
 
+// Time let pass before something is asked again. Waits for all of it; what it
+// stands on is read by the caller from its own steady time.
+class Pause {
+ public:
+  virtual ~Pause() = default;
+  virtual void wait(std::chrono::milliseconds length) = 0;
+};
+
 // A file just made, empty, and its owner's alone. Unless it is kept it is
 // removed when this ends, so that what failed leaves nothing in the way.
 class NewFile {

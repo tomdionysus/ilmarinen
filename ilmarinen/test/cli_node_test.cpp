@@ -10,10 +10,18 @@
 // exit code 0. The copy census comes in pages (docs/api.md): the command
 // follows each page's `next` and counts them as one; a count left unknown on
 // any page, a page that fails, a next that names the page just read or is no
-// cursor, is not a pass, and a head that moved between pages is said.
+// cursor, is not a pass, and a head that moved between pages is said. A
+// census that stops keeps what it had counted and gives the cursor it stopped
+// at; a page the node could not make yet (503) is asked again with the same
+// cursor, the wait the larger of Retry-After and a backoff from 1 s, until
+// --retry-for from that page's first 503 (TODO/ACTIVE.md, Decisions, "A census
+// that stops"); --after takes a census up from a cursor, and is then no whole
+// census.
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <climits>
 #include <map>
 
 #include "ilmarinen/cli/node.h"
@@ -39,6 +47,8 @@ struct CliNode : ::testing::Test {
   testing::FakeZone zone;
   testing::FakeVariables variables;
   testing::FakeStack stack;
+  dannan::test::SteppedTime time;
+  testing::FakePause pause{time};
   Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
@@ -63,11 +73,12 @@ struct CliNode : ::testing::Test {
     terminal.printed.clear();
     terminal.complained.clear();
     requester.asked.clear();
+    pause.waited.clear();
     Configuration configuration(environment, files);
     Forge forge(requester, configuration, "ilm/1");
     Command root;
     root.name = "ilm";
-    root.commands.push_back(node_command(forge, configuration, environment, terminal, git, surroundings));
+    root.commands.push_back(node_command(forge, configuration, environment, terminal, git, pause, time, surroundings));
     return dispatch(root, words, terminal);
   }
   // The requests that were not a GET.
@@ -192,7 +203,35 @@ struct CliNodeCensus : CliNode {
   const std::string census = "GET https://h/api/v1/repos/" + id + "/copies";
   const std::string first = "1.p." + std::string(64, 'd') + "..1";
   const std::string second = "1.p." + std::string(64, 'd') + "..2";
-  CliNodeCensus() { pages["GET https://h/api/v1/repos/ada/engine"] = R"({"id":")" + id + "\"}"; }
+  const std::string again = census + "?after=" + first;
+  // How many times a page answers 503 before it answers; `always` never stops.
+  static constexpr unsigned always = UINT_MAX;
+  std::map<std::string, unsigned> unavailable;
+  // The Retry-After its 503 carries, where it carries one.
+  std::map<std::string, std::string> retry_after;
+  // How long each answer takes, on the stepped time.
+  std::chrono::milliseconds each_ask{0};
+  CliNodeCensus() {
+    pages["GET https://h/api/v1/repos/ada/engine"] = R"({"id":")" + id + "\"}";
+    requester.answer = [this, plain = requester.answer](const dannan::http::ClientRequest& request) {
+      time.advance(each_ask);
+      const auto asked = "GET " + request.url;
+      const auto found = unavailable.find(asked);
+      if (found == unavailable.end() || found->second == 0) return plain(request);
+      if (found->second != always) --found->second;
+      dannan::http::ClientResponse out;
+      out.url = request.url;
+      out.status = 503;
+      out.body = R"({"error":{"code":"unavailable","message":"the copy census did not finish: no page could be made at pack )" + std::string(64, 'd') + "\"}}";
+      if (const auto said = retry_after.find(asked); said != retry_after.end()) out.headers.set(boost::beast::http::field::retry_after, said->second);
+      return Reply::success(std::move(out));
+    };
+  }
+  static std::vector<std::chrono::milliseconds> seconds(std::initializer_list<int64_t> each) {
+    std::vector<std::chrono::milliseconds> out;
+    for (const auto one : each) out.emplace_back(one * 1000);
+    return out;
+  }
   // A page of one piece, `o`, with what it ends on.
   std::string page(char o, const std::string& complete, const std::string& unknown, const std::string& next, int generation = 7) const {
     return R"({"repository":")" + id + R"(","complete":)" + complete + R"(,"short":0,"objects":[{"id":")" + std::string(64, o) +
@@ -239,13 +278,149 @@ TEST_F(CliNodeCensus, APageThatFailsStopsTheCensusAndSaysWhere) {
   pages[census] = page('e', "false", "", first);
   EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "the second page is not found";
   EXPECT_NE(terminal.complained.find("stopped after 1 page at " + first), std::string::npos) << terminal.complained;
-  // Not finished, and no next: the forge could not make the page, and says from where.
-  const auto again = census + "?after=" + first;
-  pages[again] = R"({"error":{"code":"unavailable","message":"the copy census did not finish: no page could be made at pack )" + std::string(64, 'd') + "\"}}";
-  statuses[again] = 503;
+  EXPECT_TRUE(pause.waited.empty()) << "a 404 is not asked again";
+  // The node never makes the page: it is asked again with the same cursor, the
+  // backoff capped by what is left of the 120 s, and no ask starts after them.
+  unavailable[again] = always;
   EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_EQ(pause.waited, seconds({1, 2, 4, 8, 16, 32, 57}));
+  EXPECT_EQ(requester.asked.size(), 10u) << "the name, the first page, and the second eight times";
+  for (size_t at = 2; at < requester.asked.size(); ++at) EXPECT_EQ(requester.asked[at].url, again.substr(4));
   EXPECT_NE(terminal.complained.find("stopped after 1 page at " + first), std::string::npos) << terminal.complained;
   EXPECT_NE(terminal.complained.find("at pack " + std::string(64, 'd')), std::string::npos) << terminal.complained;
+}
+
+TEST_F(CliNodeCensus, WhatWasCountedIsKeptWhenTheCensusStops) {
+  pages[census] = page('e', "false", "", first);
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "the second page is not found";
+  EXPECT_EQ(terminal.printed, row('e'));
+  EXPECT_NE(terminal.complained.find("NOT finished"), std::string::npos) << terminal.complained;
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "complete,objects,stopped"}), 1);
+  const auto read = dannan::json::parse(terminal.printed);
+  ASSERT_TRUE(read) << terminal.printed;
+  const auto& out = read->as_object();
+  EXPECT_FALSE(out.at("complete").as_bool());
+  EXPECT_EQ(out.at("objects").as_array().size(), 1u);
+  EXPECT_EQ(out.at("stopped").as_object().at("after").as_string(), first);
+  EXPECT_EQ(out.at("stopped").as_object().at("pages").to_number<int64_t>(), 1);
+  EXPECT_NE(std::string(out.at("stopped").as_object().at("why").as_string()).find("404"), std::string::npos) << terminal.printed;
+  pages[again] = page('f', "true", "", "");
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "stopped"}), 0);
+  EXPECT_EQ(terminal.printed, "{\"stopped\":null}\n");
+}
+
+TEST_F(CliNodeCensus, APageThatIsNoCensusStopsItAndAddsNothingOfItself) {
+  pages[census] = page('e', "false", "", first);
+  // Its objects are good; its unknown is no list.
+  auto half = page('f', "true", "", "");
+  const std::string_view listed = R"("unknown":[])";
+  half.replace(half.find(listed), listed.size(), R"("unknown":7)");
+  for (const std::string& wrong : {std::string("{}"), half}) {
+    pages[again] = wrong;
+    EXPECT_EQ(run({"copies", "ada/engine"}), 1) << wrong;
+    EXPECT_EQ(terminal.printed, row('e')) << "nothing of a page read in part: " << wrong;
+    EXPECT_NE(terminal.complained.find("stopped after 1 page at " + first), std::string::npos) << terminal.complained;
+  }
+}
+
+TEST_F(CliNodeCensus, ANextThatIsNoCursorStopsAtTheLastGoodOne) {
+  pages[census] = page('e', "false", "", "../users");
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_EQ(terminal.printed, row('e')) << "the page was good, and is counted";
+  EXPECT_NE(terminal.complained.find("start again"), std::string::npos) << terminal.complained;
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "stopped"}), 1);
+  EXPECT_NE(terminal.printed.find(R"("after":null)"), std::string::npos) << terminal.printed;
+  pages[census] = page('e', "false", "", first);
+  pages[again] = page('f', "false", "", "../users");
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_EQ(terminal.printed, row('e') + row('f'));
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "stopped"}), 1);
+  EXPECT_NE(terminal.printed.find(R"("after":")" + first + "\""), std::string::npos) << terminal.printed;
+}
+
+TEST_F(CliNodeCensus, APageNotReadyYetIsAskedAgainAndSaysSo) {
+  pages[census] = page('e', "false", "", first);
+  pages[again] = page('f', "true", "", "");
+  unavailable[census] = 1;
+  unavailable[again] = 2;
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "objects"}), 0) << terminal.complained;
+  EXPECT_EQ(pause.waited, seconds({1, 1, 2})) << "the first page's 503 too; each page's backoff starts afresh";
+  EXPECT_EQ(requester.asked.size(), 6u);
+  EXPECT_NE(terminal.complained.find("page 1 of the census (from the start) is not ready: asking again in 1 s, 119 s left of --retry-for"), std::string::npos)
+      << terminal.complained;
+  EXPECT_NE(terminal.complained.find("page 2 of the census (after " + first + ") is not ready: asking again in 2 s, 117 s left of --retry-for"),
+            std::string::npos)
+      << terminal.complained;
+  EXPECT_EQ(terminal.printed.find("not ready"), std::string::npos) << "nothing of the waits on stdout";
+  ASSERT_TRUE(dannan::json::parse(terminal.printed)) << terminal.printed;
+}
+
+TEST_F(CliNodeCensus, ARetryAfterIsHonouredAndOnePastTheTimeLeftStops) {
+  pages[census] = page('e', "false", "", first);
+  pages[again] = page('f', "true", "", "");
+  unavailable[again] = 1;
+  retry_after[again] = "5";
+  EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
+  EXPECT_EQ(pause.waited, seconds({5}));
+  for (const auto& wrong : {std::string("soon"), std::string("")}) {
+    unavailable[again] = 1;
+    retry_after[again] = wrong;
+    EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
+    EXPECT_EQ(pause.waited, seconds({1})) << "one that cannot be read leaves the backoff: " << wrong;
+  }
+  for (const auto& far : {std::string("200"), std::string("99999999999999999999999")}) {
+    unavailable[again] = always;
+    retry_after[again] = far;
+    EXPECT_EQ(run({"copies", "ada/engine"}), 1) << far;
+    EXPECT_TRUE(pause.waited.empty()) << "not asked sooner than the forge said: " << far;
+    EXPECT_EQ(requester.asked.size(), 3u) << far;
+    EXPECT_NE(terminal.complained.find("--retry-for"), std::string::npos) << terminal.complained;
+  }
+  EXPECT_NE(terminal.complained.find("asked for more than the 120 s left"), std::string::npos) << terminal.complained;
+  retry_after[again] = "200";
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_NE(terminal.complained.find("asked to wait 200 s"), std::string::npos) << terminal.complained;
+}
+
+TEST_F(CliNodeCensus, NoAskStartsPastRetryFor) {
+  pages[census] = page('e', "false", "", first);
+  unavailable[again] = always;
+  EXPECT_EQ(run({"copies", "ada/engine", "--retry-for", "10s"}), 1);
+  EXPECT_EQ(pause.waited, seconds({1, 2, 4, 3}));
+  EXPECT_EQ(requester.asked.size(), 7u);
+  // Each answer takes a minute: the bound counts the asks as well as the waits.
+  each_ask = std::chrono::minutes(1);
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_EQ(pause.waited, seconds({1, 2}));
+  EXPECT_EQ(requester.asked.size(), 5u);
+  each_ask = {};
+  for (const auto& wrong : {std::string("0s"), std::string("500ms"), std::string("25h"), std::string("soon")}) {
+    EXPECT_NE(run({"copies", "ada/engine", "--retry-for", wrong}), 0) << wrong;
+    EXPECT_TRUE(requester.asked.empty()) << wrong;
+  }
+}
+
+TEST_F(CliNodeCensus, AResumedCensusIsNoWholeOne) {
+  pages[again] = page('f', "true", "", "");
+  EXPECT_EQ(run({"copies", "ada/engine", "--after", first, "--json", "complete,from,stopped,objects"}), 0) << terminal.complained;
+  EXPECT_EQ(requester.asked.size(), 2u) << "the name, then the page after the cursor";
+  const auto read = dannan::json::parse(terminal.printed);
+  ASSERT_TRUE(read) << terminal.printed;
+  EXPECT_FALSE(read->as_object().at("complete").as_bool());
+  EXPECT_EQ(read->as_object().at("from").as_string(), first);
+  EXPECT_TRUE(read->as_object().at("stopped").is_null());
+  EXPECT_EQ(read->as_object().at("objects").as_array().size(), 1u);
+  terminal.out_terminal = true;
+  EXPECT_EQ(run({"copies", "ada/engine", "--after", first}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find("counted from " + first), std::string::npos) << terminal.printed;
+  terminal.out_terminal = false;
+  pages[census] = page('e', "true", "", "");
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "from"}), 0);
+  EXPECT_EQ(terminal.printed, "{\"from\":null}\n");
+  for (const auto& wrong : {std::string("../users"), std::string("1.p.D..1"), std::string("")}) {
+    EXPECT_NE(run({"copies", "ada/engine", "--after", wrong}), 0) << wrong;
+    EXPECT_TRUE(requester.asked.empty()) << "a cursor that is none asks nothing: " << wrong;
+  }
 }
 
 TEST_F(CliNodeCensus, ANextThatIsNoStepOnIsNotFollowed) {

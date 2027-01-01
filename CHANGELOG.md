@@ -39,7 +39,9 @@ deletions; and a repack that every node takes part in.
 - The copy census counts the pieces of the Git LFS objects too, and lists
   the multi-pack and reachability indexes as uncounted. It comes in pages,
   each naming the head it read and the cursor of the next; `ilm node
-  copies` follows it to its end.
+  copies` follows it to its end. A page the node could not make yet is asked
+  again for `--retry-for`, honouring `Retry-After`; a census that stops keeps
+  what it counted and gives the cursor to take it up from with `--after`.
 - `GET /api/v1/repos/{id}/copies` could end the daemon when an answer came
   after the census had ended.
 

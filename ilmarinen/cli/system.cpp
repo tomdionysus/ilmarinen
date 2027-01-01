@@ -25,6 +25,7 @@
 #include <memory>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "dannan/identity/durable_file.h"
@@ -319,6 +320,8 @@ std::optional<std::string> StreamTerminal::read_line(size_t limit) {
   if (line.ends_with('\r')) line.pop_back();
   return line;
 }
+
+void SleepingPause::wait(std::chrono::milliseconds length) { std::this_thread::sleep_for(length); }
 
 int ProcessRunner::run(const std::vector<std::string>& words) { return wait_for_end(start(words, {})); }
 

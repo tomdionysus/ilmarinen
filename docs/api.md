@@ -85,6 +85,15 @@ whole passes when no page had an unknown or a `short`. A page the node could not
 `503`; ask again with the same `after`. An `after` that is not a cursor of
 this census, or one that points past the end of what it names, is `422`.
 
+`ilm node copies` follows the pages to the end and counts them as one. A page
+answered `503` it asks again with the same `after`, waiting as long as
+`Retry-After` says or longer, the waits doubling from 1 s, for about
+`--retry-for` (2 minutes unless given) from that page's first `503`; each wait
+is a line on the error stream. A census that stops after its first page keeps
+what it counted: it prints those rows, exits 1, and its JSON `stopped` gives
+`after`, the cursor to take it up from with `--after`, the pages read and why.
+A census taken up from a cursor gives it in `from` and is never `complete`.
+
 The `/api/v1/node` paths are for an operator who restores or upgrades a node.
 Each speaks for the node that answers and names it in `node`: a load balancer
 may send the request to any, so ask the node itself. A check that does not

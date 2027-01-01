@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <deque>
 #include <functional>
 #include <map>
@@ -19,6 +20,7 @@
 
 #include "dannan/config/config.h"
 #include "dannan/contract/time_source.h"
+#include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/cli/ports.h"
 
 // The command line's ports, held in memory, for its tests.
@@ -144,6 +146,17 @@ struct FakeTerminal : Terminal {
     if (line.size() > limit) throw std::runtime_error("the line is too long");
     input.erase(0, end == std::string::npos ? input.size() : end + 1);
     return line;
+  }
+};
+
+// Keeps each wait, and moves `time` on by it.
+struct FakePause final : Pause {
+  explicit FakePause(dannan::test::SteppedTime& stepped) : time(stepped) {}
+  dannan::test::SteppedTime& time;
+  std::vector<std::chrono::milliseconds> waited;
+  void wait(std::chrono::milliseconds length) override {
+    waited.push_back(length);
+    time.advance(length);
   }
 };
 

@@ -43,6 +43,8 @@ struct CliPager : ::testing::Test {
   testing::FakeWall wall;
   testing::FakeZone zone;
   testing::FakeStack stack;
+  dannan::test::SteppedTime time;
+  testing::FakePause pause{time};
   Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   Configuration configuration{environment, files};
   Forge forge{requester, configuration, "ilm/1"};
@@ -74,7 +76,7 @@ struct CliPager : ::testing::Test {
     out.commands.push_back(repo_command(forge, configuration, environment, paged, git, surroundings, "ilm"));
     out.commands.push_back(user_command(forge, configuration, paged, surroundings));
     out.commands.push_back(token_command(forge, configuration, files, paged, surroundings));
-    out.commands.push_back(node_command(forge, configuration, environment, paged, git, surroundings));
+    out.commands.push_back(node_command(forge, configuration, environment, paged, git, pause, time, surroundings));
     page_output(out, paged);
     return out;
   }
