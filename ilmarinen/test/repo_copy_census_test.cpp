@@ -326,7 +326,12 @@ TEST_F(CopyCensusTest, AnIndexDeletedBesideARepackAcrossASplitListsTheRepackAlon
   // write supersedes only what it saw, so the healed slot holds the new
   // index beside the deletion, reads as live, and gives the census both
   // candidates. The deletion is no object: the census lists the new indexes
-  // and never the zero id.
+  // and never the zero id. Both slots get a zero candidate; a walk that lists
+  // an id once, whatever its kind, shows only the first, the multi-pack one.
+  // This guards the walk: the copies route resolves the repository through
+  // the directory, which this case never writes, so it would answer 404 here;
+  // a caller could meet the zero only through a directory record a split
+  // brings back before the next purge (purge.h).
   const auto repo = RepoId::random();
   PackId midx{}, reach{}, repacked{}, rebuilt{};
   midx.bytes.fill(0x63);
@@ -341,8 +346,9 @@ TEST_F(CopyCensusTest, AnIndexDeletedBesideARepackAcrossASplitListsTheRepackAlon
   ASSERT_TRUE(gone.done()) << gone.why;
   const auto purged = commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}});
   ASSERT_TRUE(purged.done()) << purged.why;
-  // A call to a node cut away ends only at its whole deadline, so the repack
-  // waits until node 1 counts node 0 as gone (as the maintenance tests do).
+  // The cause, taken from the maintenance tests' comment and not read in the
+  // commit path: a call to a node cut away ends only at its whole deadline,
+  // so the repack waits until node 1 counts node 0 as gone, as they do.
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return nodes.node(1).context().nodes().active().size() == 2; })) << "node 1 never saw node 0 gone";
   const auto repack = commit(1, {SetMultiPackIndex{repo, repacked}, SetReachIndex{repo, rebuilt}}, true);
   ASSERT_TRUE(repack.done()) << repack.why;
