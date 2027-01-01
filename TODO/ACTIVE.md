@@ -126,7 +126,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
   Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
   10 to 12, and an extent under 16 KiB refused).
-  Slice 7 (in progress, no code yet; wt-merge clean at 6cfdb60). Tom
+  Slice 7 (in progress; design 36cc881; uncommitted in wt-merge: the
+  LfsValue struct, the 64 GiB constant in cluster_settings.h, the
+  name_lfs, lfs_names and read_lfs declarations with inline-only stubs,
+  AddLfsObject's `data`; next the reds, then the code). Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
@@ -160,9 +163,16 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     bytes; a guard, passing before and after), 12 (a manifest whose
     name-piece count or length is wrong is refused), plus a claims red
     (shard test) and census and refill reds for a manifest.
-  - Asked Dagda (01-01): can one commit carry about 4.2 million DATA
-    claims (64 GiB at a 16 KiB extent)? If not, a cap in Dagda, to LDC
-    with its cause.
+  - Dagda, 01-01 (traced in code, nothing run; largest tested 50,000
+    ids a commit): one commit of about 4.2 million DATA claims (64 GiB
+    at a 16 KiB extent) is not to be relied on. Causes, in Dagda:
+    claims owed elsewhere capped at 2^18 (the commit refused past it),
+    prompt owed claims bounded at 32 MiB (late past it), claim_data's
+    ranked records per object (gigabytes at that count), and the whole
+    claim under one deadline, unmeasured. A cap in Dagda, sent to LDC
+    01-01; Dagda holds a red at 2^22 pieces in its plan. Ilmarinen's
+    manifest is built to the 64 GiB bound regardless; its tests stay at
+    a few thousand pieces, inside every Dagda bound.
   Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
   0.16.0, after row 10: called before the body is read or the answer
   begun, it replaces the route's idle for that exchange. At the 0.16.0
