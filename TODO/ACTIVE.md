@@ -99,12 +99,41 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/api-settings-green-c2fa5ac.log). Shape: {"name", "value",
   "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
   as it now is; non-admin 404 and anonymous 401, as the node routes.
-  Slice 6, in progress: the interface 36534ea (pushed) adds
-  directory::CurrentValues and default_values() in cluster_settings.h, a
-  `settings` field in GitServiceOptions and ApiOptions and `index_rule` in
-  MaintenanceOptions, none read yet. Reds 2, 8a and 8b drafted in the
-  worktree, not committed: their fixture names are to be checked against
-  the code before they are built. Its shape, read from the
+  Slice 6, in progress, on feature/cluster-settings (pushed). Interface
+  36534ea: directory::CurrentValues and default_values() in
+  directory/cluster_settings.h, `settings` in GitServiceOptions and
+  ApiOptions, `index_rule` in MaintenanceOptions, none read yet. Reds
+  d30fb0f (mended e64a5df: -Werror shadow and braces; f683a3a: red 2 made
+  its repository with make_repo, directory alone, so the refs' commit was
+  refused, now api_repo; 8a asserts the batch's error instead of throwing
+  on it). At e64a5df (build/logs/settings-red-e64a5df.log): 8a failed as
+  designed (the batch offered actions past the lowered value); 8b passed,
+  as it does today (the route already answers 411 to no Content-Length):
+  it guards the route's new 64 GiB body limit; red 2 failed in setup. The
+  f683a3a run is the red record.
+  Implementation, read from the code (next, after the red run):
+  - MaintenanceOptions takes `directory::CurrentValues settings` as the
+    others do, replacing `index_rule` (repo/ already includes directory/:
+    purge.h, records.h); repo/snapshot.h gains index_rule_of(ClusterValues).
+    maintenance.cpp :240, :421, :728 read it once a run.
+  - git_service.cpp: Call gains `values`, read once in call_for (:863);
+    :257 index, :638 public_url, :666 the batch's bound, :363 upload_v2's
+    limits copy with max_prefixes from values. The upload route (:952-970):
+    body_limit 64 GiB (the setting's top), call made first, the 413 against
+    call->values. GitServiceOptions loses public_url, lfs_max_object_bytes
+    and index.
+  - api/service.cpp :503, :539, :845, :949, :1019: public_url from a
+    snapshot read once a call; ApiOptions loses public_url; the test's
+    limits() at :216 serves it through `settings`.
+  - NodeSettings loses https.public_url, https.idle, lfs_max_object_bytes,
+    ls_refs_max_prefixes and index (settings.h :90, :93, :104-105, :109);
+    git_options.idle stays git's default (the gap above). ilmarinend.cpp
+    :429, :451-457 (the extent check goes), :462; the root wires
+    `[&cluster_settings] { return cluster_settings->current(); }`.
+  - Tests: http_git_service_test.cpp :332-333 and :629-630 (index_rule
+    and lfs_max into `cluster`), repo_maintenance_test.cpp :147,
+    node_settings_test.cpp :153 (the field is gone; :157 holds the claim).
+  Its shape, read from the
   code: directory::CurrentValues, a function returning the snapshot, is a
   `settings` field of GitServiceOptions, ApiOptions and
   MaintenanceOptions, defaulting to git's values as the structs' other
