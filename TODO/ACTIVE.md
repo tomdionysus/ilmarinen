@@ -126,10 +126,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
   Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
   10 to 12, and an extent under 16 KiB refused).
-  Slice 7 (in progress; design 36cc881; uncommitted in wt-merge: the
-  LfsValue struct, the 64 GiB constant in cluster_settings.h, the
-  name_lfs, lfs_names and read_lfs declarations with inline-only stubs,
-  AddLfsObject's `data`; next the reds, then the code). Tom
+  Slice 7 (in progress). The reds and stubs are at 806b5c6 in wt-merge,
+  pushed and not yet built: the LfsValue struct, lfs_length_max from
+  cluster_settings.h, the name_lfs, lfs_names and read_lfs stubs,
+  AddLfsObject's `data`, SimRepositories::recut, and the census and
+  refill helpers naming through name_lfs. The reds written are records
+  (the golden bytes, version 2, forms, the manifest bounds), shard
+  claims, and lfs store red 10. Next, in order:
+  1. The census and refill reds, and the recut of AnUploadWhoseCommit.
+  2. The deadline reds (LDC's ruling, below).
+  3. Build on a claimed node, watch the reds fail, copy the logs.
+  4. The code: whole() and the version-2 codec (with holds_value
+     excluding manifests from deletion), apply_op's data check,
+     introduced() claiming data, name_lfs, lfs_names, read_lfs, the
+     census and refill walks, the deadlines, the root's 16 KiB check,
+     and the fuzz seed.
+  5. Green. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
