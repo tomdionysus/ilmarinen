@@ -2,6 +2,20 @@
 
 The record, newest first.
 
+## 2027-01-01: the admin's settings screen
+
+Branch feature/admin-settings, merged as develop d1f9bb0. The cluster's six
+settings as the service lists them (value, default, set, bounds), one opened
+under its row to set (PUT) or, once confirmed, to return to its default
+(DELETE); the section is ilmarinen:admin's. A numeric setting sends a JSON
+number when one holds the digits exactly, the text typed otherwise, so every
+refusal is the service's, shown as given. Red b00148f (the tests and a
+stand-in for the routes, admin/test/stand.ts): tools/ci.sh admin 6 failed,
+11 passed, 7 expected fail (build/logs/admin-red-b00148f.log). Screen
+99defd3: 17 passed, 7 expected fail (admin-green-99defd3.log). Changelog
+1646c06. Check 0. The C++ tree is e53128c's (1310 passed, 0 failed, 14
+DISABLED_). LDC told.
+
 ## 2027-01-01: the cluster's settings (finding 4, slices 1 to 8)
 
 Branch feature/cluster-settings, merged as develop 0c20410. The six

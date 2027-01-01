@@ -11,7 +11,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop 0c20410, pushed (the cluster's settings). Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop d1f9bb0, pushed (the admin's settings screen, after the cluster's
+  settings at 0c20410). Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -61,10 +62,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   as develop 0c20410; LDC told (COMPLETED.md has the record). Whole
   suite at e53128c 1310 passed, 0 failed, 14 DISABLED_.
 - Next, in order (LDC 01-01):
-  1. The admin settings page (design slice 8's last item): list, edit
-     and reset the six over /api/v1/settings, the idle shown held.
-  2. The census paging: windows of 4096, red first.
-  3. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
+  1. The census paging: windows of 4096, red first.
+  2. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
      progress budgets per window or pack chunk, the idle kept, the
      totals removed; docs state the floor rate (window / budget) and,
      until then, that the totals stand. Red first on stepped time.
