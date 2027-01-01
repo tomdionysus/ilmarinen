@@ -171,7 +171,7 @@ class RefillTest : public testing::SimRepositories {
       for (size_t b = 0; b < 4 && k * piece_bytes + b < content.size(); ++b) content[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
     files.put(file, content);
     const auto written =
-        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
+        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(file), content.size(), PackStore::EachPiece{lfs_piece_budget}, executor, done); });
     files.remove(file);
     if (!written || !written->finished) {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
