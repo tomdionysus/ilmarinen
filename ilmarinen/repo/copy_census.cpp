@@ -78,6 +78,7 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   void finish(bool finished, std::string why = {}) {
     if (ended) return;
     ended = true;
+    if (wait) wait->cancel();
     out.finished = finished;
     out.complete = finished && !over;
     out.why = std::move(why);
