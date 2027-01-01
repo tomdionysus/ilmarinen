@@ -99,7 +99,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/api-settings-green-c2fa5ac.log). Shape: {"name", "value",
   "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
   as it now is; non-admin 404 and anonymous 401, as the node routes.
-  Slice 6, in progress, nothing written yet. Its shape, read from the
+  Slice 6, in progress: the interface 36534ea (pushed) adds
+  directory::CurrentValues and default_values() in cluster_settings.h, a
+  `settings` field in GitServiceOptions and ApiOptions and `index_rule` in
+  MaintenanceOptions, none read yet. Reds 2, 8a and 8b drafted in the
+  worktree, not committed: their fixture names are to be checked against
+  the code before they are built. Its shape, read from the
   code: directory::CurrentValues, a function returning the snapshot, is a
   `settings` field of GitServiceOptions, ApiOptions and
   MaintenanceOptions, defaulting to git's values as the structs' other
