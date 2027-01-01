@@ -177,7 +177,7 @@ class RefillTest : public testing::SimRepositories {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
       return std::nullopt;
     }
-    const auto named = call<LfsNamed>(world, [&](auto executor, auto done) { name_lfs(packs.at(0), written->bytes, deadline, executor, done); });
+    const auto named = call<LfsNamed>(world, [&](auto executor, auto done) { name_lfs(packs.at(0), written->bytes, executor, done); });
     if (!named || !named->finished) {
       ADD_FAILURE() << "lfs named: " << (named ? named->why : "never answered");
       return std::nullopt;

@@ -89,8 +89,11 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The next `bytes`; `done` is given the reason when they are refused.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done);
-  // Checks, writes and commits the object.
-  void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done);
+  // Checks, writes and commits the object. No deadline bounds the whole, as
+  // no bound of ours bounds the object's length: each piece is written within
+  // lfs_piece_budget of the last (PackStore::EachPiece), and each attempt to
+  // commit within lfs_commit_budget of the pieces it claims.
+  void finish(boost::asio::any_io_executor executor, Finished done);
 
   LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
             const LfsOid& oid, uint64_t size, std::filesystem::path spool, Spool& files, const Entropy& entropy);
@@ -133,6 +136,19 @@ std::optional<LfsValue> served_bytes(const LfsSlot& slot);
 
 // An object's value for its commit, and a manifest's data pieces, which its
 // AddLfsObject carries for the commit's claims (none inline).
+// How long one piece's write to the store may take before the upload fails:
+// enough for an extent of the largest size a node may be set to, acknowledged
+// on a slow device. It bounds progress, not the whole, so an object of any
+// length is stored by a store that keeps taking its pieces.
+inline constexpr std::chrono::milliseconds lfs_piece_budget{std::chrono::minutes(2)};
+
+// How long one attempt to commit an object may take: 60 s, and 1 ms for each
+// piece it claims (its data pieces and, for a manifest, its name list's), as
+// the store claims each on the nodes that hold it. 4262 s at 2^22 data
+// pieces of 16 KiB and their 8192 name pieces. A failed attempt's evidence
+// is passed on; a retry resumes by the store's rule.
+std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed);
+
 struct LfsNamed {
   bool finished = false;
   LfsValue value;
@@ -143,9 +159,9 @@ struct LfsNamed {
 // Names the object whose data pieces `written` holds: inline up to
 // lfs_pieces_max pieces, else a manifest, its name list written first, as
 // PackStore::write_pieces writes any bytes. Completes on `executor`, once,
-// never inline. Waits as write_pieces does, within `deadline`.
-void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-              std::function<void(LfsNamed)> done);
+// never inline. Waits as write_pieces does, each piece within
+// lfs_piece_budget of the last.
+void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, boost::asio::any_io_executor executor, std::function<void(LfsNamed)> done);
 
 struct LfsNames {
   bool finished = false;

@@ -188,6 +188,12 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   write_pieces(std::move(spool), length, dagda::store::Durability::persisted, deadline, std::move(executor), std::move(done));
 }
 
+void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, EachPiece each, boost::asio::any_io_executor executor, Wrote done) {
+  // Not yet written: the whole, bounded as an LFS upload was (TODO/2027-01-01-cluster-settings.md).
+  (void)each;
+  write_pieces(std::move(spool), length, std::chrono::minutes(30), std::move(executor), std::move(done));
+}
+
 void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
                              boost::asio::any_io_executor executor, Wrote done) {
   if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");

@@ -173,6 +173,15 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // `persisted`; up to pieces_in_flight of them are read at once, on the
   // blocking executor. Throws for a length of zero or no spool.
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
+  // A bound on progress, not on the whole: the write fails only when no piece
+  // has been written for `budget`, each piece's write to the store given that
+  // long, so a slow store that keeps taking pieces is never cut off (an LFS
+  // object's, whose length has no bound of ours).
+  struct EachPiece {
+    std::chrono::milliseconds budget;
+  };
+  // As the first form, bounded by `each` in place of a deadline.
+  void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, EachPiece each, boost::asio::any_io_executor executor, Wrote done);
   // As above, each piece written at `durability`: a repack's pieces, which
   // replace sources every replica holds, at `replicated`.
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,

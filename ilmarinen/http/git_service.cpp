@@ -739,7 +739,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void finish_object(std::shared_ptr<repo::LfsUpload> upload) {
-    upload->finish(options().lfs_store, strand, guard([self = shared_from_this(), upload](repo::LfsStored stored) {
+    upload->finish(strand, guard([self = shared_from_this(), upload](repo::LfsStored stored) {
                      using Result = repo::LfsStored::Result;
                      if (stored.result == Result::stored) return respond_lfs(self->exchange, Status::ok, "{}");
                      if (!stored.fault.empty()) {

@@ -77,9 +77,10 @@ void LfsUpload::feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor ex
   });
 }
 
-void LfsUpload::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done) {
+void LfsUpload::finish(boost::asio::any_io_executor executor, Finished done) {
   _executor = std::move(executor);
-  _whole.emplace(_packs->time(), deadline);
+  // Not yet written: the whole bounded, as before.
+  _whole.emplace(_packs->time(), std::chrono::minutes(30));
   _done = std::move(done);
   boost::asio::post(_blocking, [self = shared_from_this()] {
     LfsStored refused;
@@ -167,16 +168,20 @@ void LfsUpload::end(LfsStored out) {
   done(std::move(out));
 }
 
+std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed) {
+  // Not yet written.
+  (void)pieces_claimed;
+  return std::chrono::minutes(30);
+}
+
 std::optional<LfsValue> served_bytes(const LfsSlot& slot) {
   for (const auto& candidate : slot.candidates)
     if (whole(candidate.value)) return candidate.value;
   return std::nullopt;
 }
 
-void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-              std::function<void(LfsNamed)> done) {
+void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, boost::asio::any_io_executor executor, std::function<void(LfsNamed)> done) {
   (void)packs;
-  (void)deadline;
   LfsNamed out;
   out.finished = true;
   out.value = LfsValue{written.length, written.piece_bytes, std::move(written.pieces)};
