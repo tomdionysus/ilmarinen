@@ -245,11 +245,6 @@ TEST_F(CopyCensusTest, NoMoreThanInFlightCountsAreAskedAtOnceAndEachIsReportedAs
   const auto named = push(repo);
   ASSERT_GE(named.size(), 2u) << "too few pieces to see the bound";
 
-  struct Asked {
-    dagda::store::ObjectId id;
-    boost::asio::any_io_executor executor;
-    std::function<void(CopyCount)> done;
-  };
   auto pending = std::make_shared<std::vector<Asked>>();
   size_t most = 0;
   CensusLimits limits;
@@ -335,11 +330,6 @@ TEST_F(CopyCensusTest, CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing
   limits.in_flight = 3;
   ASSERT_GT(named.size(), limits.in_flight) << "too few pieces to leave one unasked";
 
-  struct Asked {
-    dagda::store::ObjectId id;
-    boost::asio::any_io_executor executor;
-    std::function<void(CopyCount)> done;
-  };
   std::vector<Asked> pending;
   std::vector<Census> told;
   {
@@ -488,11 +478,6 @@ TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameReposito
   limits.in_flight = 3;
   ASSERT_GT(named.size(), limits.in_flight) << "too few pieces to leave one unasked";
 
-  struct Asked {
-    dagda::store::ObjectId id;
-    boost::asio::any_io_executor executor;
-    std::function<void(CopyCount)> done;
-  };
   std::vector<Asked> pending;
   std::vector<Census> first, second;
   {
