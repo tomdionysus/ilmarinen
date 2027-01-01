@@ -169,9 +169,27 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   In progress: 40e1ddb on a claimed node, the slice 7 filter plus
   NodeSettings.* (build/slice7-40e1ddb.run).
   Next:
-  1. The per-window LFS download budget (Decisions, 01-01): red first on
-     stepped time, then GitService::Call::download_object.
+  1. The per-window LFS download budget (Decisions, 01-01). Planned (told
+     LDC): GitServiceOptions::lfs_read_budget, 2 min, a fresh CallLimit
+     per window's read in read_object (git_service.cpp:785); lookups keep
+     theirs. Red: HttpLfsTest, ten 1000-byte windows read at 15 s each
+     (serve_passing) under fetch = 60 s, sent whole. The existing
+     ADownloadsReadsHaveOneLimitTogether (:1306), which asserts the old
+     total, is restated to the ruling: a read past lfs_read_budget ends
+     the download, never sent as whole.
   2. The fuzz seed's manifest entry (repo_entry_fuzz.cpp).
+  3. Docs at slice 8, besides those listed there: very large LFS
+     objects replicate slowly (one piece per round trip per peer) until
+     Dagda 0.9.0 is pinned (LDC 01-01).
+  Open with LDC: whether fetch's 6 h and push's 1 h totals
+  (git_service.h:122-127) become progress budgets, as their own work
+  after slice 8 (sent 01-01).
+  Dagda 0.9.0 (answered 01-01): replication is one object at a time in
+  series (presence, copy, durable acknowledgement) in the real store, a
+  capability mend beside the large-commit claims: batched presence,
+  pipelined copies per lane, batched acknowledgements; red is our
+  8,199-piece shape. At the 0.9.0 pin re-enable RefillTest.DISABLED_
+  AManifestsDataPiecesAreFetchedThroughItsNameList, unchanged.
   3. Green on the slice 7 filter, then the whole suite once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
