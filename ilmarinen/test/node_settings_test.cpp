@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/node/settings.h"
 
 namespace ilmarinen::node {
@@ -112,10 +113,10 @@ TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
 
   EXPECT_EQ(node_settings(read({"--https-public-url", "https://git.example.org"}), a_node()).https.public_url, "https://git.example.org");
   for (const char* good : {"https://git.example.org:8443", "https://[2001:db8::1]", "https://[2001:db8::1]:443", "https://localhost"})
-    EXPECT_TRUE(valid_public_url(good)) << good;
+    EXPECT_TRUE(directory::valid_public_url(good)) << good;
   for (const char* bad : {"http://git.example.org", "https://", "https://git.example.org/", "https://git.example.org/x", "https://git.example.org:0",
                           "https://git.example.org:65536", "https://git.example.org:", "https://user@git.example.org", "https://[]", "git.example.org"})
-    EXPECT_FALSE(valid_public_url(bad)) << bad;
+    EXPECT_FALSE(directory::valid_public_url(bad)) << bad;
   EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
 }
 

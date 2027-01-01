@@ -142,11 +142,6 @@ std::optional<std::vector<std::string>> arguments_without(const dannan::config::
 // cluster key, from which the store's key is derived.
 void require_node(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
 
-// Whether `url` is a public URL as https.public_url takes it: "https://", a
-// host of letters, digits, '-' and '.', or a bracketed address, an optional
-// port, and nothing after.
-bool valid_public_url(std::string_view url) noexcept;
-
 // Ilmarinen's settings, checked.
 NodeSettings node_settings(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
 

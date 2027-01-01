@@ -48,6 +48,7 @@ add_library(ilmarinen STATIC
   cli/table.cpp
   cli/template.cpp
   cli/timefmt.cpp
+  directory/cluster_settings.cpp
   directory/directory.cpp
   directory/index_walk.cpp
   directory/registers.cpp

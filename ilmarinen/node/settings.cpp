@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "dannan/supervise/node_program.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
 
 namespace ilmarinen::node {
@@ -50,37 +51,6 @@ constexpr int64_t unnamed_packs_most = int64_t{1} << 20;
 constexpr int64_t growth_divisor_most = int64_t{1} << 20;
 
 }  // namespace
-
-bool valid_public_url(std::string_view url) noexcept {
-  constexpr std::string_view scheme = "https://";
-  if (!url.starts_with(scheme) || url.size() > 253 + scheme.size() + 6) return false;
-  auto rest = url.substr(scheme.size());
-  if (rest.empty()) return false;
-  if (rest.front() == '[') {
-    const auto close = rest.find(']');
-    if (close == std::string_view::npos || close == 1) return false;
-    for (const char c : rest.substr(1, close - 1))
-      if (!std::isxdigit(static_cast<unsigned char>(c)) && c != ':' && c != '.') return false;
-    rest.remove_prefix(close + 1);
-  } else {
-    size_t host = 0;
-    while (host < rest.size() && rest[host] != ':') {
-      const char c = rest[host];
-      if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '.') return false;
-      ++host;
-    }
-    if (host == 0) return false;
-    rest.remove_prefix(host);
-  }
-  if (rest.empty()) return true;
-  if (rest.front() != ':' || rest.size() < 2 || rest.size() > 6) return false;
-  uint32_t port = 0;
-  for (const char c : rest.substr(1)) {
-    if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-    port = port * 10 + static_cast<uint32_t>(c - '0');
-  }
-  return port >= 1 && port <= 65535;
-}
 
 void add_settings(config::Reader& reader) {
   for (auto s : {
@@ -134,7 +104,7 @@ NodeSettings node_settings(const config::Settings& settings, const dannan::NodeC
     out.init_admin = *admin;
   }
   if (const auto url = settings.text("https.public_url")) {
-    if (!valid_public_url(*url)) throw settings.refuse("https.public_url", "https://<host>[:<port>], with no path");
+    if (!directory::valid_public_url(*url)) throw settings.refuse("https.public_url", "https://<host>[:<port>], with no path");
     out.https.public_url = *url;
   }
   out.https.listener = dannan::supervise::listener_settings(settings, "https", https_default_port);
