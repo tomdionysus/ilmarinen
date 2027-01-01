@@ -8,7 +8,10 @@
 #include "ilmarinen/cli/flags.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace ilmarinen::cli {
 namespace {
@@ -107,6 +110,32 @@ std::optional<std::string> Arguments::value(const std::string& name) const {
 std::vector<std::string> Arguments::list(const std::string& name) const {
   const auto found = _values.find(name);
   return found == _values.end() ? std::vector<std::string>{} : found->second;
+}
+
+std::chrono::milliseconds duration_of(const std::string& text, std::string_view flag) {
+  constexpr uint64_t longest = uint64_t{1000} * 3600 * 24 * 365;
+  uint64_t total = 0;
+  const char* at = text.data();
+  const char* const end = text.data() + text.size();
+  while (at != end) {
+    uint64_t count = 0;
+    const auto read = std::from_chars(at, end, count);
+    const std::string_view rest(read.ptr, static_cast<size_t>(end - read.ptr));
+    const auto [unit, length] = rest.starts_with("ms")  ? std::pair<uint64_t, int>(1, 2)
+                                : rest.starts_with('s') ? std::pair<uint64_t, int>(1000, 1)
+                                : rest.starts_with('m') ? std::pair<uint64_t, int>(60 * 1000, 1)
+                                : rest.starts_with('h') ? std::pair<uint64_t, int>(3600 * 1000, 1)
+                                                        : std::pair<uint64_t, int>(0, 0);
+    if (read.ec != std::errc() || unit == 0 || count > longest / unit) {
+      total = 0;
+      break;
+    }
+    total = std::min(longest, total + count * unit);
+    at = read.ptr + length;
+  }
+  if (total == 0)
+    throw UsageError("invalid argument \"" + text + "\" for \"--" + std::string(flag) + "\" flag: a time is written \"90s\", \"10m\" or \"1h30m\"");
+  return std::chrono::milliseconds(total);
 }
 
 }  // namespace ilmarinen::cli

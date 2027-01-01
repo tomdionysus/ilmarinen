@@ -7,10 +7,12 @@
 
 #pragma once
 
+#include <chrono>
 #include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ilmarinen::cli {
@@ -68,5 +70,10 @@ class Arguments {
   std::vector<std::string> _positional;
   std::map<std::string, std::vector<std::string>> _values;
 };
+
+// A time as a flag gives it: "90s", "10m", "1h30m", "500ms"; at most a year.
+// Throws UsageError, naming `flag` (without its dashes), for one that is not a
+// time or is none.
+std::chrono::milliseconds duration_of(const std::string& text, std::string_view flag);
 
 }  // namespace ilmarinen::cli
