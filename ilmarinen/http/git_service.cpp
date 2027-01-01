@@ -755,10 +755,10 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void download_object(const repo::LfsOid& oid) {
-    // One limit over the lookups and every read of the object.
+    // The lookups under one limit; each read under its own (lfs_read_budget).
     const limit::CallLimit ends(service->_directory->time(), options().fetch);
     lfs_view(ends, [self = shared_from_this(), oid, ends](At at) {
-      self->lfs_find(oid, at, ends, [self, ends](std::optional<repo::LfsValue> held) {
+      self->lfs_find(oid, at, ends, [self](std::optional<repo::LfsValue> held) {
         if (!held) return respond_lfs(self->exchange, Status::not_found, lfs::encode_batch_error("object not found"));
         if (held->length == 0) {
           dannan::http::Response response;
@@ -767,13 +767,12 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
         }
         auto where = std::make_shared<const repo::LfsValue>(std::move(*held));
         // The first read before the head, so an object that cannot be read is a 503.
-        self->read_object(where, 0, ends, [self, where, ends](std::vector<uint8_t> bytes) {
+        self->read_object(where, 0, [self, where](std::vector<uint8_t> bytes) {
           Headers headers;
           headers.set(bhttp::field::content_type, "application/octet-stream");
-          self->exchange->begin(Status::ok, std::move(headers), where->length, self->guard([self, where, ends, bytes = std::move(bytes)](bool ok) mutable {
+          self->exchange->begin(Status::ok, std::move(headers), where->length, self->guard([self, where, bytes = std::move(bytes)](bool ok) mutable {
             if (!ok) return;
-            boost::asio::post(self->strand,
-                              self->guard([self, where, ends, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, ends, std::move(bytes)); }));
+            boost::asio::post(self->strand, self->guard([self, where, bytes = std::move(bytes)]() mutable { self->send_object(where, 0, std::move(bytes)); }));
           }));
         });
       });
@@ -782,14 +781,15 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   // The read from `offset`; a failure before the head is a 503, after it
   // drops the exchange, which closes the connection.
-  void read_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, limit::CallLimit ends, std::function<void(std::vector<uint8_t>)> then) {
+  void read_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::function<void(std::vector<uint8_t>)> then) {
     const auto length = std::min(options().lfs_read_bytes, where->length - offset);
     const auto failed = [self = shared_from_this(), offset](const std::string& why) {
       if (offset == 0) return self->unavailable(why);
       self->log().warn("an LFS download from /" + self->path() + " stopped: " + why);
     };
-    const auto left = ends.left();
-    if (!left) return failed("past the download's deadline");
+    // The window's budget, on the service's time, from this read's start.
+    const auto left = limit::CallLimit(service->_directory->time(), options().lfs_read_budget).left();
+    if (!left) return failed("past the window's read budget");
     try {
       repo::read_lfs(service->_packs, *where, offset, length, *left, strand, guard([failed, then = std::move(then)](repo::RangeRead got) {
                        if (!got.finished) return failed(got.why);
@@ -800,14 +800,13 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
     }
   }
 
-  void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, limit::CallLimit ends, std::vector<uint8_t> bytes) {
+  void send_object(std::shared_ptr<const repo::LfsValue> where, uint64_t offset, std::vector<uint8_t> bytes) {
     const uint64_t next = offset + bytes.size();
-    exchange->write(std::string(bytes.begin(), bytes.end()), guard([self = shared_from_this(), where, ends, next](bool ok) {
+    exchange->write(std::string(bytes.begin(), bytes.end()), guard([self = shared_from_this(), where, next](bool ok) {
                       if (!ok) return;
-                      boost::asio::post(self->strand, self->guard([self, where, ends, next] {
+                      boost::asio::post(self->strand, self->guard([self, where, next] {
                         if (next >= where->length) return self->exchange->end();
-                        self->read_object(where, next, ends,
-                                          [self, where, ends, next](std::vector<uint8_t> piece) { self->send_object(where, next, ends, std::move(piece)); });
+                        self->read_object(where, next, [self, where, next](std::vector<uint8_t> piece) { self->send_object(where, next, std::move(piece)); });
                       }));
                     }));
   }

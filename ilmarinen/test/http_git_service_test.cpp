@@ -1321,13 +1321,15 @@ TEST_F(HttpLfsTest, ADownloadThatKeepsMovingIsSentWholePastAnyTotal) {
   EXPECT_EQ(sent->answer().body, content);
 }
 
-// Five reads of 15 s each, a limit of 60 s: the download is cut, never sent
-// short as if it were whole.
-TEST_F(HttpLfsTest, ADownloadsReadsHaveOneLimitTogether) {
+// Reads of 15 s each, a budget of 10 s a window (LDC, 2027-01-01; this
+// case held one limit over every read before): the read is past its
+// budget, so the download ends, never sent as if it were whole.
+TEST_F(HttpLfsTest, AReadPastItsWindowsBudgetEndsTheDownload) {
   ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(15), [](GitServiceOptions& options) {
     options.lookup = std::chrono::hours(1);
     options.fetch = std::chrono::seconds(60);
     options.lfs_read_bytes = 1000;
+    options.lfs_read_budget = std::chrono::seconds(10);
   }));
   const auto content = lfs_content(5000);
   const auto oid = lfs_oid(content);
@@ -1335,9 +1337,9 @@ TEST_F(HttpLfsTest, ADownloadsReadsHaveOneLimitTogether) {
   auto connection = connect();
   const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + oid);
   ASSERT_TRUE(answered(sent));
-  EXPECT_NE(*sent->done, "") << "the whole object was sent, past the download's limit";
-  EXPECT_EQ(sent->answer().status, 200u);
-  EXPECT_LT(sent->answer().body.size(), content.size());
+  EXPECT_EQ(sent->answer().status, 503u) << "the object was sent, past its read's budget";
+  EXPECT_EQ(sent->answer().header("Retry-After"), "1");
+  EXPECT_NE(sent->answer().body, content);
 }
 
 // The first blocking job takes the body, the next is the store's: held past

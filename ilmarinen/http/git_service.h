@@ -119,8 +119,8 @@ struct GitServiceOptions {
   // Signing in and the access decision together; loading a snapshot; an LFS
   // batch's lookups, all of them together.
   std::chrono::milliseconds lookup{20000};
-  // A fetch's serving, from its snapshot to its last byte; an LFS download's,
-  // from its lookups to its last read; a push's from the
+  // A fetch's serving, from its snapshot to its last byte; an LFS download's
+  // lookups; a push's from the
   // end of its body to its report. Bounds, not expectations: a transfer that
   // stops moving ends at `idle` first.
   std::chrono::milliseconds fetch{std::chrono::hours(6)};
@@ -156,6 +156,12 @@ struct GitServiceOptions {
   lfs::BatchLimits lfs_batch;
   // The bytes of an LFS object read from the store at once.
   uint64_t lfs_read_bytes = uint64_t{1} << 20;
+  // One of those reads, from its start to its bytes: each window has its own,
+  // so a download that keeps moving is never cut off, and one whose read
+  // stalls ends within it. The client's side is the connection's idle. Two
+  // minutes, as an upload's piece (repo::lfs_piece_budget): a window is at
+  // most a few pieces, each one store read.
+  std::chrono::milliseconds lfs_read_budget{std::chrono::minutes(2)};
   // An LFS upload's storing, from the end of its body to its answer.
   std::chrono::milliseconds lfs_store{std::chrono::minutes(30)};
   // Kept until the service has gone, whoever held it last (node/last_holder.h).
