@@ -64,8 +64,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   CallLimits and the slice 2 suites passed 98 of 98
   (build/logs/watch-split-410308d.log). ClusterSettings's reds 2312efa
   seen failing, 5 of 5 on the stub (build/logs/snapshot-red-2312efa.log);
-  next: its body (build/scratch/cluster-settings-code.py), a filtered run,
-  then slice 4. Nothing waits on another session before the reds:
+  its body 2b4e427: those suites and ClusterSettingsTest passed 103 of 103
+  (build/logs/snapshot-green-2b4e427.log). Next: slice 4 (the node file
+  refuses the six, red 3; the root wires ClusterSettings after the
+  directory and before the services). Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
     it is read at start, the gap stated at the call and in the design.
   - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
