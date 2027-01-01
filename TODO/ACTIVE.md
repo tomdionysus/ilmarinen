@@ -84,8 +84,18 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   starts past its barrier. No in-suite test serves a whole node: red 7 is
   proven by ClusterSettingsTest, and at the cluster gates. Slice 4 done:
   Ilmarinend, NodeSettings and ClusterSettings passed 28 of 28 at 933a6b3
-  (build/logs/root-settings-933a6b3.log). Next: slice 5,
-  the API routes (reds 4, 5), docs/api.md and openapi.json. Docs of the
+  (build/logs/root-settings-933a6b3.log).
+  Slice 5, in progress: reds 2c143d4 (ApiServiceTest
+  TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator and
+  ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten) are
+  running, to be seen failing (build/api-settings-red-2c143d4.run). The
+  code waits, unapplied, in build/scratch/api-settings-code.py (model.h
+  and .cpp: read_setting_value, setting_json, settings_json; service.cpp:
+  list, get, put and delete_setting and four routes). Shape: {"name",
+  "value", "default", "set", "bounds"}; PUT and DELETE answer 200 with
+  the setting as it now is; non-admin 404 and anonymous 401, as the node
+  routes. Then docs/api.md (a row each, beside /api/v1/node) and
+  openapi.json (after /api/v1/node/refill). Docs of the
   node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
   wait for slice 8. Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
