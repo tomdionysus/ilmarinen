@@ -36,6 +36,10 @@ deletions; and a repack that every node takes part in.
   408 (`docs/api.md`).
 - A repository that was made is answered 201 even when its owner's name could
   not be read afterwards; it was 503.
+- The copy census counts the pieces of the Git LFS objects too, and lists
+  the multi-pack and reachability indexes as uncounted. It comes in pages,
+  each naming the head it read and the cursor of the next; `ilm node
+  copies` follows it to its end.
 - `GET /api/v1/repos/{id}/copies` could end the daemon when an answer came
   after the census had ended.
 
