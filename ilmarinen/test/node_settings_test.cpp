@@ -18,6 +18,8 @@
 // extent and lfs.max_object_bytes's upper bound (TODO/2027-01-01-cluster-
 // settings.md, "The piece cap"): below it, the longest object the setting
 // allows would need a name list of more than lfs_pieces_max pieces.
+// The example node file the package installs names none of the six, so a
+// node started as shipped is not refused.
 
 #include <gtest/gtest.h>
 
@@ -245,6 +247,16 @@ TEST(NodeSettings, AClusterSettingInANodesFlagsOrVariablesIsRefusedNamingItsRout
       EXPECT_EQ(why.find(value), std::string::npos) << spec.name << " told its value: " << why;
     }
   }
+}
+
+TEST(NodeSettings, TheExampleNodeFileNamesNoClusterSetting) {
+  std::string why;
+  try {
+    why = refused(read({"--config", ILMARINEN_SOURCE_DIR "/config/config.yaml"}));
+  } catch (const config::ConfigError& error) {
+    why = error.what();
+  }
+  EXPECT_EQ(why.find("a cluster setting"), std::string::npos) << why;
 }
 
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {
