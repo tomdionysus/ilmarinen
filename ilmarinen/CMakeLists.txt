@@ -67,6 +67,7 @@ add_library(ilmarinen STATIC
   http/route_guard.cpp
   lfs/batch.cpp
   node/await_shards.cpp
+  node/directory_watch.cpp
   node/caught_up_gate.cpp
   node/counters.cpp
   node/figures.cpp
