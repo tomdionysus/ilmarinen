@@ -192,7 +192,7 @@ describe("the cluster's settings", () => {
 		await open("lfs.max_object_bytes");
 		await page.getByRole("textbox", { name: "Value", exact: true }).fill("18446744073709551616");
 		await page.getByRole("button", { name: "Save", exact: true }).click();
-		await page.getByText("lfs.max_object_bytes must be a number of bytes, 1 to 68719476736 (64 GiB)").waitFor();
+		await page.getByText("lfs.max_object_bytes takes a number of bytes, 1 to 68719476736 (64 GiB)", { exact: true }).waitFor();
 		expect(stand.service.changes).toEqual([{ method: "PUT", path: "/api/v1/settings/lfs.max_object_bytes", body: '{"value":"18446744073709551616"}' }]);
 	});
 
