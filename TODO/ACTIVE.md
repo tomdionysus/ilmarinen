@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2026-12-31. `COMPLETED.md` is the record; git history has
+Last updated: 2027-01-01. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -10,7 +10,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
 
-**Now (12-31, after compaction read this first).**
+**Now (01-01, after compaction read this first).**
 - develop 4a9d5c3, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
@@ -41,34 +41,30 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
   c1 (no production ControlReads answers not_found or gone on
   cluster-model; develop has none of that code).
-- LDC ruled on the 31 (01-01, Decisions). In progress: A on branch
-  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3).
-  A1 (b1), branch commits: reds 4701b3d and 04f4e7b (ran red on 04f4e7b:
-  63 passed, 4 failed, the four reds; logs build/logs/census-deadline-red-*);
-  c16069a (deadline tests drain world.io's ready handlers, run_ready(), no
-  real-time bound; LDC accepted); b46b6ab (the first mend, a separate After
-  timer; its filter run is on 2 cores now, log census-deadline-mend);
-  8493525 (LDC ruled 01-01: one clock by construction: the census takes
-  no After, its deadline is Dannan's TimeWait on _packs->time(), started
-  on the strand after `whole`; the five stage `ended` guards stay as
-  discipline, commented at the first); 5a1d276 (finish() cancels the wait).
-  8493525 should fail only "the census's deadline wait outlived the census"
-  (the old 0.16.0 cancel red); 5a1d276 green. Next: run both, filter
-  CopyCensusTest.*:ApiServiceTest.*, send LDC counts and log names, then
-  A2 and the merge of feature/census-deadline to develop.
-- A2 (b2): the move is committed, a65895d (page_of into repositories.h,
-  unchanged). Still to apply: build/a2-red.py (RepositoriesPageOfTest's two
-  cases, the comment), then a2-mend.py (the refusal). Move, red, mend are
-  separate commits. LDC ruled 01-01: refuse once, in Repositories' page_of (today
-  an anonymous template in repositories.cpp:36-57), finished false naming
-  the listing; page_of moves unchanged in shape into repositories.h beside
-  Listing, tested directly on a dagda::HeadListing built with
-  stopped=deadline and no next (refused), plus an incomplete page with a
-  next still followed. The test comment says why the simulated store
-  cannot reach it: Heads::list (dagda context.h:683-692 at 0.8.6) starts
-  each page at `from`, so only a first page stopped by the deadline inside
-  the one walk callback lacks a cursor, and the sim nodes take no time
-  source from a test (LDC raises that gap with Dagda; it does not hold A2).
+- LDC ruled on the 31 (01-01, Decisions). A is finished on branch
+  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3,
+  pushed, head 60ac93c); next is its merge to develop with the gate
+  (check and release), then the record in COMPLETED.md. LDC wants, with
+  the merge id: the whole suite's total at the tested head, the head and
+  the log name. That run is done: 60ac93c, unfiltered, 1275 passed, 0
+  failed, 12 DISABLED_ (build/logs/census-deadline-suite-60ac93c.log).
+  - A1 (b1), the census deadline: reds 4701b3d and 04f4e7b (63 passed, 4
+    failed, the four reds); c16069a (deadline tests drain ready handlers,
+    run_ready(), no real-time bound); b46b6ab (first mend, separate After:
+    67 passed); 8493525 (one clock by construction, a TimeWait on
+    _packs->time(), no cancel: 66 passed, 1 failed, the intended red at
+    repo_copy_census_test.cpp:439, a watcher outlived the census);
+    5a1d276 (finish() cancels the wait: 67 passed). Filter
+    CopyCensusTest.*:ApiServiceTest.*; logs build/logs/census-*. LDC
+    accepted all three.
+  - A2 (b2), a listing page stopped with no cursor: a65895d moves page_of
+    unchanged into repositories.h beside Listing; ec4b4e7 the red
+    (RepositoriesPageOfTest: no cursor refused red at :486 and :488, a
+    cursor followed green; 10 passed, 1 failed; log page-of-red-ec4b4e7);
+    60ac93c the refusal, finished false, "the listing of <prefix> stopped
+    with no cursor to go on from". The test comment says why the simulated
+    store cannot reach it (Heads::list starts each page at `from`; the sim
+    nodes take no time source from a test; LDC raises that with Dagda).
 - Then B (develop tests, one batch): a1 design test 6's roll-up after the
   heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
   time; b9 run helpers fail unfinished (stored_repository.h run,
