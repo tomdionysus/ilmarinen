@@ -135,7 +135,10 @@ TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
 // another finds its name list and reads its bytes, whole and by range.
 TEST_F(LfsStoreTest, AnObjectPastThePieceBoundIsNamedByAManifest) {
   const uint64_t data = lfs_pieces_max + 2;
-  const auto bytes = content_of((data - 1) * piece_bytes + 500);
+  auto bytes = content_of((data - 1) * piece_bytes + 500);
+  // Each piece its own object, so a name read wrong reads other bytes.
+  for (uint64_t k = 0; k < data; ++k)
+    for (uint64_t b = 0; b < 4; ++b) bytes[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
   auto uploading = started(0, a_repo(), oid_of(bytes), bytes.size());
   ASSERT_FALSE(feed(*uploading, bytes, 64 * 1024));
   const auto uploaded = finish(*uploading);

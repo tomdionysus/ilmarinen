@@ -137,6 +137,9 @@ class CopyCensusTest : public testing::SimRepositories {
     const auto file = spool / ("lfs-" + std::to_string(seed));
     std::vector<uint8_t> content((pieces_of - 1) * piece_bytes + 500);
     for (size_t at = 0; at < content.size(); ++at) content[at] = static_cast<uint8_t>((at * 131 + seed * 17 + at / 1000) & 0xff);
+    // Each piece its own object: its index in its first four bytes.
+    for (size_t k = 0; k * piece_bytes < content.size(); ++k)
+      for (size_t b = 0; b < 4 && k * piece_bytes + b < content.size(); ++b) content[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
     files.put(file, content);
     const auto written =
         call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
@@ -548,6 +551,23 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
     EXPECT_EQ(object.count.holders.size(), object.count.held);
   }
   EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
+}
+
+// A manifest's entry names its name list's pieces; its data pieces are
+// read through them, and listed as the object's too.
+TEST_F(CopyCensusTest, AManifestsNameListAndDataPiecesAreListed) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  const auto lfs = store_lfs(0, repo, 6, lfs_pieces_max + 2);
+  ASSERT_TRUE(lfs);
+  ASSERT_TRUE(lfs->bytes.manifest);
+  ASSERT_EQ(lfs->data.size(), lfs_pieces_max + 2);
+  ASSERT_TRUE(commit(0, {*lfs}).done());
+  converge(0, repo);
+  const auto got = count(census_on(0, all_held()), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(*lfs));
 }
 
 TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPieces) {

@@ -125,14 +125,15 @@ class RefillTest : public testing::SimRepositories {
     std::set<ObjectId> lfs;
   };
 
-  // A repository with a pack, a ref, an LFS object of three pieces, and a
-  // multi-pack and a reachability index (opaque bytes: a refill reads neither),
-  // pushed through node 0, every node at its head and holding its copy of each.
-  Pushed push() {
+  // A repository with a pack, a ref, an LFS object of `lfs_pieces` pieces
+  // (three by default), and a multi-pack and a reachability index (opaque
+  // bytes: a refill reads neither), pushed through node 0, every node at its
+  // head and holding its copy of each.
+  Pushed push(size_t lfs_pieces = 3) {
     Pushed out{RepoId::random(), {}, {}, {}};
     EXPECT_TRUE(commit(0, {CreateRepo{out.repo, {sha1, "refs/heads/main"}}}).done());
     const auto pack = store_pack(0, out.repo, r.pack);
-    const auto lfs = store_lfs(out.repo);
+    const auto lfs = store_lfs(out.repo, lfs_pieces);
     if (!pack || !lfs) return out;
     const auto multi = store_control({1, 2, 3});
     const auto reach = store_control({4, 5, 6});
@@ -145,7 +146,8 @@ class RefillTest : public testing::SimRepositories {
     out.index = pack->pack;
     out.pieces.insert(pack->extents.begin(), pack->extents.end());
     for (const auto& piece : lfs->bytes.pieces) out.lfs.insert(object_of(piece));
-    EXPECT_EQ(out.lfs.size(), 3u);
+    for (const auto& piece : lfs->data) out.lfs.insert(object_of(piece));
+    EXPECT_EQ(out.lfs.size(), lfs->bytes.pieces.size() + lfs->data.size());
     control = {out.index, multi, reach};
     const auto data = data_named(out);
     landed(control, {data.begin(), data.end()});
@@ -164,6 +166,9 @@ class RefillTest : public testing::SimRepositories {
     const auto file = spool / "lfs";
     std::vector<uint8_t> content((pieces_of - 1) * piece_bytes + 500);
     for (size_t i = 0; i < content.size(); ++i) content[i] = static_cast<uint8_t>((i * 131 + i / 1000) & 0xff);
+    // Each piece its own object: its index in its first four bytes.
+    for (size_t k = 0; k * piece_bytes < content.size(); ++k)
+      for (size_t b = 0; b < 4 && k * piece_bytes + b < content.size(); ++b) content[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
     files.put(file, content);
     const auto written =
         call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(0)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
@@ -291,6 +296,20 @@ TEST_F(RefillTest, AnEmptiedNodeHoldsEveryObjectTheShardNamesAndASecondFillFetch
   EXPECT_TRUE(second.whole()) << second.why;
   EXPECT_EQ(second.held, second.named);
   EXPECT_EQ(second.fetched, 0u);
+}
+
+// A manifest's data pieces are named through its name list, which the
+// refill reads, so an emptied node fetches them with the rest.
+TEST_F(RefillTest, AManifestsDataPiecesAreFetchedThroughItsNameList) {
+  const auto pushed = push(lfs_pieces_max + 2);
+  ASSERT_GT(pushed.lfs.size(), lfs_pieces_max + 2);
+  const auto space = repositories.at(1)->space_of(pushed.repo);
+  const auto named_data = data_named(pushed);
+  ASSERT_NO_FATAL_FAILURE(lose(1, named_data));
+  const auto filled = fill(refill_on(1), space);
+  EXPECT_TRUE(filled.whole()) << filled.why;
+  EXPECT_EQ(filled.named, control_named(0, pushed).size() + named_data.size());
+  EXPECT_TRUE(absent(1, named_data, true).empty());
 }
 
 TEST_F(RefillTest, WhatNoNodeCanSupplyIsNamedAndTheRestIsFetched) {

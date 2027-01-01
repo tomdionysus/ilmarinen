@@ -1232,13 +1232,15 @@ class HttpLfsTest : public HttpGitServiceTest {
   }
 };
 
-// Law 1: an upload whose commit throws ends alone. The repository record
-// holds at most lfs_pieces_max pieces of an object; the root refuses a bound
-// past what they hold, so this fixture's bound (past it) is the defect the
+// Law 1: an upload whose commit throws ends alone. A manifest's name list
+// holds at most lfs_pieces_max pieces; the root refuses an extent under 16
+// KiB, where the setting's bound could need more, so this fixture's 32-byte
+// pieces (8193 data pieces, whose names take 8193 more) are the defect the
 // guard contains: the upload is answered 500, logged and counted.
 TEST_F(HttpLfsTest, AnUploadWhoseCommitThrowsEndsAloneOnAFault) {
+  recut(32);
   serve();
-  const auto content = lfs_content((repo::lfs_pieces_max + 1) * piece_bytes);
+  const auto content = lfs_content((repo::lfs_pieces_max + 1) * 32);
   const auto oid = lfs_oid(content);
   const auto uploaded = put("public", oid, content, {{"Authorization", alice_token}});
   EXPECT_EQ(uploaded.status, 500u) << uploaded.body;
