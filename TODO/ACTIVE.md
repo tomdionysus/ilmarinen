@@ -126,6 +126,19 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
   Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
   10 to 12, and an extent under 16 KiB refused).
+  Slice 7 finding (01-01, read from the code, before any red): the
+  design's manifest form leaves the data pieces unnamed in the entry, but
+  four readers take them from LfsValue.pieces: the commit's claims
+  (ShardMutation::introduced, repo/shard.cpp:438-442, DATA and brought,
+  which Dagda's Space::claim retains), the copy census, refill and purge.
+  With a manifest they would claim and count only the name-list pieces, and
+  the data pieces would be left unclaimed, so the collector could take
+  them. The design must say how every data piece is claimed and counted
+  before slice 7 is built. Recommendation: AddLfsObject carries the data
+  pieces' names beside the entry's value (the writer has them), so the
+  commit claims every piece in one commit as today. The census, refill
+  and purge read the manifest's name pieces from the store, under the
+  reader's bounds. Waiting on Tom.
   Implementation, read from the code (next, after the red run):
   - MaintenanceOptions takes `directory::CurrentValues settings` as the
     others do, replacing `index_rule` (repo/ already includes directory/:
