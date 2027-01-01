@@ -230,7 +230,19 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
-  1. The census paging (in progress, above).
+  1. The census paging (in progress, above). LDC accepted 44af8fc for the
+     merge if the whole suite at 257fb93 is green.
+  1a. After the merge, before 0.2.0, red first (LDC's finding, 01-01):
+     `ilm node copies` drops what earlier pages found when a later page
+     fails, and never asks a 503 again though api.md tells clients to.
+     (1) A census that stops reports what it had counted, as not
+     finished, exits non-zero, in the table and the JSON, the JSON with
+     the cursor it stopped at. (2) A 503 page is asked again with the same
+     after, with the client's usual waits if it has them, within a stated
+     bound derived from the page's own 60 s; any other failure stops at
+     once. Keep APageThatFailsStopsTheCensusAndSaysWhere; if its 503 case
+     changes under the bound, say how before touching it. Nit in the same
+     change: census_cursor.cpp uses std::copy without <algorithm>.
   2. A deleted repository brought back by a split (LDC 01-01, after the
      census merges, before any mend): read whether access::resolve honours
      the deletion marker in the window when a split brings a directory
