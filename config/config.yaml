@@ -7,6 +7,13 @@
 # Once the first nodes are up, `ilmarinend init` on one of them (its service
 # stopped) makes the cluster: the shard count is fixed then (init.shards), and
 # the administrator (init.admin) is made, its token printed once.
+#
+# Six settings are the cluster's, the same on every node, and are not set
+# here: https.public_url, https.idle_ms, lfs.max_object_bytes,
+# ls_refs.max_prefixes, maintenance.index.max_unnamed_packs and
+# maintenance.index.growth_divisor. Each is set once, for every node, by an
+# administrator: PUT /api/v1/settings/<name> (docs/api.md). A node whose file,
+# flags or variables name one is refused at start, naming it.
 
 # The node in Dannan's cluster (Dannan's docs/config.md, "cluster.*").
 cluster:
@@ -41,12 +48,6 @@ https:
   # is required and believed, and so are their forwarded fields. None: every
   # peer is the client.
   trusted_proxies: []
-  # A transfer that makes no progress for this long is ended. The load
-  # balancer's client and server timeouts must be at least this.
-  idle_ms: 120000
-  # What clients call the cluster, https://<host>[:<port>] with no path: the
-  # REST API's clone URLs. Unset, it gives none.
-  # public_url: https://git.example.org
 
 # The node's Dagda store: its state under cluster.state, its key derived from
 # cluster.key. It needs the node's key custody (Dannan's cluster.custody.*,
@@ -63,16 +64,6 @@ storage:
   # control:
   #   limit: 107374182400
   blocking_threads: 4
-
-# When a repository's indexes are built again after pushes. Building them less
-# often writes less; a clone or fetch meanwhile walks more, its answer the same.
-# maintenance:
-#   index:
-#     # Packs the indexes may leave out; 0 builds them after every push.
-#     max_unnamed_packs: 16
-#     # Also once those packs hold more than one part in this many of the
-#     # objects the indexes name; 0 leaves the objects uncounted.
-#     growth_divisor: 4
 
 # Read only by `ilmarinend init`.
 init:
