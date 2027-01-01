@@ -126,31 +126,21 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/settings-green-ee09fd1.log, -build.log); check 0 (360, 359).
   Filtered: it does not gate. Next: slice 7 (the LFS manifest form, reds
   10 to 12, and an extent under 16 KiB refused).
-  Slice 7 (in progress). The reds and stubs are at 806b5c6 in wt-merge,
-  pushed and not yet built: the LfsValue struct, lfs_length_max from
-  cluster_settings.h, the name_lfs, lfs_names and read_lfs stubs,
-  AddLfsObject's `data`, SimRepositories::recut, and the census and
-  refill helpers naming through name_lfs. The reds written are records
-  (the golden bytes, version 2, forms, the manifest bounds), shard
-  claims, and lfs store red 10. Then, pushed: 439472d (the census red,
-  the refill red, AnUploadWhoseCommitThrows recut at 32 bytes, each test
-  LFS piece carrying its index so no two are one object) and 911638d (the
-  deadline reds: LfsPacedTest's stall and progress cases on a counting
-  executor, LfsCommitBudget; LfsUpload::finish and name_lfs without a total
-  deadline; PackStore::EachPiece and its write_pieces form, stubbed to the
-  old 30 minutes; lfs_piece_budget 2 min and lfs_commit_budget, 60 s plus
-  1 ms a piece, stubbed). The old AnUploadPastItsDeadline case became the
-  stall case. Check 0 (360, 359). Next, in order:
-  1. Build on a claimed node, watch the reds fail, copy both logs.
-     The paced cases' counting executor (repo_lfs_store_test.cpp) is
-     untried: a compile failure there is the fixture's, not a red.
-  2. The code (the progress watch: Completion gains an extend, reset on
-     each piece acknowledged; the message "no piece written in N ms"): whole() and the version-2 codec (with holds_value
-     excluding manifests from deletion), apply_op's data check,
-     introduced() claiming data, name_lfs, lfs_names, read_lfs, the
-     census and refill walks, the deadlines, the root's 16 KiB check,
-     and the fuzz seed.
-  3. Green. Tom
+  Slice 7 (in progress), feature/cluster-settings in wt-merge. The reds
+  are written and seen failing (c413157, db79ff9; build/logs/slice7-red-*:
+  43 cases, 33 passed, 10 failed, each for the design's reason: records,
+  shard claims, lfs store red 10, census, refill, LfsPacedTest's stall
+  and progress cases, LfsCommitBudget). The faults of the tests and stubs
+  met on the way are fixed (6ac930c, c413157, 8b6b458, db79ff9; the
+  census and refill helpers now write under the per-piece budget, as an
+  upload does). 8151bf0, not yet built, is the version 2 codec and the
+  shard's claim of the op's data pieces, their count checked. Next:
+  1. The rest of the code: name_lfs, lfs_names, read_lfs, the census
+     and refill walks, the progress watch (Completion gains an extend,
+     reset on each piece acknowledged; "no piece written in N ms"),
+     LfsUpload's commit under lfs_commit_budget(pieces claimed), the
+     root's 16 KiB check, and the fuzz seed.
+  2. Green on the same filter, then the whole suite once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
