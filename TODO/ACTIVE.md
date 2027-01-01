@@ -62,11 +62,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   2fdd611 78 passed, 0 failed, no case added (log
   build/logs/refusals-2fdd611.log); sent to LDC. b7's other half (pieces
   read back on another node) is LfsStoreTest.AnUploadIsStoredCommitted
-  AndReadFromAnotherNode; proposed to LDC as covered, no second copy.
-  Next, reds first, one commit each, any tightened check that fails to
-  LDC before its mend: b8 design figures, not lower
-  bounds; b5's `asked` map read or removed; b10 renamed or given two
-  executors; a3 no citation of a file absent on the branch; a6 Dagda
+  AndReadFromAnotherNode; proposed to LDC as covered, no second copy
+  (awaiting its answer). b8, b5, b10 done, each passing on the code as
+  it is: 3f988e4 (both stop cases expect exactly two handlers per call;
+  the real-time wait in one stays the b4 class), ae66739 (each stored
+  range asked once), 103c605 (the census's caller has its own
+  io_context and the answer runs inside it); the three suites at
+  103c605 31 passed, 0 failed (log build/logs/b8-b5-b10-103c605.log);
+  sent to LDC. Next, reds first, one commit each, any tightened check
+  that fails to LDC before its mend: a3 no citation of a file absent on the branch; a6 Dagda
   0.8.6 read for ensure_local's gap, the answer at the comment; a1 design
   test 6's roll-up after the heal; b3 the LFS cases through Dagda's
   counter. Review files:
