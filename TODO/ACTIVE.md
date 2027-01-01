@@ -47,7 +47,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   pins, which predate the marker and now see its read in the same rounds.
   b2eefc4 adds it to them; no code changed. Logs are in build/logs/
   leg-8766c32, leg-ddeaa9c, leg-23a8457, leg-810fd90.
-- In progress: the whole suite once at b2eefc4 on a node, -j2.
+- The whole suite at b2eefc4: 1347 of 1349 (two git-route round pins,
+  fixed in cd10bbe, tests only). At cd10bbe: 1349 of 1349, 14 disabled
+  (build/logs/suite-cd10bbe.log). LDC has the commit; the merge waits on
+  its word.
 - Next: the whole suite once; LDC gets the commit before the merge, with
   the reports it asked for (the user removal passes over a brought-back
   repository and the purge still removes it, tested; maintenance skips
