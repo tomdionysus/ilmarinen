@@ -18,6 +18,7 @@
 #include "dagda/store/object_id.h"
 #include "dannan/contract/time_wait.h"
 #include "dannan/encoding/base.h"
+#include "dannan/net/codec.h"
 #include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/lfs_store.h"
 
@@ -109,10 +110,6 @@ std::string where(const CensusCursor& at) {
   return "the census";
 }
 
-void put_u64(std::vector<uint8_t>& out, uint64_t value) {
-  for (int shift = 56; shift >= 0; shift -= 8) out.push_back(static_cast<uint8_t>(value >> shift));
-}
-
 }  // namespace
 
 std::string to_string(const CensusCursor& cursor) {
@@ -185,13 +182,12 @@ std::optional<CensusCursor> parse_census_cursor(std::string_view text) {
 }
 
 dagda::store::ObjectId identity_of(const LfsValue& candidate) {
-  std::vector<uint8_t> bytes;
-  bytes.reserve(17 + candidate.pieces.size() * git::PackName{}.size());
-  put_u64(bytes, candidate.length);
-  put_u64(bytes, candidate.piece_bytes);
-  bytes.push_back(candidate.manifest ? 1 : 0);
-  for (const auto& piece : candidate.pieces) bytes.insert(bytes.end(), piece.begin(), piece.end());
-  return dagda::store::object_id(bytes);
+  dannan::net::Writer bytes;
+  bytes.u64(candidate.length);
+  bytes.u64(candidate.piece_bytes);
+  bytes.u8(candidate.manifest ? 1 : 0);
+  for (const auto& piece : candidate.pieces) bytes.raw(piece);
+  return dagda::store::object_id(bytes.data());
 }
 
 // One page, on a strand of its own: the record read from the cursor, each
