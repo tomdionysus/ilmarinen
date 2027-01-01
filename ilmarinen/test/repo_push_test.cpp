@@ -260,7 +260,10 @@ TEST_F(PushTest, OverIndexesBuiltBeforeTheLastPushEveryPackIsStillSearched) {
   const auto missing = main_to(c5_id, id_of(git::ObjectType::commit, c6), {{git::ObjectType::commit, c6}});
   ASSERT_TRUE(missing && missing->finished) << (missing ? missing->why : "never answered");
   EXPECT_FALSE(missing->committed);
-  EXPECT_FALSE(missing->pack_refused.empty());
+  EXPECT_EQ(missing->pack_refused, "missing necessary objects: " + absent.hex());
+  const auto missing_lines = lines_of(missing->report);
+  ASSERT_FALSE(missing_lines.empty());
+  EXPECT_EQ(missing_lines.front(), "unpack " + missing->pack_refused);
 
   // Beside c4, on c3: no descendant of main's c5.
   const auto beside = StoredRepository::commit(r.t3, r.c3, 1700000900);
