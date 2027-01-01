@@ -17,7 +17,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   design 01-01 and the five conditions taken (below). Done: the kinds
   red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
   copy_census.h `counted`), 1 failed for its reason; fix feef403
-  (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*. Next: the paging red (interface plus cases, walk
+  (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*.
+  In progress (wt-merge, uncommitted): the paging red's interface,
+  copy_census.h (CensusCursor, to_string, parse_census_cursor,
+  identity_of, Census.refused/unknown/next/at, count(repo, after, ...))
+  with stub bodies in copy_census.cpp; service.cpp passes nullopt. Next:
+  the other count() callers, the red tests above, check, the red run at
+  its own commit. Owed to LDC at the red: the LFS identity is the hash of
+  the candidate's value (not "manifest or first piece"), and asked but
+  unanswered counts are done, listed unknown. Next: the paging red (interface plus cases, walk
   unchanged), then the walk, API, CLI, docs/api.md, CHANGELOG, the whole
   suite, merge, LDC told the counts.
   The red's design, worked out 01-01 from copy_census.{h,cpp}:
