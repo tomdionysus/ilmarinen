@@ -18,11 +18,34 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
   copy_census.h `counted`), 1 failed for its reason; fix feef403
   (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*.
-  Census red 5c8b2b0 pushed (CopyCensusTest.*, CensusCursorTest.*,
-  FuzzSmoke.*; fuzz/census_cursor_fuzz.cpp), running on a build node in
-  the background, output build/scratch/census-red.out; on its notice copy
-  the log to build/logs/census-red-5c8b2b0.log, release the claim, check
-  each failure is the stub's.
+  Now (wt-merge, feature/census-pages, pushed to ad4509a): reds running
+  in the background, output build/scratch/census-reds.out: the paging and
+  ask cases at 9f99e98, then the zero case at ad4509a; logs to
+  build/logs/census-red-9f99e98.log and zero-red-ad4509a.log; release the
+  claim; report each failing line to LDC. Then commit the offset 5 fix
+  (the test's "EXPECT_EQ(got.next->offset, 4u)" and its comment). LDC
+  withdrew "reads as unhealthy": a zero candidate is a nonexistent object
+  in `uncounted`, no health verdict; the merge message says so.
+  Implementation design (copy_census.cpp): gather, then ask. Each item
+  carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
+  Stages: m and r (candidates sorted, unique, zero dropped, those >= the
+  cursor's identity); p (packs listed after hex(P)[0:63], ids < P
+  dropped; P gone means the next pack at offset 0; the index is offset 0,
+  piece j is j+1; offset > 1+pieces is refused); l (the same listing;
+  live candidates by identity_of; an identity not found restarts the
+  object; pieces, then data pieces by lfs_names runs; offset > total is
+  refused). `position` is where the gather is, at each source's end
+  after it ({p,P,,1+pieces}), so an offset equal to the end is accepted.
+  Ask: T = min(ask, page deadline); ask only while left >= T, each with
+  T; end when none are in flight. End: the done prefix up to the first
+  counted item never asked (its cursor is next), else cut, else position
+  if the gather did not end; unknown = asked, unanswered; nothing done
+  with a next: not finished, why names the next's source. complete =
+  finished, no next, no unknown. identity_of = dagda::store::object_id
+  over length and piece_bytes (8 bytes each, big-endian), a manifest
+  byte, the pieces. Cursor parse: five fields split on '.', "1", a stage
+  of m|r|p|l, 64 lowercase hex digits or empty, a nonzero identity, a
+  decimal offset, then the per-stage rules of copy_census.h.
   LDC (01-01, after the red) accepted the whole-value identity and the
   unknown reading, and added:
   1. An ask is unknown only after its own full ask time. Plan: a new
