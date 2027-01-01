@@ -219,7 +219,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     its counts; Ilmarinen answers 503 and logs them, no 422. If one
     does: its own outcome; at the pin the LFS upload's 422 red lands
     first (413 is taken, git_service.cpp:974), naming the piece count
-    and the bound, then the fix. Nothing built until Dagda answers.
+    and the bound, then the fix. Dagda answered 01-01 (by design, not
+    built): none remains, since owed claims become one small record per
+    commit, so one commit always fits and a full ledger is transient. The
+    refusal becomes its own outcome with the fresh and kept counts, the
+    bound and the members behind; a NodeOptions bound (named in Dagda's
+    red list) lets a test fill it with a few commits. At the 0.9.0 pin:
+    red first, the LFS upload answers 503 with Retry-After and logs
+    those counts; no 422 is built.
   Next:
   1. One run (LDC 01-01: each red built and run at its own commit and
      seen failing for its reason before its fix counts; logs to
