@@ -269,11 +269,11 @@ is 4,096 pieces. After an upload's last byte, the node writes the object's
 pieces to the store, each within two minutes, then commits it, within 60 s and
 1 ms a piece, and answers only then: the load balancer's server timeout must
 be at least the time the slowest node takes to store `lfs.max_object_bytes`.
-An object the store refuses to commit is answered `503`, "this node cannot
-serve the repository now; try again", and the node logs the store's reason
-with the repository's path. The store has been tested with up to 50,000 pieces
-in one commit, far more than 4,096; a store with a much smaller extent would
-need more. A large Git LFS object reaches a node that lacks it one piece at a
+A commit that cannot happen now (the store's peers out of reach, or its
+deadline passed) is answered `503` with `Retry-After`, "this node cannot serve
+the repository now; try again", and the node logs the store's reason with the
+repository's path. The store holds no bound on one commit's pieces that an
+object of 4,096 can meet; it has been tested with 50,000 in one commit. A large Git LFS object reaches a node that lacks it one piece at a
 time from each peer, so it is slow to replicate.
 
 Deleting a repository or a Git LFS file does not give its disk space back:
