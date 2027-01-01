@@ -49,17 +49,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   CMake templates are outside the format check; LDC accepted), a6cb320
   (a one-line comment at each of the eight fixed-time waits, LDC's
   ruling). b4 and the T5 loops wait on Dagda's settle() (Decisions
-  01-01). b9 in hand: its red is d30c243 (repo_stored_repository_test.cpp,
-  StoredRepositoryRunTest, three cases; EXPECT_NONFATAL_FAILURE on a
-  command that stops asking unfinished and one still asking when the
-  rounds run out), pushed, not yet run: next, claim 2 cores and run it
-  with leg.sh filtered to StoredRepositoryRunTest.* (the two failing cases
-  red), send the result to LDC, then apply build/b9-mend.py (dry-run
-  checked: one answer_until_finished helper in
-  fixtures/stored_repository.h, used by run, limit 10000, and by
-  reach_over, limit 1000) and run the whole suite, since 17 test files
-  include the fixture and reach_over's tightening may find a real fault,
-  which goes to LDC before any mend. Then, reds first, one commit each,
+  01-01). b9 done: red d30c243 (StoredRepositoryRunTest, 3 cases; on its
+  own 1 passed, 2 failed as intended, LDC accepted), mend 07cbb98 (one
+  answer_until_finished helper used by run and reach_over, LDC's ruling
+  to keep them in one commit); whole suite at 07cbb98 1278 passed, 0
+  failed, 12 DISABLED_ (1275 + 3; logs build/logs/b9-*.log). Then, reds first, one commit each,
   any tightened check that fails to LDC before its mend: every bare EXPECT_ANY_THROW, EXPECT_THROW or refusal
   checks its reason (b6, b7, b11, b12); b8 design figures, not lower
   bounds; b5's `asked` map read or removed; b10 renamed or given two
