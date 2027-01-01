@@ -85,7 +85,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   proven by ClusterSettingsTest, and at the cluster gates. Slice 4 done:
   Ilmarinend, NodeSettings and ClusterSettings passed 28 of 28 at 933a6b3
   (build/logs/root-settings-933a6b3.log).
-  Slice 5, in progress: reds 2c143d4 (ApiServiceTest
+  Slice 5: reds 2c143d4 (ApiServiceTest
   TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator and
   ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten), made
   to build under -Werror at 066e26b, failed as designed (404: no route;
@@ -93,9 +93,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (model.h and .cpp: read_setting_value, setting_json, settings_json;
   service.cpp: list, get, put and delete_setting and four routes;
   docs/api.md rows and a paragraph; openapi.json the two paths and the
-  SettingName, SettingValue, Setting and Settings schemas). Its green run,
-  ApiServiceTest.* and ApiModel*, is under way
-  (build/api-settings-green-95e3386.run). Shape: {"name", "value",
+  SettingName, SettingValue, Setting and Settings schemas); 95e3386 did
+  not build (model.h lacked cluster_settings.h), mended in c2fa5ac. Slice
+  5 done: ApiServiceTest.* and ApiModel* passed 67 of 67 at c2fa5ac
+  (build/logs/api-settings-green-c2fa5ac.log). Shape: {"name", "value",
   "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
   as it now is; non-admin 404 and anonymous 401, as the node routes.
   Next: slice 6 (the consumers read current(); the six fields leave
