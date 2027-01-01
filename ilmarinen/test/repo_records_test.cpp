@@ -260,10 +260,10 @@ TEST(RepoRecords, AnEntryWithNoManifestKeepsVersionOnesBytes) {
   const Entry entry{write<LfsValue>(std::nullopt, lfs_bytes(5, 7), {author(2), 3}, 0x0102)};
   Bytes expected{1, 5, 0, 0, 0, 1};
   expected.insert(expected.end(), 16, 2);
-  for (const uint8_t b : {0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1}) expected.push_back(b);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1}) expected.push_back(b);
   expected.insert(expected.end(), 16, 2);
-  for (const uint8_t b : {0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 1, 2}) expected.push_back(b);
-  for (const uint8_t b : {0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2}) expected.push_back(b);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 1, 2}) expected.push_back(b);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2}) expected.push_back(b);
   expected.insert(expected.end(), 64, 7);
   EXPECT_EQ(encode(entry), expected);
   EXPECT_EQ(decode_entry(expected), entry);
