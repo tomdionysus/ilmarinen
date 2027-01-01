@@ -84,13 +84,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
      once. Keep APageThatFailsStopsTheCensusAndSaysWhere; if its 503 case
      changes under the bound, say how before touching it. Nit in the same
      change: census_cursor.cpp uses std::copy without <algorithm>.
-  2. A deleted repository brought back by a split (LDC 01-01, after the
-     census merges, before any mend): read whether access::resolve honours
-     the deletion marker in the window when a split brings a directory
-     record back before the next purge (purge.h:18-21,
-     repo_purge_test.cpp:15-16). If it does not, a deleted repository can
-     be fetched from or pushed to for that time. Report to LDC what the
-     code does and what purge.h and the docs promise; no mend before that.
+  2. A deleted repository brought back by a split. Read and reported
+     01-01: resolve, repo, repo_at_path, named_repo, repos and repos_of
+     read no marker (directory.cpp:141-148, :623-659, :690, :720), so a
+     record brought back beside its marker is served and written to until
+     the next purge, up to `daily`. LDC ruled (a) (Decisions, "Reads in
+     Directory honour the deletion marker"). Its own branch off develop
+     after census-stops merges, ahead of item 3: reds first on the
+     PurgeTest cluster and one at the API, then the mend, then the whole
+     suite once.
   3. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
      progress budgets per window or pack chunk, the idle kept, the
      totals removed; docs state the floor rate (window / budget) and,
@@ -770,6 +772,35 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- **Reads in Directory honour the deletion marker** (2027-01-01, LDC's
+  ruling on Ilmarinen's report). The reason: a record a split brings back
+  beside its marker was served and took pushes into a repository its
+  owner deleted. Only asking the purge at once shortens the window, and
+  stating the window leaves the fault. The rules:
+  - resolve (both overloads), repo, repo_at_path, named_repo, repos and
+    repos_of find nothing where a marker stands. The marker is read at the
+    record's head, within the same deadline.
+  - A marker read that fails, or a marker that does not decode, fails the
+    read with its reason. It never counts as "no marker".
+  - The purge keeps an unfiltered read of its own, with the purge as its
+    only caller. ARecordBesideItsMarkerIsRemovedWithItsName stays green
+    unedited.
+  - Listings filter each page at the page's head. `next` comes from the
+    list, so a page may be short, or empty and not complete. Callers go on
+    past an empty page: the API's two listings, the user removal
+    (directory.cpp:459) and maintenance (tools/ilmarinend.cpp:195).
+  - To confirm and report: the user removal no longer refuses for a
+    brought-back repository, so the purge must still finish once the owner
+    is gone. Maintenance skips it, so nothing may depend on maintenance
+    reaching a marked repository.
+  - The name stays taken until the purge, so create_repo answers a
+    conflict meanwhile. This is accepted and said in the comment;
+    create_repo is not widened.
+  - The cost is one more register read per resolve, which is reported. If
+    it shows in the push or fetch path, LDC is told; it is not cached.
+  - Not mended here: a node back after the marker's 30 days can bring the
+    record back with nothing beside it (docs/install.md says so).
 
 - **A census that stops keeps its count; a 503 is asked again within
   --retry-for** (2027-01-01, Ilmarinen's design, LDC accepted with eight
