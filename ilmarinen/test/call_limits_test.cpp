@@ -232,8 +232,22 @@ TEST_F(CallLimitsTest, AUserAndItsNameAreReadInOneLimit) {
 
 TEST_F(CallLimitsTest, ARepositoryIsFoundByItsPathInOneLimit) {
   using Read = directory::Found<directory::Entry<directory::Repo>>;
-  const Rounds rounds{{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}};
+  const Rounds rounds{{"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}};
   const auto read = [&](const auto& d, auto executor, auto done) { d->repo_at_path("ada", "engine", limit, executor, done); };
+  const auto late = too_late<Read>(rounds, read);
+  ASSERT_TRUE(late);
+  EXPECT_FALSE(late->finished);
+  EXPECT_NE(late->why.find(past), std::string::npos) << late->why;
+  const auto fits = in_time<Read>(rounds, read);
+  ASSERT_TRUE(fits && fits->finished && fits->value) << (fits ? fits->why : "never answered");
+  EXPECT_EQ(fits->value->record.id, record.id);
+}
+
+// The record, then its deletion's marker at the head it was read at.
+TEST_F(CallLimitsTest, ARepositoryIsFoundByItsIdInOneLimit) {
+  using Read = directory::Found<directory::Entry<directory::Repo>>;
+  const Rounds rounds{{"get repo/"}, {"get deleted-repo/"}};
+  const auto read = [&](const auto& d, auto executor, auto done) { d->repo(record.id, limit, executor, done); };
   const auto late = too_late<Read>(rounds, read);
   ASSERT_TRUE(late);
   EXPECT_FALSE(late->finished);
@@ -245,7 +259,7 @@ TEST_F(CallLimitsTest, ARepositoryIsFoundByItsPathInOneLimit) {
 
 TEST_F(CallLimitsTest, ARepositoryAndItsNameAreReadInOneLimit) {
   using Read = directory::Found<directory::Named<directory::Repo>>;
-  const Rounds rounds{{"get repo/"}, {"get repo-name/"}};
+  const Rounds rounds{{"get repo/"}, {"get repo-name/", "get deleted-repo/"}};
   const auto read = [&](const auto& d, auto executor, auto done) { d->named_repo(record.id, limit, executor, done); };
   const auto late = too_late<Read>(rounds, read);
   ASSERT_TRUE(late);
@@ -262,9 +276,14 @@ TEST_F(CallLimitsTest, APageOfUsersIsReadInOneLimit) {
 }
 
 TEST_F(CallLimitsTest, APageOfAnOwnersRepositoriesIsReadInOneLimit) {
-  expect_page<directory::Entry<directory::Repo>>(1, {{"list repo-name/"}, {"get repo/"}}, [&](const auto& d, auto executor, auto done) {
+  expect_page<directory::Entry<directory::Repo>>(1, {{"list repo-name/"}, {"get repo/", "get deleted-repo/"}}, [&](const auto& d, auto executor, auto done) {
     d->repos_of(directory::Owner::of(ada.id), std::nullopt, 10, limit, executor, done);
   });
+}
+
+TEST_F(CallLimitsTest, APageOfRepositoriesIsReadInOneLimit) {
+  expect_page<directory::Entry<directory::Repo>>(1, {{"list repo/"}, {"get deleted-repo/"}},
+                                                 [&](const auto& d, auto executor, auto done) { d->repos(std::nullopt, 10, limit, executor, done); });
 }
 
 TEST_F(CallLimitsTest, APageOfAUsersTokensIsReadInOneLimit) {
@@ -331,7 +350,7 @@ TEST_F(CallLimitsTest, SignInReadsTheTokenAndItsUserInOneLimit) {
 }
 
 TEST_F(CallLimitsTest, TheAccessDecisionIsMadeInOneLimit) {
-  const Rounds rounds{{"get owner-name/"}, {"get repo-name/"}, {"get repo/"}, {"get access/"}};
+  const Rounds rounds{{"get owner-name/"}, {"get repo-name/"}, {"get repo/", "get deleted-repo/"}, {"get access/"}};
   const auto decide = [&](const auto& d, auto executor, auto done) {
     access::resolve(d, "ada", "engine", bob, directory::AccessLevel::write, limit, executor, done);
   };

@@ -331,15 +331,11 @@ class PurgeTest : public testing::SimRepositories {
     ADD_FAILURE() << "the listing never ended";
     return {ids, 0};
   }
-  // A directory on node 0 whose every read of a marker fails.
+  // A directory on node 0, over the space its own directory opened, whose
+  // every read of a marker fails.
   std::shared_ptr<const Directory> markers_unread() {
     unread = std::make_unique<MarkersUnread>(registers(0));
-    const auto opened = call<std::pair<std::shared_ptr<const Directory>, std::string>>(world, [&](auto executor, auto done) {
-      Directory::open(*unread, time, deadline, executor,
-                      [done](std::shared_ptr<const Directory> got, std::string why) { done({std::move(got), std::move(why)}); });
-    });
-    EXPECT_TRUE(opened && opened->first) << (opened ? opened->second : "never answered");
-    return opened ? opened->first : nullptr;
+    return std::make_shared<const Directory>(*unread, time, names[0]->space());
   }
   void mend() { put({dagda::heads::RegisterOp::remove(directory::deleted_repo_key(damaged()))}); }
 
