@@ -523,14 +523,17 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
   ASSERT_EQ(lfs->bytes.pieces.size(), 3u);
   ASSERT_TRUE(commit(0, {*lfs}).done());
   converge(0, repo);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::pack_piece), named);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
+  // Dagda's own count: a copy wanted, one held at least, each holder named.
   for (const auto& object : got->objects) {
     EXPECT_EQ(object.count.id, object.id);
-    EXPECT_EQ(object.count.held, 3u);
+    EXPECT_GT(object.count.wanted, 0u) << object.id.hex();
+    EXPECT_GE(object.count.held, 1u) << object.id.hex();
+    EXPECT_EQ(object.count.holders.size(), object.count.held) << object.id.hex();
   }
   EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
 }
@@ -561,7 +564,7 @@ TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPiece
   auto want = pieces_of(first->bytes);
   want.merge(pieces_of(second->bytes));
   ASSERT_EQ(want.size(), 6u);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
@@ -576,7 +579,7 @@ TEST_F(CopyCensusTest, PiecesTwoLfsObjectsNameAreListedOnce) {
   twin.oid[0] ^= 0xff;
   ASSERT_TRUE(commit(0, {*lfs, twin}).done());
   converge(0, repo);
-  const auto got = count(census_on(0, all_held()), repo);
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(lfs->bytes));
@@ -597,7 +600,7 @@ TEST_F(CopyCensusTest, EveryPageOfLfsObjectsIsListed) {
   converge(0, repo);
   CensusLimits limits;
   limits.page = 1;
-  const auto got = count(census_on(0, all_held(), limits), repo);
+  const auto got = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
   EXPECT_TRUE(got->complete);
   EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), want);
@@ -615,12 +618,12 @@ TEST_F(CopyCensusTest, LfsPiecesCountTowardMaxObjects) {
   const size_t every = 1 + named.size() + 3;
   CensusLimits limits;
   limits.max_objects = every;
-  const auto whole = count(census_on(0, all_held(), limits), repo);
+  const auto whole = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(whole && whole->finished) << (whole ? whole->why : "never answered");
   EXPECT_TRUE(whole->complete);
   EXPECT_EQ(whole->objects.size() + whole->uncounted.size(), every);
   limits.max_objects = every - 1;
-  const auto short_by_one = count(census_on(0, all_held(), limits), repo);
+  const auto short_by_one = count(census_on(0, dagda_counter(0), limits), repo);
   ASSERT_TRUE(short_by_one && short_by_one->finished) << (short_by_one ? short_by_one->why : "never answered");
   EXPECT_FALSE(short_by_one->complete);
 }
