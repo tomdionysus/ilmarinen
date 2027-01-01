@@ -55,7 +55,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   repo_maintenance_schedule_test.cpp. If it passes on the current code,
   the commit says it is a new test of the design, not a red of a fault
   (LDC). Then gate, merge, and report to LDC.
-- Next: finding 4, reds first.
+- Next: finding 4, design TODO/2027-01-01-cluster-settings.md (9d21a27),
+  accepted by LDC as the basis for the reds. Open before its reds:
+  - idle_ms: asked Dannan (01-01) for an idle a handler sets on its
+    Exchange, and whether it fits 0.16.0. Until then it is read at start,
+    with the gap stated at the call and in the design. If Dannan says no
+    for 0.16.0, it goes to LDC and then Tom.
+  - The piece cap: find what lfs_pieces_max protects (records.h:81-83:
+    8192 names of 32 bytes kept within an entry's bound; read at
+    records.cpp:164 and 449). Derive the bound from the cluster's
+    lfs.max_object_bytes and the node's extent, and send LDC the reason
+    and the derived bound BEFORE the red.
 - At the Dagda 0.9.0 pin (Dagda's answer 01-01): PackStore passes the
   deadline it holds into Context::Control::ensure_local(id, deadline) in
   index and reach, and reads given_up when the copy is not held. Then
@@ -720,6 +730,16 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC, on the cluster-settings design 9d21a27): (1) idle_ms: ask
+  Dannan for a per-exchange idle in 0.16.0. Tom's "live, no restart" is
+  met at the reinstall, which waits for 0.16.0, so Tom is asked only if
+  Dannan cannot. (2) The LFS route takes the hard bound (64 GiB), and the
+  handler refuses 413 past the current value, on Content-Length or the
+  counted chunked body, with a red for each. (3) A cluster setting's
+  validity never depends on the node that answers the PUT. The cause of
+  the piece cap is fixed in this work, so every node serves any value
+  within the setting's stated bounds. The PUT's bounds are the setting's
+  alone.
 - 01-01 (LDC): b7's second half is covered by
   LfsStoreTest.AnUploadIsStoredCommittedAndReadFromAnotherNode, so there
   is no second copy. Design test 9's retry half is written, because "a
