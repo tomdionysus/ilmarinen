@@ -63,13 +63,6 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      unset, `storage.data.limit`. A node that reaches it refuses pushes.
    - `https.listen.port`, and `https.trusted_proxies`: the load balancers'
      addresses.
-   - `https.public_url`: the cluster's URL as clients call it; the REST
-     API's clone URLs and Git LFS's action URLs begin with it.
-   - `lfs.max_object_bytes`: the longest Git LFS object taken, 2 GiB unless
-     set.
-   - `ls_refs.max_prefixes`: how many ref prefixes a client may name in one
-     listing before it is sent every ref, as git does; git's 65536 unless
-     set.
    - `gate.backoff_most_ms`: the longest a starting node waits before it
      asks again whether a space has caught up, once reads of its peers'
      heads keep failing; 30 s unless set, 1 s to 1 hour. Each failed read
@@ -79,10 +72,10 @@ into `<incoming>/ilmarinen` for the apt repository, and refuses a snapshot.
      happen, 1 s later at first, doubling up to 60 s, for as long as it
      waits; it never gives up. Each wait is logged with its attempt number
      and the time to the next.
-   - `maintenance.index.max_unnamed_packs` and `.growth_divisor`: a
-     repository's indexes are built again once they leave out more than 16
-     packs, or packs holding more than a quarter (one part in 4) of the
-     objects they name. The defaults suit most clusters.
+
+   What every node must hold alike is not here but in the cluster (below,
+   "The cluster's settings"); a node whose file names one of those is
+   refused at start.
 5. Make the node's key custody once, and seal its root as the systemd
    credential the service loads (`ilmarinen-custody`, named by
    `cluster.custody.credential`):
@@ -133,6 +126,37 @@ default `admin`), and prints that user's personal access token, scoped
 store it as a secret. Running `init` again changes nothing, says the count
 and the administrator already standing, and prints no token.
 
+## The cluster's settings
+
+Six settings every node must hold alike are kept in the cluster's store, not
+in a node's file, and set once for the whole cluster through the REST API with
+the administrator's token. Every node takes a change as it lands, with no
+restart.
+
+| Setting | What | Default |
+|---|---|---|
+| `https.public_url` | the cluster's URL as clients call it, `https://<host>[:<port>]` with no path; the REST API's clone URLs and Git LFS's action URLs begin with it | none |
+| `lfs.max_object_bytes` | the longest Git LFS object taken, 1 byte to 64 GiB | 2 GiB |
+| `ls_refs.max_prefixes` | how many ref prefixes a client may name in one listing before it is sent every ref, as git does | git's 65536 |
+| `https.idle_ms` | how long a transfer may stop moving before it is closed | 120000 (two minutes), held there for now |
+| `maintenance.index.max_unnamed_packs` | a repository's indexes are built again once they leave out more packs than this | 16 |
+| `maintenance.index.growth_divisor` | or packs holding more than this part of the objects they name (4: a quarter) | 4 |
+
+For example, the URL:
+
+```sh
+api=https://git.example.org/api/v1
+auth="Authorization: Bearer $(cat admin-token)"
+curl -sf -X PUT -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"value":"https://git.example.org"}' $api/settings/https.public_url
+```
+
+`GET $api/settings` lists all six with their values, defaults and bounds; a
+`DELETE` returns one to its default. A value outside its bounds is refused with
+`422`, naming them, and nothing is written. Every node's git routes keep
+`https.idle_ms` at 120000 for now, as they are added, so a `PUT` of it is
+refused with `422`, naming that value. `docs/api.md` has the rest.
+
 ## Users, tokens and repositories
 
 Accounts are made through the REST API (`docs/api.md`), with the
@@ -161,7 +185,10 @@ served, so `git lfs lock` is not available.
 `deploy/haproxy.cfg` is an example HAProxy configuration. It passes the TLS
 connection through to any node, prefixed with a PROXY protocol v2 header, and
 keeps a node in rotation while its `GET /health` answers 200. Its client and
-server timeouts are at least the nodes' `https.idle_ms`.
+server timeouts are at least 120 s, the nodes' idle (`https.idle_ms`), and
+its server timeout also covers storing the largest Git LFS object the cluster
+takes: a node answers an upload only once the object is stored, and sends
+nothing while it is (see "Limits").
 
 Where HAProxy on a node already terminates HTTPS for other services on the
 same address and port, Ilmarinen shares it by SNI. Port 443 becomes a TCP
@@ -228,10 +255,26 @@ A push past one of these is refused, and nothing of it is kept:
 | A Git LFS object | `lfs.max_object_bytes`, 2 GiB unless set, 64 GiB at most |
 
 They are fixed, all but the last. A file past 256 MiB goes in Git LFS. A
-transfer that stops moving is closed after `https.idle_ms`, and so is an upload
-that sends less than 64 KiB in that time. One that keeps moving has 6 hours for
-a fetch, and a push has an hour from the end of its upload to its answer. The
-REST API's own limits are in `docs/api.md`.
+transfer that stops moving is closed after two minutes (`https.idle_ms`), and
+so is an upload that sends less than 64 KiB in that time. One that keeps moving
+has 6 hours for a fetch, and a push has an hour from the end of its upload to
+its answer. A Git LFS download is sent 1 MiB at a time, each read from the
+store given two minutes, so a download of any length that keeps moving is sent
+whole; finding the object has the fetch's 6 hours. The REST API's own limits
+are in `docs/api.md`.
+
+A Git LFS object is stored in pieces of the store's extent, 16 MiB, the same on
+every node (this version has no setting for it), so the longest object, 64 GiB,
+is 4,096 pieces. After an upload's last byte, the node writes the object's
+pieces to the store, each within two minutes, then commits it, within 60 s and
+1 ms a piece, and answers only then: the load balancer's server timeout must
+be at least the time the slowest node takes to store `lfs.max_object_bytes`.
+A commit that cannot happen now (the store's peers out of reach, or its
+deadline passed) is answered `503` with `Retry-After`, "this node cannot serve
+the repository now; try again", and the node logs the store's reason with the
+repository's path. An object of 4,096 pieces is inside what the store has
+been tested with, 50,000 in one commit. A large Git LFS object reaches a node that lacks it one piece at a
+time from each peer, so it is slow to replicate.
 
 Deleting a repository or a Git LFS file does not give its disk space back:
 this version frees none of it, on any node. Size the disks for all that is
@@ -375,3 +418,34 @@ To take a new, empty disk in its place:
 
 The old disk's ledger directory under `/var/lib/ilmarinen/dagda/ledger/` is
 left behind; it is harmless.
+
+## Upgrading
+
+From 0.2.0, six settings are the cluster's and not a node's (above, "The
+cluster's settings"). A node whose file, flags or `ILMARINEN_` variables name
+one is refused at start, and exits, with for example:
+
+```
+/etc/ilmarinen/config.yaml: https.public_url is a cluster setting: PUT /api/v1/settings/https.public_url
+```
+
+Before the first node runs 0.2.0, read the values the nodes' files hold, and
+once the cluster runs it, set each one that is not its default once, for the
+whole cluster:
+
+```sh
+curl -sf -X PUT -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"value":"https://git.example.org"}' $api/settings/https.public_url
+```
+
+Then remove these from every node's file, variables and unit:
+
+- `https.public_url`
+- `lfs.max_object_bytes`
+- `ls_refs.max_prefixes`
+- `https.idle_ms`: not set for now, every node keeps 120000 (above)
+- `maintenance.index.max_unnamed_packs`
+- `maintenance.index.growth_divisor`
+
+The example `/etc/ilmarinen/config.yaml` of earlier packages named
+`https.idle_ms`; a file kept from one must lose it too.

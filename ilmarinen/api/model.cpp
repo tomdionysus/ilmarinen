@@ -129,6 +129,12 @@ class Members {
     if (!out) return refuse(name, "a time as YYYY-MM-DDTHH:MM:SSZ, at most 2262-04-11T23:47:16Z, or null");
   }
 
+  // A member of any form, which the caller reads; none when it is absent.
+  const json::value* any(const char* name) {
+    _known.push_back(name);
+    return _problem ? nullptr : _object.if_contains(name);
+  }
+
   // The checks no single member makes.
   void check(bool holds, std::string message) {
     if (!_problem && !holds) _problem = invalid(std::move(message));
@@ -268,6 +274,56 @@ Read<RepoChange> read_repo_change(std::string_view body) {
   members.check(!out.default_branch || directory::valid_branch_name(*out.default_branch), branch_rule);
   if (auto problem = members.finish()) return *problem;
   return out;
+}
+
+// A setting no node uses yet, whose default is in force on every node: until
+// the git routes take a live idle (Dannan's Exchange::set_idle), each keeps
+// its registration's, 120000 ms, so https.idle_ms is neither written nor
+// shown as anything else (LDC, 2027-01-01). An answer never lists a value
+// that changes nothing.
+namespace {
+bool held_at_default(const directory::SettingSpec& spec) { return std::string_view(spec.name) == "https.idle_ms"; }
+}  // namespace
+
+Read<directory::SettingValue> read_setting_value(const directory::SettingSpec& spec, std::string_view body) {
+  auto object = object_of(body);
+  if (auto* problem = std::get_if<Problem>(&object)) return *problem;
+  Members members(std::get<json::object>(object));
+  const auto* value = members.any("value");
+  if (auto problem = members.finish()) return *problem;
+  const auto takes = std::string(spec.name) + " takes " + std::string(spec.bounds);
+  if (!value) return invalid("value is required: " + takes);
+  directory::SettingValue out;
+  if (value->is_uint64())
+    out = value->as_uint64();
+  else if (value->is_int64() && value->as_int64() >= 0)
+    out = static_cast<uint64_t>(value->as_int64());
+  else if (value->is_string())
+    out = std::string(value->as_string().data(), value->as_string().size());
+  else
+    return invalid(takes);
+  auto why = directory::refusal(spec, out);
+  if (!why.empty()) return invalid(std::move(why));
+  if (held_at_default(spec))
+    return invalid(std::string(spec.name) + " is held at " + std::to_string(spec.number_default) + " until the git routes take a live idle: every node uses " +
+                   std::to_string(spec.number_default));
+  return out;
+}
+
+json::value setting_json(const directory::SettingSpec& spec, const std::optional<directory::SettingValue>& set) {
+  const json::value fallback = spec.form == directory::SettingForm::number ? json::value(spec.number_default) : json::value(nullptr);
+  const bool shown = set && !held_at_default(spec);
+  const json::value value = shown ? std::visit([](const auto& held) { return json::value(held); }, *set) : fallback;
+  return json::object{{"name", spec.name}, {"value", value}, {"default", fallback}, {"set", shown}, {"bounds", spec.bounds}};
+}
+
+json::value settings_json(const std::map<std::string, directory::SettingValue>& set) {
+  json::array out;
+  for (const auto& spec : directory::cluster_settings) {
+    const auto it = set.find(std::string(spec.name));
+    out.push_back(setting_json(spec, it == set.end() ? std::nullopt : std::optional<directory::SettingValue>(it->second)));
+  }
+  return json::object{{"settings", std::move(out)}};
 }
 
 json::value user_json(const directory::User& user, bool holds_name) {

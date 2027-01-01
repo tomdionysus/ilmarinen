@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "dannan/identity/password.h"
@@ -206,6 +207,16 @@ struct Shards {
   bool operator==(const Shards&) const = default;
 };
 
+// `settings/<name>`: a cluster-wide setting set away from its default
+// (directory/cluster_settings.h says which there are and what each may be):
+// a number, or a printable text of at most setting_text_max bytes.
+inline constexpr size_t setting_text_max = 512;
+using SettingValue = std::variant<uint64_t, std::string>;
+struct Setting {
+  SettingValue value;
+  bool operator==(const Setting&) const = default;
+};
+
 // The keys, each `<kind>/<ids...>`, ids in lower-case hex.
 std::string user_key(const UserId& id);
 std::string user_prefix();
@@ -228,6 +239,8 @@ std::string owner_name_key(std::string_view name);
 std::string repo_name_key(const Owner& owner, std::string_view name);
 std::string repo_name_prefix(const Owner& owner);
 std::string shards_key();
+std::string setting_key(std::string_view name);
+std::string settings_prefix();
 std::string deleted_repo_key(const RepoId& id);
 std::string deleted_repo_prefix();
 
@@ -247,6 +260,7 @@ Bytes encode(const RepoName& record);
 Bytes encode(const Shards& record);
 Bytes encode(const DeletedRepo& record);
 Bytes encode(const OwnedEntry& record);
+Bytes encode(const Setting& record);
 User decode_user(std::span<const uint8_t> bytes);
 Org decode_org(std::span<const uint8_t> bytes);
 Member decode_member(std::span<const uint8_t> bytes);
@@ -259,5 +273,6 @@ RepoName decode_repo_name(std::span<const uint8_t> bytes);
 Shards decode_shards(std::span<const uint8_t> bytes);
 DeletedRepo decode_deleted_repo(std::span<const uint8_t> bytes);
 OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes);
+Setting decode_setting(std::span<const uint8_t> bytes);
 
 }  // namespace ilmarinen::directory

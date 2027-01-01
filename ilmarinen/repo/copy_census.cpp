@@ -7,6 +7,7 @@
 
 #include "ilmarinen/repo/copy_census.h"
 
+#include <algorithm>
 #include <boost/asio/post.hpp>
 #include <boost/asio/strand.hpp>
 #include <optional>
@@ -16,6 +17,7 @@
 
 #include "dannan/contract/time_wait.h"
 #include "ilmarinen/limit/call_limit.h"
+#include "ilmarinen/repo/lfs_store.h"
 
 namespace ilmarinen::repo {
 
@@ -50,6 +52,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   std::set<dagda::store::ObjectId> listed;
   std::optional<dagda::heads::HeadIdentity> at;
   std::vector<PackId> packs;
+  // The LFS manifests of the page being walked.
+  std::vector<LfsValue> manifests;
   size_t asked = 0;
   size_t answered = 0;
   bool over = false;
@@ -158,10 +162,33 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
                                            for (const auto& candidate : slot.candidates) {
                                              if (candidate.value == deleted_lfs()) continue;
                                              for (const auto& piece : candidate.value.pieces) self->add(object_of(piece), StoredKind::lfs_piece);
+                                             if (candidate.value.manifest) self->manifests.push_back(candidate.value);
                                            }
-                                         if (!page.complete && page.next) return self->lfs(page.next);
-                                         self->ask();
+                                         std::optional<std::string> next;
+                                         if (!page.complete && page.next) next = page.next;
+                                         self->data(0, 0, std::move(next));
                                        });
+  }
+
+  // A page's manifests' data pieces, read from their name lists a run of
+  // names at a time, before the next page: what is held is one page's.
+  void data(size_t i, uint64_t first, std::optional<std::string> next) {
+    if (over || i == manifests.size()) {
+      manifests.clear();
+      return next ? lfs(std::move(next)) : ask();
+    }
+    const uint64_t count = data_pieces(manifests[i]);
+    if (first == count) return data(i + 1, 0, std::move(next));
+    const auto left = whole->left();
+    if (!left) return finish(false, "the deadline passed reading the LFS name lists");
+    const uint64_t run = std::min<uint64_t>(count - first, lfs_pieces_max);
+    lfs_names(census->_packs, manifests[i], first, run, *left, strand,
+              [self = shared_from_this(), i, first, run, next = std::move(next)](LfsNames got) mutable {
+                if (self->ended) return;
+                if (!got.finished) return self->finish(false, "an LFS object's name list could not be read: " + got.why);
+                for (const auto& piece : got.names) self->add(object_of(piece), StoredKind::lfs_piece);
+                self->data(i, first + run, std::move(next));
+              });
   }
 
   void ask() {

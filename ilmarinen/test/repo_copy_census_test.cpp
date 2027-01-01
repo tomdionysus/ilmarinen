@@ -47,6 +47,7 @@
 
 #include "dannan/test/fixtures/stepped_time.h"
 #include "ilmarinen/repo/copy_census.h"
+#include "ilmarinen/repo/lfs_store.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 #include "ilmarinen/test/fixtures/stored_repository.h"
 
@@ -136,20 +137,35 @@ class CopyCensusTest : public testing::SimRepositories {
     const auto file = spool / ("lfs-" + std::to_string(seed));
     std::vector<uint8_t> content((pieces_of - 1) * piece_bytes + 500);
     for (size_t at = 0; at < content.size(); ++at) content[at] = static_cast<uint8_t>((at * 131 + seed * 17 + at / 1000) & 0xff);
+    // Each piece its own object: its index in its first four bytes.
+    for (size_t k = 0; k * piece_bytes < content.size(); ++k)
+      for (size_t b = 0; b < 4 && k * piece_bytes + b < content.size(); ++b) content[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
     files.put(file, content);
-    const auto written =
-        call<PiecesWritten>(world, [&](auto executor, auto done) { packs.at(i)->write_pieces(files.open(file), content.size(), deadline, executor, done); });
+    const auto written = call<PiecesWritten>(world, [&](auto executor, auto done) {
+      packs.at(i)->write_pieces(files.open(file), content.size(), PackStore::EachPiece{lfs_piece_budget}, executor, done);
+    });
     files.remove(file);
     if (!written || !written->finished) {
       ADD_FAILURE() << "lfs pieces: " << (written ? written->why : "never answered");
       return std::nullopt;
     }
-    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, written->bytes};
+    const auto named = call<LfsNamed>(world, [&](auto executor, auto done) { name_lfs(packs.at(i), written->bytes, executor, done); });
+    if (!named || !named->finished) {
+      ADD_FAILURE() << "lfs named: " << (named ? named->why : "never answered");
+      return std::nullopt;
+    }
+    return AddLfsObject{repo, dannan::identity::sha256(content).bytes, named->value, named->data};
   }
 
   static std::set<dagda::store::ObjectId> pieces_of(const LfsValue& bytes) {
     std::set<dagda::store::ObjectId> out;
     for (const auto& piece : bytes.pieces) out.insert(object_of(piece));
+    return out;
+  }
+  // Every piece the object's commit claims: its value's and its data's.
+  static std::set<dagda::store::ObjectId> pieces_of(const AddLfsObject& op) {
+    auto out = pieces_of(op.bytes);
+    for (const auto& piece : op.data) out.insert(object_of(piece));
     return out;
   }
 
@@ -536,6 +552,27 @@ TEST_F(CopyCensusTest, AnLfsObjectsPiecesAreListedWithTheirCopyCounts) {
     EXPECT_EQ(object.count.holders.size(), object.count.held);
   }
   EXPECT_EQ(kind_name(StoredKind::lfs_piece), "lfs_piece");
+}
+
+// A manifest's entry names its name list's pieces; its data pieces are
+// read through them, and listed as the object's too. One census lists at
+// most max_objects; the case sets it to hold the manifest's pieces, since
+// a census that pages through a larger repository is its own case.
+TEST_F(CopyCensusTest, AManifestsNameListAndDataPiecesAreListed) {
+  const auto repo = RepoId::random();
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  const auto lfs = store_lfs(0, repo, 6, lfs_pieces_max + 2);
+  ASSERT_TRUE(lfs);
+  ASSERT_TRUE(lfs->bytes.manifest);
+  ASSERT_EQ(lfs->data.size(), lfs_pieces_max + 2);
+  ASSERT_TRUE(commit(0, {*lfs}).done());
+  converge(0, repo);
+  CensusLimits limits;
+  limits.max_objects = 2 * (lfs_pieces_max + 2);
+  const auto got = count(census_on(0, all_held(), limits), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  EXPECT_EQ(listed_of(*got, StoredKind::lfs_piece), pieces_of(*lfs));
 }
 
 TEST_F(CopyCensusTest, AnLfsObjectStoredApartOnTwoNodesListsEveryCandidatesPieces) {

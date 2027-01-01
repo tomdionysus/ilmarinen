@@ -97,6 +97,26 @@ deletions; and a repack that every node takes part in.
 - `docs/install.md`: replacing a node's DATA disk, and what a push
   acknowledged on one node's disk risks.
 - Built on Dagda 0.8.6 and Dannan 0.14.2.
+- Six settings every node must hold alike are now the cluster's, kept in the
+  store and set through `PUT /api/v1/settings/{name}` with an administrator's
+  token: `https.public_url`, `lfs.max_object_bytes`, `ls_refs.max_prefixes`,
+  `https.idle_ms`, `maintenance.index.max_unnamed_packs` and
+  `maintenance.index.growth_divisor`. Every node takes a change as it lands.
+  `https.idle_ms` stays at 120000 on every node for now: a `PUT` of it is
+  refused, naming that value. Load balancers' timeouts must be at least 120 s.
+- Upgrading: a node whose file, flags or variables name one of the six is
+  refused at start, with "<file>: <key> is a cluster setting: PUT
+  /api/v1/settings/<key>". Before starting 0.2.0, `PUT` each value the nodes
+  held, then remove them from every node's file (`docs/install.md`,
+  "Upgrading"). The example `/etc/ilmarinen/config.yaml` named
+  `https.idle_ms`, so a node started with it as shipped was refused.
+- A Git LFS object whose pieces are more than one record names is stored with
+  their names in pieces of their own, so every object up to
+  `lfs.max_object_bytes`, 64 GiB at most, is taken. A node whose store extent
+  is under 16 KiB is refused at start.
+- A Git LFS download is sent 1 MiB at a time, each read given two minutes, so
+  one that keeps moving is sent whole however long it takes; it was held to a
+  fetch's 6 hours.
 - A stop with a request still open past the drain no longer destroys the store
   under it: the request is cut and waited for, up to 10 seconds, before the
   store stops. What it had asked of the store is ended with it, so a node that

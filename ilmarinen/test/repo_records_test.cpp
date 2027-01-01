@@ -16,7 +16,11 @@
 // where its bytes are, two writes apart both serving, and its pieces are
 // what its length takes. The merge reads only the two sides, and is commutative,
 // associative and idempotent, so every node folding a pair mints one state.
-// Entries are versioned from 1, canonical, and bounded.
+// Entries are versioned from 1, canonical, and bounded. An LFS object past
+// lfs_pieces_max pieces is a manifest (TODO/2027-01-01-cluster-settings.md,
+// "The piece cap"): its entry is version 2, each value after its form, its
+// name list's pieces what its data pieces' names take, and its length at
+// most the setting's bound; every entry without one keeps version 1's bytes.
 
 #include <gtest/gtest.h>
 
@@ -58,6 +62,21 @@ LfsValue lfs_bytes(uint64_t length, uint8_t n) {
   out.pieces.assign(static_cast<size_t>((length + 3) / 4), piece);
   return out;
 }
+
+// A manifest of `data` data pieces of 1024 bytes, the last one short by a
+// byte, its name list's pieces each named `n`.
+LfsValue lfs_manifest(uint64_t data, uint8_t n) {
+  LfsValue out;
+  out.length = data * 1024 - 1;
+  out.piece_bytes = 1024;
+  out.manifest = true;
+  git::PackName piece{};
+  piece.fill(n);
+  out.pieces.assign(static_cast<size_t>((data * 32 + 1023) / 1024), piece);
+  return out;
+}
+
+Entry lfs_entry(LfsValue value, uint8_t by = 1) { return Entry{write<LfsValue>(std::nullopt, std::move(value), {author(by), 1}, 1)}; }
 
 Entry a_meta() { return Entry{write<Meta>(std::nullopt, {git::ObjectFormat::sha256, "refs/heads/main"}, {author(1), 1}, 5)}; }
 
@@ -232,6 +251,97 @@ TEST(RepoRecords, AnLfsObjectsPiecesAreWhatItsLengthTakes) {
   auto bytes = encode(entry(lfs_bytes(4, 1)));
   bytes.resize(bytes.size() - 32);
   bytes[bytes.size() - 1] = 0;
+  EXPECT_THROW((void)decode_entry(bytes), MalformedEntry);
+}
+
+// Version 1's bytes, as every entry made before the manifest holds them: an
+// entry with no manifest is still written so, byte for byte.
+TEST(RepoRecords, AnEntryWithNoManifestKeepsVersionOnesBytes) {
+  const Entry entry{write<LfsValue>(std::nullopt, lfs_bytes(5, 7), {author(2), 3}, 0x0102)};
+  Bytes expected{1, 5, 0, 0, 0, 1};
+  expected.insert(expected.end(), 16, 2);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1}) expected.push_back(b);
+  expected.insert(expected.end(), 16, 2);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 1, 2}) expected.push_back(b);
+  for (const uint8_t b : std::initializer_list<uint8_t>{0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 2}) expected.push_back(b);
+  expected.insert(expected.end(), 64, 7);
+  EXPECT_EQ(encode(entry), expected);
+  EXPECT_EQ(decode_entry(expected), entry);
+}
+
+TEST(RepoRecords, AManifestIsWrittenAtVersionTwoAndRoundTrips) {
+  const auto alone = lfs_entry(lfs_manifest(lfs_pieces_max + 1, 3));
+  const auto bytes = encode(alone);
+  EXPECT_EQ(bytes[0], 2);
+  EXPECT_EQ(bytes[66], 2);  // the form, after the candidate's dot and stamp
+  EXPECT_EQ(decode_entry(bytes), alone);
+  EXPECT_EQ(encode(decode_entry(bytes)), bytes);
+  EXPECT_EQ(data_pieces(lfs_manifest(lfs_pieces_max + 1, 3)), lfs_pieces_max + 1);
+
+  // Stored apart, inline at one node's extent and a manifest at another's:
+  // one slot of both, each value after its form.
+  const auto both = merge(write<LfsValue>(std::nullopt, lfs_bytes(9, 4), {author(1), 1}, 10),
+                          write<LfsValue>(std::nullopt, lfs_manifest(lfs_pieces_max + 7, 5), {author(2), 1}, 20));
+  const auto mixed = encode(Entry{both});
+  EXPECT_EQ(mixed[0], 2);
+  EXPECT_EQ(decode_entry(mixed), Entry{both});
+  EXPECT_EQ(encode(decode_entry(mixed)), mixed);
+}
+
+TEST(RepoRecords, AVersionTwoEntryHoldsAManifestAndKnownForms) {
+  // Version 1's bytes written as version 2, the one value after an inline
+  // form: not the entry's one encoding, so refused.
+  auto inline_two = encode(lfs_entry(lfs_bytes(5, 7)));
+  inline_two[0] = 2;
+  inline_two.insert(inline_two.begin() + 66, 1);
+  EXPECT_THROW((void)decode_entry(inline_two), MalformedEntry);
+
+  auto unknown = encode(lfs_entry(lfs_manifest(lfs_pieces_max + 1, 3)));
+  unknown[66] = 3;
+  EXPECT_THROW((void)decode_entry(unknown), MalformedEntry);
+  unknown[66] = 0;
+  EXPECT_THROW((void)decode_entry(unknown), MalformedEntry);
+}
+
+TEST(RepoRecords, AManifestsPiecesAreWhatItsNamesTake) {
+  EXPECT_NO_THROW((void)encode(lfs_entry(lfs_manifest(lfs_pieces_max + 1, 1))));
+  auto short_of = lfs_manifest(lfs_pieces_max + 1, 1);
+  short_of.pieces.pop_back();
+  EXPECT_THROW((void)encode(lfs_entry(short_of)), std::invalid_argument);
+  auto past = lfs_manifest(lfs_pieces_max + 1, 1);
+  past.pieces.push_back(past.pieces.front());
+  EXPECT_THROW((void)encode(lfs_entry(past)), std::invalid_argument);
+  // An object inline can name is never a manifest.
+  EXPECT_THROW((void)encode(lfs_entry(lfs_manifest(lfs_pieces_max, 1))), std::invalid_argument);
+
+  // The length is at most the setting's bound, whatever the piece size.
+  LfsValue longest;
+  longest.length = lfs_length_max;
+  longest.piece_bytes = uint64_t{1} << 20;
+  longest.manifest = true;
+  longest.pieces.assign(2, git::PackName{});
+  longest.pieces.back().fill(9);
+  EXPECT_NO_THROW((void)encode(lfs_entry(longest)));
+  auto longer = longest;
+  longer.length = lfs_length_max + 1;
+  longer.pieces.push_back(longer.pieces.back());
+  EXPECT_THROW((void)encode(lfs_entry(longer)), std::invalid_argument);
+  // A name list is read through as much as an object's own pieces: no more
+  // than lfs_pieces_max of them, even at a piece size that names few.
+  LfsValue many;
+  many.length = (lfs_pieces_max + 1) * 32;
+  many.piece_bytes = 32;
+  many.manifest = true;
+  many.pieces.assign(lfs_pieces_max + 1, longest.pieces.back());
+  EXPECT_THROW((void)encode(lfs_entry(many)), std::invalid_argument);
+
+  // Reading, a peer's length is checked against the name pieces it names:
+  // 32 more data pieces take one more name piece.
+  auto bytes = encode(lfs_entry(lfs_manifest(lfs_pieces_max + 1, 1)));
+  uint64_t length = 0;
+  for (size_t i = 0; i < 8; ++i) length = length << 8 | bytes[67 + i];
+  length += 32 * 1024;
+  for (size_t i = 0; i < 8; ++i) bytes[67 + i] = static_cast<uint8_t>(length >> (56 - 8 * i));
   EXPECT_THROW((void)decode_entry(bytes), MalformedEntry);
 }
 

@@ -13,7 +13,11 @@
 // its path, at one head; a key is held by one user; a register that is not
 // its kind's record fails the read, naming it. The cluster's shard count is
 // written once (design 4.2: fixed after `ilmarinend init`) and read on every
-// node. A stop ends every call out, a later step's too, before the
+// node. A cluster-wide setting (TODO/2027-01-01-cluster-settings.md) set on
+// one node is read on every node, the last write winning; cleared, it is its
+// default again; a name that is not one, or a value out of its bounds, is
+// refused before anything is written; a register under `settings/` that no
+// setting of this build's holds, or out of its bounds, fails the read. A stop ends every call out, a later step's too, before the
 // store has answered, and what the store answers later reaches nobody (law 4). Every call
 // is the asynchronous form, the world stepped until it completes (Dagda's guide,
 // "Testing on simulated nodes").
@@ -1083,6 +1087,71 @@ TEST_F(DirectoryTest, TheShardCountIsWrittenOnceAndReadOnEveryNode) {
     const auto again = write(1, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{count}, deadline, executor, done); });
     EXPECT_EQ(again.outcome, Written::Outcome::conflict) << count;
     EXPECT_EQ(again.conflict, shards_key());
+  }
+}
+
+TEST_F(DirectoryTest, AClusterSettingSetOnOneNodeIsReadOnEveryNodeAndClearedToItsDefault) {
+  using Set = std::map<std::string, SettingValue>;
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{16}, deadline, executor, done); }).done());
+  ASSERT_TRUE(
+      write(0, [&](const Directory& d, auto executor, auto done) { d.set_setting("ls_refs.max_prefixes", uint64_t{3}, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(1, [&](const Directory& d, auto executor, auto done) {
+                d.set_setting("https.public_url", std::string("https://git.example.org"), deadline, executor, done);
+              }).done());
+  const Set both{{"ls_refs.max_prefixes", uint64_t{3}}, {"https.public_url", std::string("https://git.example.org")}};
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const auto read = eventually<Set>(
+        i, [&](auto executor, auto done) { at(i).settings(deadline, executor, done); }, [&](const Found<Set>& found) { return found.value == both; });
+    ASSERT_TRUE(read && read->finished) << "node " << i << ": " << (read ? read->why : "never answered");
+    // The shard count is under the same prefix and is not a setting.
+    EXPECT_EQ(read->value, both) << "node " << i;
+  }
+  // The last write wins.
+  ASSERT_TRUE(
+      write(2, [&](const Directory& d, auto executor, auto done) { d.set_setting("ls_refs.max_prefixes", uint64_t{9}, deadline, executor, done); }).done());
+  ASSERT_TRUE(write(2, [&](const Directory& d, auto executor, auto done) { d.clear_setting("https.public_url", deadline, executor, done); }).done());
+  const Set after{{"ls_refs.max_prefixes", uint64_t{9}}};
+  const auto read = eventually<Set>(
+      0, [&](auto executor, auto done) { at(0).settings(deadline, executor, done); }, [&](const Found<Set>& found) { return found.value == after; });
+  ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
+  EXPECT_EQ(read->value, after);
+  EXPECT_EQ(values_of(*read->value).public_url, std::nullopt);
+}
+
+TEST_F(DirectoryTest, AClusterSettingOutOfBoundsOrUnknownIsRefusedBeforeAnythingIsWritten) {
+  auto none = [](auto, Written) { ADD_FAILURE() << "a refused write was answered"; };
+  EXPECT_THROW(at(0).set_setting("ls_refs.max_prefixes", uint64_t{0}, deadline, world.io.get_executor(), [&](Written w) { none(0, w); }),
+               std::invalid_argument);
+  EXPECT_THROW(at(0).set_setting("ls_refs.max_prefixes", std::string("3"), deadline, world.io.get_executor(), [&](Written w) { none(0, w); }),
+               std::invalid_argument);
+  EXPECT_THROW(at(0).set_setting("https.drain_grace_ms", uint64_t{5}, deadline, world.io.get_executor(), [&](Written w) { none(0, w); }),
+               std::invalid_argument);
+  EXPECT_THROW(at(0).set_setting("shards", uint64_t{5}, deadline, world.io.get_executor(), [&](Written w) { none(0, w); }), std::invalid_argument);
+  EXPECT_THROW(at(0).clear_setting("shards", deadline, world.io.get_executor(), [&](Written w) { none(0, w); }), std::invalid_argument);
+  // Nothing was written but the shard count, which a read needs a head for and which is no setting.
+  using Set = std::map<std::string, SettingValue>;
+  ASSERT_TRUE(write(0, [&](const Directory& d, auto executor, auto done) { d.set_shards(Shards{16}, deadline, executor, done); }).done());
+  const auto read =
+      eventually<Set>(0, [&](auto executor, auto done) { at(0).settings(deadline, executor, done); }, [&](const Found<Set>& found) { return found.finished; });
+  ASSERT_TRUE(read && read->finished) << (read ? read->why : "never answered");
+  EXPECT_TRUE(read->value && read->value->empty());
+}
+
+TEST_F(DirectoryTest, ASettingsRegisterOfAnotherBuildOrOutOfBoundsFailsTheRead) {
+  // What another build, or a peer, may have written: each fails the read, naming its key.
+  const std::vector<std::pair<std::string, Bytes>> written{
+      {setting_key("https.idle_ms"), encode(Setting{uint64_t{5}})},
+      {setting_key("lfs.max_object_bytes"), encode(Setting{std::string("big")})},
+      {setting_key("https.drain_grace_ms"), encode(Setting{uint64_t{5}})},
+      {setting_key("ls_refs.max_prefixes"), encode(Shards{16})},
+  };
+  for (const auto& [key, bytes] : written) {
+    put_raw({dagda::heads::RegisterOp::put(key, bytes)});
+    const auto read = call<Found<std::map<std::string, SettingValue>>>(world, [&](auto executor, auto done) { at(0).settings(deadline, executor, done); });
+    ASSERT_TRUE(read) << key;
+    EXPECT_FALSE(read->finished) << key;
+    EXPECT_NE(read->why.find(key), std::string::npos) << read->why;
+    put_raw({dagda::heads::RegisterOp::remove(key)});
   }
 }
 

@@ -37,7 +37,8 @@ enum class Kind : uint8_t {
   repo_name = 9,
   shards = 10,
   deleted_repo = 11,
-  owned_entry = 12
+  owned_entry = 12,
+  setting = 13
 };
 
 bool alnum(char c) noexcept { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
@@ -102,6 +103,9 @@ class RecordReader {
   }
   int64_t i64() {
     return call([&] { return _reader.i64(); });
+  }
+  uint64_t u64() {
+    return call([&] { return _reader.u64(); });
   }
   bool flag() {
     const auto value = u8();
@@ -216,6 +220,8 @@ std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_
 std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
 std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
 std::string shards_key() { return "settings/shards"; }
+std::string setting_key(std::string_view name) { return settings_prefix() + std::string(name); }
+std::string settings_prefix() { return "settings/"; }
 std::string deleted_repo_key(const RepoId& id) { return ids_key("deleted-repo", id.bytes); }
 std::string deleted_repo_prefix() { return "deleted-repo/"; }
 
@@ -491,6 +497,38 @@ OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes) {
   RecordReader reader(bytes, Kind::owned_entry);
   reader.finish();
   return {};
+}
+
+// A setting's form byte: what follows it.
+constexpr uint8_t setting_number = 1;
+constexpr uint8_t setting_text = 2;
+
+Bytes encode(const Setting& record) {
+  auto writer = start(Kind::setting);
+  if (const auto* number = std::get_if<uint64_t>(&record.value)) {
+    writer.u8(setting_number);
+    writer.u64(*number);
+  } else {
+    const auto& text = std::get<std::string>(record.value);
+    require(text_ok(text, setting_text_max), "a setting's text that is too long or not printable");
+    writer.u8(setting_text);
+    writer.string(text);
+  }
+  return writer.take();
+}
+
+Setting decode_setting(std::span<const uint8_t> bytes) {
+  RecordReader reader(bytes, Kind::setting);
+  Setting out;
+  const auto form = reader.u8();
+  if (form == setting_number)
+    out.value = reader.u64();
+  else if (form == setting_text)
+    out.value = reader.text(setting_text_max);
+  else
+    RecordReader::fail("a setting of another form");
+  reader.finish();
+  return out;
 }
 
 }  // namespace ilmarinen::directory

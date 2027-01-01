@@ -430,6 +430,63 @@
           "503": {"$ref": "#/components/responses/Unavailable"}
         }
       }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "summary": "List the cluster's settings",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous. The settings every node holds alike, kept in the store, each with its value, its default, whether it is set and its bounds.",
+        "operationId": "listSettings",
+        "responses": {
+          "200": {
+            "description": "Every cluster setting",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Settings"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/settings/{name}": {
+      "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/SettingName"}}],
+      "get": {
+        "summary": "Read a cluster setting",
+        "description": "An administrator's admin token only; anyone else is told 404, or 401 when anonymous.",
+        "operationId": "getSetting",
+        "responses": {
+          "200": {"description": "The setting", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Setting"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "summary": "Set a cluster setting",
+        "description": "An administrator's admin token only. The value must be of the setting's type and inside its bounds; otherwise 422 names the bounds and nothing is written. Every node reads it as it lands, with no restart, except https.idle_ms: every node's git routes keep 120000 ms for now, so a value inside its bounds is 422, naming the value in use, and nothing is written.",
+        "operationId": "setSetting",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettingValue"}}}},
+        "responses": {
+          "200": {"description": "The setting as it now is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Setting"}}}},
+          "400": {"$ref": "#/components/responses/Malformed"},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "408": {"$ref": "#/components/responses/Timeout"},
+          "415": {"$ref": "#/components/responses/Unsupported"},
+          "422": {"$ref": "#/components/responses/Invalid"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "delete": {
+        "summary": "Return a cluster setting to its default",
+        "description": "An administrator's admin token only. The same answer when it holds its default already.",
+        "operationId": "clearSetting",
+        "responses": {
+          "200": {"description": "The setting at its default", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Setting"}}}},
+          "401": {"$ref": "#/components/responses/Unauthenticated"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -789,6 +846,32 @@
           "encoding": {"type": "string", "enum": ["base64", "none"], "description": "none when the content is left out: the README is larger than 8 MiB."},
           "content": {"type": "string"}
         }
+      },
+      "SettingName": {
+        "type": "string",
+        "enum": ["lfs.max_object_bytes", "ls_refs.max_prefixes", "https.public_url", "https.idle_ms", "maintenance.index.max_unnamed_packs", "maintenance.index.growth_divisor"]
+      },
+      "SettingValue": {
+        "type": "object",
+        "required": ["value"],
+        "additionalProperties": false,
+        "properties": {"value": {"type": ["integer", "string"], "description": "A non-negative integer, or for https.public_url https://<host>[:<port>] with no path"}}
+      },
+      "Setting": {
+        "type": "object",
+        "required": ["name", "value", "default", "set", "bounds"],
+        "properties": {
+          "name": {"$ref": "#/components/schemas/SettingName"},
+          "value": {"type": ["integer", "string", "null"], "description": "What the cluster uses: the default while it is not set"},
+          "default": {"type": ["integer", "null"], "description": "null for https.public_url, which has none"},
+          "set": {"type": "boolean", "description": "false while it holds its default"},
+          "bounds": {"type": "string", "description": "What a value must be"}
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "required": ["settings"],
+        "properties": {"settings": {"type": "array", "items": {"$ref": "#/components/schemas/Setting"}}}
       },
       "Copies": {
         "type": "object",

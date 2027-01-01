@@ -104,12 +104,15 @@ struct SetReachIndex {
 };
 
 // Names a Git LFS object in a repository (design 4.7), claiming its pieces
-// (DATA) under the commit's dot. A second store of one object supersedes
-// the first's candidate, as any write does; either serves.
+// (DATA) under the commit's dot: the value's, and for a manifest its data
+// pieces, which `data` names (the value names only its name list's). A
+// second store of one object supersedes the first's candidate, as any write
+// does; either serves.
 struct AddLfsObject {
   RepoId repo;
   LfsOid oid{};
   LfsValue bytes;
+  std::vector<git::PackName> data{};
 };
 
 // Points HEAD at `head`, a full ref name: a ref that exists, or any while the

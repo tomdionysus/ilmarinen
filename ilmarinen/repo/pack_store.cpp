@@ -46,7 +46,9 @@ constexpr const char* stopping_why = "the node is stopping";
 // nothing has before.
 // The deadline is waited for by Dannan's TimeWait on the same time source: no
 // timer of its own, and none at all on a stepped clock, which says when it
-// moves.
+// moves. extend() moves the deadline on, a bound on progress (EachPiece); the
+// wait is not remade then, only when it fires before the deadline it finds,
+// so one wait is out at a time however many pieces move it.
 template <class T>
 class Completion : public std::enable_shared_from_this<Completion<T>> {
  public:
@@ -57,17 +59,20 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   // starts. A stop asked for already finishes it here.
   void arm(std::string what, std::stop_token stopping) {
     _what = std::move(what);
+    _late = _what + ": past its deadline";
     _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
       if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
     });
     if (_ended.load()) return;
-    auto wait = dannan::contract::TimeWait::start(_executor, _time, _until, [weak = this->weak_from_this()] {
-      if (const auto self = weak.lock()) (void)self->ended();
-    });
+    wait_for_deadline();
+  }
+
+  // The deadline moved to `budget` from now, and a late end says no progress
+  // was made in it: called at each piece's acknowledgement.
+  void extend(std::chrono::milliseconds budget) {
     dannan::contract::Lock lock(_wait_mutex);
-    // Answered meanwhile: the wait is let go here, as finish() would have.
-    if (_ended.load()) return wait->cancel();
-    _wait = std::move(wait);
+    _until = _time.now() + budget;
+    _late = _what + ": no piece written in " + std::to_string(budget.count()) + " ms";
   }
 
   void finish(T value) {
@@ -85,19 +90,42 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   // is only what makes it look.
   bool ended() {
     if (_ended.load()) return true;
-    if (_time.now() < _until) return false;
-    end_unfinished(_what + ": past its deadline");
+    std::string late;
+    {
+      dannan::contract::Lock lock(_wait_mutex);
+      if (_time.now() < _until) return false;
+      late = _late;
+    }
+    end_unfinished(std::move(late));
     return true;
   }
   // What is left of the deadline, at least a millisecond: what each call to
   // the store is given.
   std::chrono::milliseconds left() const {
+    dannan::contract::Lock lock(_wait_mutex);
     const auto rest = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
     return std::max(rest, std::chrono::milliseconds(1));
   }
   const boost::asio::any_io_executor& executor() const noexcept { return _executor; }
 
  private:
+  // Waits for the deadline as it stands; a wait that fires before the
+  // deadline, moved on meanwhile, waits again for the one it finds.
+  void wait_for_deadline() {
+    dannan::contract::TimePoint until;
+    {
+      dannan::contract::Lock lock(_wait_mutex);
+      until = _until;
+    }
+    auto wait = dannan::contract::TimeWait::start(_executor, _time, until, [weak = this->weak_from_this()] {
+      if (const auto self = weak.lock(); self && !self->ended()) self->wait_for_deadline();
+    });
+    dannan::contract::Lock lock(_wait_mutex);
+    // Answered meanwhile: the wait is let go here, as finish() would have.
+    if (_ended.load()) return wait->cancel();
+    _wait = std::move(wait);
+  }
+
   void end_unfinished(std::string why) {
     T out;
     out.why = std::move(why);
@@ -107,10 +135,12 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   const dannan::contract::TimeSource& _time;
   boost::asio::any_io_executor _executor;
   std::function<void(T)> _done;
-  dannan::contract::TimePoint _until;
   std::string _what;
-  // finish() may run on any thread while arm() sets the wait.
-  dannan::contract::Mutex _wait_mutex;
+  // finish() may run on any thread while arm() sets the wait, and extend()
+  // on any store completion's while another reads the deadline.
+  mutable dannan::contract::Mutex _wait_mutex;
+  dannan::contract::TimePoint _until DANNAN_GUARDED_BY(_wait_mutex);
+  std::string _late DANNAN_GUARDED_BY(_wait_mutex);
   std::shared_ptr<dannan::contract::TimeWait> _wait DANNAN_GUARDED_BY(_wait_mutex);
   std::atomic<bool> _ended{false};
   // Last, so it is gone before anything its callback reaches.
@@ -188,8 +218,17 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   write_pieces(std::move(spool), length, dagda::store::Durability::persisted, deadline, std::move(executor), std::move(done));
 }
 
+void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, EachPiece each, boost::asio::any_io_executor executor, Wrote done) {
+  write_pieces_at(std::move(spool), length, dagda::store::Durability::persisted, each.budget, true, std::move(executor), std::move(done));
+}
+
 void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
                              boost::asio::any_io_executor executor, Wrote done) {
+  write_pieces_at(std::move(spool), length, durability, deadline, false, std::move(executor), std::move(done));
+}
+
+void PackStore::write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t length, dagda::store::Durability durability, std::chrono::milliseconds deadline,
+                                bool each, boost::asio::any_io_executor executor, Wrote done) {
   if (length == 0) throw std::invalid_argument("pack store: a pack of no bytes");
   if (!spool) throw std::invalid_argument("pack store: no spool to read");
   struct Writing {
@@ -213,7 +252,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
   // the last of them has.
   std::weak_ptr<std::function<void()>> weak_step = step;
   const uint64_t piece_bytes = _options.piece_bytes;
-  *step = [self, finish, writing, weak_step, piece_bytes, durability] {
+  *step = [self, finish, writing, weak_step, piece_bytes, durability, deadline, each] {
     uint64_t at = 0;
     {
       dannan::contract::Lock lock(writing->mutex);
@@ -221,7 +260,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
       at = writing->next++;
     }
     auto again = weak_step.lock();
-    boost::asio::post(self->_blocking, [self, finish, writing, at, again, piece_bytes, durability] {
+    boost::asio::post(self->_blocking, [self, finish, writing, at, again, piece_bytes, durability, deadline, each] {
       if (finish->ended()) return;
       const uint64_t offset = at * self->_options.piece_bytes;
       const auto size = static_cast<size_t>(std::min(self->_options.piece_bytes, writing->length - offset));
@@ -231,7 +270,7 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
         options.ack_level = durability;
         options.frame = dannan::sched::FrameType::foreground;
         self->_context.objects().write(std::move(bytes), options, finish->left(), finish->executor(),
-                                       [finish, writing, at, again, piece_bytes, durability](dagda::store::WriteEvidence evidence) {
+                                       [finish, writing, at, again, piece_bytes, durability, deadline, each](dagda::store::WriteEvidence evidence) {
                                          if (!evidence.met || evidence.cancelled) {
                                            PiecesWritten out;
                                            out.sought = evidence.sought;
@@ -241,6 +280,8 @@ void PackStore::write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length,
                                            finish->finish(std::move(out));
                                            return;
                                          }
+                                         // Progress: the next piece has its budget from here.
+                                         if (each) finish->extend(deadline);
                                          bool last = false;
                                          PiecesWritten out;
                                          {

@@ -18,9 +18,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <boost/asio/any_io_executor.hpp>
+#include <boost/asio/execution.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,7 +81,7 @@ class LfsStoreTest : public testing::SimRepositories {
   }
 
   std::optional<LfsStored> finish(LfsUpload& upload) {
-    return call<LfsStored>(world, [&](auto executor, auto done) { upload.finish(deadline, executor, done); });
+    return call<LfsStored>(world, [&](auto executor, auto done) { upload.finish(executor, done); });
   }
 
   std::optional<LfsStored> upload(size_t i, const LfsOid& oid, uint64_t size, const std::vector<uint8_t>& bytes, const RepoId& repo = a_repo()) {
@@ -100,14 +106,25 @@ class LfsStoreTest : public testing::SimRepositories {
     return std::nullopt;
   }
 
-  std::vector<uint8_t> read(size_t i, const LfsValue& where) {
-    if (where.length == 0) return {};
-    const auto got = call<RangeRead>(world, [&](auto executor, auto done) { packs.at(i)->read(where, 0, where.length, deadline, executor, done); });
-    if (!got || !got->finished) {
-      ADD_FAILURE() << "read: " << (got ? got->why : "never answered");
-      return {};
+  // `length` bytes of the object from `offset`, all of it by default, read
+  // through node `i`'s pack store in windows of the git service's default
+  // (GitServiceOptions::lfs_read_bytes), each under its own deadline, as a
+  // download reads.
+  std::vector<uint8_t> read(size_t i, const LfsValue& where, uint64_t offset = 0, std::optional<uint64_t> length = std::nullopt) {
+    constexpr uint64_t window = uint64_t{1} << 20;
+    const uint64_t end = offset + length.value_or(where.length - offset);
+    std::vector<uint8_t> out;
+    for (uint64_t at = offset; at < end;) {
+      const uint64_t size = std::min(window, end - at);
+      const auto got = call<RangeRead>(world, [&](auto executor, auto done) { read_lfs(packs.at(i), where, at, size, deadline, executor, done); });
+      if (!got || !got->finished) {
+        ADD_FAILURE() << "read at " << at << ": " << (got ? got->why : "never answered");
+        return {};
+      }
+      out.insert(out.end(), got->bytes.begin(), got->bytes.end());
+      at += size;
     }
-    return got->bytes;
+    return out;
   }
 };
 
@@ -126,28 +143,164 @@ TEST_F(LfsStoreTest, AnUploadIsStoredCommittedAndReadFromAnotherNode) {
   EXPECT_TRUE(files.files().empty());
 }
 
-// The finish's completions run on an io_context of the test's own, so the
-// world's time can be moved past the deadline before the upload looks at it.
-TEST_F(LfsStoreTest, AnUploadPastItsDeadlineByTheStoresTimeEndsAsLate) {
-  const auto bytes = content_of(2500);
-  auto uploading = started(1, a_repo(), oid_of(bytes), bytes.size());
-  ASSERT_FALSE(feed(*uploading, bytes));
+// An object past lfs_pieces_max pieces is named by a manifest (TODO/
+// 2027-01-01-cluster-settings.md, "The piece cap"): stored on one node,
+// another finds its name list and reads its bytes, whole and by range.
+TEST_F(LfsStoreTest, AnObjectPastThePieceBoundIsNamedByAManifest) {
+  const uint64_t data = lfs_pieces_max + 2;
+  auto bytes = content_of((data - 1) * piece_bytes + 500);
+  // Each piece its own object, so a name read wrong reads other bytes.
+  for (uint64_t k = 0; k < data; ++k)
+    for (uint64_t b = 0; b < 4; ++b) bytes[k * piece_bytes + b] = static_cast<uint8_t>(k >> (8 * b));
+  auto uploading = started(0, a_repo(), oid_of(bytes), bytes.size());
+  ASSERT_FALSE(feed(*uploading, bytes, 64 * 1024));
+  const auto uploaded = finish(*uploading);
+  ASSERT_TRUE(uploaded);
+  ASSERT_EQ(uploaded->result, LfsStored::Result::stored) << uploaded->why;
+  const auto where = found(1, oid_of(bytes));
+  ASSERT_TRUE(where) << "node 1 never found the object";
+  EXPECT_TRUE(where->manifest);
+  EXPECT_EQ(where->length, bytes.size());
+  EXPECT_EQ(where->pieces.size(), (data * 32 + piece_bytes - 1) / piece_bytes);
+  EXPECT_EQ(data_pieces(*where), data);
+  EXPECT_EQ(read(1, *where), bytes);
+  // Across data pieces 30 to 32: piece 31's name spans the name list's first
+  // two pieces.
+  const uint64_t from = 30 * piece_bytes + 900;
+  EXPECT_EQ(read(1, *where, from, 1500), std::vector<uint8_t>(bytes.begin() + from, bytes.begin() + from + 1500));
+  // The last byte alone.
+  EXPECT_EQ(read(1, *where, bytes.size() - 1, 1), std::vector<uint8_t>{bytes.back()});
+  EXPECT_TRUE(files.files().empty());
+}
+
+// LDC's ruling of 01-01 (TODO/2027-01-01-cluster-settings.md): an upload's
+// storing is bounded by its progress, not its whole. Node 0's pieces are
+// written by a pack store whose blocking executor is the test's own, one
+// piece at a time, so each piece's read waits for the test, and the world's
+// time is moved between them: no sleep.
+// An executor onto an io_context that counts what is posted to it, so a
+// case sees a piece's read asked for before it runs it: the piece before it
+// has then been written, since the store asks for one at a time.
+class CountingExecutor {
+ public:
+  CountingExecutor(boost::asio::io_context::executor_type inner, std::atomic<size_t>& posted) : _inner(inner), _posted(&posted) {}
+  boost::asio::execution_context& query(boost::asio::execution::context_t) const noexcept { return _inner.context(); }
+  static constexpr boost::asio::execution::blocking_t query(boost::asio::execution::blocking_t) noexcept { return boost::asio::execution::blocking.never; }
+  CountingExecutor require(boost::asio::execution::blocking_t::never_t) const { return *this; }
+  template <class F>
+  void execute(F f) const {
+    _posted->fetch_add(1);
+    boost::asio::post(_inner, std::move(f));
+  }
+  bool operator==(const CountingExecutor& other) const noexcept { return _inner == other._inner && _posted == other._posted; }
+  bool operator!=(const CountingExecutor& other) const noexcept { return !(*this == other); }
+
+ private:
+  boost::asio::io_context::executor_type _inner;
+  std::atomic<size_t>* _posted;
+};
+
+class LfsPacedTest : public LfsStoreTest {
+ protected:
+  void SetUp() override {
+    LfsStoreTest::SetUp();
+    PackStoreOptions options;
+    options.piece_bytes = piece_bytes;
+    options.pieces_in_flight = 1;
+    paced = outlive_stores(std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time,
+                                                       boost::asio::any_io_executor(CountingExecutor(held.get_executor(), posted)), options));
+  }
+  // A stop ends an upload still writing, on the world's io: its answer is
+  // waited for here, before the case's members it writes to have gone.
+  void TearDown() override {
+    paced->stop();
+    EXPECT_TRUE(dagda::test::run_paced(world, [&] { return ended.has_value(); }, std::chrono::seconds(20)));
+  }
+
+  std::shared_ptr<LfsUpload> started_paced(const std::vector<uint8_t>& bytes) {
+    auto out = LfsUpload::start(repositories.at(0), paced, blocking.get_executor(), a_repo(), oid_of(bytes), bytes.size(), spool, files, entropy);
+    EXPECT_FALSE(feed(*out, bytes, 64 * 1024));
+    out->finish(world.io.get_executor(), [this](LfsStored got) { ended = std::move(got); });
+    return out;
+  }
+  // Until the store has asked for piece `k`'s read: every piece before it has
+  // been written, the world's time paced to real time meanwhile.
+  bool asked_for(size_t k) {
+    return dagda::test::run_paced(world, [&] { return ended.has_value() || posted.load() > k; }, std::chrono::seconds(20)) && !ended;
+  }
+  // Piece `k`'s read, run once asked for.
+  bool next_piece(size_t k) { return asked_for(k) && held.poll_one() == 1; }
+  // The world's time moved on by `ms`, the stores answering meanwhile.
+  void pass(uint64_t ms) {
+    bool moved = false;
+    world.after(ms, [&] { moved = true; });
+    ASSERT_TRUE(world.run_until([&] { return moved; }, 100'000'000));
+  }
 
   // Kept until the stores have stopped, which may still answer on it.
-  auto& finishing = *outlive_stores(std::make_shared<boost::asio::io_context>());
-  auto held = boost::asio::make_work_guard(finishing);
+  boost::asio::io_context& held = *outlive_stores(std::make_shared<boost::asio::io_context>());
+  boost::asio::executor_work_guard<boost::asio::io_context::executor_type> work = boost::asio::make_work_guard(held);
+  std::atomic<size_t> posted{0};
+  std::shared_ptr<PackStore> paced;
   std::optional<LfsStored> ended;
-  uploading->finish(std::chrono::milliseconds(1000), finishing.get_executor(), [&](LfsStored got) { ended = std::move(got); });
-  bool moved = false;
-  world.after(5000, [&] { moved = true; });
-  ASSERT_TRUE(world.run_until([&] { return moved; }, 10'000'000));
-  // The spool is closed and checked on `blocking`; its answer is the one
-  // handler run here, after the world's time has passed the deadline.
-  ASSERT_EQ(finishing.run_one(), 1u);
-  ASSERT_TRUE(ended) << "the upload went on past its deadline";
+};
+
+// A stalled piece write ends the upload within one budget of the last piece
+// written, however long the upload has run and however many pieces remain:
+// the pieces before it each took half a budget.
+//
+// Disabled until the Dannan pin moves past 0.14.2, and then re-enabled with
+// its assertions as they are: 0.14.2's sim::Time does not watch, so each
+// TimeWait on it polls a real timer for the world's remaining milliseconds,
+// and the stalled upload's wait, a budget ahead, fires only after a budget
+// of real time. Dannan's WorldClock (0.15.0) watches.
+TEST_F(LfsPacedTest, DISABLED_AStalledPieceWriteEndsTheUploadWithinOneBudget) {
+  const auto bytes = content_of(50 * piece_bytes);
+  const auto uploading = started_paced(bytes);
+  const auto half = static_cast<uint64_t>(lfs_piece_budget.count()) / 2;
+  for (size_t k = 0; k < 5; ++k) {
+    ASSERT_TRUE(next_piece(k)) << "piece " << k << (ended ? ": " + ended->why : "");
+    ASSERT_NO_FATAL_FAILURE(pass(half));
+  }
+  // The fifth piece is written when the sixth's read is asked for, which is
+  // never run: no piece is written from here.
+  ASSERT_TRUE(asked_for(5)) << (ended ? ended->why : "the fifth piece was never written");
+  ASSERT_NO_FATAL_FAILURE(pass(static_cast<uint64_t>(lfs_piece_budget.count()) - 1000));
+  EXPECT_FALSE(ended) << "ended before a budget had passed without progress: " << ended->why;
+  ASSERT_NO_FATAL_FAILURE(pass(2000));
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.has_value(); }, std::chrono::seconds(20))) << "the stalled upload went on past one budget";
   EXPECT_EQ(ended->result, LfsStored::Result::failed);
-  EXPECT_EQ(ended->why, "the upload: past its deadline");
+  EXPECT_NE(ended->why.find("no piece written"), std::string::npos) << ended->why;
   EXPECT_TRUE(files.files().empty());
+}
+
+// An upload that keeps making progress is never cut off: forty pieces each
+// taking half a budget pass the thirty minutes that once bounded the whole.
+TEST_F(LfsPacedTest, AnUploadThatKeepsProgressingOutlastsTheOldWholeBound) {
+  const auto bytes = content_of(40 * piece_bytes);
+  const auto uploading = started_paced(bytes);
+  const auto half = static_cast<uint64_t>(lfs_piece_budget.count()) / 2;
+  ASSERT_GT(40 * half, uint64_t{30} * 60 * 1000);
+  for (size_t k = 0; k < 40; ++k) {
+    ASSERT_TRUE(next_piece(k)) << "piece " << k << (ended ? ": " + ended->why : "");
+    ASSERT_NO_FATAL_FAILURE(pass(half));
+  }
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.has_value(); }, std::chrono::seconds(20)));
+  ASSERT_EQ(ended->result, LfsStored::Result::stored) << ended->why;
+  const auto where = found(1, oid_of(bytes));
+  ASSERT_TRUE(where);
+  EXPECT_EQ(read(1, *where), bytes);
+}
+
+// The commit's budget, each attempt's, grows with the pieces it claims: 60 s
+// and 1 ms a piece (LDC, 01-01), 4262 s at 2^22 data pieces and their 8192
+// name pieces.
+TEST(LfsCommitBudget, GrowsWithThePiecesClaimed) {
+  using std::chrono::milliseconds;
+  EXPECT_EQ(lfs_commit_budget(0), milliseconds(60'000));
+  EXPECT_EQ(lfs_commit_budget(1000), milliseconds(61'000));
+  EXPECT_EQ(lfs_commit_budget((uint64_t{1} << 22) + 8192), milliseconds(4'262'496));
+  EXPECT_LT(lfs_commit_budget(lfs_pieces_max), lfs_commit_budget(lfs_pieces_max + 1));
 }
 
 TEST_F(LfsStoreTest, AHashOrLengthThatDiffersIsRefusedWithNothingWritten) {

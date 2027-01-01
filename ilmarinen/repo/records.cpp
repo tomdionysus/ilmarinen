@@ -23,7 +23,15 @@ namespace {
 using dannan::net::Reader;
 using dannan::net::Writer;
 
+// Version 1 is every entry but one holding an LFS manifest candidate, which
+// is version 2: each LFS value after its form. So each entry has one
+// encoding, and every entry made before the manifest keeps its bytes.
 constexpr uint8_t entry_version = 1;
+constexpr uint8_t entry_version_forms = 2;
+
+// An LFS value's form, in a version 2 entry: from 1, so a zero byte is none.
+constexpr uint8_t form_inline = 1;
+constexpr uint8_t form_manifest = 2;
 
 // Each entry's kind, written after the version, so an entry of one kind is
 // never read as another.
@@ -157,6 +165,7 @@ class EntryReader {
   void read(PackValue& value) { value = flag(); }
   void read(PackId& value) { value.bytes = fixed<32>(); }
   void read(ReachValue& value) { value.index.bytes = fixed<32>(); }
+  // `value.manifest` is its form, read before it (false at version 1).
   void read(LfsValue& value) {
     value.length = u64();
     value.piece_bytes = u64();
@@ -191,8 +200,9 @@ void check_canonical(const Slot<T>& slot) {
   for (const auto& [author, sequence] : slot.seen) require(sequence != 0, "an author seen at sequence zero");
 }
 
+// `forms`: a version 2 entry's, each LFS value after its form.
 template <class T>
-void write_slot(Writer& writer, const Slot<T>& slot) {
+void write_slot(Writer& writer, const Slot<T>& slot, bool forms) {
   check_canonical(slot);
   writer.u32(static_cast<uint32_t>(slot.seen.size()));
   for (const auto& [author, sequence] : slot.seen) {
@@ -204,12 +214,15 @@ void write_slot(Writer& writer, const Slot<T>& slot) {
     writer.fixed(candidate.dot.author.bytes);
     writer.u64(candidate.dot.sequence);
     writer.i64(candidate.stamp_ns);
+    if constexpr (std::is_same_v<T, LfsValue>) {
+      if (forms) writer.u8(candidate.value.manifest ? form_manifest : form_inline);
+    }
     write_value(writer, candidate.value);
   }
 }
 
 template <class T>
-Slot<T> read_slot(EntryReader& reader) {
+Slot<T> read_slot(EntryReader& reader, bool forms = false) {
   Slot<T> slot;
   const auto authors = reader.u32();
   if (authors > authors_max) fail("more authors than the bound");
@@ -227,6 +240,13 @@ Slot<T> read_slot(EntryReader& reader) {
     candidate.dot.author.bytes = reader.fixed<16>();
     candidate.dot.sequence = reader.u64();
     candidate.stamp_ns = reader.i64();
+    if constexpr (std::is_same_v<T, LfsValue>) {
+      if (forms) {
+        const auto form = reader.u8();
+        if (form != form_inline && form != form_manifest) fail("an LFS value of no known form");
+        candidate.value.manifest = form == form_manifest;
+      }
+    }
     reader.read(candidate.value);
     slot.candidates.push_back(std::move(candidate));
   }
@@ -411,7 +431,7 @@ bool holds_value(const PackValue& value) noexcept { return value; }
 bool holds_value(const PackId& value) noexcept { return value != PackId{}; }
 bool holds_value(const ReachValue& value) noexcept { return value.index != PackId{}; }
 // The zero object id names a deletion's piece and no other's.
-bool holds_value(const LfsValue& value) noexcept { return value.pieces.size() != 1 || value.pieces.front() != git::PackName{}; }
+bool holds_value(const LfsValue& value) noexcept { return value.manifest || value.pieces.size() != 1 || value.pieces.front() != git::PackName{}; }
 
 }  // namespace
 
@@ -442,18 +462,36 @@ bool lapsed(const Entry& entry, int64_t now_ns) noexcept {
   return std::visit([&](const auto& slot) { return now_ns - slot.candidates.front().stamp_ns > deletion_window_ns; }, entry.slot);
 }
 
+namespace {
+
+uint64_t pieces_for(uint64_t length, uint64_t piece_bytes) noexcept { return length / piece_bytes + (length % piece_bytes != 0 ? 1 : 0); }
+
+}  // namespace
+
 bool whole(const LfsValue& bytes) noexcept {
-  if (bytes.length == 0) return bytes.piece_bytes == 0 && bytes.pieces.empty();
+  if (bytes.length == 0) return !bytes.manifest && bytes.piece_bytes == 0 && bytes.pieces.empty();
   if (bytes.piece_bytes == 0) return false;
-  const uint64_t count = bytes.length / bytes.piece_bytes + (bytes.length % bytes.piece_bytes != 0 ? 1 : 0);
-  return count <= lfs_pieces_max && bytes.pieces.size() == count;
+  const uint64_t data = pieces_for(bytes.length, bytes.piece_bytes);
+  if (!bytes.manifest) return data <= lfs_pieces_max && bytes.pieces.size() == data;
+  // A manifest names what inline cannot, at most the setting's bound; its
+  // name list, 32 bytes a data piece, is cut at the object's piece size.
+  if (data <= lfs_pieces_max || bytes.length > lfs_length_max) return false;
+  const uint64_t names = pieces_for(data * sizeof(git::PackName), bytes.piece_bytes);
+  return names <= lfs_pieces_max && bytes.pieces.size() == names;
+}
+
+uint64_t data_pieces(const LfsValue& bytes) noexcept {
+  if (bytes.piece_bytes == 0) return 0;
+  return pieces_for(bytes.length, bytes.piece_bytes);
 }
 
 // ---- Encoding ---------------------------------------------------------------
 
 Bytes encode(const Entry& entry) {
+  const auto* lfs = std::get_if<LfsSlot>(&entry.slot);
+  const bool forms = lfs && std::any_of(lfs->candidates.begin(), lfs->candidates.end(), [](const auto& candidate) { return candidate.value.manifest; });
   Writer writer;
-  writer.u8(entry_version);
+  writer.u8(forms ? entry_version_forms : entry_version);
   std::visit(
       [&](const auto& slot) {
         using S = std::decay_t<decltype(slot)>;
@@ -471,7 +509,7 @@ Bytes encode(const Entry& entry) {
           static_assert(std::is_same_v<S, ReachSlot>);
           writer.u8(static_cast<uint8_t>(Kind::reach));
         }
-        write_slot(writer, slot);
+        write_slot(writer, slot, forms);
       },
       entry.slot);
   return writer.take();
@@ -479,9 +517,13 @@ Bytes encode(const Entry& entry) {
 
 Entry decode_entry(std::span<const uint8_t> bytes) {
   EntryReader reader(bytes);
-  if (reader.u8() != entry_version) fail("a version other than 1");
+  const auto version = reader.u8();
+  if (version != entry_version && version != entry_version_forms) fail("a version other than 1 or 2");
+  const bool forms = version == entry_version_forms;
   Entry entry;
-  switch (reader.u8()) {
+  const auto kind = reader.u8();
+  if (forms && kind != static_cast<uint8_t>(Kind::lfs)) fail("version 2 for an entry not an LFS object's");
+  switch (kind) {
     case static_cast<uint8_t>(Kind::meta):
       entry.slot = read_slot<Meta>(reader);
       break;
@@ -495,7 +537,7 @@ Entry decode_entry(std::span<const uint8_t> bytes) {
       entry.slot = read_slot<PackId>(reader);
       break;
     case static_cast<uint8_t>(Kind::lfs):
-      entry.slot = read_slot<LfsValue>(reader);
+      entry.slot = read_slot<LfsValue>(reader, forms);
       break;
     case static_cast<uint8_t>(Kind::reach):
       entry.slot = read_slot<ReachValue>(reader);
@@ -504,6 +546,11 @@ Entry decode_entry(std::span<const uint8_t> bytes) {
       fail("an entry of no kind");
   }
   reader.finish();
+  if (forms) {
+    const auto& lfs = std::get<LfsSlot>(entry.slot);
+    if (std::none_of(lfs.candidates.begin(), lfs.candidates.end(), [](const auto& candidate) { return candidate.value.manifest; }))
+      fail("version 2 with no manifest, which version 1 writes");
+  }
   return entry;
 }
 

@@ -16,14 +16,22 @@
 // else is refused and nothing is written. An object of length zero has no
 // pieces and no spool.
 //
-// Reading needs nothing of its own: Repositories::lfs finds the slot,
-// `served_bytes` chooses its candidate, and PackStore::read reads its bytes.
+// An object of more than lfs_pieces_max pieces is named by a manifest
+// (TODO/2027-01-01-cluster-settings.md, "The piece cap"): `name_lfs` writes
+// its name list, the data pieces' names, as pieces too, and the commit
+// carries the data pieces' names beside the value so it claims every one.
+//
+// Reading: Repositories::lfs finds the slot, `served_bytes` chooses its
+// candidate, and `read_lfs` reads its bytes: inline, as PackStore::read
+// does; a manifest, the names of the pieces a range covers first, then those
+// pieces. `lfs_names` reads a manifest's names for whoever needs its data
+// pieces (the copy census, the refill).
 //
 // Contract. Each call takes the caller's executor and completes there, once,
 // never inline. `feed` is called again only once the last feed completed,
 // and `finish` once, after the last; a feed past the object's length is
-// refused, and so is the finish after it. `finish` takes a deadline and is
-// failed when it passes (the commit may yet land). The spool file is removed
+// refused, and so is the finish after it. `finish` is bounded by progress, as
+// finish() says, and failed when a bound passes (the commit may yet land). The spool file is removed
 // when the upload ends or is dropped.
 //
 // Waits: the spool's writes on `blocking`, then as PackStore::write_pieces
@@ -42,7 +50,6 @@
 
 #include "dannan/identity/crypto.h"
 #include "dannan/sched/work.h"
-#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/repositories.h"
 #include "ilmarinen/repo/spool.h"
@@ -64,6 +71,15 @@ struct LfsStored {
   std::string fault;
 };
 
+// An object's value for its commit, and a manifest's data pieces, which its
+// AddLfsObject carries for the commit's claims (none inline).
+struct LfsNamed {
+  bool finished = false;
+  LfsValue value;
+  std::vector<git::PackName> data;
+  std::string why;
+};
+
 class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::single_owner;
@@ -81,8 +97,11 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The next `bytes`; `done` is given the reason when they are refused.
   void feed(std::vector<uint8_t> bytes, boost::asio::any_io_executor executor, Fed done);
-  // Checks, writes and commits the object.
-  void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Finished done);
+  // Checks, writes and commits the object. No deadline bounds the whole, as
+  // no bound of ours bounds the object's length: each piece is written within
+  // lfs_piece_budget of the last (PackStore::EachPiece), and each attempt to
+  // commit within lfs_commit_budget of the pieces it claims.
+  void finish(boost::asio::any_io_executor executor, Finished done);
 
   LfsUpload(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, boost::asio::any_io_executor blocking, const RepoId& repo,
             const LfsOid& oid, uint64_t size, std::filesystem::path spool, Spool& files, const Entropy& entropy);
@@ -92,8 +111,8 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
  private:
   void end(LfsStored out);
-  void commit(LfsValue bytes);
-  void commit_now(LfsValue bytes, std::chrono::milliseconds rest);
+  void commit(LfsNamed named);
+  void commit_now(LfsValue bytes, std::vector<git::PackName> data, std::chrono::milliseconds budget);
 
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
@@ -114,13 +133,51 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 
   // The finish's, on its executor.
   boost::asio::any_io_executor _executor;
-  // The whole finish's, by the pack store's time source.
-  std::optional<limit::CallLimit> _whole;
   Finished _done;
 };
 
 // The candidate an object is served from: the first, in the cluster's order,
 // whose pieces are what its length takes; none if no candidate's are.
 std::optional<LfsValue> served_bytes(const LfsSlot& slot);
+
+// How long one piece's write to the store may take before the upload fails:
+// enough for an extent of the largest size a node may be set to, acknowledged
+// on a slow device. It bounds progress, not the whole, so an object of any
+// length is stored by a store that keeps taking its pieces.
+inline constexpr std::chrono::milliseconds lfs_piece_budget{std::chrono::minutes(2)};
+
+// How long one attempt to commit an object may take: 60 s, and 1 ms for each
+// piece it claims (its data pieces and, for a manifest, its name list's), as
+// the store claims each on the nodes that hold it. 4262 s at 2^22 data
+// pieces of 16 KiB and their 8192 name pieces. A failed attempt's evidence
+// is passed on; a retry resumes by the store's rule.
+std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed);
+
+// Names the object whose data pieces `written` holds: inline up to
+// lfs_pieces_max pieces, else a manifest, its name list written first, as
+// PackStore::write_pieces writes any bytes. Completes on `executor`, once,
+// never inline. Waits as write_pieces does, each piece within
+// lfs_piece_budget of the last.
+void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, boost::asio::any_io_executor executor, std::function<void(LfsNamed)> done);
+
+struct LfsNames {
+  bool finished = false;
+  std::vector<git::PackName> names;
+  std::string why;
+};
+
+// The names of data pieces [first, first + count) of the manifest `where`,
+// read from its name list; failed for a range past its data pieces or a value
+// that is no whole manifest. Completes on `executor`, once, never inline.
+// Waits as PackStore::read does, within `deadline`.
+void lfs_names(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t first, uint64_t count, std::chrono::milliseconds deadline,
+               boost::asio::any_io_executor executor, std::function<void(LfsNames)> done);
+
+// `length` bytes of the object `where` names, from `offset`: inline, one
+// PackStore::read; a manifest, the names of the pieces the range covers, then
+// their bytes, both within `deadline`. Completes on `executor`, once, never
+// inline.
+void read_lfs(std::shared_ptr<PackStore> packs, const LfsValue& where, uint64_t offset, uint64_t length, std::chrono::milliseconds deadline,
+              boost::asio::any_io_executor executor, PackStore::Read done);
 
 }  // namespace ilmarinen::repo

@@ -53,6 +53,11 @@
 //   {"error": {"code", "message"}}, signed in or not; a path served under another method is 405
 //   method_not_allowed with Allow naming those methods, as JSON too (both wait on the Dannan
 //   0.16.0 pin: a Router::fallback that may decline, or add_last).
+// - the cluster's settings (TODO/2027-01-01-cluster-settings.md, "The API"; reds 4 and 5) are an
+//   administrator's admin token's only, as the node's checks are: each of the six listed and read
+//   with its value, its default, whether it is set, and its bounds; put and deleted by name, a
+//   DELETE returning it to its default. An unknown name is 404; a value of the wrong form or out
+//   of its bounds is 422 naming the bounds, never the value, and nothing is written.
 
 #include <gtest/gtest.h>
 
@@ -83,6 +88,7 @@
 #include "ilmarinen/auth/token.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/http/git_service.h"
+#include "ilmarinen/node/cluster_settings.h"
 #include "ilmarinen/node/last_holder.h"
 #include "ilmarinen/node/peer_check.h"
 #include "ilmarinen/protocol/pkt_line.h"
@@ -207,7 +213,9 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     options.write = write;
     // No test by a passing time has its body meet its limit first.
     if (lookup > std::chrono::minutes(1)) options.body = lookup;
-    options.public_url = "https://git.example.org";
+    directory::ClusterValues values;
+    values.public_url = "https://git.example.org";
+    options.settings = [held = std::make_shared<const directory::ClusterValues>(values)] { return held; };
     options.readme_content = readme_content;
     return options;
   }
@@ -331,6 +339,7 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     options.spool = spool;
     options.lookup = deadline;
     options.held = services.hold("git");
+    options.settings = git_settings;
     git = http::GitService::make(names, packs.at(0), world.io.get_executor(), blocking.get_executor(), options, dannan::status::ScopedLogger(log_sink, "http"),
                                  faults, damage, files, entropy, &wall);
     git->serve_repositories(repositories.at(0));
@@ -338,12 +347,14 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
 
   // One exchange over a connection of its own.
   Answer exchange(bhttp::verb method, const std::string& target, std::optional<std::string> authorization = std::nullopt,
-                  std::optional<std::string> body = std::nullopt, std::string content_type = "application/json") {
+                  std::optional<std::string> body = std::nullopt, std::string content_type = "application/json",
+                  std::vector<std::pair<std::string, std::string>> fields = {}) {
     auto injected = listener->inject(world.io.get_executor());
     auto client = std::shared_ptr<dannan::listen::Carrier>(std::move(injected.client));
     auto request = std::make_shared<bhttp::request<bhttp::string_body>>(method, target, 11);
     request->set(bhttp::field::host, "git.example.org");
     if (authorization) request->set(bhttp::field::authorization, *authorization);
+    for (const auto& [name, value] : fields) request->set(name, value);
     if (body) {
       request->set(bhttp::field::content_type, content_type);
       request->body() = *body;
@@ -418,6 +429,19 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   Answer remove(const std::string& target, std::optional<std::string> authorization) {
     return exchange(bhttp::verb::delete_, target, std::move(authorization));
   }
+  Answer put(const std::string& target, std::optional<std::string> authorization, std::string body) {
+    return exchange(bhttp::verb::put, target, std::move(authorization), std::move(body));
+  }
+  // The cluster's settings as the directory holds them.
+  std::map<std::string, directory::SettingValue> settings_held() {
+    const auto read = call<directory::Found<std::map<std::string, directory::SettingValue>>>(
+        world, [&](auto executor, auto done) { names->settings(deadline, executor, done); });
+    if (!read || !read->finished) {
+      ADD_FAILURE() << "the settings were not read: " << (read ? read->why : "never answered");
+      return {};
+    }
+    return read->value.value_or(std::map<std::string, directory::SettingValue>{});
+  }
   // Puts each ref in the repository, or takes it away.
   void set_refs(const directory::RepoId& id, const std::vector<std::string>& refs, bool there = true) {
     const auto null = git::ObjectId::null(git::ObjectFormat::sha1);
@@ -484,6 +508,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
   std::shared_ptr<const directory::Directory> names;
   std::shared_ptr<ApiService> api;
   std::shared_ptr<http::GitService> git;
+  // What with_git() hands the git service: git's values unless a case serves another snapshot.
+  directory::CurrentValues git_settings = directory::default_values();
   std::unique_ptr<dannan::listen::StreamListener> listener;
   std::unique_ptr<dannan::http::Server> server;
   directory::User root;
@@ -1828,6 +1854,62 @@ TEST_F(ApiServiceTest, ARepositoryMadeIsAnsweredMadeWhenItsOwnersNameCannotBeRea
   EXPECT_EQ(dannan::identity::to_string(held->value->record.id), std::string(made.at("id").as_string()));
 }
 
+// Red 2 (TODO/2027-01-01-cluster-settings.md), on one node: this fixture opens
+// the directory on node 0 alone, and across nodes is red 1's. A PUT is taken
+// by the node's snapshot as the directory's head moves, with no restart, and
+// the next ls-refs is served by it: past the lowered prefix bound, by git's
+// rule, the prefixes are dropped and every ref is listed.
+TEST_F(ApiServiceTest, ASettingPutIsServedByTheNextRequestWithNoRestart) {
+  auto& context = stores.api(0);
+  node::DagdaGateHeads heads(context);
+  size_t read = 0;
+  const auto settings = std::make_shared<node::ClusterSettings>();
+  settings->start(
+      heads, names->space(),
+      [this](std::chrono::milliseconds wait, boost::asio::any_io_executor executor, std::function<void(directory::Found<node::ClusterSettings::Set>)> done) {
+        names->settings(wait, std::move(executor), std::move(done));
+      },
+      time, deadline, [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); },
+      node::DirectoryWatch::Retry{std::chrono::milliseconds(1000), std::chrono::milliseconds(60000)}, world.io.get_executor(), [](std::string) {},
+      [&read] { ++read; });
+  struct Stopped {
+    std::shared_ptr<node::ClusterSettings> settings;
+    ~Stopped() { settings->stop(); }
+  } stopped{settings};
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return read > 0; })) << "the settings were never read";
+  git_settings = [settings] { return settings->current(); };
+  with_git();
+  serve();
+
+  const auto made = api_repo(root_write, "root", "engine", "public");
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, made, r.pack);
+  ASSERT_TRUE(pack);
+  const auto none = git::ObjectId::null(git::ObjectFormat::sha1);
+  const auto pushed = commit(0,
+                             {*pack, repo::UpdateRef{made, "refs/heads/main", none, r.c3}, repo::UpdateRef{made, "refs/heads/topic", none, r.c3},
+                              repo::UpdateRef{made, "refs/tags/v1", none, r.c3}},
+                             true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  const auto ls_refs = [&] {
+    const auto answer = exchange(bhttp::verb::post, "/root/engine.git/git-upload-pack", std::nullopt,
+                                 protocol::encode_data("command=ls-refs\n") + protocol::encode_data("object-format=sha1\n") + protocol::encode_delim() +
+                                     protocol::encode_data("ref-prefix refs/heads/main\n") + protocol::encode_data("ref-prefix refs/x/\n") +
+                                     protocol::encode_data("ref-prefix refs/y/\n") + protocol::encode_flush(),
+                                 "application/x-git-upload-pack-request", {{"Git-Protocol", "version=2"}});
+    EXPECT_EQ(answer.status, 200u) << answer.body;
+    return answer.body;
+  };
+  const auto before = ls_refs();
+  EXPECT_NE(before.find(" refs/heads/main"), std::string::npos) << before;
+  EXPECT_EQ(before.find(" refs/heads/topic"), std::string::npos) << "three prefixes are under git's bound: " << before;
+
+  ASSERT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":2})").status, 200u);
+  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return settings->current()->ls_refs_max_prefixes == 2; })) << "the snapshot never took the PUT";
+  const auto after = ls_refs();
+  for (const auto* ref : {" refs/heads/main", " refs/heads/topic", " refs/tags/v1"}) EXPECT_NE(after.find(ref), std::string::npos) << ref << ": " << after;
+}
+
 // A byte every 8 s is progress to the server's idle limit, and would hold its place for ever.
 TEST_F(ApiServiceTest, ABodySentAByteAtATimeIsRefusedAfterItsLimit) {
   serve();
@@ -1851,6 +1933,144 @@ TEST_F(ApiServiceTest, ABodySentAByteAtATimeIsRefusedAfterItsLimit) {
   ASSERT_TRUE(ended->has_value()) << "still waiting for the body after 48 s";
   EXPECT_EQ(**ended, "");
   EXPECT_EQ(parser->get().result_int(), 408u);
+}
+
+// One setting as the API shows it, checked against its spec: unset, its value is its default.
+void expect_setting(const json::value& shown, const directory::SettingSpec& spec, const json::value& value, bool set) {
+  EXPECT_EQ(shown.at("name").as_string(), spec.name);
+  EXPECT_EQ(shown.at("value"), value) << spec.name;
+  EXPECT_EQ(shown.at("set").as_bool(), set) << spec.name;
+  EXPECT_EQ(shown.at("bounds").as_string(), spec.bounds);
+  if (spec.form == directory::SettingForm::number)
+    EXPECT_EQ(shown.at("default"), json::value(spec.number_default)) << spec.name;
+  else
+    EXPECT_TRUE(shown.at("default").is_null()) << spec.name;
+}
+
+json::value default_of(const directory::SettingSpec& spec) {
+  return spec.form == directory::SettingForm::number ? json::value(spec.number_default) : json::value(nullptr);
+}
+
+TEST_F(ApiServiceTest, TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator) {
+  serve();
+  const auto listed = get("/api/v1/settings", root_admin);
+  ASSERT_EQ(listed.status, 200u) << listed.body;
+  const auto shown = listed.value();
+  const auto& all = shown.at("settings").as_array();
+  ASSERT_EQ(all.size(), directory::cluster_settings.size());
+  for (size_t i = 0; i < all.size(); ++i) expect_setting(all[i], directory::cluster_settings[i], default_of(directory::cluster_settings[i]), false);
+
+  const auto* prefixes = directory::find_setting("ls_refs.max_prefixes");
+  ASSERT_TRUE(prefixes);
+  const auto put_answer = put("/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":100})");
+  ASSERT_EQ(put_answer.status, 200u) << put_answer.body;
+  expect_setting(put_answer.value(), *prefixes, json::value(100), true);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"ls_refs.max_prefixes", uint64_t{100}}}));
+  const auto read = get("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  expect_setting(read.value(), *prefixes, json::value(100), true);
+
+  const auto* url = directory::find_setting("https.public_url");
+  ASSERT_TRUE(url);
+  const auto url_put = put("/api/v1/settings/https.public_url", root_admin, R"({"value":"https://git.example.org:8443"})");
+  ASSERT_EQ(url_put.status, 200u) << url_put.body;
+  expect_setting(url_put.value(), *url, json::value("https://git.example.org:8443"), true);
+
+  // Red 5: a DELETE returns it to its default, and so says.
+  const auto deleted = remove("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(deleted.status, 200u) << deleted.body;
+  expect_setting(deleted.value(), *prefixes, json::value(prefixes->number_default), false);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"https.public_url", std::string("https://git.example.org:8443")}}));
+  const auto after = get("/api/v1/settings/ls_refs.max_prefixes", root_admin);
+  ASSERT_EQ(after.status, 200u) << after.body;
+  expect_setting(after.value(), *prefixes, json::value(prefixes->number_default), false);
+  // Deleting one that holds its default already is the same answer.
+  EXPECT_EQ(remove("/api/v1/settings/ls_refs.max_prefixes", root_admin).status, 200u);
+
+  for (const auto& path : {std::string("/api/v1/settings/no.such"), std::string("/api/v1/settings/shards")}) {
+    EXPECT_EQ(get(path, root_admin).status, 404u) << path;
+    EXPECT_EQ(put(path, root_admin, R"({"value":1})").status, 404u) << path;
+    EXPECT_EQ(remove(path, root_admin).status, 404u) << path;
+  }
+
+  // Anyone else is told there is no such path; anonymous is asked for a token.
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  for (const auto& token : {ada_write, root_write}) {
+    EXPECT_EQ(get("/api/v1/settings", token).status, 404u);
+    EXPECT_EQ(get("/api/v1/settings/ls_refs.max_prefixes", token).status, 404u);
+    EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", token, R"({"value":5})").status, 404u);
+    EXPECT_EQ(remove("/api/v1/settings/https.public_url", token).status, 404u);
+  }
+  EXPECT_EQ(get("/api/v1/settings").status, 401u);
+  EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", std::nullopt, R"({"value":5})").status, 401u);
+  EXPECT_EQ(remove("/api/v1/settings/https.public_url", std::nullopt).status, 401u);
+  EXPECT_EQ(settings_held(), (std::map<std::string, directory::SettingValue>{{"https.public_url", std::string("https://git.example.org:8443")}}));
+}
+
+// Red 4.
+TEST_F(ApiServiceTest, ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten) {
+  serve();
+  struct Refused {
+    std::string name;
+    std::string body;
+    // A value refused names the bounds; a body of the wrong shape names what is wrong with it.
+    bool bounds = true;
+  };
+  const std::vector<Refused> refused{
+      {"ls_refs.max_prefixes", R"({"value":0})"},
+      {"ls_refs.max_prefixes", R"({"value":1048577})"},
+      {"ls_refs.max_prefixes", R"({"value":-1})"},
+      {"ls_refs.max_prefixes", R"({"value":1.5})"},
+      {"ls_refs.max_prefixes", R"({"value":"100"})"},
+      {"ls_refs.max_prefixes", R"({"value":null})"},
+      {"ls_refs.max_prefixes", R"({"value":true})"},
+      {"ls_refs.max_prefixes", R"({"value":18446744073709551615})"},
+      {"ls_refs.max_prefixes", R"({})", false},
+      {"ls_refs.max_prefixes", R"({"value":100,"other":1})", false},
+      {"lfs.max_object_bytes", R"({"value":68719476737})"},
+      {"https.idle_ms", R"({"value":999})"},
+      {"https.public_url", R"({"value":"http://leak.example.org"})"},
+      {"https.public_url", R"({"value":"https://leak.example.org/a/path"})"},
+      {"https.public_url", R"({"value":5})"},
+  };
+  for (const auto& each : refused) {
+    const auto answer = put("/api/v1/settings/" + each.name, root_admin, each.body);
+    EXPECT_EQ(answer.status, 422u) << each.name << " " << each.body << ": " << answer.body;
+    EXPECT_EQ(answer.code(), "invalid") << each.body;
+    const auto message = std::string(answer.value().at("error").at("message").as_string());
+    if (each.bounds) {
+      EXPECT_NE(message.find(std::string(directory::find_setting(each.name)->bounds)), std::string::npos) << each.body << ": " << message;
+    }
+    EXPECT_EQ(message.find("leak"), std::string::npos) << message;
+    EXPECT_EQ(message.find("1048577"), std::string::npos) << message;
+  }
+  EXPECT_EQ(put("/api/v1/settings/ls_refs.max_prefixes", root_admin, "not json").status, 400u);
+  EXPECT_EQ(exchange(bhttp::verb::put, "/api/v1/settings/ls_refs.max_prefixes", root_admin, R"({"value":5})", "text/plain").status, 415u);
+  EXPECT_TRUE(settings_held().empty());
+  const auto listed = get("/api/v1/settings", root_admin);
+  ASSERT_EQ(listed.status, 200u) << listed.body;
+  const auto held = listed.value();
+  for (const auto& shown : held.at("settings").as_array()) EXPECT_FALSE(shown.at("set").as_bool()) << shown;
+}
+
+// Until the git routes take a live idle (Dannan's Exchange::set_idle), every
+// node's routes keep 120000 ms: a PUT of https.idle_ms inside its bounds is
+// refused, naming why and the value in force, and nothing is written, so no
+// answer lists a value that changes nothing (LDC, 2027-01-01). Outside its
+// bounds it is refused for them, as red 4 has it.
+TEST_F(ApiServiceTest, AnIdleInsideItsBoundsIs422UntilTheGitRoutesTakeALiveIdle) {
+  serve();
+  const auto answer = put("/api/v1/settings/https.idle_ms", root_admin, R"({"value":5000})");
+  EXPECT_EQ(answer.status, 422u) << answer.body;
+  EXPECT_EQ(answer.code(), "invalid") << answer.body;
+  const auto message = std::string(answer.value().at("error").at("message").as_string());
+  EXPECT_NE(message.find("held at 120000 until the git routes take a live idle"), std::string::npos) << message;
+  EXPECT_TRUE(settings_held().empty());
+  const auto read = get("/api/v1/settings/https.idle_ms", root_admin);
+  ASSERT_EQ(read.status, 200u) << read.body;
+  const auto shown = read.value();
+  EXPECT_EQ(shown.at("value"), json::value(120000));
+  EXPECT_FALSE(shown.at("set").as_bool());
 }
 
 }  // namespace

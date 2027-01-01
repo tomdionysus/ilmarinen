@@ -32,6 +32,7 @@
 
 #include "dannan/json/json.h"
 #include "ilmarinen/api/times.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/peer_check.h"
@@ -142,6 +143,16 @@ Read<RepoChange> read_repo_change(std::string_view body);
 json::value user_json(const directory::User& user, bool holds_name);
 // A token as the API shows it, never its secret.
 json::value token_json(const directory::Token& token);
+// PUT /api/v1/settings/{name}: `value` (required), of `spec`'s form and
+// inside its bounds; a refusal names the bounds, never the value.
+Read<directory::SettingValue> read_setting_value(const directory::SettingSpec& spec, std::string_view body);
+// A cluster setting: {"name", "value", "default", "set", "bounds"}; unset,
+// its value is its default, which for a text with none is null.
+json::value setting_json(const directory::SettingSpec& spec, const std::optional<directory::SettingValue>& set);
+// Every cluster setting, in the order directory/cluster_settings.h gives
+// them: {"settings": [setting_json]}.
+json::value settings_json(const std::map<std::string, directory::SettingValue>& set);
+
 // A repository, under its owner's name; with a public URL, its clone URL.
 json::value repo_json(const directory::Repo& repo, std::string_view owner_name, const std::optional<std::string>& public_url);
 // A repository's README with the members GitHub gives it: {"type": "file",

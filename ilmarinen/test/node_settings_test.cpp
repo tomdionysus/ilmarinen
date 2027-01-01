@@ -10,15 +10,30 @@
 // are cut at the store's extent size; the spool defaults under the node's state; the blocking
 // threads and init's shard count are bounded (design 4.2: K from 1, fixed at init). The init
 // command's word is taken out of the command line as the helper's reader finds it, never a flag's
-// value that happens to spell it.
+// value that happens to spell it. The six cluster settings
+// (TODO/2027-01-01-cluster-settings.md, "The node file", red 3) are refused
+// in a node's flags or variables, naming the key and its route and never
+// the value; their bounds and defaults are the ones the node file had.
+// A node whose extent is under 16 KiB is refused at start, naming its
+// extent and lfs.max_object_bytes's upper bound (TODO/2027-01-01-cluster-
+// settings.md, "The piece cap"): below it, the longest object the setting
+// allows would need a name list of more than lfs_pieces_max pieces.
+// The example node file the package installs names none of the six, so a
+// node started as shipped is not refused.
 
 #include <gtest/gtest.h>
 
+#include <cctype>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/node/settings.h"
+#include "ilmarinen/repo/records.h"
 
 namespace ilmarinen::node {
 namespace {
@@ -55,6 +70,42 @@ std::vector<std::string> with(std::vector<std::string> more) {
   return out;
 }
 
+// The variables given, and no others.
+class SomeEnvironment : public config::Environment {
+ public:
+  explicit SomeEnvironment(std::map<std::string, std::string> variables) : _variables(std::move(variables)) {}
+  std::optional<std::string> get(const std::string& name) const override {
+    const auto found = _variables.find(name);
+    return found == _variables.end() ? std::nullopt : std::optional<std::string>(found->second);
+  }
+
+ private:
+  std::map<std::string, std::string> _variables;
+};
+
+// The flag and the variable made from a key, by Dannan's docs/config.md rule.
+std::string flag_of(std::string_view key) {
+  std::string out = "--";
+  for (const char c : key) out += (c == '.' || c == '_') ? '-' : c;
+  return out;
+}
+
+std::string variable_of(std::string_view key) {
+  std::string out = "ILMARINEN_";
+  for (const char c : key) out += (c == '.' || c == '-') ? '_' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+// What node_settings refused, or empty when it took the settings.
+std::string refused(const config::Settings& settings) {
+  try {
+    (void)node_settings(settings, a_node());
+  } catch (const config::ConfigError& error) {
+    return error.what();
+  }
+  return "";
+}
+
 TEST(NodeSettings, TheStoresDataDirectoryIsRequired) {
   EXPECT_THROW((void)store_options(read(with({})), a_node()), config::ConfigError);
   EXPECT_THROW((void)store_options(read(with({"--storage-data-path", "/srv/data"})), a_node()), config::ConfigError);
@@ -88,6 +139,21 @@ TEST(NodeSettings, PiecesAreCutAtTheStoresExtentSize) {
   EXPECT_EQ(pack_options(store).piece_bytes, uint64_t{4} << 20);
 }
 
+TEST(NodeSettings, AnExtentUnder16KiBIsRefusedNamingItAndTheLongestObject) {
+  dagda::NodeOptions store;
+  store.store.extent_size = 16 << 10;
+  EXPECT_EQ(pack_options(store).piece_bytes, uint64_t{16} << 10);
+  store.store.extent_size = (16 << 10) - 1;
+  try {
+    (void)pack_options(store);
+    ADD_FAILURE() << "an extent of 16383 bytes was taken";
+  } catch (const config::ConfigError& error) {
+    const std::string what = error.what();
+    EXPECT_NE(what.find("16383"), std::string::npos) << what;
+    EXPECT_NE(what.find(std::to_string(repo::lfs_length_max)), std::string::npos) << what;
+  }
+}
+
 TEST(NodeSettings, TheSpoolDefaultsUnderTheNodesState) {
   EXPECT_EQ(node_settings(read({}), a_node()).spool, std::filesystem::path("/var/lib/ilmarinen/ilmarinen/spool"));
   EXPECT_EQ(node_settings(read({"--storage-spool-path", "/srv/spool"}), a_node()).spool, std::filesystem::path("/srv/spool"));
@@ -106,33 +172,36 @@ TEST(NodeSettings, TheBlockingThreadsAndInitsShardCountAreBounded) {
 TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
   const auto defaults = node_settings(read({}), a_node());
   EXPECT_EQ(defaults.init_admin, "admin");
-  EXPECT_FALSE(defaults.https.public_url);
   EXPECT_EQ(node_settings(read({"--init-admin", "root"}), a_node()).init_admin, "root");
   for (const char* bad : {"-root", "ro ot", ""}) EXPECT_THROW((void)node_settings(read({"--init-admin", bad}), a_node()), config::ConfigError) << bad;
 
-  EXPECT_EQ(node_settings(read({"--https-public-url", "https://git.example.org"}), a_node()).https.public_url, "https://git.example.org");
+  EXPECT_FALSE(directory::ClusterValues{}.public_url);
+  EXPECT_NE(refused(read({"--https-public-url", "https://git.example.org"})), "");
   for (const char* good : {"https://git.example.org:8443", "https://[2001:db8::1]", "https://[2001:db8::1]:443", "https://localhost"})
-    EXPECT_TRUE(valid_public_url(good)) << good;
+    EXPECT_TRUE(directory::valid_public_url(good)) << good;
   for (const char* bad : {"http://git.example.org", "https://", "https://git.example.org/", "https://git.example.org/x", "https://git.example.org:0",
                           "https://git.example.org:65536", "https://git.example.org:", "https://user@git.example.org", "https://[]", "git.example.org"})
-    EXPECT_FALSE(valid_public_url(bad)) << bad;
-  EXPECT_THROW((void)node_settings(read({"--https-public-url", "http://git.example.org"}), a_node()), config::ConfigError);
+    EXPECT_FALSE(directory::valid_public_url(bad)) << bad;
+}
+
+// Each bound keeps the node file's numbers, now the cluster's.
+void expect_cluster_bounds(std::string_view key, uint64_t least, uint64_t most, uint64_t fallback) {
+  const auto* spec = directory::find_setting(key);
+  ASSERT_NE(spec, nullptr) << key;
+  EXPECT_EQ(spec->least, least) << key;
+  EXPECT_EQ(spec->most, most) << key;
+  EXPECT_EQ(spec->number_default, fallback) << key;
+  EXPECT_NE(refused(read({flag_of(key), std::to_string(least)})), "") << key << " taken from a node's flags";
 }
 
 TEST(NodeSettings, TheBoundOnRefPrefixesIsGitsUnlessSet) {
-  EXPECT_EQ(node_settings(read({}), a_node()).ls_refs_max_prefixes, 65536u);
-  EXPECT_EQ(node_settings(read({"--ls-refs-max-prefixes", "1"}), a_node()).ls_refs_max_prefixes, 1u);
-  EXPECT_EQ(node_settings(read({"--ls-refs-max-prefixes", "1048576"}), a_node()).ls_refs_max_prefixes, 1048576u);
-  for (const char* bad : {"0", "1048577", "many"})
-    EXPECT_THROW((void)node_settings(read({"--ls-refs-max-prefixes", bad}), a_node()), config::ConfigError) << bad;
+  EXPECT_EQ(directory::ClusterValues{}.ls_refs_max_prefixes, 65536u);
+  expect_cluster_bounds("ls_refs.max_prefixes", 1, 1048576, 65536);
 }
 
 TEST(NodeSettings, AnLfsObjectsLengthIsBounded) {
-  EXPECT_EQ(node_settings(read({}), a_node()).lfs_max_object_bytes, uint64_t{2} << 30);
-  EXPECT_EQ(node_settings(read({"--lfs-max-object-bytes", "1"}), a_node()).lfs_max_object_bytes, 1u);
-  EXPECT_EQ(node_settings(read({"--lfs-max-object-bytes", "68719476736"}), a_node()).lfs_max_object_bytes, uint64_t{1} << 36);
-  for (const char* bad : {"0", "68719476737", "big"})
-    EXPECT_THROW((void)node_settings(read({"--lfs-max-object-bytes", bad}), a_node()), config::ConfigError) << bad;
+  EXPECT_EQ(directory::ClusterValues{}.lfs_max_object_bytes, uint64_t{2} << 30);
+  expect_cluster_bounds("lfs.max_object_bytes", 1, uint64_t{1} << 36, uint64_t{2} << 30);
 }
 
 TEST(NodeSettings, TheGatesBackOffIsBounded) {
@@ -158,19 +227,36 @@ TEST(NodeSettings, TheShardCountsRetryIsBounded) {
 }
 
 TEST(NodeSettings, HowFarTheIndexesMayFallBehindIsBounded) {
-  const auto defaults = node_settings(read({}), a_node()).index;
-  EXPECT_EQ(defaults.max_unnamed_packs, 16u);
-  EXPECT_EQ(defaults.growth_divisor, 4u);
-  const auto set = node_settings(read({"--maintenance-index-max-unnamed-packs", "1048576", "--maintenance-index-growth-divisor", "9"}), a_node()).index;
-  EXPECT_EQ(set.max_unnamed_packs, 1048576u);
-  EXPECT_EQ(set.growth_divisor, 9u);
-  const auto every = node_settings(read({"--maintenance-index-max-unnamed-packs", "0", "--maintenance-index-growth-divisor", "0"}), a_node()).index;
-  EXPECT_EQ(every.max_unnamed_packs, 0u);
-  EXPECT_EQ(every.growth_divisor, 0u);
-  for (const char* bad : {"1048577", "-1", "few"})
-    EXPECT_THROW((void)node_settings(read({"--maintenance-index-max-unnamed-packs", bad}), a_node()), config::ConfigError) << bad;
-  for (const char* bad : {"1048577", "-1", "half"})
-    EXPECT_THROW((void)node_settings(read({"--maintenance-index-growth-divisor", bad}), a_node()), config::ConfigError) << bad;
+  EXPECT_EQ(directory::ClusterValues{}.max_unnamed_packs, 16u);
+  EXPECT_EQ(directory::ClusterValues{}.growth_divisor, 4u);
+  expect_cluster_bounds("maintenance.index.max_unnamed_packs", 0, 1048576, 16);
+  expect_cluster_bounds("maintenance.index.growth_divisor", 0, 1048576, 4);
+}
+
+TEST(NodeSettings, AClusterSettingInANodesFlagsOrVariablesIsRefusedNamingItsRoute) {
+  EXPECT_EQ(refused(read({})), "");
+  for (const auto& spec : directory::cluster_settings) {
+    const std::string value = spec.form == directory::SettingForm::text ? "https://git.example.org" : std::to_string(spec.least + 7);
+    const std::string route = "a cluster setting: PUT /api/v1/settings/" + std::string(spec.name);
+    const SomeEnvironment environment({{variable_of(spec.name), value}});
+    auto from_variables = program_reader(environment);
+    from_variables.default_path.clear();
+    for (const auto& why : {refused(read({flag_of(spec.name), value})), refused(from_variables.read({}))}) {
+      EXPECT_NE(why.find(std::string(spec.name)), std::string::npos) << spec.name << ": " << why;
+      EXPECT_NE(why.find(route), std::string::npos) << spec.name << ": " << why;
+      EXPECT_EQ(why.find(value), std::string::npos) << spec.name << " told its value: " << why;
+    }
+  }
+}
+
+TEST(NodeSettings, TheExampleNodeFileNamesNoClusterSetting) {
+  std::string why;
+  try {
+    why = refused(read({"--config", ILMARINEN_SOURCE_DIR "/config/config.yaml"}));
+  } catch (const config::ConfigError& error) {
+    why = error.what();
+  }
+  EXPECT_EQ(why.find("a cluster setting"), std::string::npos) << why;
 }
 
 TEST(NodeSettings, TheDrainGraceIsTheLoadBalancersCheckAndEndsBeforeTheDrain) {

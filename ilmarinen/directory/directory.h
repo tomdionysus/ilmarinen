@@ -52,6 +52,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/sched/walk.h"
 #include "dannan/sched/work.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/directory/registers.h"
 
@@ -272,6 +273,20 @@ class Directory {
   void set_shards(const Shards& shards, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
   // The shard count: none before `ilmarinend init` set it.
   void shards(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<Shards> done) const;
+
+  // The cluster-wide settings (directory/cluster_settings.h), one register
+  // each. set_setting puts `value` in `name`'s, and the last write wins;
+  // clear_setting removes it, so the setting holds its default. Both throw
+  // std::invalid_argument, before anything starts, for a name that is not a
+  // cluster setting, and set_setting for a value the setting refuses.
+  void set_setting(std::string_view name, const SettingValue& value, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+                   Wrote done) const;
+  void clear_setting(std::string_view name, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done) const;
+  // Those set, by name, read at one head: always a value once finished. A
+  // register under settings_prefix() other than the shard count that is no
+  // cluster setting's, or whose value its setting refuses, fails the read,
+  // naming its key.
+  void settings(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Read<std::map<std::string, SettingValue>> done) const;
 
   // Ends what is out, a copy's calls included. Does not wait.
   void stop() const;

@@ -87,6 +87,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   // Over the reads before the body, taken as the request comes; then a new
   // one over those after it.
   std::optional<limit::CallLimit> lookup;
+  // The cluster's settings as the request came.
+  std::shared_ptr<const directory::ClusterValues> values;
 
   const ApiOptions& options() const { return service->_options; }
   const std::shared_ptr<const directory::Directory>& names() const { return service->_directory; }
@@ -500,7 +502,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!unread.empty()) log().warn("repository " + id + " was made, but its owner's name was not read: " + unread);
     Headers headers;
     headers.set(bhttp::field::location, "/api/v1/repos/" + id);
-    send(Status::created, repo_json(made, owner, options().public_url), std::move(headers));
+    send(Status::created, repo_json(made, owner, values->public_url), std::move(headers));
   }
 
   void get_repo() {
@@ -536,7 +538,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     owner_name(made.owner, *rest, [self = shared_from_this(), made](directory::Found<std::string> owner) {
       if (!owner.finished) return self->unavailable("the owner could not be read: " + owner.why);
       if (!owner.value) return self->not_found("repository");
-      self->send(Status::ok, repo_json(made, *owner.value, self->options().public_url));
+      self->send(Status::ok, repo_json(made, *owner.value, self->values->public_url));
     });
   }
 
@@ -842,7 +844,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 
   void send_page(const std::shared_ptr<Page>& page, bool more) {
     Headers headers;
-    if (more) headers.set(bhttp::field::link, next_link(options().public_url, exchange->path(), page->asked.per_page, page->last));
+    if (more) headers.set(bhttp::field::link, next_link(values->public_url, exchange->path(), page->asked.per_page, page->last));
     send(Status::ok, std::move(page->items), std::move(headers));
   }
 
@@ -946,7 +948,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         for (const auto& repo : repos) {
           const auto& owner = owners->at(key_of(repo.record.owner));
           shown.push_back(
-              {dannan::identity::to_string(repo.record.id), owner ? std::optional(repo_json(repo.record, *owner, options().public_url)) : std::nullopt});
+              {dannan::identity::to_string(repo.record.id), owner ? std::optional(repo_json(repo.record, *owner, values->public_url)) : std::nullopt});
         }
         then(std::move(shown), std::move(failed));
       };
@@ -1016,7 +1018,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                  shown.reserve(all.size());
                  for (size_t i = 0; i < all.size(); ++i)
                    shown.push_back({directory::fold_name(all[i].record.name),
-                                    may[i] ? std::optional(repo_json(all[i].record, owner_name, options().public_url)) : std::nullopt});
+                                    may[i] ? std::optional(repo_json(all[i].record, owner_name, values->public_url)) : std::nullopt});
                  then(std::move(shown), std::move(failed));
                });
     };
@@ -1105,6 +1107,70 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     given->peers->check(expected, options().peers, strand, guard([self = shared_from_this(), given](node::PeerReport report) {
                           self->send(Status::ok, peers_json(given->self, report, given->owed(), given->figures(), given->maintenance()));
                         }));
+  }
+
+  // The cluster's settings, an administrator's only, as the node's checks
+  // are: false when the answer is already sent.
+  bool settings_allowed() {
+    if (!user) return unauthenticated(), false;
+    if (!administer) return not_found("path"), false;
+    return true;
+  }
+  // The setting the path names; none when the answer is already sent.
+  const directory::SettingSpec* setting_named() {
+    if (!settings_allowed()) return nullptr;
+    const auto* spec = directory::find_setting(exchange->parameters().at("name"));
+    if (!spec) not_found("setting");
+    return spec;
+  }
+  using SettingsSet = std::map<std::string, directory::SettingValue>;
+  void read_settings(std::function<void(const SettingsSet&)> then) {
+    const auto rest = left(*lookup, "reading the settings");
+    if (!rest) return;
+    names()->settings(*rest, strand, guard([self = shared_from_this(), then = std::move(then)](directory::Found<SettingsSet> found) {
+      if (!found.finished) return self->unavailable("the settings could not be read: " + found.why);
+      then(found.value.value_or(SettingsSet{}));
+    }));
+  }
+
+  void list_settings() {
+    if (!settings_allowed()) return;
+    read_settings([self = shared_from_this()](const SettingsSet& set) { self->send(Status::ok, settings_json(set)); });
+  }
+
+  void get_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    read_settings([self = shared_from_this(), spec](const SettingsSet& set) {
+      const auto it = set.find(std::string(spec->name));
+      self->send(Status::ok, setting_json(*spec, it == set.end() ? std::nullopt : std::optional<directory::SettingValue>(it->second)));
+    });
+  }
+
+  void put_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    body([self = shared_from_this(), spec](std::string text) {
+      auto read = read_setting_value(*spec, text);
+      directory::SettingValue value;
+      if (!self->take(read, value)) return;
+      self->names()->set_setting(spec->name, value, self->options().write, self->strand, self->guard([self, spec, value](directory::Written written) {
+        if (!written.done()) return self->unavailable(std::string(spec->name) + " could not be written: " + written.why);
+        self->log().info(std::string(spec->name) + " set");
+        self->send(Status::ok, setting_json(*spec, value));
+      }));
+    });
+  }
+
+  // Returns the setting to its default: the same answer when it held it already.
+  void delete_setting() {
+    const auto* spec = setting_named();
+    if (!spec) return;
+    names()->clear_setting(spec->name, options().write, strand, guard([self = shared_from_this(), spec](directory::Written written) {
+                             if (!written.done()) return self->unavailable(std::string(spec->name) + " could not be cleared: " + written.why);
+                             self->log().info(std::string(spec->name) + " returned to its default");
+                             self->send(Status::ok, setting_json(*spec, std::nullopt));
+                           }));
   }
 
   void get_claims() { walk_claims(false); }
@@ -1270,6 +1336,7 @@ void ApiService::route(dannan::http::Router& router) {
       call->service = self;
       call->exchange = std::move(exchange);
       call->strand = boost::asio::make_strand(self->_executor);
+      call->values = self->_options.settings();
       call->authenticate(anonymous, [call, step] { ((*call).*step)(); });
     });
   };
@@ -1320,6 +1387,10 @@ void ApiService::route(dannan::http::Router& router) {
   router.add(dannan::http::Verb::get, "/api/v1/node/claims", handle(false, &Call::get_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/claims", handle(false, &Call::make_claims), small);
   router.add(dannan::http::Verb::post, "/api/v1/node/refill", handle(false, &Call::refill), small);
+  router.add(dannan::http::Verb::get, "/api/v1/settings", handle(false, &Call::list_settings), small);
+  router.add(dannan::http::Verb::get, "/api/v1/settings/{name}", handle(false, &Call::get_setting), small);
+  router.add(dannan::http::Verb::put, "/api/v1/settings/{name}", handle(false, &Call::put_setting), small);
+  router.add(dannan::http::Verb::delete_, "/api/v1/settings/{name}", handle(false, &Call::delete_setting), small);
 }
 
 }  // namespace ilmarinen::api

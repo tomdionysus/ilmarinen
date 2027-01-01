@@ -39,9 +39,11 @@
 // (the writer's wall clock at its commit) first, then the higher author id,
 // then the higher sequence.
 //
-// Every entry is versioned from 1 and refused on any other version; every
-// field is bounded and checked, as a peer wrote it, and an entry decodes only
-// from its one canonical encoding.
+// Every entry is versioned from 1. Version 2 is an LFS entry holding a
+// manifest, each value after its form; every other entry is version 1, so an
+// entry made before the manifest keeps its bytes, and any other version is
+// refused. Every field is bounded and checked, as a peer wrote it, and an
+// entry decodes only from its one canonical encoding.
 
 #include <compare>
 #include <cstdint>
@@ -56,6 +58,7 @@
 
 #include "dagda/store/object_id.h"
 #include "dannan/identity/node_id.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/git/object_id.h"
 #include "ilmarinen/git/pack_index.h"
@@ -147,11 +150,23 @@ using PackSlot = Slot<PackValue>;
 using MidxSlot = Slot<PackId>;
 // A Git LFS object's id: the SHA-256 of its content.
 using LfsOid = std::array<uint8_t, 32>;
-// Where an LFS object's bytes are, as a pack's are: its length, the piece
-// size it was cut at and its pieces, none for an object of length zero. Two
-// nodes storing one object apart leave two candidates; any one serves, the
-// bytes being the same by their hash.
-using LfsValue = git::PackBytes;
+// Where an LFS object's bytes are: its length, the piece size it was cut at
+// and its pieces, none for an object of length zero. Up to lfs_pieces_max
+// data pieces it is inline, `pieces` naming them. Past that it is a
+// manifest: `pieces` are those of its name list, whose bytes are the data
+// pieces' 32-byte names in order, cut at `piece_bytes` as any object's are,
+// and the data pieces are read through it (lfs_store.h). Two nodes storing
+// one object apart leave two candidates; any one serves, the bytes being the
+// same by their hash.
+struct LfsValue {
+  uint64_t length = 0;
+  uint64_t piece_bytes = 0;
+  std::vector<git::PackName> pieces;
+  bool manifest = false;
+  friend bool operator==(const LfsValue&, const LfsValue&) = default;
+};
+// The longest LFS object an entry names: lfs.max_object_bytes's upper bound.
+inline constexpr uint64_t lfs_length_max = directory::lfs_object_bytes_most;
 // An LFS object's deletion: one byte in one piece, the zero object id. Length
 // zero is the empty object's own value.
 LfsValue deleted_lfs();
@@ -240,9 +255,14 @@ bool present(const PackSlot& pack) noexcept;
 // repository held) whose newest candidate is older than the deletion window at `now_ns`.
 bool lapsed(const Entry& entry, int64_t now_ns) noexcept;
 // Whether `bytes` names the pieces its length takes: none for length zero
-// (and a piece size of zero), otherwise a piece size and length / piece
-// size pieces rounded up, at most lfs_pieces_max.
+// (and a piece size of zero), otherwise a piece size and, inline, length /
+// piece size pieces rounded up, at most lfs_pieces_max. A manifest names
+// more data pieces than that, a length of at most lfs_length_max, and its
+// name list's pieces: 32 bytes a data piece, cut at the piece size, at most
+// lfs_pieces_max of them.
 bool whole(const LfsValue& bytes) noexcept;
+// How many data pieces `bytes` names, inline or through its name list.
+uint64_t data_pieces(const LfsValue& bytes) noexcept;
 
 // ---- Encoding ---------------------------------------------------------------
 

@@ -143,8 +143,11 @@ class MaintenanceTest : public testing::SimRepositories {
   }
 
   std::shared_ptr<Maintenance> with_rule(size_t i, IndexRule rule) {
+    directory::ClusterValues values;
+    values.max_unnamed_packs = rule.max_unnamed_packs;
+    values.growth_divisor = rule.growth_divisor;
     MaintenanceOptions options;
-    options.index = rule;
+    options.settings = [held = std::make_shared<const directory::ClusterValues>(values)] { return held; };
     return Maintenance::make(
         stores.api(i), [this, i] { return members(i); }, packs.at(i), files, world.io.get_executor(),
         dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);

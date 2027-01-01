@@ -58,7 +58,11 @@ namespace ilmarinen::repo {
 struct ShardData {
   // The present packs, whose indexes list their pieces.
   std::vector<PackId> packs;
+  // The LFS objects' pieces the entries name: an inline object's data, a
+  // manifest's name list.
   std::vector<dagda::store::ObjectId> lfs_pieces;
+  // The manifests, whose name lists name their data pieces.
+  std::vector<LfsValue> manifests;
 };
 // Read as shard_names reads: throws when a tree node cannot be read.
 ShardData shard_data(const dagda::heads::Tree<Entry>& tree, const ShardHead& head, const dagda::heads::TreeNodeStore& nodes,
@@ -94,10 +98,13 @@ struct RefillReport {
   // The packs whose pieces are not known, by index id: the index could not be
   // read, or the run ended before it was.
   std::vector<PackId> unlisted;
+  // The LFS manifests whose data pieces are not known: the name list could
+  // not be read, or the run ended before it was.
+  size_t unread = 0;
   // Why it is not finished, else the first object's failure.
   std::string why;
 
-  bool whole() const noexcept { return finished && unvisited == 0 && missing.empty() && unlisted.empty(); }
+  bool whole() const noexcept { return finished && unvisited == 0 && missing.empty() && unlisted.empty() && unread == 0; }
 };
 
 class Refill : public std::enable_shared_from_this<Refill> {

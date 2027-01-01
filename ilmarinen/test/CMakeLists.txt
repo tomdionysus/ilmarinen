@@ -38,6 +38,7 @@ add_executable(ilmarinen_tests
   cli_table_test.cpp
   cli_template_test.cpp
   directory_index_walk_test.cpp
+  directory_cluster_settings_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp
@@ -52,6 +53,7 @@ add_executable(ilmarinen_tests
   http_git_service_test.cpp
   lfs_batch_test.cpp
   node_await_shards_test.cpp
+  node_cluster_settings_test.cpp
   node_caught_up_gate_test.cpp
   node_counters_test.cpp
   node_figures_test.cpp

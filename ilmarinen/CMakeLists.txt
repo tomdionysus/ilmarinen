@@ -48,6 +48,7 @@ add_library(ilmarinen STATIC
   cli/table.cpp
   cli/template.cpp
   cli/timefmt.cpp
+  directory/cluster_settings.cpp
   directory/directory.cpp
   directory/index_walk.cpp
   directory/registers.cpp
@@ -66,7 +67,9 @@ add_library(ilmarinen STATIC
   http/route_guard.cpp
   lfs/batch.cpp
   node/await_shards.cpp
+  node/directory_watch.cpp
   node/caught_up_gate.cpp
+  node/cluster_settings.cpp
   node/counters.cpp
   node/figures.cpp
   node/init.cpp

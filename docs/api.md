@@ -48,6 +48,10 @@ The first administrator and its `admin` token are made by `ilmarinend init`
 | `GET /api/v1/node/claims` | an administrator's `admin` token | the store's CONTROL objects this node holds no claim on |
 | `POST /api/v1/node/claims` | an administrator's `admin` token | makes those claims again on every node, then the same answer |
 | `POST /api/v1/node/refill` | an administrator's `admin` token | fetches to this node's own stores every object named here that they do not hold |
+| `GET /api/v1/settings` | an administrator's `admin` token | lists the cluster's settings |
+| `GET /api/v1/settings/{name}` | the same | one of the cluster's settings |
+| `PUT /api/v1/settings/{name}` | the same | sets it, from the body's `value` |
+| `DELETE /api/v1/settings/{name}` | the same | returns it to its default |
 
 An administrator cannot demote, suspend or delete themselves: another
 administrator does. A suspended user's tokens are refused until it is active
@@ -105,6 +109,23 @@ reach; `unlisted_packs` are packs whose index could not be read, so whose
 pieces are not known. Ask again until `complete` is true: what is held is
 passed over. The answer can take the whole four minutes, so the client and
 anything between must wait that long.
+
+The cluster's settings are those every node must hold alike, kept in the
+store and not in a node's file: `lfs.max_object_bytes`,
+`ls_refs.max_prefixes`, `https.public_url`, `https.idle_ms`,
+`maintenance.index.max_unnamed_packs` and
+`maintenance.index.growth_divisor`. Each is shown as `name`, `value`,
+`default`, `set` (false while it holds its default) and `bounds`, what a value
+must be; `https.public_url` has no default, shown as `null`. A `PUT` and a
+`DELETE` answer with the setting as it now is. A name that is not one of these
+is `404`; a value of the wrong type or outside `bounds` is `422`, naming the
+bounds, and nothing is written. Every node reads a change as it lands, with
+no restart. `https.idle_ms` is the exception: every node's git routes keep
+120000 ms (two minutes) for now, as they are added, so a `PUT` of it inside its
+bounds is `422`, naming the value in use, and nothing is written; it is listed
+with that value and `set` false. A load balancer's timeouts must be at least
+120 s. A node's file, flags or variables that name one of the six are refused
+at start, naming the key, where it was given and its `PUT`.
 
 `admin` is given only to a token of an administrator, and a token's
 `expires_at` must be in the future and at most 2262-04-11T23:47:16Z. A

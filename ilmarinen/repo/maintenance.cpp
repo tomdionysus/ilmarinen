@@ -237,7 +237,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
           self->_repositories->reach_index(self->_repo, snapshot->at, self->_options.load, self->_strand, [self, phase, snapshot](Found<ReachSlot> found) {
             if (self->_ended) return;
             if (!found.finished) return self->failed(phase, "the reachability index's record could not be read: " + found.why);
-            if (!snapshot->build_due(self->_options.index, found.value.has_value())) return self->settled(phase);
+            if (!snapshot->build_due(index_rule_of(*self->_options.settings()), found.value.has_value())) return self->settled(phase);
             self->due(phase, snapshot);
           });
         },
@@ -418,7 +418,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
     _repositories->reach_index(_repo, snapshot->at, _options.load, _strand, [self = shared_from_this(), snapshot](Found<ReachSlot> found) {
       if (self->_ended) return;
       if (!found.finished) return self->failed(Phase::holding, "the reachability index's record could not be read: " + found.why);
-      if (!snapshot->build_due(self->_options.index, found.value.has_value())) return self->settled(Phase::holding);
+      if (!snapshot->build_due(index_rule_of(*self->_options.settings()), found.value.has_value())) return self->settled(Phase::holding);
       self->due(Phase::holding, snapshot);
     });
   }
@@ -725,10 +725,11 @@ void Maintenance::owed(std::shared_ptr<const Repositories> repositories, const R
         if (!snapshot) return answer({true, false, {}});
         if (!due_repack(*snapshot, self->_options.repack).packs.empty()) return answer({true, true, {}});
         if (self->_stopping.stop_requested()) return answer({false, false, stopped_why});
-        repositories->reach_index(repo, snapshot->at, self->_options.load, strand, [snapshot, answer, rule = self->_options.index](Found<ReachSlot> found) {
-          if (!found.finished) return answer({false, false, "the reachability index's record could not be read: " + found.why});
-          answer({true, snapshot->build_due(rule, found.value.has_value()), {}});
-        });
+        repositories->reach_index(repo, snapshot->at, self->_options.load, strand,
+                                  [snapshot, answer, rule = index_rule_of(*self->_options.settings())](Found<ReachSlot> found) {
+                                    if (!found.finished) return answer({false, false, "the reachability index's record could not be read: " + found.why});
+                                    answer({true, snapshot->build_due(rule, found.value.has_value()), {}});
+                                  });
       },
       _options.snapshot);
 }

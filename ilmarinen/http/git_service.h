@@ -48,7 +48,7 @@
 //
 // An LFS batch says, per object, whether it is held (repo/lfs_store.h), read
 // once this node has asked whether it is caught up; its actions' URLs are
-// `public_url`'s, or the request's own host without it, and carry the
+// https.public_url's, as the cluster's settings now are, or the request's own host without it, and carry the
 // batch's Authorization. An upload is checked against its oid as it is
 // stored (422 when it differs), its length the request's Content-Length (411
 // without one); a download streams the object a read at a time, each read
@@ -93,6 +93,7 @@
 #include "dannan/contract/time_source.h"
 #include "dannan/http/server.h"
 #include "dannan/status/log.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/directory.h"
 #include "ilmarinen/lfs/batch.h"
 #include "ilmarinen/protocol/upload_pack.h"
@@ -118,8 +119,8 @@ struct GitServiceOptions {
   // Signing in and the access decision together; loading a snapshot; an LFS
   // batch's lookups, all of them together.
   std::chrono::milliseconds lookup{20000};
-  // A fetch's serving, from its snapshot to its last byte; an LFS download's,
-  // from its lookups to its last read; a push's from the
+  // A fetch's serving, from its snapshot to its last byte; an LFS download's
+  // lookups; a push's from the
   // end of its body to its report. Bounds, not expectations: a transfer that
   // stops moving ends at `idle` first.
   std::chrono::milliseconds fetch{std::chrono::hours(6)};
@@ -144,19 +145,23 @@ struct GitServiceOptions {
   protocol::FetchLimits fetch_limits;
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
-  // When a fetch asks for a build of the indexes: the rule the maintenance
-  // builds by (repo::MaintenanceOptions::index), or it asks for runs that
-  // build nothing.
-  repo::IndexRule index;
   repo::PushOptions push_options;
-  // What an LFS action's URL begins with (https.public_url); none: the
-  // request's own host.
-  std::optional<std::string> public_url;
-  // The longest LFS object taken (lfs.max_object_bytes): past it, 413.
-  uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
+  // The cluster's settings as they now are, read once a request: what an LFS
+  // action's URL begins with (https.public_url, or the request's own host
+  // without it), the longest LFS object taken (lfs.max_object_bytes: past it,
+  // 413), the bound on an ls-refs's prefixes (ls_refs.max_prefixes, in place
+  // of v2_request's), and when a fetch asks for a build of the indexes (the
+  // rule the maintenance builds by).
+  directory::CurrentValues settings = directory::default_values();
   lfs::BatchLimits lfs_batch;
   // The bytes of an LFS object read from the store at once.
   uint64_t lfs_read_bytes = uint64_t{1} << 20;
+  // One of those reads, from its start to its bytes: each window has its own,
+  // so a download that keeps moving is never cut off, and one whose read
+  // stalls ends within it. The client's side is the connection's idle. Two
+  // minutes, as an upload's piece (repo::lfs_piece_budget): a window is at
+  // most a few pieces, each one store read.
+  std::chrono::milliseconds lfs_read_budget{std::chrono::minutes(2)};
   // An LFS upload's storing, from the end of its body to its answer.
   std::chrono::milliseconds lfs_store{std::chrono::minutes(30)};
   // Kept until the service has gone, whoever held it last (node/last_holder.h).
