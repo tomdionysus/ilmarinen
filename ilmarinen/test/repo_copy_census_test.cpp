@@ -337,9 +337,12 @@ TEST_F(CopyCensusTest, AnIndexDeletedBesideARepackAcrossASplitListsTheRepackAlon
   ASSERT_TRUE(commit(0, {SetMultiPackIndex{repo, midx}, SetReachIndex{repo, reach}}, true).done());
   converge(1, repo);
   nodes.network().partition({{0}, {1, 2}});
-  ASSERT_TRUE(commit(0, {DeleteRepo{repo}}).done());
-  ASSERT_TRUE(commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}}).done());
-  ASSERT_TRUE(commit(1, {SetMultiPackIndex{repo, repacked}, SetReachIndex{repo, rebuilt}}, true).done());
+  const auto gone = commit(0, {DeleteRepo{repo}});
+  ASSERT_TRUE(gone.done()) << gone.why;
+  const auto purged = commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}});
+  ASSERT_TRUE(purged.done()) << purged.why;
+  const auto repack = commit(1, {SetMultiPackIndex{repo, repacked}, SetReachIndex{repo, rebuilt}}, true);
+  ASSERT_TRUE(repack.done()) << repack.why;
   nodes.network().heal();
   size_t candidates = 0;
   for (int attempt = 0; attempt < 200 && candidates < 2; ++attempt) {
