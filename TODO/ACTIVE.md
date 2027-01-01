@@ -164,13 +164,16 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     resume across runs.
   - LfsPacedTest.AStalledPiece...: the upload did not end within a
     budget after the stall; TearDown's stop ended it. Cause unproven.
-    The pin is Dannan 0.14.2, whose sim::Time has only now() and
-    wake_within() (no wake_at, no watch): Dannan's develop reads do not
-    apply. Next: read TimeWait at the 0.14.2 tag (git show; the index
-    reads the working tree), then, if still open, one instrumented run
-    of this case alone. Findings 2-5 sent to LDC 01-01; its answer waits.
+    Cause read at the pin (Dannan 0.14.2): sim::Time does not watch
+    (TimeSource::watch returns 0, time_source.h:57), so each TimeWait on
+    it polls a real steady_timer for the remaining world ms
+    (time_wait.cpp poll). The stalled upload's wait, armed a budget
+    (120 s) ahead, fires after 120 s of real time; run_paced gives 20 s.
+    Dannan's WorldClock (0.15.0+) watches: the case goes green at the
+    Dannan pin, not by a workaround here (LDC 01-01).
+  LDC's rulings 01-01 on these (under Decisions).
   Next:
-  1. LDC's answer on the findings; the stall's cause proved.
+  1. (done: LDC answered; the stall's cause read.)
   2. The fixes; the 16 KiB check in pack_options (ConfigError naming
      the extent and repo::lfs_length_max); the fuzz seed's manifest
      entry (repo_entry_fuzz.cpp).
@@ -1006,6 +1009,25 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC, on slice 7's first run):
+  - One census's 4096-object bound is a cap a user meets. The census
+    pages in windows of 4096 from a cursor until complete, with a deadline
+    per window and no total cap. Red first: a repository of 8194 objects
+    censused complete with default limits. Queued after slice 8.
+  - An LFS download gets a budget per window, restarted at each window
+    sent, not one CallLimit over the whole object (git_service.cpp:759).
+    The client's side is bounded by https.idle_ms at the Dannan 0.16.0
+    pin. Red first on stepped time: a slow reader that keeps taking
+    windows is never cut off; a stalled one is cut after one window's
+    budget. In slice 7, with the LfsStore test's windowed read. Until the
+    pin, the docs name the bound as it stands.
+  - The refill case runs fill at most ceil(pieces / per-run capacity) + 1
+    times, the bound from the design; a run that makes no progress fails
+    the case, naming the pieces.
+  - The paced stall case waits for the Dannan pin's watching sim clock;
+    it is not worked around here.
+  Reason: capability parity (no cap from our internals), and "bound
+  progress, not the total".
 - 01-01 (Tom, asked): a manifest-form LFS object's data pieces are named
   by its AddLfsObject, beside the entry's value, so the one commit claims
   every piece (DATA and brought) as the inline form does. The copy census,
