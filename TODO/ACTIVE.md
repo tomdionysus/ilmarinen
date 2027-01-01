@@ -43,12 +43,15 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   f99c838 did not build, GCC 14 -Wfree-nonheap-object), 32c72b5 (a
   -Wshadow; f133d24 did not build). Green at 32c72b5: 31 of 31 with
   CopyCensusTest.*:CensusCursorTest.*:FuzzSmoke.* (log
-  census-green-32c72b5.log), LDC told. NEXT, in order:
-  the API red and code (a census_limits fixture member at api_service_test.cpp
-  :280-284, ?after= read as read_page reads it, model.cpp:558-561, 422
-  for a bad, repeated or refused cursor; the body gains next, head
-  (head_json, model.cpp:400) and unknown; a Link without per_page, as
-  next_link's is at model.cpp:566); then the CLI, docs/api.md,
+  census-green-32c72b5.log), LDC told. IN PROGRESS: the API red,
+  6dfff1c (ApiServiceTest.ACopyCensusComesInPagesEachNamingTheNext; the
+  fixture's census_limits, max_objects 2; next, head, unknown, a Link
+  `<path?after=c>; rel="next"` with no per_page; 422 for a malformed,
+  empty, wrong-stage or repeated after), running on a node, log to be
+  build/logs/api-red-6dfff1c.log. NEXT, in order: see it fail for its
+  reason, tell LDC; the API code (?after= read as read_page reads it,
+  model.cpp:558-561; head_json, model.cpp:400; the service at
+  service.cpp:1084 passes the cursor); then the CLI, docs/api.md,
   openapi.json, CHANGELOG, the whole suite, the merge.
   Implementation design (copy_census.cpp): gather, then ask. Each item
   carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
