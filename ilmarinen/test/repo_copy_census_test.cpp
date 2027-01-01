@@ -81,6 +81,16 @@ class CopyCensusTest : public testing::SimRepositories {
     return [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); };
   }
 
+  // The handlers ready on the world now, and those they post, run to the
+  // last; nothing steps the world or waits. A stepped time's move runs its
+  // watches inside the move, so after it everything a due timer starts is
+  // here: no bound of any clock is needed, since a timer not due, or never
+  // set, leaves nothing ready.
+  void run_ready() {
+    world.io.restart();
+    world.io.poll();
+  }
+
   // A one-shot timer of `source`'s time: `fn` is posted to the world once the
   // source has moved `delay` past the point it was set. Counts in `fired`.
   CopyCensus::After timer_of(const dannan::contract::TimeSource& source) {
@@ -394,7 +404,9 @@ TEST_F(CopyCensusTest, TheLastCountAnsweredAfterTheDeadlineLeavesTheCensusIncomp
 
   stepped.advance(deadline + std::chrono::milliseconds(1));
   answer(std::move(last), answered);
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return answered == named.size() && !told.empty(); }, std::chrono::seconds(10)));
+  run_ready();
+  ASSERT_EQ(answered, named.size());
+  ASSERT_FALSE(told.empty()) << "the deadline passed and the census was never told";
   ASSERT_EQ(told.size(), 1u);
   EXPECT_FALSE(told.front().finished);
   EXPECT_FALSE(told.front().complete);
@@ -419,14 +431,12 @@ TEST_F(CopyCensusTest, ACensusNoCountEverAnswersIsToldAtItsDeadline) {
 
   // Short of the deadline, nothing ends it.
   stepped.advance(deadline - std::chrono::milliseconds(1));
-  // A timer due now would have been posted by the move: the handlers ready
-  // now are all it could start.
-  world.io.restart();
-  world.io.poll();
+  run_ready();
   EXPECT_EQ(fired, 0u);
   EXPECT_TRUE(told.empty()) << "the census ended before its deadline";
   stepped.advance(std::chrono::milliseconds(2));
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !told.empty(); }, std::chrono::seconds(10))) << "the deadline passed and the census was never told";
+  run_ready();
+  ASSERT_FALSE(told.empty()) << "the deadline passed and the census was never told";
   ASSERT_EQ(told.size(), 1u);
   EXPECT_FALSE(told.front().finished);
   EXPECT_FALSE(told.front().complete);
@@ -459,7 +469,8 @@ TEST_F(CopyCensusTest, ACensusThatEndedIsToldOnceAndItsDeadlinePassingChangesNot
   ASSERT_EQ(as_told.size(), named.size());
 
   stepped.advance(deadline + std::chrono::milliseconds(1));
-  ASSERT_TRUE(dagda::test::run_paced(world, [&] { return fired == 1; }, std::chrono::seconds(10))) << "the census set no timer for its deadline";
+  run_ready();
+  ASSERT_EQ(fired, 1u) << "the census set no timer for its deadline";
   ASSERT_EQ(told.size(), 1u);
   EXPECT_TRUE(told.front().finished);
   EXPECT_TRUE(told.front().complete);
