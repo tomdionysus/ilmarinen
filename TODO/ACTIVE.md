@@ -13,9 +13,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 **Now (01-01, after compaction read this first).**
 - develop a110387, pushed (the copy census's pages, merged 01-01: the
   whole suite at 257fb93 1329 passed, 0 failed, 14 DISABLED; LDC told).
-- In progress: nothing on a branch. Next is item 1a below (the stopped
-  census and the 503 asked again), red first, on a new branch off develop
-  a110387. The census's record is COMPLETED.md's 01-01 entry.
+- In progress: item 1a on feature/census-stops (wt-merge, off develop
+  a110387), the design LDC accepted 01-01 (Decisions, "A census that
+  stops"). Pushed: 3e19421 (census_cursor.cpp includes <algorithm>).
+  Committed, not pushed: 6541e66 (duration_of moves from api.cpp to
+  flags.{h,cpp}, naming its flag). Uncommitted, the red being written:
+  cli/ports.h Pause; cli/system.{h,cpp} SleepingPause; node_command takes
+  Pause& and const TimeSource& (node.h, node.cpp's Session, tools/ilm.cpp
+  wires SleepingPause and dannan::contract::steady_time_source(),
+  cli_pager_test.cpp's call). Still to write for the red: the pager
+  fixture's `pause` and `time` members; cli_fakes.h FakePause (records
+  each wait, steps a dannan::test::SteppedTime); cli_node_test.cpp's
+  fixture (503 counts, Retry-After, time per ask) and the cases of the
+  eight points; the 503 part of APageThatFailsStopsTheCensusAndSaysWhere
+  (always 503: waits 1,2,4,8,16,32,57 s, 10 asks). Then the red on a
+  node, the code, the whole suite once, merge, LDC told commit, total and
+  log. The census's record is COMPLETED.md's 01-01 entry.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
     signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
@@ -62,7 +75,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
   (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
-  1a. After the merge, before 0.2.0, red first (LDC's finding, 01-01):
+  1a. In progress (Resume here), before 0.2.0 (LDC's finding, 01-01):
      `ilm node copies` drops what earlier pages found when a later page
      fails, and never asks a 503 again though api.md tells clients to.
      (1) A census that stops reports what it had counted, as not
@@ -759,6 +772,34 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- **A census that stops keeps its count; a 503 is asked again within
+  --retry-for** (2027-01-01, Ilmarinen's design, LDC accepted with eight
+  points). ilm had no wait of any kind (read: no sleep, retry or
+  Retry-After in cli/), so a Pause port is added, bounded on Dannan's
+  steady TimeSource. A stop after any page (a failure, a 503 past the
+  bound, an answer that is no census page, a next that is no cursor, one
+  naming itself or a page already read) prints what was counted, exits 1,
+  and gives JSON `stopped` {after, pages, why} (null when it ran to its
+  end); a page is read whole before any of it is added; where a next is
+  bad the cursor given is the last good one, or null with "start again".
+  A 503, the first page's too, is asked again with the same after: the
+  wait is the larger of Retry-After (whole seconds, bounded before any
+  arithmetic) and a backoff doubling from 1 s, the backoff alone capped
+  by the time left; a Retry-After past the time left stops at once,
+  saying what it asked and that --retry-for can be raised. --retry-for,
+  default 120 s (twice the page's 60 s), minimum 1 s, maximum 24 h: no
+  ask starts after it from the page's first 503; an ask begun inside it
+  may run its own 10 minutes (Forge::Ask's deadline), so the help says
+  about. Per page, afresh at the next page's first 503. Each wait prints
+  one line on the error stream (page, cursor, seconds, time left), none
+  on stdout. --after <cursor> resumes (the operator action of discipline
+  2); a resumed census gives JSON `from`, `complete` false, the summary
+  "counted from <cursor>", and exit 0 when its part ran clean. Any status
+  but 503, or no answer, stops at once. Law 2, discipline 2 (backoff, a
+  budget, a visible parked state, an operator action), discipline 5 (at
+  least one ask again whatever the setting). docs/api.md says what ilm
+  does. Reason: the operator keeps what was counted and can take it up.
 
 - **A census page the node could not finish is 503, asked again with the
   same after** (2027-01-01): not a 200 body with finished false, because
