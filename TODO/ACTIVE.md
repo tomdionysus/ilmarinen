@@ -26,14 +26,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (:455-465: one owned repository refuses). Then the mend, the two effects
   to confirm and tell LDC, the cost (one register read per resolve), the
   whole suite once, merge, LDC told.
-- LDC accepted 8dfd704 (01-01) and asked for every Directory read and
-  whether each honours the marker, before the mend. Sent 01-01: repo,
-  repo_at_path, named_repo (the API's), repos and repos_of get it wrong
-  today and each gets a red. access and accesses need no filter of their
-  own: access is read only for a record already filtered, and accesses
-  has only the purge as its caller. The marker's own reads are left as
-  they are. Purge::record gets the unfiltered read. Its answer is
-  awaited before the mend; the reds go ahead.
+- LDC accepted the reader list (01-01): five readers filtered, the
+  purge's own read separate, access, accesses and the marker's own reads
+  left alone. Its change to the decode rule is in Decisions. Its pins: a
+  name brought back gives 409 until the purge and is free after it; the
+  owner may be removed first, and the purge still removes record and name.
+- Reds committed 8766c32 on feature/deleted-reads (PurgeTest: one case per
+  reader, resolve both ways, a page wholly marked, a marker read that
+  fails, a marker that does not decode, the two pins; ApiServiceTest: a
+  repository brought back is 404). The leg on a node is running.
+- Next: a second red, CallLimitsTest's rounds with the marker read
+  (repo_at_path, named_repo, repos_of, resolve, and repos); then the mend
+  in directory.cpp (a new named_repo_ignoring_marker for Purge::record
+  only); the named cases; the whole suite once; LDC gets the commit before
+  the merge. Callers checked past an empty page: read_through (the user
+  removal) and MaintenanceSchedule::paged go on by next; the API's lists
+  are still to be read.
 - Then item 3 (the progress budgets).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
@@ -778,8 +786,19 @@ The plan's section 7, each with its recommendation:
   - resolve (both overloads), repo, repo_at_path, named_repo, repos and
     repos_of find nothing where a marker stands. The marker is read at the
     record's head, within the same deadline.
-  - A marker read that fails, or a marker that does not decode, fails the
+  - A marker read that cannot happen (no answer, the deadline) fails the
     read with its reason. It never counts as "no marker".
+  - A marker that is there but does not decode is a deletion all the same
+    (LDC, 01-01, changing the first ruling). The reason: only a deletion
+    writes that key, so its presence is the answer. Failing the read would
+    let one damaged marker fail its whole page of repos(), and with it
+    maintenance and the listing of every repository, for as long as it
+    stays. The purge already warns of a damaged marker and stays the one
+    place that says so.
+  - The marker is read at the head of the record's read, in repo,
+    repo_at_path and named_repo as in the listings. Where the id is known
+    before the record is read (repo_at_path, named_repo's name, repos_of),
+    the marker is read in the same step, so no round is added.
   - The purge keeps an unfiltered read of its own, with the purge as its
     only caller. ARecordBesideItsMarkerIsRemovedWithItsName stays green
     unedited.
