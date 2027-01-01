@@ -2,6 +2,16 @@
 
 The record, newest first.
 
+## 2027-01-01: the settings stand-in held to the node
+
+Branch feature/settings-contract, merged as develop 2abfef5. admin/test/
+contract.test.ts reads the settings routes from a real node (the listing
+equals the stand-in's six; a set and its return; the digits-as-text 422;
+the idle hold), and the stand-in refuses in the service's words ("<name>
+takes <bounds>"). Red 0ae5135: 1 failed, 20 passed, 7 expected fail
+(build/logs/admin-red-0ae5135.log); fix c67c6f6: 21 passed, 7 expected
+fail (admin-green-c67c6f6.log). Check 0. The C++ tree is e53128c's. LDC told.
+
 ## 2027-01-01: the admin's settings screen
 
 Branch feature/admin-settings, merged as develop d1f9bb0. The cluster's six

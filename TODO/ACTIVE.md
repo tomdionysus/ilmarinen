@@ -11,8 +11,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop d1f9bb0, pushed (the admin's settings screen, after the cluster's
-  settings at 0c20410). Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop 2abfef5, pushed (the settings stand-in held to the node; the
+  admin's settings screen at d1f9bb0; the cluster's settings at 0c20410). Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -61,14 +61,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - Done 01-01: finding 4, the cluster's settings (slices 1 to 8), merged
   as develop 0c20410; LDC told (COMPLETED.md has the record). Whole
   suite at e53128c 1310 passed, 0 failed, 14 DISABLED_.
-- In progress: feature/settings-contract (worktree build/wt-merge) off
-  develop d1f9bb0. Red 0ae5135: the stand-in refuses with "<name> must be
-  <bounds>", the service with "<name> takes <bounds>"; the contract test
-  now reads the settings routes from a real node (listing, a set and its
-  return, the digits-as-text 422, the idle hold). Next: run tools/ci.sh admin
-  at 0ae5135 and see the red fail, then change the stand-in to the service's
-  words, run green, merge, and tell LDC. Also tell Tir Admin of its client's
-  2^53 cap (tir-admin-ui 0.1.7 src/lib/api.ts:41 JSON.stringifies each body).
+- Waiting on Tir Admin (no session running; LDC asked to relay 01-01):
+  tir-admin-ui 0.1.7's client JSON.stringifies each body (src/lib/api.ts:41),
+  so an integer past 2^53 cannot be sent exactly. It bites no setting today
+  (the highest bound is 2^36).
 - Next, in order (LDC 01-01):
   1. The census paging: windows of 4096, red first.
   2. fetch's 6 h and push's 1 h totals (git_service.h:122-127) become
