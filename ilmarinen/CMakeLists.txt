@@ -69,6 +69,7 @@ add_library(ilmarinen STATIC
   node/await_shards.cpp
   node/directory_watch.cpp
   node/caught_up_gate.cpp
+  node/cluster_settings.cpp
   node/counters.cpp
   node/figures.cpp
   node/init.cpp

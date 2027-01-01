@@ -53,6 +53,7 @@ add_executable(ilmarinen_tests
   http_git_service_test.cpp
   lfs_batch_test.cpp
   node_await_shards_test.cpp
+  node_cluster_settings_test.cpp
   node_caught_up_gate_test.cpp
   node_counters_test.cpp
   node_figures_test.cpp
