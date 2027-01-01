@@ -1357,7 +1357,8 @@ TEST_F(ApiServiceTest, ACopyCensusComesInPagesEachNamingTheNext) {
   for (; pages < 100; ++pages) {
     const auto answer = get(after ? path + "?after=" + *after : path, root_admin);
     ASSERT_EQ(answer.status, 200u) << answer.body;
-    const auto& page = answer.value().as_object();
+    const auto body = answer.value();
+    const auto& page = body.as_object();
     ASSERT_TRUE(page.contains("next") && page.contains("head") && page.contains("unknown")) << answer.body;
     EXPECT_TRUE(page.at("head").at("generation").is_number()) << answer.body;
     EXPECT_FALSE(page.at("head").at("hash").as_string().empty()) << answer.body;
