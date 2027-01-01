@@ -7,7 +7,10 @@
 
 // `ilm node` (TODO/2026-12-14-ilm.md, "Administration"): what each check asks
 // of the forge, the evidence it prints, and that only a check which passed is
-// exit code 0.
+// exit code 0. The copy census comes in pages (docs/api.md): the command
+// follows each page's `next` and counts them as one; a count left unknown on
+// any page, a page that fails, a next that names the page just read or is no
+// cursor, is not a pass, and a head that moved between pages is said.
 
 #include <gtest/gtest.h>
 
@@ -39,6 +42,8 @@ struct CliNode : ::testing::Test {
   Surroundings surroundings{wall, zone, variables, stack, testing::few_jq_limits};
   // By verb and URL; any other is not found.
   std::map<std::string, std::string> pages;
+  // The status a page is answered with, where it is not 200.
+  std::map<std::string, unsigned> statuses;
 
   CliNode() {
     environment.set["ILM_CONFIG_DIR"] = "/c";
@@ -48,7 +53,7 @@ struct CliNode : ::testing::Test {
       out.url = request.url;
       const auto asked = std::string(boost::beast::http::to_string(request.method)) + " " + request.url;
       const auto found = pages.find(asked);
-      out.status = found == pages.end() ? 404 : 200;
+      out.status = found == pages.end() ? 404 : statuses.count(asked) ? statuses.at(asked) : 200;
       out.body = found == pages.end() ? R"({"error":{"code":"not_found","message":"no such thing"}})" : found->second;
       return Reply::success(std::move(out));
     };
@@ -167,7 +172,7 @@ TEST_F(CliNode, ARepositorysCopiesAreCountedByItsId) {
   const auto answer = [&](const std::string& complete, const std::string& few) {
     return R"({"repository":")" + id + R"(","complete":)" + complete + R"(,"short":)" + few + R"(,"objects":[{"id":")" + object +
            R"(","kind":"pack_piece","wanted":2,"held":2,"holders":[")" + node + "\",\"" + peer +
-           R"("],"unanswered":[],"absent":[],"owed":false}],"uncounted":[]})";
+           R"("],"unanswered":[],"absent":[],"owed":false}],"uncounted":[],"unknown":[],"next":null,)" + head + "}";
   };
   pages[census] = answer("true", "0");
   EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
@@ -180,6 +185,85 @@ TEST_F(CliNode, ARepositorysCopiesAreCountedByItsId) {
   pages["GET https://h/api/v1/repos/ada/engine"] = R"({"id":"../users"})";
   EXPECT_EQ(run({"copies", "ada/engine"}), 1);
   EXPECT_EQ(requester.asked.size(), 1u) << "an id that is none goes into no path";
+}
+
+struct CliNodeCensus : CliNode {
+  const std::string id = std::string(32, 'c');
+  const std::string census = "GET https://h/api/v1/repos/" + id + "/copies";
+  const std::string first = "1.p." + std::string(64, 'd') + "..1";
+  const std::string second = "1.p." + std::string(64, 'd') + "..2";
+  CliNodeCensus() { pages["GET https://h/api/v1/repos/ada/engine"] = R"({"id":")" + id + "\"}"; }
+  // A page of one piece, `o`, with what it ends on.
+  std::string page(char o, const std::string& complete, const std::string& unknown, const std::string& next, int generation = 7) const {
+    return R"({"repository":")" + id + R"(","complete":)" + complete + R"(,"short":0,"objects":[{"id":")" + std::string(64, o) +
+           R"(","kind":"pack_piece","wanted":2,"held":2,"holders":[")" + node + "\",\"" + peer + R"("],"unanswered":[],"absent":[],"owed":false}],)" +
+           R"("uncounted":[],"unknown":[)" + unknown + R"(],"next":)" + (next.empty() ? "null" : "\"" + next + "\"") + R"(,"head":{"generation":)" +
+           std::to_string(generation) + R"(,"hash":")" + std::string(64, '1') + "\"}}";
+  }
+  std::string unknown_piece() const { return R"({"id":")" + std::string(64, '9') + R"(","kind":"pack_piece"})"; }
+  std::string row(char o) const { return std::string(64, o) + "\tpack_piece\t2\t2\t" + node + "," + peer + "\t\t\tno\n"; }
+};
+
+TEST_F(CliNodeCensus, ACensusOfManyPagesIsFollowedToItsEndAndCountedAsOne) {
+  pages[census] = page('e', "false", "", first);
+  pages[census + "?after=" + first] = page('f', "true", "", "");
+  EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
+  EXPECT_EQ(terminal.printed, row('e') + row('f'));
+  EXPECT_EQ(requester.asked.size(), 3u) << "the name, then two pages";
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "objects"}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find(std::string(64, 'e')), std::string::npos) << terminal.printed;
+  EXPECT_NE(terminal.printed.find(std::string(64, 'f')), std::string::npos) << terminal.printed;
+  terminal.out_terminal = true;
+  EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find("0 of 2 objects counted"), std::string::npos) << terminal.printed;
+}
+
+TEST_F(CliNodeCensus, ACountUnknownOnAnyPageIsNotAPass) {
+  pages[census] = page('e', "false", unknown_piece(), first);
+  pages[census + "?after=" + first] = page('f', "true", "", "");
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "the last page was complete, the first was not";
+  EXPECT_NE(terminal.complained.find("1 not known"), std::string::npos) << terminal.complained;
+  EXPECT_EQ(run({"copies", "ada/engine", "--json", "unknown"}), 1);
+  EXPECT_NE(terminal.printed.find(std::string(64, '9')), std::string::npos) << terminal.printed;
+}
+
+TEST_F(CliNodeCensus, AHeadThatMovedBetweenPagesIsSaid) {
+  pages[census] = page('e', "false", "", first, 7);
+  pages[census + "?after=" + first] = page('f', "true", "", "", 8);
+  terminal.out_terminal = true;
+  EXPECT_EQ(run({"copies", "ada/engine"}), 0) << terminal.complained;
+  EXPECT_NE(terminal.printed.find("the repository changed while it was counted (generation 7 to 8)"), std::string::npos) << terminal.printed;
+}
+
+TEST_F(CliNodeCensus, APageThatFailsStopsTheCensusAndSaysWhere) {
+  pages[census] = page('e', "false", "", first);
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "the second page is not found";
+  EXPECT_NE(terminal.complained.find("stopped after 1 page at " + first), std::string::npos) << terminal.complained;
+  // Not finished, and no next: the forge could not make the page, and says from where.
+  const auto again = census + "?after=" + first;
+  pages[again] = R"({"error":{"code":"unavailable","message":"the copy census did not finish: no page could be made at pack )" + std::string(64, 'd') + "\"}}";
+  statuses[again] = 503;
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1);
+  EXPECT_NE(terminal.complained.find("stopped after 1 page at " + first), std::string::npos) << terminal.complained;
+  EXPECT_NE(terminal.complained.find("at pack " + std::string(64, 'd')), std::string::npos) << terminal.complained;
+}
+
+TEST_F(CliNodeCensus, ANextThatIsNoStepOnIsNotFollowed) {
+  pages[census] = page('e', "false", "", first);
+  pages[census + "?after=" + first] = page('f', "false", "", first);
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "a page that names itself as the next";
+  EXPECT_EQ(requester.asked.size(), 3u);
+  EXPECT_NE(terminal.complained.find("named the page it answered as the next"), std::string::npos) << terminal.complained;
+  for (const std::string wrong : {std::string("../users"), std::string("1.p.D..1"), std::string("1.p.d..1&x=y"), std::string(161, 'a')}) {
+    pages[census] = page('e', "false", "", wrong);
+    EXPECT_EQ(run({"copies", "ada/engine"}), 1) << wrong;
+    EXPECT_EQ(requester.asked.size(), 2u) << "a next that is no cursor goes into no path: " << wrong;
+  }
+  pages[census] = page('e', "false", "", first);
+  pages[census + "?after=" + first] = page('f', "false", "", second);
+  pages[census + "?after=" + second] = page('g', "false", "", first);
+  EXPECT_EQ(run({"copies", "ada/engine"}), 1) << "a next that goes back to a page already read";
+  EXPECT_EQ(requester.asked.size(), 4u);
 }
 
 TEST_F(CliNode, AnAnswerThatIsNoCheckIsNotAPass) {
