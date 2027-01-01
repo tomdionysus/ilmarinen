@@ -170,6 +170,10 @@ last, so a list does not tell of what it leaves out. An owner with nothing
 the caller may read is answered as an owner that is not there, unless the
 caller is that owner, a member of the organisation or an administrator.
 
+A repository deleted but not yet purged is in no list, and a page without it
+is still full unless it is the last. A create at the path of a deleted
+repository that a split brought back answers 409 until the purge removes it.
+
 ## Bodies and answers
 
 Bodies are JSON, sent as `application/json`, at most 64 KiB. A body's members

@@ -29,6 +29,8 @@ deletions; and a repack that every node takes part in.
 - Users changed and deleted. Repositories read by owner and name, changed,
   renamed and deleted. A deleted one's records are removed afterwards; its
   disk space is not given back yet.
+- A repository that a split brought back after its deletion is answered 404
+  and is in no list until the purge removes it.
 - `GET /api/v1/user`, the token's own user and scopes, and a repository's
   README.
 - Every request has one limit over all of its steps, 160 s at worst; a walk of
