@@ -17,6 +17,7 @@
 #include "dannan/supervise/node_program.h"
 #include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
+#include "ilmarinen/repo/records.h"
 
 namespace ilmarinen::node {
 
@@ -168,6 +169,10 @@ std::optional<std::vector<std::string>> arguments_without(const config::Reader& 
 }
 
 repo::PackStoreOptions pack_options(const dagda::NodeOptions& store) {
+  if (store.store.extent_size < lfs_extent_least)
+    throw config::ConfigError("an extent of " + std::to_string(store.store.extent_size) + " bytes is under the least, " + std::to_string(lfs_extent_least) +
+                              ": the longest LFS object the cluster may take, " + std::to_string(repo::lfs_length_max) +
+                              " bytes, would need more name pieces than a manifest holds");
   repo::PackStoreOptions out;
   out.piece_bytes = store.store.extent_size;
   return out;

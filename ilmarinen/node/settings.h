@@ -130,8 +130,16 @@ NodeSettings node_settings(const dannan::config::Settings& settings, const danna
 // The node's Dagda store, as the header says.
 dagda::NodeOptions store_options(const dannan::config::Settings& settings, const dannan::NodeConfig& node);
 
+// The least extent a node may run with. An LFS object past
+// lfs_pieces_max pieces is named by a manifest, which holds
+// lfs_pieces_max name pieces of E / 32 names each: 256 * E^2 bytes, the
+// setting's bound of 64 GiB at 16 KiB.
+inline constexpr uint64_t lfs_extent_least = 16 << 10;
+
 // The pack store's options on this node: its pieces cut at the store's
-// extent size (design 4.1).
+// extent size (design 4.1). An extent under lfs_extent_least is refused,
+// naming it and the longest object, rather than let an object the
+// setting allows be refused at its upload.
 repo::PackStoreOptions pack_options(const dagda::NodeOptions& store);
 
 }  // namespace ilmarinen::node
