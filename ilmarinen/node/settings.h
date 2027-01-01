@@ -87,10 +87,8 @@ inline constexpr const char* default_config = "/etc/ilmarinen/config.yaml";
 struct HttpsSettings {
   dannan::supervise::ListenerSettings listener;
   std::vector<dannan::listen::Prefix> trusted_proxies;
-  std::chrono::milliseconds idle{120000};
   // (fall + 1) x inter of HAProxy's health check: see https.drain_grace_ms.
   std::chrono::milliseconds drain_grace{15000};
-  std::optional<std::string> public_url;
 };
 
 inline constexpr uint16_t https_default_port = 443;
@@ -101,12 +99,9 @@ struct NodeSettings {
   uint32_t init_shards = repo::default_shards;
   std::string init_admin = "admin";
   HttpsSettings https;
-  uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
-  size_t ls_refs_max_prefixes = 65536;
   std::chrono::milliseconds gate_backoff_most{30000};
   std::chrono::milliseconds await_retry_first{1000};
   std::chrono::milliseconds await_retry_longest{60000};
-  repo::IndexRule index;
 };
 
 // Adds Ilmarinen's own settings to the helper's reader.

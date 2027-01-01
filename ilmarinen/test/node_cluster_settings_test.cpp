@@ -82,7 +82,8 @@ class ClusterSettingsTest : public ::testing::Test {
   // none; past its end, its last. A read is held, not answered, while
   // `hold` is set, in `held`.
   void start() {
-    settings = ClusterSettings::start(
+    settings = std::make_shared<ClusterSettings>();
+    settings->start(
         heads, dagda::heads::SpaceId{},
         [this](milliseconds, boost::asio::any_io_executor, std::function<void(directory::Found<Set>)> done) {
           const auto& answer = answers[std::min(reads++, answers.size() - 1)];

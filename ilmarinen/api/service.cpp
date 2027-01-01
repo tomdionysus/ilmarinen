@@ -87,6 +87,8 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
   // Over the reads before the body, taken as the request comes; then a new
   // one over those after it.
   std::optional<limit::CallLimit> lookup;
+  // The cluster's settings as the request came.
+  std::shared_ptr<const directory::ClusterValues> values;
 
   const ApiOptions& options() const { return service->_options; }
   const std::shared_ptr<const directory::Directory>& names() const { return service->_directory; }
@@ -500,7 +502,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!unread.empty()) log().warn("repository " + id + " was made, but its owner's name was not read: " + unread);
     Headers headers;
     headers.set(bhttp::field::location, "/api/v1/repos/" + id);
-    send(Status::created, repo_json(made, owner, options().public_url), std::move(headers));
+    send(Status::created, repo_json(made, owner, values->public_url), std::move(headers));
   }
 
   void get_repo() {
@@ -536,7 +538,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     owner_name(made.owner, *rest, [self = shared_from_this(), made](directory::Found<std::string> owner) {
       if (!owner.finished) return self->unavailable("the owner could not be read: " + owner.why);
       if (!owner.value) return self->not_found("repository");
-      self->send(Status::ok, repo_json(made, *owner.value, self->options().public_url));
+      self->send(Status::ok, repo_json(made, *owner.value, self->values->public_url));
     });
   }
 
@@ -842,7 +844,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
 
   void send_page(const std::shared_ptr<Page>& page, bool more) {
     Headers headers;
-    if (more) headers.set(bhttp::field::link, next_link(options().public_url, exchange->path(), page->asked.per_page, page->last));
+    if (more) headers.set(bhttp::field::link, next_link(values->public_url, exchange->path(), page->asked.per_page, page->last));
     send(Status::ok, std::move(page->items), std::move(headers));
   }
 
@@ -946,7 +948,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
         for (const auto& repo : repos) {
           const auto& owner = owners->at(key_of(repo.record.owner));
           shown.push_back(
-              {dannan::identity::to_string(repo.record.id), owner ? std::optional(repo_json(repo.record, *owner, options().public_url)) : std::nullopt});
+              {dannan::identity::to_string(repo.record.id), owner ? std::optional(repo_json(repo.record, *owner, values->public_url)) : std::nullopt});
         }
         then(std::move(shown), std::move(failed));
       };
@@ -1016,7 +1018,7 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
                  shown.reserve(all.size());
                  for (size_t i = 0; i < all.size(); ++i)
                    shown.push_back({directory::fold_name(all[i].record.name),
-                                    may[i] ? std::optional(repo_json(all[i].record, owner_name, options().public_url)) : std::nullopt});
+                                    may[i] ? std::optional(repo_json(all[i].record, owner_name, values->public_url)) : std::nullopt});
                  then(std::move(shown), std::move(failed));
                });
     };
@@ -1334,6 +1336,7 @@ void ApiService::route(dannan::http::Router& router) {
       call->service = self;
       call->exchange = std::move(exchange);
       call->strand = boost::asio::make_strand(self->_executor);
+      call->values = self->_options.settings();
       call->authenticate(anonymous, [call, step] { ((*call).*step)(); });
     });
   };

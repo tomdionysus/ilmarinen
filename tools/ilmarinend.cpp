@@ -425,8 +425,12 @@ int main(int argc, char** argv) {
     auto& dannan_node = program.node();
     control_store = std::make_unique<repo::DagdaControlStore>(store->context());
     packs = std::make_shared<repo::PackStore>(store->context(), *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    // The cluster's settings as they now are, for every service: git's values
+    // until the first read, which starts last, below.
+    cluster_settings = std::make_shared<node::ClusterSettings>();
+    const ilmarinen::directory::CurrentValues cluster_values = [held = cluster_settings] { return held->current(); };
     repo::MaintenanceOptions maintenance_options;
-    maintenance_options.index = settings.index;
+    maintenance_options.settings = cluster_values;
     maintenance_options.repack.spool = settings.spool;
     maintenance = repo::Maintenance::make(
         store->context(), [&context] { return context.nodes().members().size(); }, packs, spool, blocking->get_executor(), program.logger("ilmarinen.maint"),
@@ -447,19 +451,12 @@ int main(int argc, char** argv) {
     http::GitServiceOptions git_options;
     git_options.agent = std::string("ilmarinen/") + kVersion;
     git_options.spool = settings.spool;
-    git_options.idle = settings.https.idle;
-    git_options.index = settings.index;
-    git_options.public_url = settings.https.public_url;
-    git_options.lfs_max_object_bytes = settings.lfs_max_object_bytes;
-    git_options.v2_request.max_prefixes = settings.ls_refs_max_prefixes;
-    if (settings.lfs_max_object_bytes > repo::lfs_pieces_max * pack_options.piece_bytes)
-      throw dannan::config::ConfigError("lfs.max_object_bytes is past what " + std::to_string(repo::lfs_pieces_max) + " pieces of this node's extent size, " +
-                                        std::to_string(pack_options.piece_bytes) + " bytes, hold");
+    git_options.settings = cluster_values;
     git_options.held = services.hold("the git service");
     git = http::GitService::make(directory, packs, program.io().get_executor(), blocking->get_executor(), git_options, program.logger("ilmarinen.http"), faults,
                                  damage, spool, entropy, &dannan::contract::system_wall_clock());
     api::ApiOptions api_options;
-    api_options.public_url = settings.https.public_url;
+    api_options.settings = cluster_values;
     api_options.held = services.hold("the REST API");
     api_service = api::ApiService::make(directory, program.io().get_executor(), api_options, program.logger("ilmarinen.api"), faults, damage,
                                         &dannan::contract::system_wall_clock());
@@ -622,7 +619,7 @@ int main(int argc, char** argv) {
     };
     settings_heads = std::make_unique<node::DagdaGateHeads>(store->context());
     auto settings_read = std::make_shared<std::atomic<bool>>(false);
-    cluster_settings = node::ClusterSettings::start(
+    cluster_settings->start(
         *settings_heads, directory->space(),
         [directory](std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                     std::function<void(ilmarinen::directory::Found<node::ClusterSettings::Set>)> done) {

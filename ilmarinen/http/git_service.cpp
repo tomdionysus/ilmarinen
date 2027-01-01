@@ -168,6 +168,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   AccessLevel level = AccessLevel::read;
   std::shared_ptr<const repo::Repositories> repositories;
   std::shared_ptr<const repo::Snapshot> snapshot;
+  // The cluster's settings as the request came.
+  std::shared_ptr<const directory::ClusterValues> values;
 
   const GitServiceOptions& options() const { return service->_options; }
   const dannan::status::ScopedLogger& log() const { return service->_log; }
@@ -254,7 +256,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // A fetch that finds a build of the indexes due asks for it:
   // speculative work, never waited for (law 2).
   void index_if_behind(const repo::Snapshot& held) {
-    if (!held.build_due(options().index)) return;
+    if (!held.build_due(repo::index_rule_of(*values))) return;
     if (const auto maintenance = service->maintenance()) maintenance->after_fetch(target.id);
   }
 
@@ -360,7 +362,9 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   }
 
   void upload_v2(const std::vector<protocol::Packet>& packets) {
-    protocol::RequestReader reader(options().v2_request);
+    auto limits = options().v2_request;
+    limits.max_prefixes = values->ls_refs_max_prefixes;
+    protocol::RequestReader reader(limits);
     for (const auto& packet : packets) {
       auto got = reader.add(packet);
       if (!got) continue;
@@ -635,8 +639,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
 
   std::optional<std::string> objects_url() const {
     std::string origin;
-    if (options().public_url) {
-      origin = *options().public_url;
+    if (values->public_url) {
+      origin = *values->public_url;
     } else {
       const auto host = field(exchange->head(), "Host");
       if (!host || !plain_host(*host)) return std::nullopt;
@@ -663,7 +667,7 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   void answer_objects(std::shared_ptr<const lfs::BatchRequest> request, size_t i, At at, limit::CallLimit ends,
                       std::shared_ptr<std::vector<lfs::ObjectAnswer>> answers) {
     const bool upload = request->operation == lfs::Operation::upload;
-    while (i < request->objects.size() && request->objects[i].size > options().lfs_max_object_bytes) {
+    while (i < request->objects.size() && request->objects[i].size > values->lfs_max_object_bytes) {
       answers->push_back({request->objects[i].oid, request->objects[i].size, lfs::Answer::too_large});
       ++i;
     }
@@ -866,6 +870,7 @@ void GitService::route(dannan::http::Router& router) {
     call->exchange = std::move(exchange);
     call->strand = boost::asio::make_strand(self->_executor);
     call->kind = kind;
+    call->values = self->_options.settings();
     if (const auto protocol = field(call->exchange->head(), "Git-Protocol")) call->version = requested_version(*protocol);
     return call;
   };
@@ -953,18 +958,21 @@ void GitService::route(dannan::http::Router& router) {
   // No byte moves while the object is stored; each read of the body is
   // bounded by `idle` itself (feed_object).
   lfs_upload.idle = _options.lfs_store + _options.idle;
-  lfs_upload.body_limit = _options.lfs_max_object_bytes;
-  router.add(dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}",
-             guard([call_for, most = _options.lfs_max_object_bytes](std::shared_ptr<Exchange> exchange) {
-               const auto oid = lfs_oid_of(exchange->parameters().at("oid"));
-               if (!oid) return respond_text(exchange, Status::not_found, "not an LFS object");
-               const auto stated = field(exchange->head(), "Content-Length");
-               if (!stated) return respond_text(exchange, Status::length_required, "an LFS upload states its Content-Length");
-               const auto length = length_of(*stated);
-               if (!length) return respond_text(exchange, Status::bad_request, "the Content-Length is not a length");
-               if (*length > most)
-                 return respond_lfs(exchange, Status::payload_too_large, lfs::encode_batch_error("the object is past " + std::to_string(most) + " bytes"));
+  // The most lfs.max_object_bytes may be set to; the value as it now is is
+  // each request's own bound, against its stated length.
+  lfs_upload.body_limit = directory::find_setting("lfs.max_object_bytes")->most;
+  router.add(dannan::http::Verb::put, "/{owner}/{repo}/info/lfs/objects/{oid}", guard([call_for](std::shared_ptr<Exchange> exchange) {
                auto call = call_for(std::move(exchange), lfs_kind);
+               const auto& asked = call->exchange;
+               const auto oid = lfs_oid_of(asked->parameters().at("oid"));
+               if (!oid) return respond_text(asked, Status::not_found, "not an LFS object");
+               const auto stated = field(asked->head(), "Content-Length");
+               if (!stated) return respond_text(asked, Status::length_required, "an LFS upload states its Content-Length");
+               const auto length = length_of(*stated);
+               if (!length) return respond_text(asked, Status::bad_request, "the Content-Length is not a length");
+               const auto most = call->values->lfs_max_object_bytes;
+               if (*length > most)
+                 return respond_lfs(asked, Status::payload_too_large, lfs::encode_batch_error("the object is past " + std::to_string(most) + " bytes"));
                call->admit(AccessLevel::write, [call, oid = *oid, length = *length] { call->upload_object(oid, length); });
              }),
              lfs_upload);

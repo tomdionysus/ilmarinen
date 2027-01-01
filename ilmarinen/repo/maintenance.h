@@ -53,7 +53,7 @@
 // served on. When a repository is maintained, and again after a run that
 // ended short, is repo/maintenance_schedule.h's: owed() says from the
 // repository's own records whether anything is, by the rule a run builds by; a
-// fetch asks by it too (`http::GitServiceOptions::index`). Until the index is built a
+// fetch asks by it too, both reading maintenance.index.* as the cluster's settings now are. Until the index is built a
 // fetch walks without it; the index only speeds the walk.
 //
 // Contract. maintain() and owed() complete on the caller's executor exactly
@@ -82,6 +82,7 @@
 #include "dagda/context.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/status/log.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/repo/pack_store.h"
 #include "ilmarinen/repo/reach_command.h"
 #include "ilmarinen/repo/records.h"
@@ -140,10 +141,9 @@ struct MaintenanceOptions {
   std::function<void(MaintenanceStep)> stepped;
   // Builds, and takings of the lease, at most for one call.
   size_t rounds = 4;
-  // What a build may leave out before the next is due.
-  IndexRule index;
-  // The cluster's rule as it now is (maintenance.index.*), read once a run.
-  std::function<IndexRule()> index_rule = [] { return IndexRule{}; };
+  // The cluster's settings as they now are: what a build may leave out
+  // before the next is due (maintenance.index.*), read at each decision.
+  directory::CurrentValues settings = directory::default_values();
   ReachCommandLimits reach;
   SnapshotLimits snapshot;
   RepackOptions repack;

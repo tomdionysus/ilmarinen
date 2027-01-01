@@ -13,7 +13,9 @@
 // the directory's space may have changed, by the directory watch
 // (node/directory_watch.h), until stopped. What it holds is one immutable
 // snapshot, replaced whole: current() gives it, never waits, and gives the
-// defaults until the first read finishes. A read that could not happen, or
+// defaults until the first read finishes. It is made before what reads it
+// (the services, whose requests may come on any thread) and started once
+// they exist, so what the first read sets off finds them made. A read that could not happen, or
 // that found a register no setting of this build's holds or a value its
 // setting refuses, keeps the last good snapshot and is told to `trouble`
 // with its attempt and the wait before the next; the watch tries it again
@@ -22,9 +24,11 @@
 // git's defaults over a smaller limit set cluster-wide.
 //
 // Contract. Every callback is posted to `executor`, never called inline.
-// stop() withdraws the watches and is a barrier: after it nothing more is
-// told and nothing it was handed is called. current() is thread-safe and
-// may be called after stop(). Thread-safe.
+// start() once, then stop(), by whoever made it; stop() before start()
+// does nothing. stop() withdraws the watches and is a barrier: after it
+// nothing more is told and nothing it was handed is called. current() is
+// thread-safe and may be called before start() and after stop().
+// Thread-safe.
 
 #include <boost/asio/any_io_executor.hpp>
 #include <chrono>
@@ -54,11 +58,13 @@ class ClusterSettings {
   using Trouble = std::function<void(std::string why)>;
   using Ready = std::function<void()>;
 
+  // Holds git's values until the first read.
+  ClusterSettings();
+
   // Starts the watch, as DirectoryWatch::start says; `space` is the
   // directory's. Throws as it does.
-  static std::shared_ptr<ClusterSettings> start(GateHeads& heads, dagda::heads::SpaceId space, Read read, const dannan::contract::TimeSource& time,
-                                                std::chrono::milliseconds deadline, DirectoryWatch::After after, DirectoryWatch::Retry retry,
-                                                boost::asio::any_io_executor executor, Trouble trouble, Ready ready);
+  void start(GateHeads& heads, dagda::heads::SpaceId space, Read read, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+             DirectoryWatch::After after, DirectoryWatch::Retry retry, boost::asio::any_io_executor executor, Trouble trouble, Ready ready);
 
   // The snapshot: the defaults before the first finished read.
   Values current() const;
@@ -72,12 +78,10 @@ class ClusterSettings {
     Values values DANNAN_GUARDED_BY(mutex);
   };
 
-  // Use start().
-  ClusterSettings(std::shared_ptr<Held> held, std::shared_ptr<DirectoryWatch> watch) : _held(std::move(held)), _watch(std::move(watch)) {}
-
  private:
   const std::shared_ptr<Held> _held;
-  const std::shared_ptr<DirectoryWatch> _watch;
+  mutable dannan::contract::Mutex _mutex;
+  std::shared_ptr<DirectoryWatch> _watch DANNAN_GUARDED_BY(_mutex);
 };
 
 }  // namespace ilmarinen::node

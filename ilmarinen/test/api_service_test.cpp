@@ -213,7 +213,9 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     options.write = write;
     // No test by a passing time has its body meet its limit first.
     if (lookup > std::chrono::minutes(1)) options.body = lookup;
-    options.public_url = "https://git.example.org";
+    directory::ClusterValues values;
+    values.public_url = "https://git.example.org";
+    options.settings = [held = std::make_shared<const directory::ClusterValues>(values)] { return held; };
     options.readme_content = readme_content;
     return options;
   }
@@ -1861,7 +1863,8 @@ TEST_F(ApiServiceTest, ASettingPutIsServedByTheNextRequestWithNoRestart) {
   auto& context = stores.api(0);
   node::DagdaGateHeads heads(context);
   size_t read = 0;
-  const auto settings = node::ClusterSettings::start(
+  const auto settings = std::make_shared<node::ClusterSettings>();
+  settings->start(
       heads, names->space(),
       [this](std::chrono::milliseconds wait, boost::asio::any_io_executor executor, std::function<void(directory::Found<node::ClusterSettings::Set>)> done) {
         names->settings(wait, std::move(executor), std::move(done));

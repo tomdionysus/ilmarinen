@@ -150,7 +150,6 @@ TEST(NodeSettings, TheBlockingThreadsAndInitsShardCountAreBounded) {
 TEST(NodeSettings, InitsAdministratorIsANameAndThePublicUrlIsAnHttpsOrigin) {
   const auto defaults = node_settings(read({}), a_node());
   EXPECT_EQ(defaults.init_admin, "admin");
-  EXPECT_FALSE(defaults.https.public_url);
   EXPECT_EQ(node_settings(read({"--init-admin", "root"}), a_node()).init_admin, "root");
   for (const char* bad : {"-root", "ro ot", ""}) EXPECT_THROW((void)node_settings(read({"--init-admin", bad}), a_node()), config::ConfigError) << bad;
 

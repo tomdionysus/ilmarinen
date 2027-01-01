@@ -59,6 +59,7 @@
 #include <utility>
 #include <vector>
 
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/locator.h"
 #include "ilmarinen/repo/pack_store.h"
@@ -97,6 +98,9 @@ struct IndexRule {
   // of the objects the named ones hold; 0 leaves the objects uncounted.
   uint32_t growth_divisor = 4;
 };
+
+// The rule the cluster's maintenance.index.* settings give.
+inline IndexRule index_rule_of(const directory::ClusterValues& values) { return {values.max_unnamed_packs, values.growth_divisor}; }
 
 class Snapshot {
  public:

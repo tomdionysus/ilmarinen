@@ -13,14 +13,15 @@
 
 namespace ilmarinen::node {
 
-std::shared_ptr<ClusterSettings> ClusterSettings::start(GateHeads& heads, dagda::heads::SpaceId space, Read read, const dannan::contract::TimeSource& time,
-                                                        std::chrono::milliseconds deadline, DirectoryWatch::After after, DirectoryWatch::Retry retry,
-                                                        boost::asio::any_io_executor executor, Trouble trouble, Ready ready) {
-  auto held = std::make_shared<Held>();
-  {
-    dannan::contract::Lock lock(held->mutex);
-    held->values = std::make_shared<const directory::ClusterValues>();
-  }
+ClusterSettings::ClusterSettings() : _held(std::make_shared<Held>()) {
+  dannan::contract::Lock lock(_held->mutex);
+  _held->values = std::make_shared<const directory::ClusterValues>();
+}
+
+void ClusterSettings::start(GateHeads& heads, dagda::heads::SpaceId space, Read read, const dannan::contract::TimeSource& time,
+                            std::chrono::milliseconds deadline, DirectoryWatch::After after, DirectoryWatch::Retry retry, boost::asio::any_io_executor executor,
+                            Trouble trouble, Ready ready) {
+  auto held = _held;
   // A finished read's values, for `told`, which the same answer calls at
   // once and only inside the watch's barrier, so nothing after stop()
   // replaces the snapshot: one read is in flight at a time.
@@ -57,7 +58,8 @@ std::shared_ptr<ClusterSettings> ClusterSettings::start(GateHeads& heads, dagda:
   };
   auto watch = DirectoryWatch::start("the cluster settings", heads, space, std::move(watched), time, deadline, std::move(after), retry, std::move(executor),
                                      std::move(told));
-  return std::make_shared<ClusterSettings>(std::move(held), std::move(watch));
+  dannan::contract::Lock lock(_mutex);
+  _watch = std::move(watch);
 }
 
 ClusterSettings::Values ClusterSettings::current() const {
@@ -65,8 +67,24 @@ ClusterSettings::Values ClusterSettings::current() const {
   return _held->values;
 }
 
-void ClusterSettings::stop() { _watch->stop(); }
+// The watch is taken out first: its stop() is a barrier, never waited on
+// under the lock.
+void ClusterSettings::stop() {
+  std::shared_ptr<DirectoryWatch> watch;
+  {
+    dannan::contract::Lock lock(_mutex);
+    watch = _watch;
+  }
+  if (watch) watch->stop();
+}
 
-bool ClusterSettings::stop_waits() const { return _watch->stop_waits(); }
+bool ClusterSettings::stop_waits() const {
+  std::shared_ptr<DirectoryWatch> watch;
+  {
+    dannan::contract::Lock lock(_mutex);
+    watch = _watch;
+  }
+  return watch && watch->stop_waits();
+}
 
 }  // namespace ilmarinen::node

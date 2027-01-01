@@ -48,7 +48,7 @@
 //
 // An LFS batch says, per object, whether it is held (repo/lfs_store.h), read
 // once this node has asked whether it is caught up; its actions' URLs are
-// `public_url`'s, or the request's own host without it, and carry the
+// https.public_url's, as the cluster's settings now are, or the request's own host without it, and carry the
 // batch's Authorization. An upload is checked against its oid as it is
 // stored (422 when it differs), its length the request's Content-Length (411
 // without one); a download streams the object a read at a time, each read
@@ -145,17 +145,13 @@ struct GitServiceOptions {
   protocol::FetchLimits fetch_limits;
   repo::FetchCommandLimits fetch_command;
   repo::SnapshotLimits snapshot;
-  // When a fetch asks for a build of the indexes: the rule the maintenance
-  // builds by (repo::MaintenanceOptions::index), or it asks for runs that
-  // build nothing.
-  repo::IndexRule index;
   repo::PushOptions push_options;
-  // What an LFS action's URL begins with (https.public_url); none: the
-  // request's own host.
-  std::optional<std::string> public_url;
-  // The longest LFS object taken (lfs.max_object_bytes): past it, 413.
-  uint64_t lfs_max_object_bytes = uint64_t{2} << 30;
-  // The cluster's settings as they now are, read once a request.
+  // The cluster's settings as they now are, read once a request: what an LFS
+  // action's URL begins with (https.public_url, or the request's own host
+  // without it), the longest LFS object taken (lfs.max_object_bytes: past it,
+  // 413), the bound on an ls-refs's prefixes (ls_refs.max_prefixes, in place
+  // of v2_request's), and when a fetch asks for a build of the indexes (the
+  // rule the maintenance builds by).
   directory::CurrentValues settings = directory::default_values();
   lfs::BatchLimits lfs_batch;
   // The bytes of an LFS object read from the store at once.

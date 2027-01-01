@@ -329,8 +329,6 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
     options.lookup = deadline;
     options.fetch = std::chrono::milliseconds(60000);
     options.push = std::chrono::milliseconds(60000);
-    options.lfs_max_object_bytes = lfs_max;
-    options.index = index_rule;
     options.settings = [this] { return cluster; };
     options.held = services.hold("git");
     if (parts.change) parts.change(options);
@@ -564,8 +562,6 @@ class HttpGitServiceTest : protected OwnTimes, public repo::testing::SimReposito
   directory::User alice, bob, carol;
   std::string alice_token, alice_read_token, bob_token, carol_token;
   repo::RepoId open_repo, closed_repo;
-  uint64_t lfs_max = uint64_t{2} << 30;
-  repo::IndexRule index_rule;
   // The cluster's settings as the service reads them, replaced whole as a change lands.
   std::shared_ptr<const directory::ClusterValues> cluster = std::make_shared<const directory::ClusterValues>();
   // Declared before the service, which writes to both.
@@ -625,9 +621,12 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
 // asked for is there to be counted when the fetch has its answer.
 TEST_F(HttpGitServiceTest, AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue) {
   const auto logged = std::make_shared<BuildsLogged>();
+  directory::ClusterValues rule;
+  rule.max_unnamed_packs = 2;
+  rule.growth_divisor = 0;
+  cluster = std::make_shared<const directory::ClusterValues>(rule);
   repo::MaintenanceOptions options;
-  options.index = {.max_unnamed_packs = 2, .growth_divisor = 0};
-  index_rule = options.index;
+  options.settings = [this] { return cluster; };
   const auto runs = repo::Maintenance::make(
       stores.api(0), [this] { return members(0); }, packs.at(0), files, asked.get_executor(),
       dannan::status::ScopedLogger(dannan::status::null_sink(), "maint"), options);
@@ -1416,7 +1415,7 @@ TEST_F(HttpLfsTest, LfsIsAdmittedAsGitIs) {
 }
 
 TEST_F(HttpLfsTest, BoundsContentTypesAndTheLocksApi) {
-  lfs_max = 100;
+  lower_lfs_max(100);
   serve();
   const auto content = lfs_content(101);
   const auto oid = lfs_oid(content);

@@ -114,9 +114,8 @@ struct ApiOptions {
   uint64_t readme_content = uint64_t{8} << 20;
   // Sending the answer.
   std::chrono::milliseconds answer{30000};
-  // https.public_url: clone URLs; none gives none.
-  std::optional<std::string> public_url;
-  // The cluster's settings as they now are, read once a request.
+  // The cluster's settings as they now are, read once a request: clone URLs
+  // are https.public_url's, and none gives none.
   directory::CurrentValues settings = directory::default_values();
   // What a 503 tells the client to wait.
   std::chrono::seconds retry_after{1};
