@@ -41,23 +41,28 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
   c1 (no production ControlReads answers not_found or gone on
   cluster-model; develop has none of that code).
-- LDC ruled on the 31 (01-01, Decisions). In progress: A1 on branch
-  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3),
-  nothing written yet. Design, as read: CopyCensus takes an After (the
-  root's context.time().after, as Purge and the schedule do); count() arms
-  it for the deadline, holding the walk, and on firing posts finish(false)
-  to the walk's strand, so a count answered later is never recorded and
-  finish(true) cannot follow. Reds (repo_copy_census_test.cpp): every count
-  compared (held 0 for the late ones, after the deadline test at :260-312);
-  the last answer arriving late; a census no count ever answers ends at its
-  deadline. A2: a listing page incomplete with no next (copy_census.cpp:96,
-  :150) refused by name, red first. A's reds go to LDC before the mends. LDC's condition (01-01):
-  a census that ends early (every count in, or stopped by its owner)
-  cancels its timer, and a firing after the end does nothing; one stepped
-  case: all answers in, clock stepped past the deadline, result told once
-  and unchanged. In progress: the After parameter is added to
-  copy_census.h/.cpp (uncommitted); the root, api_service_test and the
-  census fixture are still to pass it.
+- LDC ruled on the 31 (01-01, Decisions). In progress: A on branch
+  feature/census-deadline (worktree build/wt-merge, off develop 4a9d5c3).
+  A1 (b1) reds committed and pushed, 4701b3d, not yet run (queued for 2
+  cores, any node): the census takes an After (root: one_shot; API test:
+  world.after; census fixture: world_timer(), or timer_of(stepped)); four
+  reds in repo_copy_census_test.cpp (late counts held 0; last count late
+  leaves it incomplete; no answer ever told at the deadline, not 1 ms
+  before; ended early, told once and unchanged after the deadline). The
+  mend is written, unapplied: build/census-mend.py (count() arms after()
+  holding the walk; a count answered past the deadline is dropped; the
+  header's contract). Next: run the reds (census filter) with leg.sh, copy
+  logs to build/logs/, send to LDC, apply the mend, run, commit.
+- A2 (b2), LDC ruled 01-01: refuse once, in Repositories' page_of (today
+  an anonymous template in repositories.cpp:36-57), finished false naming
+  the listing; page_of moves unchanged in shape into repositories.h beside
+  Listing, tested directly on a dagda::HeadListing built with
+  stopped=deadline and no next (refused), plus an incomplete page with a
+  next still followed. The test comment says why the simulated store
+  cannot reach it: Heads::list (dagda context.h:683-692 at 0.8.6) starts
+  each page at `from`, so only a first page stopped by the deadline inside
+  the one walk callback lacks a cursor, and the sim nodes take no time
+  source from a test (LDC raises that gap with Dagda; it does not hold A2).
 - Then B (develop tests, one batch): a1 design test 6's roll-up after the
   heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
   time; b9 run helpers fail unfinished (stored_repository.h run,
@@ -721,6 +726,15 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC): until the Dannan 0.16.0 pin the census's deadline timer
+  cannot be cancelled (0.14.2's after() returns nothing); it holds the walk
+  to the deadline and its firing after the end does nothing. Why: only a
+  strong hold tells a census nobody answers, and the deadline bounds it.
+  The cancel and its red go in the 0.16.0 pin commit.
+- 01-01 (LDC): a listing page incomplete with no next is refused in
+  page_of, tested as pure logic; Repositories stays concrete, no scripted
+  lister. Why: one place covers refs, packs and LFS, and the real listing
+  cannot be driven there on the simulated store.
 - 01-01 (LDC): the 31 repo-tests findings are all accepted. Order: A, the
   production faults on develop (b1 census late answers, b2 page with no
   next), reds to LDC before mends; B, develop's test findings in one batch;
