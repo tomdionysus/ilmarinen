@@ -96,10 +96,14 @@ class CopyCensus : public std::enable_shared_from_this<CopyCensus> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
-  // `packs` measures every deadline by its time source. Throws
-  // std::invalid_argument for no repositories, packs or counter, or a limit
-  // of zero.
-  CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits = {});
+  // The time source's one-shot timer: runs `fn` once `delay` has passed, on
+  // a thread of the timer's.
+  using After = std::function<void(std::chrono::milliseconds delay, std::function<void()> fn)>;
+
+  // `packs` measures every deadline by its time source, and `after` is a
+  // timer of the same time. Throws std::invalid_argument for no
+  // repositories, packs, counter or timer, or a limit of zero.
+  CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, After after, CensusLimits limits = {});
 
   void count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const;
 
@@ -108,6 +112,7 @@ class CopyCensus : public std::enable_shared_from_this<CopyCensus> {
   const std::shared_ptr<const Repositories> _repositories;
   const std::shared_ptr<PackStore> _packs;
   const CopyCounter _counter;
+  const After _after;
   const CensusLimits _limits;
 };
 

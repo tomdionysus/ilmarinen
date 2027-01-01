@@ -170,9 +170,11 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   }
 };
 
-CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits)
-    : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _limits(limits) {
-  if (!_repositories || !_packs || !_counter) throw std::invalid_argument("a copy census needs the repositories, the pack store and a copy counter");
+CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, After after,
+                       CensusLimits limits)
+    : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _after(std::move(after)), _limits(limits) {
+  if (!_repositories || !_packs || !_counter || !_after)
+    throw std::invalid_argument("a copy census needs the repositories, the pack store, a copy counter and a timer");
   if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0) throw std::invalid_argument("a copy census's limits are at least 1");
 }
 
