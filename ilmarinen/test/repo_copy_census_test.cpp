@@ -298,11 +298,11 @@ TEST_F(CopyCensusTest, ARepositoryWithNoPacksIsAnEmptyCompleteCensus) {
 
 TEST_F(CopyCensusTest, ADeletedMultiPackIndexOrReachabilityIndexIsNoObjectToCount) {
   // The zero id, which no object has, is either index's deletion
-  // (records.h), written only by the purge of a deleted repository. A
-  // caller still meets it: the copies route finds the repository live in
-  // the directory and then counts its record, so a delete and purge landing
-  // between the two, or between two pages, leave the census the deletions.
-  // They are no objects, and its census lists neither.
+  // (records.h), written only by the purge of a deleted repository. The
+  // copies route finds the repository live in the directory and then counts
+  // its record, so a delete and purge landing between the two, or between
+  // two pages, leave the census the deletions. A slot of deletions only
+  // reads as none; its census lists neither.
   const auto repo = RepoId::random();
   PackId midx{}, reach{};
   midx.bytes.fill(0x63);
@@ -319,6 +319,46 @@ TEST_F(CopyCensusTest, ADeletedMultiPackIndexOrReachabilityIndexIsNoObjectToCoun
   EXPECT_TRUE(got->uncounted.empty());
   EXPECT_TRUE(got->unknown.empty());
   EXPECT_FALSE(got->next);
+}
+
+TEST_F(CopyCensusTest, AnIndexDeletedBesideARepackAcrossASplitListsTheRepackAlone) {
+  // A repack on one side of a split, a delete and purge on the other: each
+  // write supersedes only what it saw, so the healed slot holds the new
+  // index beside the deletion, reads as live, and gives the census both
+  // candidates. The deletion is no object: the census lists the new indexes
+  // and never the zero id.
+  const auto repo = RepoId::random();
+  PackId midx{}, reach{}, repacked{}, rebuilt{};
+  midx.bytes.fill(0x63);
+  reach.bytes.fill(0x64);
+  repacked.bytes.fill(0x65);
+  rebuilt.bytes.fill(0x66);
+  ASSERT_TRUE(commit(0, {CreateRepo{repo, {sha1, "refs/heads/main"}}}).done());
+  ASSERT_TRUE(commit(0, {SetMultiPackIndex{repo, midx}, SetReachIndex{repo, reach}}, true).done());
+  converge(1, repo);
+  nodes.network().partition({{0}, {1, 2}});
+  ASSERT_TRUE(commit(0, {DeleteRepo{repo}}).done());
+  ASSERT_TRUE(commit(0, {PurgeKeys{repo, {midx_key(repo), reach_key(repo)}}}).done());
+  ASSERT_TRUE(commit(1, {SetMultiPackIndex{repo, repacked}, SetReachIndex{repo, rebuilt}}, true).done());
+  nodes.network().heal();
+  size_t candidates = 0;
+  for (int attempt = 0; attempt < 200 && candidates < 2; ++attempt) {
+    converge(0, repo);
+    const auto held =
+        call<Found<MidxSlot>>(world, [&](auto executor, auto done) { repositories.at(0)->multi_pack_index(repo, std::nullopt, deadline, executor, done); });
+    candidates = held && held->finished && held->value ? held->value->candidates.size() : 0;
+    if (candidates < 2) dagda::test::run_paced(world, [] { return false; }, std::chrono::milliseconds(50));
+  }
+  ASSERT_EQ(candidates, 2u) << "node 0 never held the repack beside the deletion";
+  const auto got = count(census_on(0, dagda_counter(0)), repo);
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  EXPECT_TRUE(got->complete);
+  std::set<std::pair<dagda::store::ObjectId, StoredKind>> uncounted;
+  for (const auto& object : got->uncounted) uncounted.insert({object.id, object.kind});
+  const std::set<std::pair<dagda::store::ObjectId, StoredKind>> want{{repacked, StoredKind::multi_pack_index}, {rebuilt, StoredKind::reach_index}};
+  EXPECT_EQ(uncounted, want) << "a deletion listed as an object, or the repack missed";
+  EXPECT_EQ(got->uncounted.size(), 2u);
+  EXPECT_TRUE(got->objects.empty());
 }
 
 TEST_F(CopyCensusTest, NoMoreThanInFlightCountsAreAskedAtOnceAndEachIsReportedAsGiven) {
