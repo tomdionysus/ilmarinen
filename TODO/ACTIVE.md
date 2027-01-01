@@ -139,11 +139,17 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   reading each manifest's name list a run of names at a time, the
   refill's unread manifests in RefillReport::unread; write_pieces'
   EachPiece moving its deadline at each piece acknowledged, "no piece
-  written in N ms"; the commit under lfs_commit_budget). Next:
-  1. The root's 16 KiB extent check (tools/ilmarinend.cpp, the
-     per-node check removed) and the fuzz seed's manifest entry.
-  2. Build, then green on the slice 7 filter, then the whole suite
-     once. Tom
+  written in N ms"; the commit under lfs_commit_budget). The per-node
+  LFS check is already gone from tools/ilmarinend.cpp (read 01-01); the
+  16 KiB refusal belongs in node::pack_options (node/settings.cpp:170),
+  whose red is 9b53adf (NodeSettings.AnExtentUnder16KiBIs...). In
+  progress: 9b53adf built on a claimed node with the slice 7 filter plus
+  NodeSettings.* (build/slice7-red-9b53adf.run), the first build of the
+  manifest code. Next:
+  1. Fix what that build finds; the 16 KiB check in pack_options
+     (ConfigError naming the extent and repo::lfs_length_max); the fuzz
+     seed's manifest entry (repo_entry_fuzz.cpp).
+  2. Green on the slice 7 filter, then the whole suite once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
     git::PackBytes): length, piece_bytes, pieces, then `manifest`, last,
