@@ -31,31 +31,6 @@ struct Opening {
   std::string why DANNAN_GUARDED_BY(mutex);
 };
 
-// A page of `prefix`'s entries as items, each kept only when `item` gives
-// one; an entry not of the kind fails the page.
-template <class T, class Make>
-Listing<T> page_of(dagda::HeadListing<Entry>&& got, const std::string& prefix, Make item) {
-  Listing<T> out;
-  out.at = got.at;
-  if (!got.finished) {
-    out.why = std::move(got.why);
-    return out;
-  }
-  for (auto& [key, entry] : got.page.items) {
-    auto made = item(key.substr(prefix.size()), std::move(entry));
-    if (!made) {
-      out.why = "a repository entry not of its key's kind: " + key;
-      return out;
-    }
-    out.items.push_back(std::move(*made));
-  }
-  out.finished = true;
-  out.stopped = got.page.stopped;
-  out.complete = got.page.complete();
-  if (!out.complete && got.page.next.after) out.next = got.page.next.after->substr(prefix.size());
-  return out;
-}
-
 // Why a call was ended by the stop.
 constexpr const char* stopping = "the node is stopping";
 

@@ -29,7 +29,10 @@
 //
 // Contract. count() completes on the caller's executor, exactly once, never
 // inline, by the deadline: `finished` false when the record or an index could
-// not be read, or the deadline passed, with `why`. Waits as Repositories'
+// not be read, or the deadline passed, with `why`. The deadline is a wait on the pack store's
+// time, the one clock every bound of the census reads, so a census is told
+// at it even while nothing answers, and no copy count answered after it is recorded: a late one
+// stays held 0, as Census gives it. Waits as Repositories'
 // reads, PackStore::index and Dagda's copy count do. Thread-safe; immutable;
 // kept alive by each count it starts.
 
@@ -96,9 +99,9 @@ class CopyCensus : public std::enable_shared_from_this<CopyCensus> {
  public:
   static constexpr dannan::sched::ThreadSafety safety = dannan::sched::ThreadSafety::thread_safe;
 
-  // `packs` measures every deadline by its time source. Throws
-  // std::invalid_argument for no repositories, packs or counter, or a limit
-  // of zero.
+  // `packs` measures every deadline by its time source, the census's own
+  // included. Throws std::invalid_argument for no repositories, packs or
+  // counter, or a limit of zero.
   CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits = {});
 
   void count(const RepoId& repo, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Census)> done) const;

@@ -18,6 +18,14 @@
 // has answered, and what the store answers later reaches nobody (law 4). Every call is the asynchronous form, the
 // world stepped until it completes (Dagda's guide, "Testing on simulated
 // nodes").
+//
+// A page of Dagda's made a Listing (page_of, review b2): an incomplete page
+// with no cursor to go on from is refused, naming the listing, and one with a
+// cursor is followed. Such a page cannot be reached through the simulated
+// store: Heads::list starts each page at the cursor it was given, so only a
+// listing's first page, stopped by its deadline inside the one walk before
+// its first item, lacks one, and the simulated nodes take no clock a test
+// could move there. So page_of is tested on pages built here.
 
 #include <gtest/gtest.h>
 
@@ -464,6 +472,35 @@ TEST_F(RepositoriesStopTest, WhatTheStoreAnsweredIsHeardOnceItHasGoneAndReachesN
   turn();
   expect_each_told_once();
   EXPECT_GT(ran, told.size()) << "the store's own answers never came";
+}
+
+// The names of a page's entries, as refs() makes them.
+const auto names_of = [](const std::string& name, const Entry&) { return std::optional<std::string>(name); };
+
+TEST(RepositoriesPageOfTest, AnIncompletePageWithNoCursorIsRefusedNamingTheListing) {
+  dagda::HeadListing<Entry> got;
+  got.finished = true;
+  got.page.stopped = dannan::sched::Stop::deadline;
+  const std::string prefix = "0123/pack/";
+  const auto page = page_of<std::string>(std::move(got), prefix, names_of);
+  EXPECT_FALSE(page.finished) << "a listing stopped with nowhere to go on from was taken as a page";
+  EXPECT_FALSE(page.complete);
+  EXPECT_NE(page.why.find(prefix), std::string::npos) << page.why;
+}
+
+TEST(RepositoriesPageOfTest, AnIncompletePageWithACursorIsFollowed) {
+  dagda::HeadListing<Entry> got;
+  got.finished = true;
+  got.page.stopped = dannan::sched::Stop::budget;
+  const std::string prefix = "0123/pack/";
+  got.page.items.push_back({prefix + "01", Entry{}});
+  got.page.next.after = prefix + "01";
+  const auto page = page_of<std::string>(std::move(got), prefix, names_of);
+  ASSERT_TRUE(page.finished) << page.why;
+  EXPECT_FALSE(page.complete);
+  EXPECT_EQ(page.stopped, dannan::sched::Stop::budget);
+  EXPECT_EQ(page.items, std::vector<std::string>{"01"});
+  EXPECT_EQ(page.next, std::optional<std::string>("01"));
 }
 
 }  // namespace
