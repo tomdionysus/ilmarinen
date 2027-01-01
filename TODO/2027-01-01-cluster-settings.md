@@ -145,7 +145,8 @@ directory's deadline.
    snapshot stays.
 7. A node waits for its first read before it serves.
 8. An LFS upload past the current value is 413, after a PUT lowered it
-   and with the route unchanged.
+   and with the route unchanged: (a) on its Content-Length, (b) on a
+   chunked body, counted as it arrives (LDC).
 9. stop() during a read or a retry: nothing more is called.
 10. An object past 8192 pieces at a small extent is stored on one node
     and read back on another.
