@@ -26,8 +26,9 @@
 //   no count answered after it is recorded: the counts still being asked are
 //   answered into nothing, each held 0 as the census was told; the last count
 //   answered late does not make the census complete; a census no count ever
-//   answers is told at its deadline; a census that ended first is told once,
-//   and its deadline passing changes nothing (review b1);
+//   answers is told at its deadline, timed on the pack store's own clock; a
+//   census that ended first lets its deadline's wait go, is told once, and
+//   its deadline passing changes nothing (review b1);
 // - two censuses of one repository run at once, and the end of one, with its
 //   late answers, does not touch the other;
 // - a census needs its collaborators and limits of at least 1.
@@ -77,10 +78,6 @@ class CopyCensusTest : public testing::SimRepositories {
 
   // A one-shot timer of the world's time, which the fixture's pack stores
   // measure by, as the root binds the node's.
-  CopyCensus::After world_timer() {
-    return [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); };
-  }
-
   // The handlers ready on the world now, and those they post, run to the
   // last; nothing steps the world or waits. A stepped time's move runs its
   // watches inside the move, so after it everything a due timer starts is
@@ -91,30 +88,8 @@ class CopyCensusTest : public testing::SimRepositories {
     world.io.poll();
   }
 
-  // A one-shot timer of `source`'s time: `fn` is posted to the world once the
-  // source has moved `delay` past the point it was set. Counts in `fired`.
-  CopyCensus::After timer_of(const dannan::contract::TimeSource& source) {
-    return [this, &source](std::chrono::milliseconds delay, std::function<void()> fn) {
-      struct Armed {
-        std::function<void()> fn;
-        uint64_t id = 0;
-      };
-      const auto at = source.now() + delay;
-      auto armed = std::make_shared<Armed>();
-      armed->fn = std::move(fn);
-      armed->id = source.watch([this, &source, at, armed] {
-        if (!armed->fn || source.now() < at) return;
-        boost::asio::post(world.io, [this, fn = std::exchange(armed->fn, nullptr)] {
-          fn();
-          ++fired;
-        });
-        source.unwatch(armed->id);
-      });
-    };
-  }
-
-  std::shared_ptr<CopyCensus> census_on(size_t i, CopyCounter counter, CensusLimits limits = {}, CopyCensus::After after = {}) {
-    return std::make_shared<CopyCensus>(repositories.at(i), packs.at(i), std::move(counter), after ? std::move(after) : world_timer(), limits);
+  std::shared_ptr<CopyCensus> census_on(size_t i, CopyCounter counter, CensusLimits limits = {}) {
+    return std::make_shared<CopyCensus>(repositories.at(i), packs.at(i), std::move(counter), limits);
   }
 
   // Node 0's pack store on `stepped`, with pieces small enough that a pack
@@ -200,7 +175,6 @@ class CopyCensusTest : public testing::SimRepositories {
 
   testing::StoredRepository r;
   PackId index{};
-  size_t fired = 0;
 };
 
 TEST_F(CopyCensusTest, APushThroughOneNodeIsCountedFromEveryNodeUntilEveryCopyIsHeld) {
@@ -348,7 +322,7 @@ TEST_F(CopyCensusTest, CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing
         [&pending](const dagda::store::ObjectId& id, std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(CopyCount)> done) {
           pending.push_back({id, std::move(executor), std::move(done)});
         },
-        limits, timer_of(stepped));
+        limits);
     census->count(repo, deadline, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
   }
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return pending.size() == limits.in_flight || !told.empty(); }));
@@ -387,9 +361,7 @@ TEST_F(CopyCensusTest, TheLastCountAnsweredAfterTheDeadlineLeavesTheCensusIncomp
   limits.in_flight = named.size();
   std::vector<Asked> pending;
   std::vector<Census> told;
-  census_on(0, held_in(pending), limits, timer_of(stepped))->count(repo, deadline, world.io.get_executor(), [&told](Census got) {
-    told.push_back(std::move(got));
-  });
+  census_on(0, held_in(pending), limits)->count(repo, deadline, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return pending.size() == named.size() || !told.empty(); }));
   ASSERT_TRUE(told.empty()) << told.front().why;
 
@@ -423,16 +395,13 @@ TEST_F(CopyCensusTest, ACensusNoCountEverAnswersIsToldAtItsDeadline) {
   ASSERT_GE(named.size(), 1u);
   std::vector<Asked> pending;
   std::vector<Census> told;
-  census_on(0, held_in(pending), {}, timer_of(stepped))->count(repo, deadline, world.io.get_executor(), [&told](Census got) {
-    told.push_back(std::move(got));
-  });
+  census_on(0, held_in(pending), {})->count(repo, deadline, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !pending.empty() || !told.empty(); }));
   ASSERT_TRUE(told.empty()) << told.front().why;
 
   // Short of the deadline, nothing ends it.
   stepped.advance(deadline - std::chrono::milliseconds(1));
   run_ready();
-  EXPECT_EQ(fired, 0u);
   EXPECT_TRUE(told.empty()) << "the census ended before its deadline";
   stepped.advance(std::chrono::milliseconds(2));
   run_ready();
@@ -457,7 +426,8 @@ TEST_F(CopyCensusTest, ACensusThatEndedIsToldOnceAndItsDeadlinePassingChangesNot
   const auto repo = RepoId::random();
   const auto named = push_stepped(stepped, repo);
   std::vector<Census> told;
-  census_on(0, all_held(), {}, timer_of(stepped))->count(repo, deadline, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
+  const auto watching = stepped.watchers();
+  census_on(0, all_held())->count(repo, deadline, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !told.empty(); }));
   ASSERT_TRUE(told.front().finished && told.front().complete) << told.front().why;
   const auto held_of = [](const Census& got) {
@@ -466,11 +436,11 @@ TEST_F(CopyCensusTest, ACensusThatEndedIsToldOnceAndItsDeadlinePassingChangesNot
     return out;
   };
   const auto as_told = held_of(told.front());
+  EXPECT_EQ(stepped.watchers(), watching) << "the census's deadline wait outlived the census";
   ASSERT_EQ(as_told.size(), named.size());
 
   stepped.advance(deadline + std::chrono::milliseconds(1));
   run_ready();
-  ASSERT_EQ(fired, 1u) << "the census set no timer for its deadline";
   ASSERT_EQ(told.size(), 1u);
   EXPECT_TRUE(told.front().finished);
   EXPECT_TRUE(told.front().complete);
@@ -497,7 +467,7 @@ TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameReposito
         [&pending](const dagda::store::ObjectId& id, std::chrono::milliseconds, boost::asio::any_io_executor executor, std::function<void(CopyCount)> done) {
           pending.push_back({id, std::move(executor), std::move(done)});
         },
-        limits, timer_of(stepped));
+        limits);
     census->count(repo, deadline, world.io.get_executor(), [&first](Census got) { first.push_back(std::move(got)); });
     census->count(repo, 3 * deadline, world.io.get_executor(), [&second](Census got) { second.push_back(std::move(got)); });
   }
@@ -647,14 +617,13 @@ TEST_F(CopyCensusTest, LfsPiecesCountTowardMaxObjects) {
 
 TEST_F(CopyCensusTest, ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne) {
   const auto counter = dagda_counter(0);
-  EXPECT_THROW(CopyCensus(nullptr, packs.at(0), counter, world_timer()), std::invalid_argument);
-  EXPECT_THROW(CopyCensus(repositories.at(0), nullptr, counter, world_timer()), std::invalid_argument);
-  EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), CopyCounter{}, world_timer()), std::invalid_argument);
-  EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, CopyCensus::After{}), std::invalid_argument);
+  EXPECT_THROW(CopyCensus(nullptr, packs.at(0), counter), std::invalid_argument);
+  EXPECT_THROW(CopyCensus(repositories.at(0), nullptr, counter), std::invalid_argument);
+  EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), CopyCounter{}), std::invalid_argument);
   for (int zero = 0; zero < 3; ++zero) {
     CensusLimits limits;
     (zero == 0 ? limits.max_objects : zero == 1 ? limits.in_flight : limits.page) = 0;
-    EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, world_timer(), limits), std::invalid_argument);
+    EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, limits), std::invalid_argument);
   }
 }
 

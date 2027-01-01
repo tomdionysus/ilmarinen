@@ -268,14 +268,12 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     api = ApiService::make(std::move(directory), world.io.get_executor(), options, dannan::status::ScopedLogger(log_sink, "api"), faults, damage, &wall);
     if (open) {
       auto& objects = stores.api(0).objects();
-      api->serve_repositories(
-          repositories.at(0), packs.at(0),
-          std::make_shared<const repo::CopyCensus>(
-              repositories.at(0), packs.at(0),
-              [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
-                         std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); },
-              [this](std::chrono::milliseconds delay, std::function<void()> fn) { world.after(static_cast<uint64_t>(delay.count()), std::move(fn)); }),
-          [this](const directory::RepoId& repo) { purges_asked.push_back(repo); });
+      api->serve_repositories(repositories.at(0), packs.at(0),
+                              std::make_shared<const repo::CopyCensus>(
+                                  repositories.at(0), packs.at(0),
+                                  [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }),
+                              [this](const directory::RepoId& repo) { purges_asked.push_back(repo); });
       serve_node();
     }
     api->serve_owned([this] { return indexed; });

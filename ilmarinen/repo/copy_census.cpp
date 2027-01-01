@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "dannan/contract/time_wait.h"
 #include "ilmarinen/limit/call_limit.h"
 
 namespace ilmarinen::repo {
@@ -53,6 +54,8 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   size_t answered = 0;
   bool over = false;
   bool ended = false;
+  // The deadline's wait: it holds the walk until it fires or the census ends.
+  std::shared_ptr<dannan::contract::TimeWait> wait;
 
   void add(const dagda::store::ObjectId& id, StoredKind kind) {
     if (listed.contains(id)) return;
@@ -86,7 +89,9 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
     if (!left) return finish(false, "the deadline passed listing the packs");
     census->_repositories->packs(repo, std::move(from), census->_limits.page, at, *left, strand,
                                  [self = shared_from_this()](Listing<std::pair<PackId, PackSlot>> page) {
-                                   // The deadline's timer ended the census while this was read: `out` has gone to the caller.
+                                   // Discipline, not a fault's guard: on the one clock, a stage answered
+                                   // after the census ended finds `whole` run out at its next step, so no read
+                                   // follows. This keeps its answer out of `out`, which has gone to the caller.
                                    if (self->ended) return;
                                    if (!page.finished) return self->finish(false, "the packs could not be listed: " + page.why);
                                    self->at = page.at;
@@ -178,11 +183,9 @@ struct CopyCensus::Walk : std::enable_shared_from_this<CopyCensus::Walk> {
   }
 };
 
-CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, After after,
-                       CensusLimits limits)
-    : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _after(std::move(after)), _limits(limits) {
-  if (!_repositories || !_packs || !_counter || !_after)
-    throw std::invalid_argument("a copy census needs the repositories, the pack store, a copy counter and a timer");
+CopyCensus::CopyCensus(std::shared_ptr<const Repositories> repositories, std::shared_ptr<PackStore> packs, CopyCounter counter, CensusLimits limits)
+    : _repositories(std::move(repositories)), _packs(std::move(packs)), _counter(std::move(counter)), _limits(limits) {
+  if (!_repositories || !_packs || !_counter) throw std::invalid_argument("a copy census needs the repositories, the pack store and a copy counter");
   if (_limits.max_objects == 0 || _limits.in_flight == 0 || _limits.page == 0) throw std::invalid_argument("a copy census's limits are at least 1");
 }
 
@@ -194,13 +197,16 @@ void CopyCensus::count(const RepoId& repo, std::chrono::milliseconds deadline, b
   walk->strand = boost::asio::make_strand(executor);
   walk->caller = std::move(executor);
   walk->done = std::move(done);
-  // The deadline ends the census even while nothing answers. Until the pin
-  // reaches Dannan 0.16.0, whose timer can be cancelled, the timer holds the
-  // walk until the deadline, even after the census ends: only a strong hold
-  // tells a census nobody answers at its deadline, and every census has one,
-  // so the hold is bounded. Once the census has ended, its firing does nothing.
-  _after(deadline, [walk] { boost::asio::post(walk->strand, [walk] { walk->finish(false, "the deadline passed before the census ended"); }); });
-  boost::asio::post(walk->strand, [walk] { walk->list(std::nullopt); });
+  // The deadline ends the census even while nothing answers: a wait on the
+  // clock `whole` reads, started on the strand after it, so it fires only
+  // once `whole` has run out. Started there because the strand alone touches
+  // the walk.
+  boost::asio::post(walk->strand, [walk, deadline] {
+    const auto& time = walk->census->_packs->time();
+    walk->wait = dannan::contract::TimeWait::start(walk->strand, time, time.now() + deadline,
+                                                   [walk] { walk->finish(false, "the deadline passed before the census ended"); });
+    walk->list(std::nullopt);
+  });
 }
 
 }  // namespace ilmarinen::repo

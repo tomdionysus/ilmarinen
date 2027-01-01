@@ -541,8 +541,7 @@ int main(int argc, char** argv) {
                 std::make_shared<const repo::CopyCensus>(
                     repositories, packs,
                     [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
-                               std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); },
-                    one_shot),
+                               std::function<void(repo::CopyCount)> done) { objects.copies(id, deadline, std::move(executor), std::move(done)); }),
                 [purge](const ilmarinen::directory::RepoId& deleted) { purge->ask(deleted); });
           }
           // After the API is given it: a repository deleted until then left its marker, which this reads.
