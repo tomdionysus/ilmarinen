@@ -43,15 +43,30 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   cluster-model; develop has none of that code).
 - LDC ruled on the 31 (01-01, Decisions). A (b1 and b2) is merged as
   develop a0995d2 (COMPLETED.md): the whole suite 1275 passed, 0 failed,
-  12 DISABLED_; check 0 (351, 350). Next is B.
-- Then B (develop tests, one batch): a1 design test 6's roll-up after the
-  heal; b3 LFS cases through Dagda's counter; b4 and every T5 loop off real
-  time; b9 run helpers fail unfinished (stored_repository.h run,
-  reach_over); every bare EXPECT_ANY_THROW/EXPECT_THROW/refusal checks its
-  reason; design figures not lower bounds; b5's map read or removed; b10
-  renamed or two executors; a3 no citation of a file absent on the branch;
-  a6 Dagda 0.8.6 read for ensure_local's gap, the answer at the comment. A
-  tightened check that fails is a fault: to LDC before mending.
+  12 DISABLED_; check 0 (351, 350).
+- In progress: B, on branch feature/review-tests (worktree build/wt-merge,
+  off develop a0995d2, pushed). Done: b55cd23 (tools/ci.sh says why the
+  CMake templates are outside the format check; LDC accepted), a6cb320
+  (a one-line comment at each of the eight fixed-time waits, LDC's
+  ruling). b4 and the T5 loops wait on Dagda's settle() (Decisions
+  01-01). Next, reds first, one commit each, any tightened check that
+  fails to LDC before its mend: b9 (StoredRepository::run in
+  fixtures/stored_repository.h:151-158 and reach_over fail a command left
+  unfinished; callers repo_ls_refs_test.cpp:103, repo_reach_command_test
+  .cpp:62 and :87, repo_v0_fetch_command_test.cpp:141; each command has
+  finished()); every bare EXPECT_ANY_THROW, EXPECT_THROW or refusal
+  checks its reason (b6, b7, b11, b12); b8 design figures, not lower
+  bounds; b5's `asked` map read or removed; b10 renamed or given two
+  executors; a3 no citation of a file absent on the branch; a6 Dagda
+  0.8.6 read for ensure_local's gap, the answer at the comment; a1 design
+  test 6's roll-up after the heal; b3 the LFS cases through Dagda's
+  counter. Review files:
+  build/audit-5-6/review-repo-tests-{a,b,c}.md.
+- Waiting on Dagda: settle(world, bound) in its fixture, after its G8,
+  ahead of G12 (then b4 and the T5 sites: the (a) retry loops become
+  run-until-condition, the (b) negatives and (c) spreading waits
+  settle-then-assert, the comments go); SimStoreOptions::time, in G8
+  (then A2's store-level case). Both land with the pin that carries them.
 - Then finding 4 (Decisions 01-01), reds first: two nodes read one value, a
   PUT seen on another node on stepped time, a cluster key in a node's file
   refused at start, an out-of-bounds PUT refused; docs: a site's HAProxy
@@ -706,6 +721,20 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+- 01-01 (LDC, with Dagda's answer): b4 and the T5 real-time loops wait on
+  Dagda's fixture, not converted here. Why: Dagda 0.8.6's sim nodes run
+  their threads in real time and report no end of their work
+  (sim_nodes.h's run_paced comment), so nothing here can prove a negative
+  or a spread without waiting; converting the retry loops now would touch
+  the same lines twice for no gain in proof. Until then each fixed-time
+  negative and spreading wait says so at its site (a6cb320). Dagda's shape:
+  test::SimStore::settle(world, bound), an idle report (no Dagda work
+  queued or running on any node and nothing due now), evidence not a
+  bool; straight after its G8, ahead of G12.
+- 01-01 (LDC): a file outside a check is said where the check is made:
+  the CMake template version.h.in is left out of clang-format, which
+  breaks its @VAR@ substitutions (tools/ci.sh, b55cd23).
 
 - 01-01 (Tom, via Dannan): from Dannan 0.16.0 a node refuses to join or
   restart unless its UTC clock is within the cluster's drift (2 s by
