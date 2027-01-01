@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-01, after compaction read this first).**
-- develop d029ea8, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
+- develop 469e38d, pushed. Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
   (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
   Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
   passed, 0 failed, 12 DISABLED_.
@@ -48,14 +48,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (COMPLETED.md): whole suite at 01ab96a 1278 passed, 0 failed, 12
   DISABLED_; check 0 (352, 351). Review files:
   build/audit-5-6/review-repo-tests-{a,b,c}.md.
-- In progress: owed-maintenance design test 9's second half, "a deleted
-  repository met by a retry is left alone, with no error", on branch
-  feature/deleted-retry off d029ea8. Only the walk half is tested
-  (MaintenanceTest.ADeletedRepositoryIsOwedNothing). The case goes in
-  repo_maintenance_schedule_test.cpp. If it passes on the current code,
-  the commit says it is a new test of the design, not a red of a fault
-  (LDC). Then gate, merge, and report to LDC.
-- Next: finding 4, design TODO/2027-01-01-cluster-settings.md (9d21a27),
+- Done: design test 9's retry half, merged as develop 469e38d (gate at
+  3a56b95: 1279 passed, 0 failed, 12 DISABLED_; COMPLETED.md).
+- Next: finding 4, on a new branch off develop 469e38d with the design
+  copied in, design TODO/2027-01-01-cluster-settings.md (855d39e),
   accepted by LDC as the basis for the reds. Open before its reds:
   - idle_ms: asked Dannan (01-01) for an idle a handler sets on its
     Exchange, and whether it fits 0.16.0. Until then it is read at start,

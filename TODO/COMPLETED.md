@@ -2,6 +2,18 @@
 
 The record, newest first.
 
+## 2027-01-01: a deleted repository met by a retry is left alone
+
+Design test 9's second half (the owed-maintenance design; LDC's ruling on
+a3). Branch feature/deleted-retry, merged as develop 469e38d. A new test
+of the design, not a red of a fault: the code already forgot a retry
+whose test finds nothing owed, and the case passed first time.
+- 3a56b95: MaintenanceTest.ADeletedRepositoryMetByARetryIsLeftAloneWithNoError
+  (repo_maintenance_test.cpp), after ADeletedRepositoryIsOwedNothing.
+Gate at 3a56b95: check 0 (352 header blocks, 351 formatted); release,
+the whole suite, 1279 passed, 0 failed, 12 DISABLED_ (1278 + the new
+case; log build/logs/retry-suite-3a56b95.log).
+
 ## 2027-01-01: the repo tests' loose checks made exact (B)
 
 From the repo-tests review (build/audit-5-6/review-repo-tests-{a,b,c}.md),
