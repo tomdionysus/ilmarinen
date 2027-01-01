@@ -207,19 +207,22 @@ void Purge::converge(Work one) {
 
 // The directory's record, if a split brought it back beside the marker.
 void Purge::record(Work one) {
-  _directory->named_repo(one->repo, _options.step, _strand, [self = shared_from_this(), one](directory::Found<directory::Named<directory::Repo>> read) {
-    self->go_on([&] {
-      if (!read.finished) return self->give_up(one, read.why);
-      if (!read.value) return self->meta(one);
-      one->found = true;
-      self->_directory->delete_repo(*read.value, one->marker->record.deleted_ns, self->_options.step, self->_strand, [self, one](directory::Written written) {
+  _directory->named_repo_ignoring_marker(
+      one->repo, _options.step, _strand, [self = shared_from_this(), one](directory::Found<directory::Named<directory::Repo>> read) {
         self->go_on([&] {
-          if (!written.done()) return self->give_up(one, written.why.empty() ? "its record changed as it was read" : written.why);
-          self->meta(one);
+          if (!read.finished) return self->give_up(one, read.why);
+          if (!read.value) return self->meta(one);
+          one->found = true;
+          self->_directory->delete_repo(*read.value, one->marker->record.deleted_ns, self->_options.step, self->_strand,
+                                        [self, one](directory::Written written) {
+                                          self->go_on([&] {
+                                            if (!written.done())
+                                              return self->give_up(one, written.why.empty() ? "its record changed as it was read" : written.why);
+                                            self->meta(one);
+                                          });
+                                        });
         });
       });
-    });
-  });
 }
 
 void Purge::meta(Work one) {
