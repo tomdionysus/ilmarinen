@@ -1075,15 +1075,25 @@ struct ApiService::Call : std::enable_shared_from_this<ApiService::Call> {
     if (!id || !administer) return show_named(asked, "copies");
     auto census = service->census();
     if (!census) return unavailable("the shard spaces are not open yet");
+    auto read = read_after(exchange->query());
+    std::optional<std::string> text;
+    if (!take(read, text)) return;
+    std::optional<repo::CensusCursor> after;
+    if (text && !(after = repo::parse_census_cursor(*text))) return problem(Status::unprocessable_entity, code_invalid, "after is not a cursor of this census");
     const auto rest = left(*lookup, "reading the repository");
     if (!rest) return;
     access::resolve(names(), *id, user, AccessLevel::admin, *rest, strand,
-                    guard([self = shared_from_this(), id = *id, asked, census = std::move(census)](access::Resolved resolved) {
+                    guard([self = shared_from_this(), id = *id, asked, after, census = std::move(census)](access::Resolved resolved) {
                       if (!resolved.finished) return self->unavailable(resolved.why);
                       if (!resolved.repo || !resolved.level) return self->show_named(asked, "copies");
-                      census->count(id, std::nullopt, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
+                      census->count(id, after, self->options().census, self->strand, self->guard([self, id](repo::Census counted) {
+                        if (counted.refused)
+                          return self->problem(Status::unprocessable_entity, code_invalid, "after is not a cursor of this census: " + counted.why);
                         if (!counted.finished) return self->unavailable("the copy census did not finish: " + counted.why);
-                        self->send(Status::ok, copies_json(id, counted));
+                        Headers headers;
+                        if (counted.next)
+                          headers.set(bhttp::field::link, after_link(self->values->public_url, self->exchange->path(), repo::to_string(*counted.next)));
+                        self->send(Status::ok, copies_json(id, counted), std::move(headers));
                       }));
                     }));
   }

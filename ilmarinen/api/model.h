@@ -161,9 +161,11 @@ json::value repo_json(const directory::Repo& repo, std::string_view owner_name, 
 json::value readme_json(const repo::Readme& readme, const std::optional<std::vector<uint8_t>>& content);
 // A finished copy census of a repository: {"repository", "complete",
 // "short", "objects": [{"id", "kind", "wanted", "held", "holders",
-// "unanswered", "absent", "owed"}], "uncounted": [{"id", "kind"}]}; `short`
+// "unanswered", "absent", "owed"}], "uncounted": [{"id", "kind"}], "unknown":
+// [{"id", "kind"}], "next", "head": {"generation", "hash"}}, one page; `short`
 // counts objects held by fewer nodes than the store keeps; `uncounted` are
-// the CONTROL objects Dagda does not count.
+// the CONTROL objects Dagda does not count; `unknown` the counts asked and
+// not answered in time; `next` the following page's cursor, null at the end.
 json::value copies_json(const directory::RepoId& repo, const repo::Census& census);
 
 // Objects this node still owes copies of: its DATA debts and its CONTROL debts.
@@ -229,10 +231,16 @@ struct PageAsked {
   bool operator==(const PageAsked&) const = default;
 };
 Read<PageAsked> read_page(const std::multimap<std::string, std::string>& query);
+// The `after` a paged answer is asked from, as read_page reads it; none when
+// it is not given.
+Read<std::optional<std::string>> read_after(const std::multimap<std::string, std::string>& query);
 // The Link field (RFC 8288) to the page after `after` of the list at `path`,
 // absolute with a public URL. `path` and `after` are sent as they are: names
 // the directory holds and ids, which need no encoding.
 std::string next_link(const std::optional<std::string>& public_url, std::string_view path, size_t per_page, std::string_view after);
+// The same for an answer whose pages are bounded by the server, not asked
+// for: the Link names only `after`.
+std::string after_link(const std::optional<std::string>& public_url, std::string_view path, std::string_view after);
 
 // {"error": {"code", "message"}}.
 json::value error_json(const Problem& problem);
