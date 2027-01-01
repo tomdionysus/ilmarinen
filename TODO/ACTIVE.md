@@ -18,14 +18,26 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   red 644653f (ApiServiceTest.TheDocumentsCensusKindsAreThoseTheCensusEmits;
   copy_census.h `counted`), 1 failed for its reason; fix feef403
   (openapi.json lfs_piece), green 2 of 2; logs build/logs/kinds-*.
-  Now (wt-merge, feature/census-pages, pushed to ad4509a): reds running
-  in the background, output build/scratch/census-reds.out: the paging and
-  ask cases at 9f99e98, then the zero case at ad4509a; logs to
-  build/logs/census-red-9f99e98.log and zero-red-ad4509a.log; release the
-  claim; report each failing line to LDC. Then commit the offset 5 fix
-  (the test's "EXPECT_EQ(got.next->offset, 4u)" and its comment). LDC
-  withdrew "reads as unhealthy": a zero candidate is a nonexistent object
-  in `uncounted`, no health verdict; the merge message says so.
+  Now (wt-merge, feature/census-pages, pushed to c10e85f). The reds at
+  9f99e98: 29 ran, 14 passed, 15 failed, each for its reason (LDC
+  accepted; log build/logs/census-red-9f99e98.log). f0f0cbc sets the ask
+  case's offset to 5. The zero case: ad4509a's setup was refused at its
+  commit (the commit check refuses a zero index, shard.cpp:632-633), so it
+  never ran; 64c4b91 reaches the deletions through delete and purge and
+  passes on the current walk (a slot of deletions only reads as none,
+  repositories.cpp:151; log zero-red-64c4b91.log), so it is a guard, not
+  a red. c10e85f is the real red: a repack across a split beside a
+  delete and purge leaves a live slot with the zero candidate. Next: run
+  c10e85f's case and see it fail, listing the zero id; tell LDC. Then
+  the implementation, drafted in build/scratch/copy_census_walk.cpp
+  (checked against copy_census.h, object_id.h and base.h), copied over
+  copy_census.cpp; then the green with the census filter; then the API
+  red and code (a census_limits fixture member at api_service_test.cpp
+  :280-284, ?after= read as read_page reads it, model.cpp:558-561, 422
+  for a bad, repeated or refused cursor; the body gains next, head
+  (head_json, model.cpp:400) and unknown; a Link without per_page, as
+  next_link's is at model.cpp:566); then the CLI, docs/api.md,
+  openapi.json, CHANGELOG, the whole suite, the merge.
   Implementation design (copy_census.cpp): gather, then ask. Each item
   carries its own cursor; the (max_objects+1)th distinct item sets `cut`.
   Stages: m and r (candidates sorted, unique, zero dropped, those >= the
