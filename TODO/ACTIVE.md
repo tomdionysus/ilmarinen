@@ -732,6 +732,14 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (Tom, via Dannan): from Dannan 0.16.0 a node refuses to join or
+  restart unless its UTC clock is within the cluster's drift (2 s by
+  default) of a majority of the agreed roster. Every machine Ilmarinen
+  runs on needs a synchronised clock, and the install and restart steps
+  (plan step 7 and the package's) check it before starting a node: the
+  check and its wording land with the 0.16.0 pin, once Dannan sends the
+  refusal's evidence and the setting's key. Read 01-01: the first
+  cluster's three nodes are synchronised (systemd-timesyncd).
 - 01-01 (LDC, superseding the same day's timer-hold ruling): the census's
   deadline is one clock by construction. It takes no timer port; it waits
   with Dannan's TimeWait (cancellable, at 0.14.2) on the pack store's time,
