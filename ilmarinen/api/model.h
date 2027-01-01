@@ -32,6 +32,7 @@
 
 #include "dannan/json/json.h"
 #include "ilmarinen/api/times.h"
+#include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/directory/records.h"
 #include "ilmarinen/node/figures.h"
 #include "ilmarinen/node/peer_check.h"
