@@ -26,7 +26,9 @@
 //   deadline ends before anything is done names where it was and gives no
 //   next; a cursor past its source's end is refused; a cursor is read in its
 //   one canonical form only, and an LFS candidate's identity differs
-//   whenever its value does;
+//   whenever its value does; no count is asked with less than its ask time
+//   left, so none is unknown only for where it fell in a page, and a page
+//   deadline shorter than the ask time is each count's time;
 // - a Git LFS object's pieces (design 4.7: DATA, as a pack's are) are listed
 //   with Dagda's copy count, each once: every candidate's when two nodes
 //   stored one object apart, once when two objects name the same pieces,
@@ -1004,6 +1006,79 @@ TEST(CensusCursorTest, TwoLfsCandidatesDifferInIdentityWheneverTheirValuesDiffer
   for (size_t k = 0; k < others.size(); ++k) EXPECT_NE(identity_of(others[k]), identity) << "variant " << k;
 }
 
+TEST_F(CopyCensusTest, NoCountIsAskedWithLessThanItsAskTimeLeftSoNoneIsUnknownForWhereItFell) {
+  dannan::test::SteppedTime stepped;
+  const auto repo = RepoId::random();
+  const auto named = push_stepped(stepped, repo);
+  ASSERT_GE(named.size(), 5u);
+  CensusLimits limits;
+  limits.in_flight = 1;
+  limits.ask = std::chrono::milliseconds(100);
+  const std::chrono::milliseconds page(250), answers_in(40);
+  struct Held {
+    Asked asked;
+    std::chrono::milliseconds wait;
+  };
+  std::vector<Held> pending;
+  std::vector<Census> told;
+  census_on(
+      0,
+      [&pending](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor, std::function<void(CopyCount)> done) {
+        pending.push_back({{id, std::move(executor), std::move(done)}, wait});
+      },
+      limits)
+      ->count(repo, std::nullopt, page, world.io.get_executor(), [&told](Census got) { told.push_back(std::move(got)); });
+  // Each count is answered 40 ms after it is asked: asked at 0, 40, 80 and
+  // 120 ms, each with 100 ms left at least; at 160 ms only 90 ms are left.
+  // A pack's index is itself an object whose copies are counted, and a
+  // pack cursor's offset counts the index and then its pieces: the four
+  // answered are the index and three pieces, so the next page is at offset 4.
+  size_t answered = 0;
+  for (int round = 0; round < 10 && told.empty(); ++round) {
+    ASSERT_TRUE(dagda::test::run_paced(world, [&] { return !pending.empty() || !told.empty(); }));
+    if (!told.empty()) break;
+    ASSERT_EQ(pending.size(), 1u);
+    auto held = std::move(pending.front());
+    pending.clear();
+    EXPECT_EQ(held.wait, limits.ask) << "ask " << round;
+    stepped.advance(answers_in);
+    answer(std::move(held.asked), answered);
+    run_ready();
+  }
+  ASSERT_EQ(told.size(), 1u) << "the page was never told";
+  EXPECT_TRUE(pending.empty()) << "a count asked with less than its ask time left";
+  const auto& got = told.front();
+  EXPECT_TRUE(got.finished) << got.why;
+  EXPECT_TRUE(got.unknown.empty()) << "a count unknown only for where it fell in the page";
+  EXPECT_EQ(got.objects.size(), 4u);
+  EXPECT_EQ(answered, 4u);
+  ASSERT_TRUE(got.next);
+  EXPECT_EQ(got.next->stage, CensusCursor::Stage::pack);
+  EXPECT_EQ(got.next->offset, 4u);
+  packs.at(0).reset();
+}
+
+TEST_F(CopyCensusTest, APageDeadlineShorterThanTheAskTimeIsEachCountsTime) {
+  dannan::test::SteppedTime stepped;
+  const auto repo = RepoId::random();
+  ASSERT_GE(push_stepped(stepped, repo).size(), 1u);
+  CensusLimits limits;
+  limits.ask = std::chrono::milliseconds(1000);
+  std::vector<std::chrono::milliseconds> waits;
+  const auto got = count(census_on(
+                             0,
+                             [&waits](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
+                                      std::function<void(CopyCount)> done) {
+                               waits.push_back(wait);
+                               all_held()(id, wait, std::move(executor), std::move(done));
+                             },
+                             limits),
+                         repo, std::chrono::milliseconds(300));
+  ASSERT_TRUE(got && got->finished) << (got ? got->why : "never answered");
+  ASSERT_FALSE(waits.empty());
+  for (const auto& wait : waits) EXPECT_EQ(wait, std::chrono::milliseconds(300));
+}
+
 TEST_F(CopyCensusTest, ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne) {
   const auto counter = dagda_counter(0);
   EXPECT_THROW(CopyCensus(nullptr, packs.at(0), counter), std::invalid_argument);
@@ -1014,6 +1089,9 @@ TEST_F(CopyCensusTest, ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne) {
     (zero == 0 ? limits.max_objects : zero == 1 ? limits.in_flight : limits.page) = 0;
     EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, limits), std::invalid_argument);
   }
+  CensusLimits no_ask;
+  no_ask.ask = std::chrono::milliseconds(0);
+  EXPECT_THROW(CopyCensus(repositories.at(0), packs.at(0), counter, no_ask), std::invalid_argument);
 }
 
 }  // namespace

@@ -160,6 +160,11 @@ struct CensusLimits {
   size_t in_flight = 8;
   // Packs listed per read of the record.
   size_t page = 256;
+  // The time each copy count is given (LDC, 2027-01-01), or the page's
+  // deadline if that is less: no count is asked with less time than this
+  // left, so one not answered has had its whole time and is unknown; the
+  // page's first count always has it.
+  std::chrono::milliseconds ask{10000};
 };
 
 class CopyCensus : public std::enable_shared_from_this<CopyCensus> {
