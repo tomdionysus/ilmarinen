@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -157,6 +158,14 @@ struct StoredRepository {
       std::fill(out.begin() + static_cast<ptrdiff_t>(start), out.begin() + static_cast<ptrdiff_t>(end), 0);
     }
     return out;
+  }
+
+  // Whether `failure`, a StoredPackError's message, names the entry of one of
+  // `ids`: a read of the pack `without` them failed where it was damaged.
+  bool names_entry_of(std::string_view failure, const std::vector<git::ObjectId>& ids) const {
+    return std::any_of(ids.begin(), ids.end(), [&](const git::ObjectId& id) {
+      return failure.find("offset " + std::to_string(index->find(id)->offset) + ")") != std::string_view::npos;
+    });
   }
 
   // Answers every range a command asks for until it finishes; one left
