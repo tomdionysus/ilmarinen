@@ -186,7 +186,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     majority answers a clock probe, GET /api/v1/dannan/clock gains drift_ms
     and verdict, PUT sets drift_ms. Ilmarinen answered: nothing here reads
     them; admin/test/stand.ts:33-36 fakes the clock answer and is brought to
-    0.16.0's shape at the pin (asked whether offset_bound_ms stays).
+    0.16.0's shape at the pin. Dannan answered: no field changes or goes
+    (offset_bound_ms is the bound judged now, the roster's drift once
+    read); added are drift_ms (null before the roster is read) and verdict
+    {kind: alone|pending|within|off|no_majority|unchecked, partial,
+    members, offsets [{node, offset_ms or null}], why}.
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
     clock, from dannan::admin::Common.
