@@ -1089,6 +1089,32 @@ TEST_F(ApiServiceTest, ADeletedRepositoryIsGoneItsNameFreeAndItsPurgeAskedFor) {
   EXPECT_NE(api_repo(ada_write, "ada", "engine"), by_id);
 }
 
+// A record and name a split brings back beside the marker: until the purge,
+// no one may read, change or delete the repository by its id or path.
+TEST_F(ApiServiceTest, ARepositoryBroughtBackBesideItsMarkerIs404) {
+  serve();
+  const auto ada_write = api_token(api_user("ada"), R"(["repo:write"])");
+  const auto id = api_repo(ada_write, "ada", "engine");
+  const auto read =
+      call<directory::Found<directory::Named<directory::Repo>>>(world, [&](auto executor, auto done) { names->named_repo(id, deadline, executor, done); });
+  ASSERT_TRUE(read && read->value);
+  const auto record = read->value->entry.record;
+  ASSERT_EQ(remove(path_of(id), ada_write).status, 204u);
+  const auto back = call<dagda::RegisterEvidence>(world, [&](auto executor, auto done) {
+    stores.api(0).registers().commit(
+        names->space(),
+        {dagda::heads::RegisterOp::put(directory::repo_key(id), directory::encode(record)),
+         dagda::heads::RegisterOp::put(directory::repo_name_key(record.owner, record.name), directory::encode(directory::RepoName{id}))},
+        deadline, executor, done);
+  });
+  ASSERT_TRUE(back && back->mutation.finished) << (back ? back->mutation.why : "never answered");
+  EXPECT_EQ(patch(path_of(id), ada_write, R"({"description":"d"})").status, 404u);
+  EXPECT_EQ(get(path_of(id), ada_write).status, 404u);
+  EXPECT_EQ(get("/api/v1/repos/ada/engine", ada_write).status, 404u);
+  EXPECT_EQ(remove(path_of(id), ada_write).status, 404u);
+  EXPECT_EQ(purges_asked, std::vector<directory::RepoId>{id});
+}
+
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenADefaultBranchIs503AndChangesNothing) {
   serve(false);
   const auto ada = make_user("ada");
