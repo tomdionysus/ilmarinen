@@ -38,6 +38,7 @@ add_executable(ilmarinen_tests
   cli_table_test.cpp
   cli_template_test.cpp
   directory_index_walk_test.cpp
+  directory_cluster_settings_test.cpp
   directory_records_test.cpp
   directory_test.cpp
   fuzz_smoke_test.cpp

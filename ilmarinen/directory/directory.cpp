@@ -885,4 +885,16 @@ void Directory::shards(Deadline deadline, Executor executor, Read<Shards> done) 
   read_one<Shards>(*_registers, shards_key(), decode_shards, deadline, std::move(executor), std::move(done));
 }
 
+void Directory::set_setting(std::string_view, const SettingValue&, Deadline, Executor executor, Wrote done) const {
+  boost::asio::post(executor, [done = std::move(done)] { done(Written{}); });
+}
+
+void Directory::clear_setting(std::string_view, Deadline, Executor executor, Wrote done) const {
+  boost::asio::post(executor, [done = std::move(done)] { done(Written{}); });
+}
+
+void Directory::settings(Deadline, Executor executor, Read<std::map<std::string, SettingValue>> done) const {
+  boost::asio::post(executor, [done = std::move(done)] { done(failed<std::map<std::string, SettingValue>>("not built")); });
+}
+
 }  // namespace ilmarinen::directory

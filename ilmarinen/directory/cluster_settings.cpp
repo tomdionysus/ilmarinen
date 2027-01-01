@@ -43,4 +43,10 @@ bool valid_public_url(std::string_view url) noexcept {
   return port >= 1 && port <= 65535;
 }
 
+const SettingSpec* find_setting(std::string_view) noexcept { return nullptr; }
+
+std::string refusal(const SettingSpec&, const SettingValue&) { return {}; }
+
+ClusterValues values_of(const std::map<std::string, SettingValue>&) { return {}; }
+
 }  // namespace ilmarinen::directory

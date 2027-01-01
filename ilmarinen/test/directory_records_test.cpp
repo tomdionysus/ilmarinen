@@ -115,6 +115,31 @@ TEST(DirectoryRecords, TheShardCountIsBounded) {
   EXPECT_EQ(shards_key(), "settings/shards");
 }
 
+TEST(DirectoryRecords, ASettingIsANumberOrABoundedPrintableText) {
+  // The cluster-settings design, "Records": versioned from 1, a number or a
+  // text, and refused on any other version or form.
+  for (const Setting& setting : {Setting{uint64_t{0}}, Setting{uint64_t{1} << 36}, Setting{UINT64_MAX}, Setting{std::string("https://git.example.org")},
+                                 Setting{std::string()}, Setting{std::string(setting_text_max, 'a')}})
+    EXPECT_EQ(decode_setting(encode(setting)), setting);
+  EXPECT_THROW((void)encode(Setting{std::string(setting_text_max + 1, 'a')}), std::invalid_argument);
+  EXPECT_THROW((void)encode(Setting{std::string("a\x01b")}), std::invalid_argument);
+  auto other = encode(Setting{uint64_t{7}});
+  other[0] = 2;
+  EXPECT_THROW(decode_setting(other), MalformedRecord);
+  // The byte after the kind is the form: 1 a number, 2 a text; nothing else.
+  auto form = encode(Setting{uint64_t{7}});
+  ASSERT_GT(form.size(), 2u);
+  form[2] = 3;
+  EXPECT_THROW(decode_setting(form), MalformedRecord);
+  auto trailing = encode(Setting{std::string("x")});
+  trailing.push_back(0);
+  EXPECT_THROW(decode_setting(trailing), MalformedRecord);
+  EXPECT_THROW(decode_setting(encode(Shards{16})), MalformedRecord);
+  EXPECT_EQ(setting_key("https.idle_ms"), "settings/https.idle_ms");
+  EXPECT_EQ(settings_prefix(), "settings/");
+  EXPECT_TRUE(shards_key().starts_with(settings_prefix()));
+}
+
 TEST(DirectoryRecords, AnotherVersionIsRefused) {
   for (const auto& bytes : {encode(a_user()), encode(a_repo()), encode(Member{}), encode(a_token())}) {
     auto other = bytes;

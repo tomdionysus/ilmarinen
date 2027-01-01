@@ -216,6 +216,8 @@ std::string owner_name_key(std::string_view name) { return "owner-name/" + fold_
 std::string repo_name_key(const Owner& owner, std::string_view name) { return repo_name_prefix(owner) + fold_name(name); }
 std::string repo_name_prefix(const Owner& owner) { return ids_key("repo-name", owner.id) + "/"; }
 std::string shards_key() { return "settings/shards"; }
+std::string setting_key(std::string_view) { return {}; }
+std::string settings_prefix() { return {}; }
 std::string deleted_repo_key(const RepoId& id) { return ids_key("deleted-repo", id.bytes); }
 std::string deleted_repo_prefix() { return "deleted-repo/"; }
 
@@ -492,5 +494,9 @@ OwnedEntry decode_owned_entry(std::span<const uint8_t> bytes) {
   reader.finish();
   return {};
 }
+
+Bytes encode(const Setting&) { return {}; }
+
+Setting decode_setting(std::span<const uint8_t>) { return {}; }
 
 }  // namespace ilmarinen::directory
