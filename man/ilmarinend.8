@@ -75,15 +75,17 @@ The store's directory, where packs' bytes live.
 .B https.listen.address, https.listen.port, https.tls.certificate, https.tls.key
 Where git and the API are served, and the TLS pair.
 .TP
-.B https.public_url
-The cluster's URL as clients call it; clone URLs and Git LFS's action URLs
-begin with it.
-.TP
 .B https.trusted_proxies
 The load balancers whose PROXY v2 header and forwarded fields are believed.
 .TP
 .B log.level, log.format
 What is logged, and as text or JSON.
+.PP
+The cluster's settings, which every node must hold alike
+(https.public_url, lfs.max_object_bytes, ls_refs.max_prefixes, https.idle_ms,
+maintenance.index.max_unnamed_packs and maintenance.index.growth_divisor),
+are kept in the store and set with PUT /api/v1/settings/<name>; a node given
+one is refused at start.
 .SH FILES
 .TP
 .I /etc/ilmarinen/config.yaml
