@@ -99,8 +99,31 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/api-settings-green-c2fa5ac.log). Shape: {"name", "value",
   "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
   as it now is; non-admin 404 and anonymous 401, as the node routes.
-  Next: slice 6 (the consumers read current(); the six fields leave
-  NodeSettings; the LFS 413, reds 8a and 8b). Docs of the
+  Slice 6, in progress, nothing written yet. Its shape, read from the
+  code: directory::CurrentValues, a function returning the snapshot, is a
+  `settings` field of GitServiceOptions, ApiOptions and
+  MaintenanceOptions, defaulting to git's values as the structs' other
+  fields default (the test fixtures set it; the root wires
+  `[&cluster_settings] { return cluster_settings->current(); }`, which is
+  safe: cluster_settings is never reset, and git answers 503 until the
+  shards open after the first read). Each request or run reads it once.
+  public_url, lfs_max_object_bytes and index leave the options, and
+  v2_request.max_prefixes is taken from the snapshot per request; the six
+  leave NodeSettings. The LFS upload route's body limit becomes 64 GiB,
+  the handler refusing 413 on a Content-Length past the current value
+  (red 8a, with the batch's 413 too). Red 2 is proven on one node in
+  ApiServiceTest (its fixture opens the directory on node 0 alone): a PUT
+  of ls_refs.max_prefixes 2, the snapshot following on the directory's
+  head, and the next ls-refs with 3 prefixes listing every ref; across
+  nodes is red 1's, in ClusterSettingsTest. Gap stated in docs/api.md:
+  https.idle_ms stays fixed at route registration (before the first
+  read), so today it is git's default until Dannan's Exchange::set_idle
+  or a per-exchange route idle lands. Finding sent to LDC, waiting:
+  red 8b's premise fails, as the upload route answers 411 to a PUT
+  with no Content-Length (git_service.cpp:961-962), so no chunked body
+  is read; recommended 8b become "a chunked upload is 411 with the value
+  lowered". The extent check in ilmarinend.cpp goes with the field, and
+  slice 7's manifest form closes that window before the merge. Docs of the
   node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
   wait for slice 8. Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
