@@ -28,6 +28,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     the 404. Choose at the pin. code_method_not_allowed goes in model.h and
     docs/api.md.
   - The JSON input depth finding (below).
+  - Re-enable LfsPacedTest.DISABLED_AStalledPieceWriteEndsTheUploadWithin
+    OneBudget and see it pass with its assertions unchanged; if it fails,
+    that is a finding, not a retune (LDC 01-01).
 - Done: hand check 4, the copy census counts Git LFS objects' pieces,
   merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
   passed, 0 failed, 12 DISABLED_; COMPLETED.md). LDC reviews the results
@@ -147,36 +150,28 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/slice7-red-9b53adf.log, -build.log): it builds; 91 passed,
   5 failed. Findings, read from code except where said, to LDC before
   any fix:
-  - NodeSettings extent red: fails as it should (no check yet).
-  - CopyCensusTest.AManifests...: incomplete because CensusLimits::
-    max_objects defaults to 4096 (copy_census.h:91) and the case has
-    8194 data pieces. The test's fault (its limits). Question for LDC:
-    is one census's 4096 a user-facing cap (predates slice 7)?
-  - LfsStoreTest.AnObjectPast...: the whole 8 MB read under the
-    fixture's 20 s (sim_repositories.h:46) ran out. The test reads in
-    one call; the service reads lfs_read_bytes windows. But the
-    service's download runs under one CallLimit(options().fetch) over
-    the whole object (git_service.cpp:759): a total bound on a
-    download, the class LDC ruled against for uploads. Predates slice 7.
-  - RefillTest.AManifests...: the fixture's settle (60 s of world time,
-    sim_repositories.h:234) did not see 8199 pieces' copies land, then
-    the refill's run deadline passed. Test scale; the refill is made to
-    resume across runs.
-  - LfsPacedTest.AStalledPiece...: the upload did not end within a
-    budget after the stall; TearDown's stop ended it. Cause unproven.
-    Cause read at the pin (Dannan 0.14.2): sim::Time does not watch
-    (TimeSource::watch returns 0, time_source.h:57), so each TimeWait on
-    it polls a real steady_timer for the remaining world ms
-    (time_wait.cpp poll). The stalled upload's wait, armed a budget
-    (120 s) ahead, fires after 120 s of real time; run_paced gives 20 s.
-    Dannan's WorldClock (0.15.0+) watches: the case goes green at the
-    Dannan pin, not by a workaround here (LDC 01-01).
-  LDC's rulings 01-01 on these (under Decisions).
+  Landed since on feature/cluster-settings (pushed):
+  - 0ce1836 pack_options refuses an extent under 16 KiB
+    (lfs_extent_least, node/settings.h), naming it and lfs_length_max.
+  - 569ef5e LfsPacedTest stall case DISABLED_ (12 to 13): at Dannan
+    0.14.2 sim::Time does not watch (TimeSource::watch returns 0), so a
+    TimeWait polls a real timer for world ms; re-enabled at the pin.
+  - de274ec the manifest census case sets max_objects (the census
+    paging is its own work, after slice 8).
+  - ca42864 LfsStoreTest reads in windows of 1 MiB, each under its own
+    deadline, as a download reads.
+  - 40e1ddb RefillTest manifest case DISABLED_ (13 to 14): the push's
+    settle fails first, the sim store landing about 5 DATA copies a
+    second (287 of 8199 in 60 s of world time, 8105 prompt copies owed,
+    1 queued). Asked of Dagda 01-01 (sim pacing or the real store; if
+    real, a capability finding for its 0.9.0); LDC copied. Re-enabled
+    unchanged at Dagda's answer.
+  In progress: 40e1ddb on a claimed node, the slice 7 filter plus
+  NodeSettings.* (build/slice7-40e1ddb.run).
   Next:
-  1. (done: LDC answered; the stall's cause read.)
-  2. The fixes; the 16 KiB check in pack_options (ConfigError naming
-     the extent and repo::lfs_length_max); the fuzz seed's manifest
-     entry (repo_entry_fuzz.cpp).
+  1. The per-window LFS download budget (Decisions, 01-01): red first on
+     stepped time, then GitService::Call::download_object.
+  2. The fuzz seed's manifest entry (repo_entry_fuzz.cpp).
   3. Green on the slice 7 filter, then the whole suite once. Tom
   ruled the claims (Decisions, 01-01). How it is built, settled 01-01:
   - LfsValue becomes its own struct (repo/records.h:154, now
@@ -1021,11 +1016,11 @@ The plan's section 7, each with its recommendation:
     windows is never cut off; a stalled one is cut after one window's
     budget. In slice 7, with the LfsStore test's windowed read. Until the
     pin, the docs name the bound as it stands.
-  - The refill case runs fill at most ceil(pieces / per-run capacity) + 1
-    times, the bound from the design; a run that makes no progress fails
-    the case, naming the pieces.
-  - The paced stall case waits for the Dannan pin's watching sim clock;
-    it is not worked around here.
+  - The refill case: a run that makes no progress fails it, naming the
+    pieces; no count of runs (the refill has no per-run capacity). It is
+    DISABLED_ until Dagda answers on its sim's replication rate.
+  - The paced stall case is DISABLED_ with its cause until the Dannan
+    pin, then re-enabled unchanged. Nothing merges carrying a red.
   Reason: capability parity (no cap from our internals), and "bound
   progress, not the total".
 - 01-01 (Tom, asked): a manifest-form LFS object's data pieces are named
