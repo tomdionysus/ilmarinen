@@ -31,17 +31,25 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   left alone. Its change to the decode rule is in Decisions. Its pins: a
   name brought back gives 409 until the purge and is free after it; the
   owner may be removed first, and the purge still removes record and name.
-- Reds committed 8766c32 on feature/deleted-reads (PurgeTest: one case per
-  reader, resolve both ways, a page wholly marked, a marker read that
-  fails, a marker that does not decode, the two pins; ApiServiceTest: a
-  repository brought back is 404). The leg on a node is running.
-- Next: a second red, CallLimitsTest's rounds with the marker read
-  (repo_at_path, named_repo, repos_of, resolve, and repos); then the mend
-  in directory.cpp (a new named_repo_ignoring_marker for Purge::record
-  only); the named cases; the whole suite once; LDC gets the commit before
-  the merge. Callers checked past an empty page: read_through (the user
-  removal) and MaintenanceSchedule::paged go on by next; the API's lists
-  are still to be read.
+- feature/deleted-reads, pushed: reds 8766c32 (PurgeTest, one API case:
+  10 of 28 failed, each for its reason; one fixture fault fixed in the
+  next) and ddeaa9c (CallLimitsTest's rounds with the marker's read: 7 of
+  15 failed, each for its reason); the mend 23a8457 and 810fd90 (a
+  shadowed name it would not compile with). The marker is read in the
+  step that reads the record where the id is known first (repo_at_path,
+  named_repo beside the name, repos_of), after it in repo and repos; the
+  purge alone reads with named_repo_ignoring_marker. Every caller of a
+  listing goes on past an empty page by `next`: read_through (user
+  removal), MaintenanceSchedule::paged, the API's fill
+  (service.cpp:837).
+- In progress: the green at 810fd90 (PurgeTest, ApiServiceTest,
+  CallLimitsTest, Directory*) on a node, -j1. Logs are in build/logs/
+  leg-8766c32, leg-ddeaa9c, leg-23a8457.
+- Next: the whole suite once; LDC gets the commit before the merge, with
+  the reports it asked for (the user removal passes over a brought-back
+  repository and the purge still removes it, tested; maintenance skips
+  it; one more register read per resolve by id, none by path); then merge
+  --no-ff into develop and tell LDC the merge id, total and log.
 - Then item 3 (the progress budgets).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
