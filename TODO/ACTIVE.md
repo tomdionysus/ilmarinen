@@ -12,10 +12,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 **Now (01-01, after compaction read this first).**
 - develop 2abfef5, pushed (the settings stand-in held to the node; the
-  admin's settings screen at d1f9bb0; the cluster's settings at 0c20410). Earlier, merged 12-31, LDC VERIFIED: feature/admin-contract
-  (7e3fc5c) and feature/api-not-found (2aaf1ae); record in COMPLETED.md.
-  Gate on 39b4546: check 0 (351 header blocks, 350 formatted), release 1265
-  passed, 0 failed, 12 DISABLED_.
+  admin's settings screen at d1f9bb0; the cluster's settings at 0c20410).
+  Nothing in progress.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - The seven admin contract it.fails (admin/test/contract.test.ts) become
     plain cases: whoami, cluster, node, dannan/members, peers, partition and
@@ -41,31 +39,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     git routes call set_idle(live idle); the LFS upload calls
     set_idle(lfs_store + live idle), as git_service.cpp:959 adds the store.
     0.2.0 is not tagged before this (LDC 01-01).
-- Done: hand check 4, the copy census counts Git LFS objects' pieces,
-  merged as develop 4a9d5c3 (gate on 8cc9b17: check 0, release 1270
-  passed, 0 failed, 12 DISABLED_; COMPLETED.md). LDC reviews the results
-  after Tom's code-query tool day.
-- Done 01-01: the repo-tests review rerun, read only, 31 findings, sent to
-  LDC before any fix: build/audit-5-6/review-repo-tests-a.md (10, develop
-  4a9d5c3's tree), -b.md (14, the same tree), -c.md (7, the eleven window
-  files on feature/cluster-model 2716ba1 and feature/pack-bounds 1e27702,
-  LDC's order). Checked here by reading: b1 (a count answered after the
-  census's deadline is recorded; copy_census.cpp:155-168), b4 (the new LFS
-  case's 50 ms paced real-time loop, repo_copy_census_test.cpp:411-417),
-  c1 (no production ControlReads answers not_found or gone on
-  cluster-model; develop has none of that code).
-- LDC ruled on the 31 (01-01, Decisions). A (b1 and b2) is merged as
-  develop a0995d2 (COMPLETED.md): the whole suite 1275 passed, 0 failed,
-  12 DISABLED_; check 0 (351, 350).
-- B (the review's loose checks) merged as develop d029ea8, LDC accepted
-  (COMPLETED.md): whole suite at 01ab96a 1278 passed, 0 failed, 12
-  DISABLED_; check 0 (352, 351). Review files:
-  build/audit-5-6/review-repo-tests-{a,b,c}.md.
-- Done: design test 9's retry half, merged as develop 469e38d (gate at
-  3a56b95: 1279 passed, 0 failed, 12 DISABLED_; COMPLETED.md).
-- Done 01-01: finding 4, the cluster's settings (slices 1 to 8), merged
-  as develop 0c20410; LDC told (COMPLETED.md has the record). Whole
-  suite at e53128c 1310 passed, 0 failed, 14 DISABLED_.
+- Done 01-01, recorded in COMPLETED.md: hand check 4 (4a9d5c3), the
+  repo-tests review's 31 findings and LDC's A and B (a0995d2, d029ea8;
+  build/audit-5-6/review-repo-tests-{a,b,c}.md), design test 9's retry
+  half (469e38d), finding 4 (0c20410: whole suite at e53128c 1310
+  passed, 0 failed, 14 DISABLED_).
 - Waiting on Tir Admin (no session running; LDC asked to relay 01-01):
   tir-admin-ui 0.1.7's client JSON.stringifies each body (src/lib/api.ts:41),
   so an integer past 2^53 cannot be sent exactly. It bites no setting today
