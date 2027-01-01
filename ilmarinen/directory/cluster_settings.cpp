@@ -9,6 +9,8 @@
 
 #include <cctype>
 #include <cstdint>
+#include <stdexcept>
+#include <variant>
 
 namespace ilmarinen::directory {
 
@@ -43,10 +45,46 @@ bool valid_public_url(std::string_view url) noexcept {
   return port >= 1 && port <= 65535;
 }
 
-const SettingSpec* find_setting(std::string_view) noexcept { return nullptr; }
+const SettingSpec* find_setting(std::string_view name) noexcept {
+  for (const auto& spec : cluster_settings)
+    if (spec.name == name) return &spec;
+  return nullptr;
+}
 
-std::string refusal(const SettingSpec&, const SettingValue&) { return {}; }
+// What is said of a refused value: the setting and what it takes, never the value.
+std::string refusal(const SettingSpec& spec, const SettingValue& value) {
+  const auto refused = [&] { return std::string(spec.name) + " takes " + std::string(spec.bounds); };
+  if (spec.form == SettingForm::number) {
+    const auto* number = std::get_if<uint64_t>(&value);
+    if (!number || *number < spec.least || *number > spec.most) return refused();
+    return {};
+  }
+  const auto* text = std::get_if<std::string>(&value);
+  if (!text || text->size() > setting_text_max || !valid_public_url(*text)) return refused();
+  return {};
+}
 
-ClusterValues values_of(const std::map<std::string, SettingValue>&) { return {}; }
+ClusterValues values_of(const std::map<std::string, SettingValue>& set) {
+  ClusterValues out;
+  for (const auto& [name, value] : set) {
+    const auto* spec = find_setting(name);
+    if (!spec) throw std::invalid_argument("not a cluster setting: " + name);
+    if (auto why = refusal(*spec, value); !why.empty()) throw std::invalid_argument(why);
+    const auto number = [&] { return std::get<uint64_t>(value); };
+    if (name == "lfs.max_object_bytes")
+      out.lfs_max_object_bytes = number();
+    else if (name == "ls_refs.max_prefixes")
+      out.ls_refs_max_prefixes = static_cast<size_t>(number());
+    else if (name == "https.public_url")
+      out.public_url = std::get<std::string>(value);
+    else if (name == "https.idle_ms")
+      out.idle = std::chrono::milliseconds(number());
+    else if (name == "maintenance.index.max_unnamed_packs")
+      out.max_unnamed_packs = static_cast<size_t>(number());
+    else if (name == "maintenance.index.growth_divisor")
+      out.growth_divisor = static_cast<uint32_t>(number());
+  }
+  return out;
+}
 
 }  // namespace ilmarinen::directory

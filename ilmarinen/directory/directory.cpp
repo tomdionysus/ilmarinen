@@ -885,16 +885,50 @@ void Directory::shards(Deadline deadline, Executor executor, Read<Shards> done) 
   read_one<Shards>(*_registers, shards_key(), decode_shards, deadline, std::move(executor), std::move(done));
 }
 
-void Directory::set_setting(std::string_view, const SettingValue&, Deadline, Executor executor, Wrote done) const {
-  boost::asio::post(executor, [done = std::move(done)] { done(Written{}); });
+namespace {
+
+const SettingSpec& setting_named(std::string_view name) {
+  const auto* spec = find_setting(name);
+  if (!spec) throw std::invalid_argument("not a cluster setting: " + std::string(name));
+  return *spec;
 }
 
-void Directory::clear_setting(std::string_view, Deadline, Executor executor, Wrote done) const {
-  boost::asio::post(executor, [done = std::move(done)] { done(Written{}); });
+}  // namespace
+
+void Directory::set_setting(std::string_view name, const SettingValue& value, Deadline deadline, Executor executor, Wrote done) const {
+  if (auto why = refusal(setting_named(name), value); !why.empty()) throw std::invalid_argument(why);
+  commit({RegisterOp::put(setting_key(name), encode(Setting{value}))}, deadline, std::move(executor), std::move(done));
 }
 
-void Directory::settings(Deadline, Executor executor, Read<std::map<std::string, SettingValue>> done) const {
-  boost::asio::post(executor, [done = std::move(done)] { done(failed<std::map<std::string, SettingValue>>("not built")); });
+void Directory::clear_setting(std::string_view name, Deadline deadline, Executor executor, Wrote done) const {
+  (void)setting_named(name);
+  commit({RegisterOp::remove(setting_key(name))}, deadline, std::move(executor), std::move(done));
+}
+
+void Directory::settings(Deadline deadline, Executor executor, Read<std::map<std::string, SettingValue>> done) const {
+  using Set = std::map<std::string, SettingValue>;
+  const auto prefix = settings_prefix();
+  // Every setting and the shard count, and one more: a page that is not the
+  // whole prefix holds a register no setting of this build's does.
+  const size_t most = cluster_settings.size() + 2;
+  _registers->list(prefix, std::nullopt, most, deadline, executor, [prefix, done = std::move(done)](dagda::RegisterList list) {
+    if (!list.finished) return done(failed<Set>(list.why));
+    if (list.page.stopped != dannan::sched::Stop::end) return done(failed<Set>("the registers under " + prefix + " are more than the cluster settings"));
+    Set out;
+    for (const auto& [key, held] : list.page.items) {
+      if (key == shards_key()) continue;
+      const std::string name(suffix_after(key, prefix));
+      const auto* spec = find_setting(name);
+      if (!spec) return done(failed<Set>("the register " + key + " is no cluster setting of this build"));
+      std::optional<Setting> setting;
+      std::string why;
+      if (!decoded<Setting>(key, held, decode_setting, setting, why)) return done(failed<Set>(std::move(why)));
+      if (auto refused = refusal(*spec, setting->value); !refused.empty())
+        return done(failed<Set>("the register " + key + " holds a value its setting refuses: " + refused));
+      out.emplace(name, std::move(setting->value));
+    }
+    done(found<Set>(std::move(out)));
+  });
 }
 
 }  // namespace ilmarinen::directory
