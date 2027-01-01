@@ -50,17 +50,39 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   build/audit-5-6/review-repo-tests-{a,b,c}.md.
 - Done: design test 9's retry half, merged as develop 469e38d (gate at
   3a56b95: 1279 passed, 0 failed, 12 DISABLED_; COMPLETED.md).
-- Next: finding 4, on a new branch off develop 469e38d with the design
-  copied in, design TODO/2027-01-01-cluster-settings.md (855d39e),
-  accepted by LDC as the basis for the reds. Open before its reds:
-  - idle_ms: asked Dannan (01-01) for an idle a handler sets on its
-    Exchange, and whether it fits 0.16.0. Until then it is read at start,
-    with the gap stated at the call and in the design. If Dannan says no
-    for 0.16.0, it goes to LDC and then Tom.
-  - The piece cap: ruled (Decisions 01-01), the how in the design
-    (2027-01-01-cluster-settings.md, "The piece cap"), reds 10 to 12
-    there. docs/ says one extent size per cluster (Dagda's rule), in the
-    finding-4 branch.
+- In progress: finding 4, branch feature/cluster-settings (worktree
+  build/wt-merge) off develop 469e38d, pushed; the design is copied in
+  (cc65eb4; red 8 split into Content-Length and chunked, d8704a0). No code
+  yet. Nothing waits on another session before the reds:
+  - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
+    it is read at start, the gap stated at the call and in the design.
+  - The piece cap: ruled (Decisions 01-01), design "The piece cap", reds
+    10 to 12. docs/ states one extent size per cluster (Dagda's rule).
+  Order of slices, each red first (built and seen failing on a node), then
+  the code, then a filtered run:
+  1. A move commit: valid_public_url from node/settings to a new
+     directory/cluster_settings.h (the node file stops reading the key).
+  2. Records and Directory: Setting {variant<u64, string>} as record kind
+     13 at `settings/<name>` (records.h); directory/cluster_settings.h holds
+     the six SettingSpecs (name, number or text, bounds, default, the
+     bounds' text), find_setting, refusal(spec, value), ClusterValues (the
+     six, defaults from node/settings.h:35-70) and values_of(map). Directory
+     gains set_setting (throws invalid_argument for an unknown name or a
+     refused value), clear_setting (remove), settings() (one list of
+     `settings/`, most = 6 + 2, skipping settings/shards; an unknown name,
+     a refused value or an incomplete page fails the read naming the key).
+     Tests in directory_records_test.cpp and directory_test.cpp.
+  3. node/cluster_settings.h: ClusterSettings, AwaitShards's machinery
+     (await_shards.cpp, 190 lines) that never ends: current() (defaults
+     before the first read), trouble(), a ready callback on the first
+     finished read, stop() a barrier. Reds 1, 6, 7, 9.
+  4. The node file refuses the six keys (red 3); the root wires it.
+  5. The API routes (reds 4, 5), docs/api.md, openapi.json.
+  6. The consumers read current() per request or run (red 2), the LFS 413
+     (reds 8a, 8b), the route's body limit becomes 64 GiB.
+  7. The LFS manifest form (reds 10 to 12), ilmarinend.cpp:445's check
+     goes, a node under a 16 KiB extent is refused.
+  8. The admin settings page.
 - At the Dagda 0.9.0 pin (Dagda's answer 01-01): PackStore passes the
   deadline it holds into Context::Control::ensure_local(id, deadline) in
   index and reach, and reads given_up when the copy is not held. Then
