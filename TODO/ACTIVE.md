@@ -44,13 +44,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 - LDC ruled on the 31 (01-01, Decisions). A (b1 and b2) is merged as
   develop a0995d2 (COMPLETED.md): the whole suite 1275 passed, 0 failed,
   12 DISABLED_; check 0 (351, 350).
-- B (the review's loose checks) merged as develop d029ea8 (COMPLETED.md):
-  whole suite at 01ab96a 1278 passed, 0 failed, 12 DISABLED_; check 0
-  (352, 351). Open with LDC: b7's second half covered by
-  LfsStoreTest.AnUploadIsStoredCommittedAndReadFromAnotherNode (proposed,
-  no second copy); a3's other half, owed-maintenance test 9's "a deleted
-  repository met by a retry", which has no test. Review files:
+- B (the review's loose checks) merged as develop d029ea8, LDC accepted
+  (COMPLETED.md): whole suite at 01ab96a 1278 passed, 0 failed, 12
+  DISABLED_; check 0 (352, 351). Review files:
   build/audit-5-6/review-repo-tests-{a,b,c}.md.
+- In progress: owed-maintenance design test 9's second half, "a deleted
+  repository met by a retry is left alone, with no error", on branch
+  feature/deleted-retry off d029ea8. Only the walk half is tested
+  (MaintenanceTest.ADeletedRepositoryIsOwedNothing). The case goes in
+  repo_maintenance_schedule_test.cpp. If it passes on the current code,
+  the commit says it is a new test of the design, not a red of a fault
+  (LDC). Then gate, merge, and report to LDC.
+- Next: finding 4, reds first.
+- At the Dagda 0.9.0 pin (Dagda's answer 01-01): PackStore passes the
+  deadline it holds into Context::Control::ensure_local(id, deadline) in
+  index and reach, and reads given_up when the copy is not held. Then
+  PackStoreTest.EveryCallAfterAStop's comment (a6) is rewritten for it.
 - Waiting on Dagda: settle(world, bound) in its fixture, after its G8,
   ahead of G12 (then b4 and the T5 sites: the (a) retry loops become
   run-until-condition, the (b) negatives and (c) spreading waits
@@ -711,6 +720,16 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- 01-01 (LDC): b7's second half is covered by
+  LfsStoreTest.AnUploadIsStoredCommittedAndReadFromAnotherNode, so there
+  is no second copy. Design test 9's retry half is written, because "a
+  promise without a test is owed".
+- 01-01 (Dagda, asked at LDC's word): a caller's deadline on
+  Control::ensure_local is in Dagda's contract 9 (0.9.0), not in 0.8.6.
+  All present peers are asked at once, the wait is the caller's
+  deadline, and the answer names who was asked and who was given up on.
+  Context will not offer pull_within. The bare ensure_local(id) is
+  deprecated. Why it waits: nothing changes here before the 0.9.0 pin.
 - 01-01 (LDC): b9's mend closes run and reach_over in one commit
   (07cbb98). Why: the fault is one helper, the reds prove that helper,
   and reach_over only comes to use it.
