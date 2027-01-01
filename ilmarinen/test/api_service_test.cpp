@@ -36,6 +36,10 @@
 //   branch, or at a branch, a tag or an object; its content in base64, left out past the bound; 404
 //   where there is no such ref or no README; a stored object missing is damage, answered 500,
 //   counted and logged;
+// - a repository's copy census comes in pages within the census's bound, each naming the next
+//   page's cursor, the head it read and the counts left unknown, with a Link of rel "next";
+//   following the cursors lists every object once, and a cursor that does not parse, or is given
+//   twice, is 422;
 // - this node's check against its peers, with the copies it owes, and its CONTROL claims, read or
 //   made again, are an administrator's admin token's only, as the census is; each names the node
 //   that answers. A check that does not pass is 200 with its evidence: a peer missing from those
@@ -267,6 +271,9 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
     EXPECT_EQ(late.header("Retry-After"), "1");
   }
 
+  // The copy census's page bounds, as a test sets them before serve().
+  repo::CensusLimits census_limits;
+
   // The service on node 0, its shard spaces open unless told, beside any
   // routes `more` adds.
   void serve(bool open = true, std::function<void(dannan::http::Router&)> more = {}) { serve_with(names, limits(deadline, deadline), open, std::move(more)); }
@@ -281,7 +288,8 @@ class ApiServiceTest : protected OwnTimes, public repo::testing::SimRepositories
                               std::make_shared<const repo::CopyCensus>(
                                   repositories.at(0), packs.at(0),
                                   [&objects](const dagda::store::ObjectId& id, std::chrono::milliseconds wait, boost::asio::any_io_executor executor,
-                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); }),
+                                             std::function<void(repo::CopyCount)> done) { objects.copies(id, wait, std::move(executor), std::move(done)); },
+                                  census_limits),
                               [this](const directory::RepoId& repo) { purges_asked.push_back(repo); });
       serve_node();
     }
@@ -1314,6 +1322,69 @@ TEST_F(ApiServiceTest, ARepositorysCopyCensusIsAnAdministratorsOnly) {
   EXPECT_EQ(get("/api/v1/repos/" + id + "/copies").status, 401u);
   EXPECT_EQ(get("/api/v1/repos/" + std::string(32, 'f') + "/copies", root_admin).status, 404u);
   EXPECT_EQ(get("/api/v1/repos/not-an-id/copies", root_admin).status, 404u);
+}
+
+TEST_F(ApiServiceTest, ACopyCensusComesInPagesEachNamingTheNext) {
+  // docs/api.md, the copy census: a page holds at most the census's bound;
+  // its body names the next page's cursor (`next`, null at the end), the
+  // head it read and the counts left unknown, and a Link field of rel
+  // "next" carries the cursor; asked with ?after= that cursor, the route
+  // answers the following page, so following `next` lists every object
+  // once. A cursor that does not parse, or is given twice, is 422.
+  census_limits.max_objects = 2;
+  serve();
+  const auto ada = api_user("ada");
+  const auto ada_write = api_token(ada, R"(["repo:write"])");
+  const auto made = post("/api/v1/repos", ada_write, R"({"owner":"ada","name":"paged"})");
+  ASSERT_EQ(made.status, 201u) << made.body;
+  const std::string id(made.value().at("id").as_string());
+  const auto repo = directory::RepoId::parse(id);
+  ASSERT_TRUE(repo);
+  repo::testing::StoredRepository r;
+  const auto pack = store_pack(0, *repo, r.pack);
+  ASSERT_TRUE(pack);
+  const auto pushed = commit(0, {*pack, repo::UpdateRef{*repo, "refs/heads/main", git::ObjectId::null(git::ObjectFormat::sha1), r.c3}}, true);
+  ASSERT_TRUE(pushed.done()) << pushed.why;
+  std::multiset<std::string> want;
+  for (const auto& extent : pack->extents) want.insert(dagda::store::to_string(extent));
+  want.insert(dagda::store::to_string(pack->pack));
+  ASSERT_GT(want.size(), 2u) << "the pack must need more than one page";
+
+  const std::string path = "/api/v1/repos/" + id + "/copies";
+  std::multiset<std::string> listed;
+  std::optional<std::string> after;
+  size_t pages = 0;
+  for (; pages < 100; ++pages) {
+    const auto answer = get(after ? path + "?after=" + *after : path, root_admin);
+    ASSERT_EQ(answer.status, 200u) << answer.body;
+    const auto& page = answer.value().as_object();
+    ASSERT_TRUE(page.contains("next") && page.contains("head") && page.contains("unknown")) << answer.body;
+    EXPECT_TRUE(page.at("head").at("generation").is_number()) << answer.body;
+    EXPECT_FALSE(page.at("head").at("hash").as_string().empty()) << answer.body;
+    EXPECT_TRUE(page.at("unknown").as_array().empty()) << answer.body;
+    const auto& objects = page.at("objects").as_array();
+    const auto& uncounted = page.at("uncounted").as_array();
+    EXPECT_LE(objects.size() + uncounted.size(), 2u) << answer.body;
+    for (const auto& object : objects) listed.insert(std::string(object.at("id").as_string()));
+    for (const auto& object : uncounted) listed.insert(std::string(object.at("id").as_string()));
+    if (page.at("next").is_null()) {
+      EXPECT_EQ(answer.header("Link"), "") << "the last page names no next";
+      break;
+    }
+    const std::string next(page.at("next").as_string());
+    ASSERT_NE(after, next) << "a page named itself as the next";
+    EXPECT_EQ(answer.header("Link"), "<" + path + "?after=" + next + ">; rel=\"next\"");
+    after = next;
+  }
+  EXPECT_GT(pages, 0u) << "one page held what the bound does not allow";
+  EXPECT_EQ(listed, want) << "an object missed, or listed on two pages";
+
+  EXPECT_EQ(get(path + "?after=not-a-cursor", root_admin).status, 422u);
+  EXPECT_EQ(get(path + "?after=", root_admin).status, 422u);
+  const std::string wrong_stage = "1.m." + std::string(64, 'a') + "." + std::string(64, 'b') + ".0";
+  EXPECT_EQ(get(path + "?after=" + wrong_stage, root_admin).status, 422u) << "a multi-pack cursor names no source";
+  ASSERT_TRUE(after) << "the census never paged";
+  EXPECT_EQ(get(path + "?after=" + *after + "&after=" + *after, root_admin).status, 422u);
 }
 
 TEST_F(ApiServiceTest, UntilTheShardSpacesAreOpenACopyCensusIs503) {
