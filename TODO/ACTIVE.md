@@ -139,6 +139,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   commit claims every piece in one commit as today. The census, refill
   and purge read the manifest's name pieces from the store, under the
   reader's bounds. Tom chose that (Decisions, 01-01).
+  Dannan, 01-01: Tom said yes to Exchange::set_idle(milliseconds) in
+  0.16.0, after row 10: called before the body is read or the answer
+  begun, it replaces the route's idle for that exchange. At the 0.16.0
+  pin the git service calls it per request with the snapshot's idle.
+  Dannan sends the final signature and its rule for the handler's idle
+  first.
   Implementation, read from the code (next, after the red run):
   - MaintenanceOptions takes `directory::CurrentValues settings` as the
     others do, replacing `index_rule` (repo/ already includes directory/:
