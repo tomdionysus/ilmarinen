@@ -14,6 +14,10 @@
 // (TODO/2027-01-01-cluster-settings.md, "The node file", red 3) are refused
 // in a node's flags or variables, naming the key and its route and never
 // the value; their bounds and defaults are the ones the node file had.
+// A node whose extent is under 16 KiB is refused at start, naming its
+// extent and lfs.max_object_bytes's upper bound (TODO/2027-01-01-cluster-
+// settings.md, "The piece cap"): below it, the longest object the setting
+// allows would need a name list of more than lfs_pieces_max pieces.
 
 #include <gtest/gtest.h>
 
@@ -27,6 +31,7 @@
 
 #include "ilmarinen/directory/cluster_settings.h"
 #include "ilmarinen/node/settings.h"
+#include "ilmarinen/repo/records.h"
 
 namespace ilmarinen::node {
 namespace {
@@ -130,6 +135,21 @@ TEST(NodeSettings, PiecesAreCutAtTheStoresExtentSize) {
   dagda::NodeOptions store;
   store.store.extent_size = 4 << 20;
   EXPECT_EQ(pack_options(store).piece_bytes, uint64_t{4} << 20);
+}
+
+TEST(NodeSettings, AnExtentUnder16KiBIsRefusedNamingItAndTheLongestObject) {
+  dagda::NodeOptions store;
+  store.store.extent_size = 16 << 10;
+  EXPECT_EQ(pack_options(store).piece_bytes, uint64_t{16} << 10);
+  store.store.extent_size = (16 << 10) - 1;
+  try {
+    (void)pack_options(store);
+    ADD_FAILURE() << "an extent of 16383 bytes was taken";
+  } catch (const config::ConfigError& error) {
+    const std::string what = error.what();
+    EXPECT_NE(what.find("16383"), std::string::npos) << what;
+    EXPECT_NE(what.find(std::to_string(repo::lfs_length_max)), std::string::npos) << what;
+  }
 }
 
 TEST(NodeSettings, TheSpoolDefaultsUnderTheNodesState) {
