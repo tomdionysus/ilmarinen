@@ -87,15 +87,19 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (build/logs/root-settings-933a6b3.log).
   Slice 5, in progress: reds 2c143d4 (ApiServiceTest
   TheClusterSettingsAreListedReadPutAndDeletedByAnAdministrator and
-  ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten) are
-  running, to be seen failing (build/api-settings-red-2c143d4.run). The
-  code waits, unapplied, in build/scratch/api-settings-code.py (model.h
-  and .cpp: read_setting_value, setting_json, settings_json; service.cpp:
-  list, get, put and delete_setting and four routes). Shape: {"name",
-  "value", "default", "set", "bounds"}; PUT and DELETE answer 200 with
-  the setting as it now is; non-admin 404 and anonymous 401, as the node
-  routes. Then docs/api.md (a row each, beside /api/v1/node) and
-  openapi.json (after /api/v1/node/refill). Docs of the
+  ASettingOfTheWrongFormOrOutOfItsBoundsIs422AndNothingIsWritten), made
+  to build under -Werror at 066e26b, failed as designed (404: no route;
+  build/logs/api-settings-red-066e26b.log). The code and docs are 95e3386
+  (model.h and .cpp: read_setting_value, setting_json, settings_json;
+  service.cpp: list, get, put and delete_setting and four routes;
+  docs/api.md rows and a paragraph; openapi.json the two paths and the
+  SettingName, SettingValue, Setting and Settings schemas). Its green run,
+  ApiServiceTest.* and ApiModel*, is under way
+  (build/api-settings-green-95e3386.run). Shape: {"name", "value",
+  "default", "set", "bounds"}; PUT and DELETE answer 200 with the setting
+  as it now is; non-admin 404 and anonymous 401, as the node routes.
+  Next: slice 6 (the consumers read current(); the six fields leave
+  NodeSettings; the LFS 413, reds 8a and 8b). Docs of the
   node file (install.md :66-82, :164, :228-231; deploy/haproxy.cfg:16)
   wait for slice 8. Nothing waits on another session before the reds:
   - idle_ms: Dannan puts Exchange::set_idle to Tom for 0.16.0; until then
