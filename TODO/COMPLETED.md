@@ -26,7 +26,17 @@ develop a0995d2.
   10 passed, 1 failed. 60ac93c: page_of refuses it, finished false, "the
   listing of <prefix> stopped with no cursor to go on from".
 - Gate: the whole suite at 60ac93c, no filter, 1275 passed, 0 failed, 12
-  DISABLED_ (1270 before, plus the five new cases). The merge a0995d2 has
+  DISABLED_ (1270 before, plus five new cases: A1's TheLastCountAnsweredAfterTheDeadlineLeavesTheCensusIncomplete,
+  ACensusNoCountEverAnswersIsToldAtItsDeadline and
+  ACensusThatEndedIsToldOnceAndItsDeadlinePassingChangesNothing, A2's
+  two RepositoriesPageOfTest cases; A1's fourth red was the existing
+  CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing, tightened. No
+  case left the count: the empty-After assertion was added in 4701b3d
+  inside the existing ACensusNeedsItsCollaboratorsAndLimitsOfAtLeastOne and
+  removed with its parameter in 8493525). The one file of the 351 outside
+  the format check is the CMake template version.h.in, whose
+  @VAR@ substitutions clang-format would break; nothing stated that (a
+  finding, the comment goes in with B). The merge a0995d2 has
   60ac93c's tree; check 0 there (351 header blocks, 350 formatted), run in
   the worktree. A check first run by hand on a node read 350 files: the
   node's index is another branch's and lacked node_await_shards_test.cpp;
