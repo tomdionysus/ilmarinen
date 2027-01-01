@@ -114,6 +114,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   as designed (the snapshot took 2, the next ls-refs still filtered to
   refs/heads/main); 8a as designed (the batch offered 101 bytes past
   100); 8b passed, the guard.
+  In progress 01-01, uncommitted in the worktree at f683a3a: done are
+  snapshot.h index_rule_of, MaintenanceOptions `settings` (its three
+  reads), the git service's per-call `values` (index, public_url, the
+  batch bound, ls-refs's prefixes, the upload route at 64 GiB with the
+  413 against the call's values), the API's per-call `values` and the
+  options' fields removed. Left: NodeSettings's fields, the root's wiring
+  (ilmarinend.cpp :429, :450-457, :462), the test fixtures, then
+  clang-format, check, commit, push and the run on a claimed node.
   Implementation, read from the code (next, after the red run):
   - MaintenanceOptions takes `directory::CurrentValues settings` as the
     others do, replacing `index_rule` (repo/ already includes directory/:
