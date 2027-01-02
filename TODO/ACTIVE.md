@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at 2edc6af, in
+- Code: feature/progress-budgets, pushed at e47d5cd, in
   build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
   35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
   84dd949, fix 3bb841c, 46/0, log leg-3bb841c); part 1, push pieces on
@@ -25,8 +25,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   red 7b79062 deletes refs/heads/next and failed for its reason, the
   commit past its 1 ms with unpack ok (17/1, log leg-7b79062); fix
   2edc6af, commit() on commit_budget(operations.size()), PushTest and
-  SlowPushTest 22/0 (log leg-2edc6af). Told to LDC.
-- Next, in order: the index red (unwired, push.cpp keeps
+  SlowPushTest 22/0 (log leg-2edc6af). ACCEPTED by LDC.
+- In hand, the index red (shape below): 9a3093d adds PackStoreOptions::
+  silent_peer (default Dagda's control_call + metadata_call), the
+  PackStore argument active_nodes at every site (refused when empty),
+  offer_budget stubbed to floor_period, and three cases:
+  PackStoreTest.AnIndexOfferIsBudgetedForTheNodesActiveNowAndASilentPeer,
+  NodeSettings.AnIndexOffersSilentPeerIsTheStoresControlAndMetadataCalls,
+  PushTest.AnIndexOfferIsGivenItsOwnBudgetNotTheReadsStep. 9a3093d did
+  not build (one temporary construction missed, log leg-9a3093d); e47d5cd
+  mends it. Run next: NodeSettings.*:PackStoreTest.*:*PushTest.*, the
+  three must fail for their reasons. The fix is drafted in
+  build/scratch/index-fix.py (offer_budget, pack_options, settings.h,
+  push.cpp's index step on offer_budget with begin()). If the commands'
+  check (push.cpp:528, the read's step) stops the PushTest case, it goes
+  to LDC, not widened here.
+- Next, in order: the index fix (unwired, push.cpp keeps
   budget_for there), then its fix; (c) piece()'s red and mend; the shape
   of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's options.fetch
   goes with it); 6; steps 4 and 5 (docs, after measurement, the whole
