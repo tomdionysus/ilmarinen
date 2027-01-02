@@ -191,7 +191,7 @@ TEST_F(PushTest, AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll) {
   const auto took = world.now_ms() - began;
   ASSERT_TRUE(pushed) << "never answered";
   ASSERT_TRUE(pushed->finished) << pushed->why << " (the finish took " << took << " ms)";
-  EXPECT_GT(took, static_cast<decltype(took)>(step.count())) << "the finish fit one step: no red here";
+  EXPECT_GT(static_cast<int64_t>(took), static_cast<int64_t>(step.count())) << "the finish fit one step: no red here";
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
 }
 
