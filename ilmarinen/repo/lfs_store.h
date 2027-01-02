@@ -141,10 +141,11 @@ class LfsUpload : public std::enable_shared_from_this<LfsUpload> {
 std::optional<LfsValue> served_bytes(const LfsSlot& slot);
 
 // How long one piece's write to the store may take before the upload fails:
-// enough for an extent of the largest size a node may be set to, acknowledged
-// on a slow device. It bounds progress, not the whole, so an object of any
-// length is stored by a store that keeps taking its pieces.
-inline constexpr std::chrono::milliseconds lfs_piece_budget{std::chrono::minutes(2)};
+// a step's budget at the floor rate for a piece of `piece_bytes`, the
+// store's own (step_budget), so a larger piece never has less time. It
+// bounds progress, not the whole, so an object of any length is stored by a
+// store that keeps taking its pieces.
+std::chrono::milliseconds lfs_piece_budget(uint64_t piece_bytes);
 
 // How long one attempt to commit an object may take: 60 s, and 1 ms for each
 // piece it claims (its data pieces and, for a manifest, its name list's), as

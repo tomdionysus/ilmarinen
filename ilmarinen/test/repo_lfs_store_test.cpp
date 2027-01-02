@@ -33,6 +33,7 @@
 #include "dagda/test/fixtures/sim_nodes.h"
 #include "dannan/identity/crypto.h"
 #include "ilmarinen/repo/lfs_store.h"
+#include "ilmarinen/repo/step_budget.h"
 #include "ilmarinen/test/fixtures/sim_repositories.h"
 
 namespace ilmarinen::repo {
@@ -257,7 +258,7 @@ class LfsPacedTest : public LfsStoreTest {
 TEST_F(LfsPacedTest, DISABLED_AStalledPieceWriteEndsTheUploadWithinOneBudget) {
   const auto bytes = content_of(50 * piece_bytes);
   const auto uploading = started_paced(bytes);
-  const auto half = static_cast<uint64_t>(lfs_piece_budget.count()) / 2;
+  const auto half = static_cast<uint64_t>(lfs_piece_budget(piece_bytes).count()) / 2;
   for (size_t k = 0; k < 5; ++k) {
     ASSERT_TRUE(next_piece(k)) << "piece " << k << (ended ? ": " + ended->why : "");
     ASSERT_NO_FATAL_FAILURE(pass(half));
@@ -265,7 +266,7 @@ TEST_F(LfsPacedTest, DISABLED_AStalledPieceWriteEndsTheUploadWithinOneBudget) {
   // The fifth piece is written when the sixth's read is asked for, which is
   // never run: no piece is written from here.
   ASSERT_TRUE(asked_for(5)) << (ended ? ended->why : "the fifth piece was never written");
-  ASSERT_NO_FATAL_FAILURE(pass(static_cast<uint64_t>(lfs_piece_budget.count()) - 1000));
+  ASSERT_NO_FATAL_FAILURE(pass(static_cast<uint64_t>(lfs_piece_budget(piece_bytes).count()) - 1000));
   EXPECT_FALSE(ended) << "ended before a budget had passed without progress: " << ended->why;
   ASSERT_NO_FATAL_FAILURE(pass(2000));
   ASSERT_TRUE(dagda::test::run_paced(world, [&] { return ended.has_value(); }, std::chrono::seconds(20))) << "the stalled upload went on past one budget";
@@ -279,7 +280,7 @@ TEST_F(LfsPacedTest, DISABLED_AStalledPieceWriteEndsTheUploadWithinOneBudget) {
 TEST_F(LfsPacedTest, AnUploadThatKeepsProgressingOutlastsTheOldWholeBound) {
   const auto bytes = content_of(40 * piece_bytes);
   const auto uploading = started_paced(bytes);
-  const auto half = static_cast<uint64_t>(lfs_piece_budget.count()) / 2;
+  const auto half = static_cast<uint64_t>(lfs_piece_budget(piece_bytes).count()) / 2;
   ASSERT_GT(40 * half, uint64_t{30} * 60 * 1000);
   for (size_t k = 0; k < 40; ++k) {
     ASSERT_TRUE(next_piece(k)) << "piece " << k << (ended ? ": " + ended->why : "");
@@ -290,6 +291,21 @@ TEST_F(LfsPacedTest, AnUploadThatKeepsProgressingOutlastsTheOldWholeBound) {
   const auto where = found(1, oid_of(bytes));
   ASSERT_TRUE(where);
   EXPECT_EQ(read(1, *where), bytes);
+}
+
+// A piece's budget is a step's at the floor rate for the store's piece size
+// (LDC, 01-02): two minutes up to the floor's 16 MiB, and the piece's time at
+// 16 MiB in two minutes past it, so a node set to larger pieces never has
+// less time for each.
+TEST(LfsPieceBudget, IsAStepsBudgetForThePiecesBytes) {
+  using std::chrono::milliseconds;
+  using std::chrono::minutes;
+  EXPECT_EQ(lfs_piece_budget(16 * 1024), minutes(2));
+  EXPECT_EQ(lfs_piece_budget(floor_bytes), minutes(2));
+  EXPECT_EQ(lfs_piece_budget(floor_bytes + 1), milliseconds(120'001));
+  EXPECT_EQ(lfs_piece_budget(uint64_t{64} << 20), minutes(8));
+  for (const uint64_t bytes : {uint64_t{0}, uint64_t{1}, floor_bytes, uint64_t{1} << 30, uint64_t{1} << 40})
+    EXPECT_EQ(lfs_piece_budget(bytes), step_budget(bytes)) << bytes;
 }
 
 // The commit's budget, each attempt's, grows with the pieces it claims: 60 s

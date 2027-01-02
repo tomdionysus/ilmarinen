@@ -143,21 +143,22 @@ void LfsUpload::finish(boost::asio::any_io_executor executor, Finished done) {
     if (!refused.why.empty()) return boost::asio::post(self->_executor, [self, refused = std::move(refused)]() mutable { self->end(std::move(refused)); });
     boost::asio::post(self->_executor, [self] {
       if (self->_size == 0) return self->commit(LfsNamed{true, LfsValue{}, {}, {}});
-      self->_packs->write_pieces(self->_spool_in, self->_size, PackStore::EachPiece{lfs_piece_budget}, self->_executor, [self](PiecesWritten written) {
-        if (!written.finished) {
-          LfsStored failed;
-          failed.why = "the object could not be stored: " + written.why;
-          return self->end(std::move(failed));
-        }
-        name_lfs(self->_packs, std::move(written.bytes), self->_executor, [self](LfsNamed named) {
-          if (!named.finished) {
-            LfsStored failed;
-            failed.why = "the object could not be stored: " + named.why;
-            return self->end(std::move(failed));
-          }
-          self->commit(std::move(named));
-        });
-      });
+      self->_packs->write_pieces(self->_spool_in, self->_size, PackStore::EachPiece{lfs_piece_budget(self->_packs->options().piece_bytes)}, self->_executor,
+                                 [self](PiecesWritten written) {
+                                   if (!written.finished) {
+                                     LfsStored failed;
+                                     failed.why = "the object could not be stored: " + written.why;
+                                     return self->end(std::move(failed));
+                                   }
+                                   name_lfs(self->_packs, std::move(written.bytes), self->_executor, [self](LfsNamed named) {
+                                     if (!named.finished) {
+                                       LfsStored failed;
+                                       failed.why = "the object could not be stored: " + named.why;
+                                       return self->end(std::move(failed));
+                                     }
+                                     self->commit(std::move(named));
+                                   });
+                                 });
     });
   });
 }
@@ -200,6 +201,8 @@ void LfsUpload::end(LfsStored out) {
   done(std::move(out));
 }
 
+std::chrono::milliseconds lfs_piece_budget(uint64_t) { return std::chrono::minutes(2); }
+
 std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed) { return std::chrono::milliseconds(60'000) + std::chrono::milliseconds(pieces_claimed); }
 
 std::optional<LfsValue> served_bytes(const LfsSlot& slot) {
@@ -217,7 +220,7 @@ void name_lfs(std::shared_ptr<PackStore> packs, git::PackBytes written, boost::a
   }
   auto names = std::make_shared<const std::vector<git::PackName>>(std::move(written.pieces));
   const uint64_t list = names->size() * name_bytes;
-  packs->write_pieces(std::make_shared<NameList>(names), list, PackStore::EachPiece{lfs_piece_budget}, executor,
+  packs->write_pieces(std::make_shared<NameList>(names), list, PackStore::EachPiece{lfs_piece_budget(packs->options().piece_bytes)}, executor,
                       [names, length = written.length, piece_bytes = written.piece_bytes, done = std::move(done)](PiecesWritten listed) {
                         LfsNamed out;
                         if (!listed.finished) {
