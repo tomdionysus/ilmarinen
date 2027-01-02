@@ -100,23 +100,45 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
          and fast-forwards)".
        - The 15125 ms stop is https.drain_grace_ms's 15 s default; docs
          commit b26926a says so (waits the whole grace even when idle).
-    2c. In progress: Push::finish on step budgets (red: PushTest.
+    2c. Done: Push::finish on step budgets (red: PushTest.
        AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll).
        - af0a215: no total; each step that reads from the store is given
          the step from its ask; local work bounded by counts; Pushed.stage
          is the stage ended in and its time. Its build failed (-Wshadow,
-         member `step`); fixed 86d8701 (`each_step`).
+         member `step`; log leg-af0a215 is the build output); fixed
+         86d8701 (`each_step`).
        - 86d8701's run (push, rule replication, git service, push command,
-         step budget cases): 62 passed, 1 failed, the red, now for its next
+         step budget cases): 62 passed, 1 failed, the red, for its next
          reason: "unpack cluster could not store the pack" (pieces as one
          step). Log leg-86d8701.
-       - e4e9748 (pushed, not yet run): the pieces go on EachPiece. Next:
-         run the same filter; green, then the diff to LDC, saying what each
-         budget starts from: write_pieces' deadline starts at the call and
-         each piece's spool read waits for a blocking thread inside it
-         (pack_store.cpp:246, :263); commit's goes to Dagda's
-         heads().mutate_delta as given (repositories.cpp:105-118), whose
-         inside was not read.
+       - e4e9748 (pushed): the pieces go on EachPiece. Same filter: 63
+         passed, 0 failed, the red green at 871 ms against a 200 ms step
+         (log leg-e4e9748). LDC ACCEPTED 01-02.
+    2d. In progress: no budget charged for the node's own queue (LDC's
+       ruling 01-02, under Decisions). Each its own red, shown to LDC
+       before its change:
+       - Pieces: with EachPiece, time counts only while a store write is
+         out; an acknowledged write resets it; waiting for a blocking
+         thread or reading the spool adds nothing. The plain overload
+         (maintenance) keeps its total. Red written, not yet committed or
+         run: PackStoreTest.PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget
+         (one blocking thread held 3x a 500 ms budget, then let go; all
+         three pieces written).
+       - Each write is given the whole budget, not finish->left() (the
+         header promises it). Red: one slow piece out, a second started
+         late and slower than what was left, a third acknowledged between.
+       - write_index in a push: its budget begins when the offer is made,
+         not before the blocking post and the put (pack_store.cpp:325-326).
+         Maintenance keeps its form if it relies on the total; say so.
+       - EachPiece's comment says what ends a push whose thread never
+         comes: the store's stop, nothing else (the stuck-disk item).
+       - LDC's two questions on e4e9748: Pushed.stage has no reader; the
+         service must log it, at least for a push not finished or refused
+         for the store. And which setting reaches finish(step), whether
+         it is the floor's 2 minutes, and any setting or doc still calling
+         it a deadline for the whole push is mended on this branch.
+       - Ask Dagda whether mutate_delta's wait for its turn on the shard
+         counts against the deadline given, and its cost at our sizes.
     3. The rest of the mend, each at its own commit with its red:
        - lfs_piece_budget is derived from the floor;
        - options.fetch and options.push become fetch_progress and the
@@ -965,6 +987,21 @@ named. This replaces "through Outbox::gated" in the earlier ruling.
     peer's cost is measured and the figure sent to LDC. A case (one peer
     never answers the offer and the push is stored) stays across the
     repin.
+  LDC's rulings of 2027-01-02 on the push (accepted at e4e9748):
+  - A push has no total. Each step that reads from the store has its own
+    budget, local work is bounded by its counts, and Pushed.stage says
+    which stage a push ended in and how long it had run. The stage must
+    be logged by the service, or it is evidence nobody sees.
+  - No budget is charged for the node's own queue. The reason: a wait for
+    a blocking thread, or a spool read on local disk, is not the store
+    failing to make progress, and a busy node would fail pushes that are
+    progressing. With EachPiece, time counts only while a store write is
+    out, and an acknowledged write resets it. Each write is given the
+    whole budget. write_index's budget, in a push, starts at the offer.
+    The plain overload keeps its total. A thread that never comes is ended
+    by the store's stop alone: that is the stuck-disk item. LDC chose this
+    over leaving the charge stated (b), and over arming each piece at its
+    spool read (the first (a), which still charged the wait).
 - **Reads in Directory honour the deletion marker** (2027-01-01, LDC's
   ruling on Ilmarinen's report). The reason: a record a split brings back
   beside its marker was served and took pushes into a repository its
