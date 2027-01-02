@@ -239,16 +239,15 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // the Dagda 0.9.0 repin, with index_offer_budget.
   std::chrono::milliseconds offer_budget(uint64_t index_bytes) const;
 
-  // `context` (its DATA objects), `control` (its CONTROL objects, over the
-  // same store), `memory` (the node's retained-memory ledger, which the piece
-  // cache is charged to) and `time`, which every deadline is measured by,
-  // outlive this and every completion it posts; `blocking`'s threads may
-  // block. `active_nodes` says how many nodes the cluster counts active now,
-  // for offer_budget; it is called from any caller's thread, so it must be
-  // thread-safe, as every member of Dannan's Nodes is (Nodes,
-  // dannan/context.h). Throws std::invalid_argument for a piece size of zero, no pieces
-  // in flight or no `active_nodes`. A piece size past this node's extent size fails each write,
-  // saying so.
+  // `context` (its DATA objects), `control` (its CONTROL objects, over the same
+  // store), `memory` (the node's retained-memory ledger, which the piece cache is
+  // charged to) and `time`, which every deadline is measured by, outlive this and
+  // every completion it posts; `blocking`'s threads may block. `active_nodes`
+  // says how many nodes the cluster counts active now, for offer_budget; it is
+  // called from any caller's thread, so it must be thread-safe, as every member
+  // of Dannan's Nodes is (Nodes, dannan/context.h). Throws std::invalid_argument
+  // for a piece size of zero, no pieces in flight or no `active_nodes`. A piece
+  // size past this node's extent size fails each write, saying so.
   PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
             boost::asio::any_io_executor blocking, std::function<size_t()> active_nodes, PackStoreOptions options = {});
 
