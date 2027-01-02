@@ -65,8 +65,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        cases green, red 1 among them (log leg-91165ee). The serve diff was
        sent to LDC 01-02; its verdict is awaited, and the next step does
        not wait on it.
-    2. The before measurement of push and fetch: once each, same node and
-       repository, with the commit's time beside the 60 s.
+       LDC accepted 91165ee with one mend: the spent time was cut to whole
+       milliseconds at each arrival, so empty answers each under 1 ms never
+       reached the deadline. Red aa1b891
+       (ServeDeadlineTest.EmptyAnswersEachUnderAMillisecondStillEndAtTheDeadline,
+       900 us answers, the source gives up at 2000) failed for its reason
+       ("still serving after 2000 empty answers", :482; log leg-aa1b891).
+       The mend, e7ad57f (pushed): the clock's own duration, no cast. It runs
+       with the budgets' next run, not on its own (LDC).
+    2. Done: the before measurement, at aa1b891 with a local measurement
+       build (stage times to stderr, deleted), one daemon, 4 cores, nice 19,
+       Dagda's history (206 refs, 20648 objects, 21498090-byte pack). Push
+       5986 ms (5770 ms daemon CPU): checking the pack 4210 ms, the spool
+       25, pieces 224, index 9, connectivity 0, the commit 47 ms against
+       the 60 s assumed (one node, no peers). Full clone with the index
+       ready 2602 ms (350 ms CPU); git alone 2514 ms. The daemon's stop
+       took 15125 ms, not looked into. Log bench016; sent to LDC.
     3. The rest of the mend, each at its own commit with its red:
        - the step_budget, index_offer_budget and commit_budget bodies;
        - Push::finish's parameter becomes each step's least budget;
