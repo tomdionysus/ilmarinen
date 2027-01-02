@@ -1336,7 +1336,7 @@ TEST_F(HttpLfsTest, ADownloadsLookUpsAreBoundedByTheLookupLimit) {
   auto connection = connect();
   const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + lfs_oid("never stored"));
   ASSERT_TRUE(answered(sent));
-  EXPECT_EQ(sent->answer().status, 404u) << sent->answer().body;
+  EXPECT_EQ(sent->answer().status, 404u) << sent->answer().body << "\n" << log_sink->text();
 }
 
 // Reads of 15 s each, a budget of 10 s a window (LDC, 2027-01-01; this
