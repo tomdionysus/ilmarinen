@@ -777,6 +777,33 @@ The plan's section 7, each with its recommendation:
      and a red, or a sentence on why they need none.
   Push and fetch are measured before and after, once each, on the same
   node and repository.
+  LDC's rulings of 2027-01-02 on the values:
+  - fetch_progress is 2 min. The floor rate is one constant, 16 MiB in
+    2 min; each step's budget is max(2 min, the step's bytes / floor),
+    for a fetch range, a push piece, the index and lfs_piece_budget
+    (today a flat 2 min) alike. A larger piece never shortens a budget.
+  - The serving's budget runs only while a read is out, so a slow reader
+    is never cut off (Outbox::gated issues each read when there is room).
+    The slow-reader case and the empty-answers case are guards.
+  - The commit: 60 s plus 1 ms for each operation. The 60 s is an
+    assumption, not measured; it is compared with the commit time in the
+    before measurement.
+  - Work without reads (the walk, the resolve, inflation, hashing) is
+    bounded by counts only (WalkLimits, ReaderLimits), with no deadline.
+    docs/ says so beside the floor rate.
+  - A commit past its budget is reported "cluster could not confirm the
+    update", never refused, so it needs no red.
+  - The LFS download's lookups move to `lookup`, with a 503 red.
+  - The index offer: Dagda 0.8.6 offers to each active node in turn, with
+    no deadline. Until the repin, the index budget is the floor times
+    the active node count, plus control_call + metadata_call for one
+    silent peer, in one function marked to go at the repin. No release
+    goes out on that bound. At the 0.9.0 repin, write_index uses the
+    asynchronous offer with a deadline inside the stage's budget, and
+    the push goes on once held_by reaches index_holders. Then a silent
+    peer's cost is measured and the figure sent to LDC. A case (one peer
+    never answers the offer and the push is stored) stays across the
+    repin.
 - **Reads in Directory honour the deletion marker** (2027-01-01, LDC's
   ruling on Ilmarinen's report). The reason: a record a split brings back
   beside its marker was served and took pushes into a repository its
