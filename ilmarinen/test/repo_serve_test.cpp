@@ -20,7 +20,9 @@
 // clock: a read that returns after that time has passed the deadline ends
 // it. However a serving ends, it is answered only once every read it asked
 // for is back, the first end being the one told: whoever asked then lets go
-// of what the reads use.
+// of what the reads use. A read waits for room in the answer before it is
+// issued, and that wait, a slow client's and not the store's, counts against
+// no budget.
 
 #include <gtest/gtest.h>
 
@@ -438,6 +440,73 @@ TEST(ServeDeadlineTest, AServingAnsweredOnlyWithNoBytesEndsAtTheDeadline) {
   ASSERT_TRUE(served) << "still serving after five empty answers";
   EXPECT_FALSE(served->finished);
   EXPECT_LE(asked, 2u) << "empty answers restarted the deadline";
+}
+
+// A client that reads slowly is not the store being slow: time a read waits
+// for room in the answer is not time with a read out, so it counts against
+// no budget (LDC, the slow-reader guard). The first read has room at once
+// and is answered at nine tenths of the deadline; the second waits five
+// deadlines for room. Once issued it is given the whole deadline from its
+// issue, is answered at once, and the serving finishes.
+TEST(ServeDeadlineTest, AReadWaitingForRoomCountsAgainstNoBudget) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  std::vector<std::chrono::milliseconds> given;
+  std::function<void(RangeRead)> held;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds deadline, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+    given.push_back(deadline);
+    held = std::move(done);
+  };
+  size_t rooms = 0;
+  std::function<void(bool)> waiting;
+  const WhenRoom when_room = [&](std::function<void(bool ok)> go) {
+    if (++rooms == 1) return go(true);
+    waiting = std::move(go);
+  };
+  size_t requested = 0;
+  size_t supplied = 0;
+  Commanded command{[&]() -> std::vector<Range> {
+                      if (requested == 2 || requested != supplied) return {};
+                      ++requested;
+                      Range range{};
+                      range.offset = requested;
+                      range.length = 10;
+                      return {range};
+                    },
+                    [&](const Range&, std::span<const uint8_t>) { ++supplied; }, [&] { return supplied == 2; }};
+  const auto answer = [&] {
+    RangeRead read;
+    read.finished = true;
+    read.bytes.assign(10, 0);
+    auto done = std::move(held);
+    held = nullptr;
+    done(std::move(read));
+    io.restart();
+    io.run();
+  };
+  std::optional<Served> served;
+  serve(source, when_room, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  ASSERT_TRUE(held) << "the first read, with room, was not issued";
+  time.advance(std::chrono::milliseconds(900));
+  answer();
+  ASSERT_FALSE(served) << "ended after the first read: " << served->why;
+  ASSERT_TRUE(waiting) << "the second read did not wait for room";
+  ASSERT_FALSE(held) << "the second read was issued before there was room";
+
+  time.advance(std::chrono::milliseconds(5000));
+  auto go = std::move(waiting);
+  go(true);
+  io.restart();
+  io.run();
+  ASSERT_FALSE(served) << "ended while the read waited for room: " << served->why;
+  ASSERT_TRUE(held) << "room came and the read was not issued";
+  ASSERT_EQ(given.size(), 2u);
+  EXPECT_EQ(given[1], std::chrono::milliseconds(1000)) << "the read was not given the whole deadline from its issue";
+  answer();
+  ASSERT_TRUE(served) << "never answered";
+  EXPECT_TRUE(served->finished) << served->why;
+  EXPECT_EQ(supplied, 2u);
 }
 
 // No cluster: a command that asks for `count` ranges at once, over a source
