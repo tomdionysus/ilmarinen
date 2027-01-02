@@ -41,24 +41,36 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     leg-e758f06.log, leg-9624743.log, leg-3911fe1.log. LDC accepted
     every red; the fix goes ahead with no word between.
   - Next, in order:
-    1. The unit cases for the step budgets, in progress (uncommitted in
-       build/wt-merge): repo/step_budget.h and .cpp (step_budget,
-       index_offer_budget, commit_budget, the floor constants; the .cpp
-       a stub returning today's flat 2 min, so the cases are red) and
-       test/repo_step_budget_test.cpp. Commit, then see them red.
-    2. The slow-reader guard, as LDC re-ruled 01-02 (Decisions, "The
-       slow-reader guard's seam"), in three commits: the move alone
-       (serve() takes when_room, Outbox::gated goes, the total as today,
-       the named cases green); the guard at repo level, red on the total
-       running through the wait; then the mend. Before the merge, show
-       by Dannan 0.14.2's lines (server.cpp:424-429) that the idle abort
-       reaches the outstanding write's callback with false; and name the
-       HTTP case that streams a large pack through the real outbox.
+    Done since: the step-budget cases, bfe2387 (repo/step_budget.h and
+    .cpp, a stub returning a flat 2 min; test/repo_step_budget_test.cpp):
+    4 red on their values, 2 passing honestly, one leg, log
+    build/logs/leg-bfe2387.log; LDC accepted. The move, c2af169:
+    serve(source, when_room, command, ...), WhenRoom and room_always in
+    serve.h, Outbox::gated gone, Pump::issue re-checks under its lock;
+    the total deadline as before. LDC accepted it subject to its named
+    cases, whose leg (log leg-c2af169) was running at compaction: read
+    build/scratch/leg-c2af169.out, copy the log back, release the claim.
+    Condition 5 accepted on reading (Dannan 0.14.2 server.cpp:424-434,
+    :563-585, listen/stream.cpp:382-400, outbox.cpp:134-141).
+    1. The outbox case (LDC's yes, condition 6), before the mend: an HTTP
+       fetch with outbox_bytes small (1) whose serving issues at least
+       three store reads (fetch_command.h:70-71: ReaderLimits,
+       FetchPackOptions span_bytes 2 MiB, spans_in_flight 2; size the
+       fixture's pack against them and state the count), the clone whole.
+       Prove it reaches the held path: break wrote(true) by hand once so
+       it releases nothing, see the case fail on its own bound, restore.
+    2. The slow-reader guard, drafted in build/scratch/guard.cpp
+       (ServeDeadlineTest.AReadWaitingForRoomCountsAgainstNoBudget):
+       commit it after the move's leg, see it red (expected: given 100 ms
+       against 1000, and "past its deadline").
     3. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
     4. The mend:
        - the Pump's _until becomes the time with issued reads out and no
          bytes, each issued read given the full budget from its issue;
+       - serve.h beside WhenRoom says a held read has no deadline of
+         ours: whoever hands in a when_room must call go(false) when its
+         reader is gone (LDC, 01-02);
        - Push::finish's parameter becomes each step's least budget;
        - the pieces go on EachPiece, and lfs_piece_budget is derived from
          the floor;
@@ -797,6 +809,17 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+### The outbox case and the move (LDC, 01-02)
+
+No HTTP case reaches the outbox's held path (nothing sets outbox_bytes below
+1 MiB, the fixtures' packs are small), so one is added before the mend: it
+must need at least three store reads, since only a read asked while a write
+is out is held, and it is shown to reach the held path by one hand-made break
+of wrote(true), not scripted. The move's re-check (a serving ended while a
+read waited issues nothing) is a small change of behaviour inside the move,
+accepted as right. Condition 5 (the idle abort reaches wrote(false)) is
+accepted on reading, the step resting on Asio's documented close.
 
 ### The slow-reader guard's seam (LDC, 01-02)
 
