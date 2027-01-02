@@ -1140,16 +1140,15 @@ TEST_F(SlowPushTest, AFinishSlowerThanTheIdleLimitStillGetsItsAnswer) {
   EXPECT_EQ(after[1], c4.hex() + " refs/heads/main");
 }
 
-// The push's own limit is met while its finish is held, so the finish fails
-// with the 200 already sent: git reads the report and exits non-zero.
+// The push's pack fails while its finish is held (a piece's read from the
+// spool fails as the pieces are written), so the finish fails with the 200
+// already sent: git reads the report and exits non-zero.
 TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
-  const std::chrono::milliseconds limit(1);
-  ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  files.fail_reads(".stored", 0);
   const auto sent = push_to_finish();
-  const auto held = std::chrono::steady_clock::now();
   pass(std::chrono::seconds(6));
   EXPECT_EQ(keepalives(sent->answer().body), 1u);
-  while (std::chrono::steady_clock::now() - held <= limit) std::this_thread::yield();
   ASSERT_TRUE(answered(sent));
   ASSERT_EQ(*sent->done, "");
   const auto answer = sent->answer();
@@ -1168,21 +1167,20 @@ TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
 // A push not finished, refused for the store, or whose commit did not finish
 // is logged with the stage it ended in and how long that had run, the
 // evidence an operator reads; the git client is told why, and never the
-// stage. Here the store refuses its pieces, and the line names the stage
-// they were refused in, not the one the push went on to.
+// stage. Here a piece's read from the spool fails as the pieces are written,
+// and the line names the stage it failed in, not the one the push went on to.
 TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
-  const std::chrono::milliseconds limit(1);
-  ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand());
+  files.fail_reads(".stored", 0);
   const auto sent = push_to_finish();
-  const auto held = std::chrono::steady_clock::now();
   pass(std::chrono::seconds(6));
-  while (std::chrono::steady_clock::now() - held <= limit) std::this_thread::yield();
   ASSERT_TRUE(answered(sent));
   const auto text = log_sink->text();
   std::smatch found;
   ASSERT_TRUE(std::regex_search(text, found, std::regex(R"(a push to /[^\n]* had its pack refused: [^\n]*, in ([^\n]*) \(\d+ ms\))"))) << text;
   const auto stage = found[1].str();
-  EXPECT_EQ(stage, "writing the pack's index (put here, then offered to every node)") << text;
+  EXPECT_EQ(stage, "writing the pack's pieces") << text;
+  EXPECT_NE(found[0].str().find(".stored could not be read"), std::string::npos) << "the line carries the read's own reason: " << found[0].str();
   EXPECT_EQ(sent->answer().body.find(", in " + stage), std::string::npos) << sent->answer().body;
 }
 
