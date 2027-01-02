@@ -18,6 +18,18 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   06354dd, red first on stepped time; measure push and fetch there (LDC
   01-01: the marker's extra register read per resolve is accepted as it
   stands, and is measured with the budgets).
+- Item 3, read so far (no branch yet): the totals bite in three places,
+  repo::serve's one `_until` for a fetch (git_service.cpp:278,
+  serve.cpp:25,38), Push::finish's one CallLimit from the body's end to
+  the report (git_service.cpp:577, push.cpp:138-159), and an LFS
+  download's lookups (git_service.cpp:759). Each range read already has
+  its own deadline, and Outbox::gated starts it only once there is room,
+  so a slow reader's wait is not in it; a reader that stops is cut by the
+  exchange's idle. The red to write first, on stepped time: a serving
+  whose reads each take most of a budget runs past that budget in total
+  and finishes (ServeDeadlineTest, repo_serve_test.cpp:321, is the shape).
+  The design note goes to LDC before the code: each limit with git's
+  equivalent (git has no total on a fetch or a push).
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
     signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
