@@ -420,6 +420,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   void store(uint64_t length) {
+    // Each piece is a step: the next has its budget from the last written.
     const auto budget = budget_for("writing the pack's pieces");
     // Its index is one object every node must be able to take: past that, only
     // this node could ever serve the push.
@@ -430,7 +431,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                      std::to_string(most) + " one node can send another; push it in parts";
       return run_command();
     }
-    packs->write_pieces(stored_in, length, budget, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
+    packs->write_pieces(stored_in, length, PackStore::EachPiece{budget}, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
                           if (!pieces.finished) {
                             self->unpack_error = unstored;
                             self->unstored_why = "its pieces: " + pieces.why;
