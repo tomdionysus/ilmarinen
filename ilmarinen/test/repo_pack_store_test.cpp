@@ -303,6 +303,44 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   EXPECT_FALSE(stores.api(0).control().get(there)) << "a peer was asked after the stop";
 }
 
+// A budget on each piece bounds the store's progress, not the node's own
+// queue: while every piece waits for a blocking thread, and while one reads
+// its spool, no write is out and no time counts (LDC's condition on the
+// progress budgets). Held three times the budget, then let go, the pieces are
+// all written.
+TEST_F(PackStoreTest, PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget) {
+  auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
+  std::promise<void> let_go;
+  boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
+  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const auto bytes = pack_bytes(3 * piece_bytes);
+  files.put(spool, bytes);
+  const std::chrono::milliseconds budget(500);
+
+  auto& asking = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
+  std::mutex mutex;
+  std::optional<PiecesWritten> written;
+  store->write_pieces(files.open(spool), bytes.size(), PackStore::EachPiece{budget}, asking.get_executor(), [&](PiecesWritten out) {
+    std::lock_guard lock(mutex);
+    written = std::move(out);
+  });
+  const auto answered = [&] {
+    std::lock_guard lock(mutex);
+    return written.has_value();
+  };
+  const auto from = time.now();
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return answered() || time.now() - from >= 3 * budget; }));
+  // Let go before any assertion, so a red never leaves the thread held.
+  const bool early = answered();
+  let_go.set_value();
+  ASSERT_FALSE(early) << "answered while every piece waited for the blocking thread: " << written->why;
+  ASSERT_TRUE(dagda::test::run_paced(world, answered)) << "never answered";
+  EXPECT_TRUE(written->finished) << written->why;
+  EXPECT_EQ(written->bytes.pieces.size(), 3u);
+  EXPECT_EQ(written->bytes.length, bytes.size());
+  store->stop();
+}
+
 // Should a stop let queued work go on to Dagda, a call can block in
 // Context::Control::ensure_local, which at Dagda 0.8.6 takes no deadline of
 // its caller's: it asks the active peers in turn, each for 30 s at most, and
