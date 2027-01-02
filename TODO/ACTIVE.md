@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at 77a6314, in
+- Code: feature/progress-budgets, pushed at 0a886bf, in
   build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
   35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
   84dd949, fix 3bb841c, 46/0); part 1, push pieces on
@@ -32,7 +32,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
      caller passes one: left() is at least 1 ms, the paces are
      step_budget's; Dagda's Objects refuse it too, context.h:333-340 at
      0.8.6). No behaviour change.
-  2. Next, the red on a fake DataStore holding each read's completion
+  2. Written, 0a886bf (not yet seen failing): JoinedLoadTest, eight
+     cases, in repo_pack_store_test.cpp over HeldReads. The red on a fake DataStore holding each read's completion
      until the test ends it: A asks with 50 ms, B joins with 20 s; step to
      50 ms, end the read timed_out; A told timed_out; a second ask whose
      deadline is B's remaining time; serve it, B has the bytes; exactly
