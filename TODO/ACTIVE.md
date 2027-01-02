@@ -1,6 +1,6 @@
 # Ilmarinen - Active Work
 
-Last updated: 2027-01-01. `COMPLETED.md` is the record; git history has
+Last updated: 2027-01-02. `COMPLETED.md` is the record; git history has
 everything cut from here. The design, with its reasons, is
 [`2026-11-29-design.md`](2026-11-29-design.md), agreed by Tom.
 
@@ -85,27 +85,33 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        no peers: say so wherever it is quoted); the after measurement uses
        the same repository, script (build/scratch/bench016*.sh), node and
        cores. LDC accepted aa1b891 and e7ad57f, subject to the next run.
-    2a. Done in code, running at compaction: the budget bodies, 794c8b4
-       (pushed): step_budget by whole floors and a remainder (no 128-bit,
-       -Wpedantic), index_offer_budget and commit_budget saturating. Leg
-       leg-794c8b4 (serve group and the budget cases; claim on one node:
-       release it, copy the log back, diff to LDC when green).
-    2b. LDC's three questions on the measurement, answers owed:
-       - About 1470 ms of the push is in no stage. Read so far: before
-         the first stage (check) come received.feed during the upload (on
-         the blocking executor, push.cpp:315-333), start_end's
-         received.finish() (:347-355) and read_bases, skipped for an empty
-         repository (:361): none is a stage. Say which, and whether the
-         budgets miss one, before the push diff goes to LDC.
-       - Connectivity 0 ms for 20648 objects: read so far, present_after
-         answers from the received pack (:494-499), so no reads go out.
-         Read PushCommand to say whether it walks or is skipped for a new
-         repository; if skipped, a case that a pack missing an object is
-         still refused on that path (coverage if it passes at once).
-       - The stop took 15125 ms: after the budget bodies, its own finding;
-         read the log and the stop path, never shorten a timeout.
+    2a. Done: the budget bodies, 794c8b4 (pushed): step_budget by whole
+       floors and a remainder (no 128-bit, -Wpedantic), index_offer_budget
+       and commit_budget saturating. Leg leg-794c8b4 (serve group and the
+       budget cases): 22 passed, 0 failed; the four budget reds green, all
+       five ServeDeadlineTest cases green with e7ad57f's mend. Diff sent to
+       LDC 01-02; its verdict is awaited.
+    2b. LDC's three questions on the measurement:
+       - Answered 01-02 (read, not measured): the time in no stage is the
+         pack scan during the upload (ReceivedPack::feed inflating each
+         entry, push.cpp:286-334, on the blocking executor) and start_end's
+         spool close and received.finish() (:338-356). The scan is the
+         receive, bounded by the idle timeout and the pack's count limits
+         as git's is; the close and finish are local work without reads.
+         Offered: name start_end as a stage in the push diff. Awaiting LDC.
+       - Answered 01-02: connectivity is done, in ReceivedPack::check
+         (received_pack.cpp:115-159, index-pack --strict), inside "checking
+         the pack"; the stage named connectivity is PushCommand's tips and
+         fast-forward paint, empty for a first push (all creates). Covered
+         already (repo_received_pack_test.cpp:315/:320,
+         repo_push_test.cpp:286, repo_push_command_test.cpp:231); no case
+         added. Offered: rename that stage "checking the commands (tips and
+         fast-forwards)". Awaiting LDC.
+       - The stop took 15125 ms: in hand, its own finding; read the log and
+         the stop path, never shorten a timeout. The daemon's log shows
+         "draining: not ready, serving on for the grace before the listener
+         closes" at 12:25:22 and the last line at 12:25:31.
     3. The rest of the mend, each at its own commit with its red:
-       - the step_budget, index_offer_budget and commit_budget bodies;
        - Push::finish's parameter becomes each step's least budget;
        - the pieces go on EachPiece, and lfs_piece_budget is derived from
          the floor;
