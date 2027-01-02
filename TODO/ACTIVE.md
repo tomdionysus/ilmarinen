@@ -41,17 +41,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     leg-e758f06.log, leg-9624743.log, leg-3911fe1.log. LDC accepted
     every red; the fix goes ahead with no word between.
   - Next, in order:
-    1. The slow-reader guard through Outbox::gated, on stepped time. No
-       test reaches Outbox yet. It takes a dannan::http::Exchange, a
-       concrete class (dannan/http/server.h:81): the case needs a real
-       exchange under the HTTP fixture, or Dannan's own test seam. Read
-       Dannan's pinned tag before designing it.
-    2. The unit cases for the step-budget functions (the floor constant;
-       the index's interim bound on 0.8.6; the commit's 60 s + 1 ms each).
+    1. The unit cases for the step budgets, in progress (uncommitted in
+       build/wt-merge): repo/step_budget.h and .cpp (step_budget,
+       index_offer_budget, commit_budget, the floor constants; the .cpp
+       a stub returning today's flat 2 min, so the cases are red) and
+       test/repo_step_budget_test.cpp. Commit, then see them red.
+    2. The slow-reader guard, as LDC re-ruled 01-02 (Decisions, "The
+       slow-reader guard's seam"), in three commits: the move alone
+       (serve() takes when_room, Outbox::gated goes, the total as today,
+       the named cases green); the guard at repo level, red on the total
+       running through the wait; then the mend. Before the merge, show
+       by Dannan 0.14.2's lines (server.cpp:424-429) that the idle abort
+       reaches the outstanding write's callback with false; and name the
+       HTTP case that streams a large pack through the real outbox.
     3. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
     4. The mend:
-       - the Pump's _until becomes the time with reads out and no bytes;
+       - the Pump's _until becomes the time with issued reads out and no
+         bytes, each issued read given the full budget from its issue;
        - Push::finish's parameter becomes each step's least budget;
        - the pieces go on EachPiece, and lfs_piece_budget is derived from
          the floor;
@@ -790,6 +797,29 @@ The plan's section 7, each with its recommendation:
   next cluster is, and whether it has a member that only dials out.
 
 ## Decisions
+
+### The slow-reader guard's seam (LDC, 01-02)
+
+Outbox::gated calls the source after its wait for room, so the Pump cannot
+tell a read's issue from its wait, and counts the reader's wait against the
+budget. No test can reach the real Outbox (dannan::http::Exchange is concrete
+and made only by Dannan's server), and a case over the HTTP fixture would
+rest on the kernel's socket buffer sizes. So repo::serve is given
+`when_room`, a function it calls before each read it issues, with no default;
+the root passes the outbox's, and callers with no client behind them pass
+one that says go at once, in plain sight. Outbox::gated goes. The clock runs
+only while at least one issued read is out, from the first issue after none
+and again at each arrival; a read waiting for room is not out; each issued
+read gets the full budget from its own issue. When `go` returns, the Pump
+looks again under its lock: ended meanwhile, it issues nothing, takes the
+read off _outstanding and settles; go(false) answers "the client is no
+longer reading". Never when_room or the source under the lock. Three commits
+(the move alone with the named cases green, the guard red, the mend). With no
+total, a client that stops reading is ended by the connection's idle limit
+only: that the abort releases the held reads is to be shown by Dannan's lines
+before the merge, else a finding. The guard proves the Pump, not the real
+outbox; the HTTP case that streams a large pack through it stays and is
+named. This replaces "through Outbox::gated" in the earlier ruling.
 
 - **The progress budgets' reds, as reshaped** (2027-01-02, LDC's rulings).
   Each red is counted from the first commit where it compiled and was seen
