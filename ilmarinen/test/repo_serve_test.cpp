@@ -113,7 +113,8 @@ class ServeTest : public testing::SimRepositories {
   }
 
   std::optional<Served> run(size_t i, std::shared_ptr<const Snapshot> snapshot, Commanded command) {
-    return call<Served>(world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(i), snapshot), command, time, deadline, executor, done); });
+    return call<Served>(world,
+                        [&](auto executor, auto done) { serve(stored_ranges(packs.at(i), snapshot), room_always, command, time, deadline, executor, done); });
   }
 
   testing::StoredRepository r;
@@ -337,7 +338,7 @@ TEST(ServeDeadlineTest, AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheSe
                     },
                     [](const Range&, std::span<const uint8_t>) {}, [&] { return requested == 2; }};
   std::optional<Served> served;
-  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  serve(source, room_always, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
   io.run();
   ASSERT_EQ(asked, 1u);
   ASSERT_TRUE(held);
@@ -381,7 +382,7 @@ TEST(ServeDeadlineTest, AServingWhoseReadsEachArriveWithinTheDeadlineFinishesPas
                     },
                     [&](const Range&, std::span<const uint8_t>) { ++supplied; }, [&] { return supplied == 3; }};
   std::optional<Served> served;
-  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  serve(source, room_always, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
   io.run();
   for (size_t i = 0; i < 3; ++i) {
     ASSERT_FALSE(served) << "ended after " << i << " reads: " << served->why;
@@ -421,7 +422,7 @@ TEST(ServeDeadlineTest, AServingAnsweredOnlyWithNoBytesEndsAtTheDeadline) {
                     },
                     [&](const Range&, std::span<const uint8_t>) {}, [] { return false; }};
   std::optional<Served> served;
-  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  serve(source, room_always, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
   io.run();
   for (size_t i = 0; i < 5 && !served; ++i) {
     ASSERT_TRUE(held) << "no read outstanding after " << i << " answers";
@@ -461,7 +462,7 @@ struct HeldReads {
                         return out;
                       },
                       [this](const Range&, std::span<const uint8_t>) { ++supplied; }, [this] { return supplied == wanted; }};
-    serve(source, std::move(command), time, std::chrono::milliseconds(1000), io.get_executor(), [this](Served got) {
+    serve(source, room_always, std::move(command), time, std::chrono::milliseconds(1000), io.get_executor(), [this](Served got) {
       ++answers;
       served = std::move(got);
     });

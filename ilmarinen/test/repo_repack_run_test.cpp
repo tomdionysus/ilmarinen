@@ -354,8 +354,8 @@ TEST_F(RepackRunTest, PacksOutOfProgressionAreRolledUpAndEveryObjectReadsBack) {
   const RefResolver resolve = [snapshot](const std::string& name) { return snapshot->resolve(name); };
   auto fetch = std::make_shared<FetchCommand>(sha1, protocol::parse_fetch(sha1, {"want " + r.c3.hex(), "done", "ofs-delta"}), resolve, snapshot->tags(),
                                               snapshot->locator(), snapshot->packs, [&](std::string_view bytes) { response.append(bytes); });
-  const auto served =
-      call<Served>(world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(2), snapshot), commanded(fetch), time, deadline, executor, done); });
+  const auto served = call<Served>(
+      world, [&](auto executor, auto done) { serve(stored_ranges(packs.at(2), snapshot), room_always, commanded(fetch), time, deadline, executor, done); });
   ASSERT_TRUE(served && served->finished) << (served ? served->why : "never answered");
   const auto pack = pack_of(response);
   ASSERT_FALSE(pack.empty()) << "no pack was served";

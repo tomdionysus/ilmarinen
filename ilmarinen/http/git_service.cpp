@@ -275,16 +275,17 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
   // Runs `command` over the snapshot's packs, its response streamed through `outbox`. `failed`
   // ends the answer when it does not finish.
   void stream(repo::Commanded command, std::shared_ptr<Outbox> outbox, std::function<void(const std::string& why)> failed) {
-    repo::serve(Outbox::gated(repo::stored_ranges(service->_packs, snapshot), outbox), std::move(command), service->_packs->time(), options().fetch, strand,
-                guard([self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
-                  if (served.finished) return outbox->end();
-                  if (served.damage) {
-                    self->damaged(served.why);
-                  } else {
-                    self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
-                  }
-                  failed(served.why);
-                }));
+    repo::serve(
+        repo::stored_ranges(service->_packs, snapshot), [outbox](std::function<void(bool ok)> go) { outbox->when_room(std::move(go)); }, std::move(command),
+        service->_packs->time(), options().fetch, strand, guard([self = shared_from_this(), outbox, failed = std::move(failed)](repo::Served served) {
+          if (served.finished) return outbox->end();
+          if (served.damage) {
+            self->damaged(served.why);
+          } else {
+            self->log().warn(std::string(self->kind) + " on /" + self->path() + " did not finish: " + served.why);
+          }
+          failed(served.why);
+        }));
   }
 
   // An answer of only an ERR packet.

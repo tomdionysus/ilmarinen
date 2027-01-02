@@ -297,7 +297,7 @@ struct MaintenanceRun : std::enable_shared_from_this<MaintenanceRun> {
       if (stopping.stop_requested()) throw std::runtime_error(std::string(stopped_why));
       return requests();
     };
-    serve(stored_ranges(_packs, snapshot), std::move(reading), _packs->time(), _options.build, _strand,
+    serve(stored_ranges(_packs, snapshot), room_always, std::move(reading), _packs->time(), _options.build, _strand,
           [self = shared_from_this(), snapshot, midx, midx_id, command](Served served) {
             if (self->_ended) return;
             if (!served.finished) return self->failed(Phase::holding, "the reachability index could not be built: " + served.why);

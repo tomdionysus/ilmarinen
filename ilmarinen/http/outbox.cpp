@@ -7,8 +7,6 @@
 
 #include "ilmarinen/http/outbox.h"
 
-#include <boost/asio/post.hpp>
-#include <exception>
 #include <optional>
 #include <utility>
 
@@ -140,23 +138,6 @@ void Outbox::wrote(bool ok) {
   }
   for (auto& go : released) go(ok);
   pump();
-}
-
-repo::RangeSource Outbox::gated(repo::RangeSource source, std::shared_ptr<Outbox> outbox) {
-  return [source = std::move(source), outbox = std::move(outbox)](const repo::Range& range, std::chrono::milliseconds deadline,
-                                                                  boost::asio::any_io_executor executor, std::function<void(repo::RangeRead)> done) {
-    outbox->when_room([source, range, deadline, executor, done = std::move(done)](bool ok) mutable {
-      if (!ok) {
-        boost::asio::post(executor, [done = std::move(done)] { done(repo::RangeRead{false, {}, "the client is no longer reading"}); });
-        return;
-      }
-      try {
-        source(range, deadline, executor, done);
-      } catch (const std::exception& error) {
-        boost::asio::post(executor, [done = std::move(done), why = std::string(error.what())] { done(repo::RangeRead{false, {}, why}); });
-      }
-    });
-  };
 }
 
 }  // namespace ilmarinen::http

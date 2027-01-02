@@ -12,7 +12,8 @@
 // writes its response to a sink as it is made, which cannot wait; the bytes
 // go to the outbox, which writes them to the exchange one piece at a time.
 // The command makes bytes only when given the stored ranges it asked for, so
-// the outbox holds the reads back instead (gated()): a read is let go only
+// the serving holds the reads back instead (when_room(), repo::serve's
+// WhenRoom): a read is let go only
 // while fewer than `high_water` bytes wait to be written. What waits is then
 // bounded by `high_water` and what the command makes from the reads already
 // in flight, which its own bound (ReaderLimits::in_flight) caps.
@@ -27,8 +28,6 @@
 // exchange's completions from its strand. Lock order: the outbox's lock is
 // never held while the exchange or a held-back read is called.
 
-#include <boost/asio/any_io_executor.hpp>
-#include <chrono>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -39,7 +38,6 @@
 
 #include "dannan/contract/thread_safety.h"
 #include "dannan/http/server.h"
-#include "ilmarinen/repo/serve.h"
 
 namespace ilmarinen::http {
 
@@ -61,10 +59,6 @@ class Outbox : public std::enable_shared_from_this<Outbox> {
   bool failed() const;
   // Bytes appended so far.
   uint64_t appended() const;
-
-  // `source` with each read held back until there is room, and failed once
-  // the outbox has.
-  static repo::RangeSource gated(repo::RangeSource source, std::shared_ptr<Outbox> outbox);
 
  private:
   void pump();

@@ -18,9 +18,10 @@ namespace {
 
 class Pump : public std::enable_shared_from_this<Pump> {
  public:
-  Pump(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+  Pump(RangeSource source, WhenRoom when_room, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
        boost::asio::any_io_executor executor, std::function<void(Served)> done)
       : _source(std::move(source)),
+        _when_room(std::move(when_room)),
         _time(time),
         _until(time.now() + deadline),
         _executor(std::move(executor)),
@@ -64,17 +65,36 @@ class Pump : public std::enable_shared_from_this<Pump> {
           continue;
         }
       }
-      try {
-        _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
-      } catch (const std::exception& error) {
-        dannan::contract::Lock lock(_mutex);
-        --_outstanding;
-        end_locked(error.what());
-      }
+      // Never under the lock: `go` may run inline.
+      _when_room([self = shared_from_this(), range, left](bool ok) { self->issue(range, left, ok); });
     }
   }
 
  private:
+  // Reads `range` once there is room for it, unless the serving ended while
+  // it waited or the client is no longer reading. Each path takes the range
+  // off what is outstanding exactly once, so the serving is answered once.
+  void issue(const Range& range, std::chrono::milliseconds left, bool ok) {
+    {
+      dannan::contract::Lock lock(_mutex);
+      if (_ended) {
+        --_outstanding;
+        return settle_locked();
+      }
+      if (!ok) {
+        --_outstanding;
+        return end_locked("the client is no longer reading");
+      }
+    }
+    try {
+      _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
+    } catch (const std::exception& error) {
+      dannan::contract::Lock lock(_mutex);
+      --_outstanding;
+      end_locked(error.what());
+    }
+  }
+
   void arrived(const Range& range, RangeRead got) {
     {
       dannan::contract::Lock lock(_mutex);
@@ -109,6 +129,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
   }
 
   const RangeSource _source;
+  const WhenRoom _when_room;
   const dannan::contract::TimeSource& _time;
   const dannan::contract::TimePoint _until;
   const boost::asio::any_io_executor _executor;
@@ -137,11 +158,13 @@ RangeSource stored_ranges(std::shared_ptr<PackStore> packs, std::shared_ptr<cons
   };
 }
 
-void serve(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+void room_always(std::function<void(bool ok)> go) { go(true); }
+
+void serve(RangeSource source, WhenRoom when_room, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
            boost::asio::any_io_executor executor, std::function<void(Served)> done) {
   if (deadline.count() <= 0) throw std::invalid_argument("serve: a deadline that is not positive");
   auto start = executor;
-  auto pump = std::make_shared<Pump>(std::move(source), std::move(command), time, deadline, std::move(executor), std::move(done));
+  auto pump = std::make_shared<Pump>(std::move(source), std::move(when_room), std::move(command), time, deadline, std::move(executor), std::move(done));
   // The first step runs on the executor, so nothing completes inline.
   boost::asio::post(start, [pump] { pump->step(); });
 }
@@ -171,7 +194,8 @@ void read_objects(RangeSource source, std::shared_ptr<ObjectReader> reader, std:
                       take();
                     },
                     [reader] { return reader->idle(); }};
-  serve(std::move(source), std::move(command), time, deadline, std::move(executor), [found, done = std::move(done)](Served served) {
+  // Nothing reads what it finds as it is found: no client to wait for.
+  serve(std::move(source), room_always, std::move(command), time, deadline, std::move(executor), [found, done = std::move(done)](Served served) {
     found->finished = served.finished;
     found->why = std::move(served.why);
     found->damage = served.damage;

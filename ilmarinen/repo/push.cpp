@@ -519,7 +519,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                         [pushing] { return pushing->idle(); }};
     const auto rest = left_for("checking the commands (connectivity)");
     if (!rest) return;
-    serve(sources(), std::move(commanded), packs->time(), *rest, executor, guarded([self = shared_from_this()](Served served) {
+    serve(sources(), room_always, std::move(commanded), packs->time(), *rest, executor, guarded([self = shared_from_this()](Served served) {
             if (!served.finished) return self->fail("the push's checks could not be made: " + served.why);
             self->commit();
           }));

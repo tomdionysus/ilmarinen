@@ -77,10 +77,18 @@ using RangeSource =
 // The snapshot's packs, read through the pack store.
 RangeSource stored_ranges(std::shared_ptr<PackStore> packs, std::shared_ptr<const Snapshot> snapshot);
 
-// Runs `command` to its end, its ranges read from `source`, by the deadline
-// as `time` (which outlives it) measures it. Throws std::invalid_argument for
-// a deadline that is not positive.
-void serve(RangeSource source, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
+// Calls `go` once the one the serving answers has room for what the next read
+// makes: true, or false once it is no longer taking any. It may call `go`
+// inline or from another thread, and calls it exactly once.
+using WhenRoom = std::function<void(std::function<void(bool ok)> go)>;
+
+// A WhenRoom with no client behind it: room at once, every time.
+void room_always(std::function<void(bool ok)> go);
+
+// Runs `command` to its end, its ranges read from `source`, each only once
+// `when_room` says go, by the deadline as `time` (which outlives it) measures
+// it. Throws std::invalid_argument for a deadline that is not positive.
+void serve(RangeSource source, WhenRoom when_room, Commanded command, const dannan::contract::TimeSource& time, std::chrono::milliseconds deadline,
            boost::asio::any_io_executor executor, std::function<void(Served)> done);
 
 // Objects read through an ObjectReader, each with what the store holds, or
