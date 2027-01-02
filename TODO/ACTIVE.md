@@ -24,45 +24,39 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   - The guard, 123d632: empty answers end at the deadline. It passes, as
     it must before and after (e758f06).
   - The push red, 5896a68 then cd0a701, pieces of 4 bytes and a 200 ms
-    step. At 9624743 it fails at repo_push_test.cpp:193: "past its
-    deadline before checking the commands (connectivity), writing the
-    pack's pieces having taken 199 ms (the finish took 200 ms)". Pieces of
-    64 bytes had fit one step (105 ms). Green needs its EXPECT_GT to hold:
-    report the time in both runs.
-  - The LFS red, 565f8e7 then 9624743 and 3911fe1, renamed
-    HttpLfsTest.ADownloadsLookUpsAreBoundedByTheLookupLimit: lookup 1 h,
-    fetch 10 s, 15 s steps. At 3911fe1 it gives 503 against 404, logged
-    "the object could not be looked up: past the request's deadline".
-    The first shape (lookup 20 s, 503) ended in admit, already under
-    `lookup` (git_service.cpp:222), and passed for the wrong reason.
-    LDC's guard on the other side needs a per-call seam on the repository
-    heads that the fixture lacks, so it rests on reading :759 at review.
-  - Logs: build/logs/leg-565f8e7.log (the build failed),
-    leg-e758f06.log, leg-9624743.log, leg-3911fe1.log. LDC accepted
-    every red; the fix goes ahead with no word between.
+    step, fails at repo_push_test.cpp:194 (at 9624743 and at c2af169):
+    "past its deadline before checking the commands (connectivity),
+    writing the pack's pieces having taken 185 ms (the finish took
+    201 ms)". Green needs its EXPECT_GT to hold: report the time.
+  - The LFS red, HttpLfsTest.ADownloadsLookUpsAreBoundedByTheLookupLimit
+    (3911fe1): lookup 1 h, fetch 10 s, 15 s steps, 503 against 404, "the
+    object could not be looked up: past the request's deadline". Its other
+    side rests on reading git_service.cpp:759 at review.
+  - The step-budget cases, bfe2387 (repo/step_budget.h and .cpp, a stub
+    returning a flat 2 min): 4 red on their values, 2 passing honestly.
+  - The move, c2af169: serve(source, when_room, command, ...), WhenRoom
+    and room_always in serve.h, Outbox::gated gone, Pump::issue re-checks
+    under its lock; the total deadline as before. Its named cases: 111
+    passed, 7 failed, exactly the known reds (log leg-c2af169); LDC
+    accepted, the move is done. Condition 5 accepted on reading (Dannan
+    0.14.2 server.cpp:424-434, :563-585, listen/stream.cpp:382-400,
+    outbox.cpp:134-141).
+  - The slow-reader guard, e409cf9:
+    ServeDeadlineTest.AReadWaitingForRoomCountsAgainstNoBudget. Its leg
+    (ServeDeadlineTest.*, log leg-e409cf9) was running at compaction:
+    read build/scratch/leg-e409cf9.out, copy the log back, release the
+    claim, send LDC the failure lines (100 ms against 1000 first, then the
+    finish).
+  - Logs of all of them are in build/logs/. LDC accepted every red.
   - Next, in order:
-    Done since: the step-budget cases, bfe2387 (repo/step_budget.h and
-    .cpp, a stub returning a flat 2 min; test/repo_step_budget_test.cpp):
-    4 red on their values, 2 passing honestly, one leg, log
-    build/logs/leg-bfe2387.log; LDC accepted. The move, c2af169:
-    serve(source, when_room, command, ...), WhenRoom and room_always in
-    serve.h, Outbox::gated gone, Pump::issue re-checks under its lock;
-    the total deadline as before. LDC accepted it subject to its named
-    cases, whose leg (log leg-c2af169) was running at compaction: read
-    build/scratch/leg-c2af169.out, copy the log back, release the claim.
-    Condition 5 accepted on reading (Dannan 0.14.2 server.cpp:424-434,
-    :563-585, listen/stream.cpp:382-400, outbox.cpp:134-141).
-    1. The outbox case (LDC's yes, condition 6), before the mend: an HTTP
-       fetch with outbox_bytes small (1) whose serving issues at least
-       three store reads (fetch_command.h:70-71: ReaderLimits,
-       FetchPackOptions span_bytes 2 MiB, spans_in_flight 2; size the
-       fixture's pack against them and state the count), the clone whole.
-       Prove it reaches the held path: break wrote(true) by hand once so
-       it releases nothing, see the case fail on its own bound, restore.
-    2. The slow-reader guard, drafted in build/scratch/guard.cpp
-       (ServeDeadlineTest.AReadWaitingForRoomCountsAgainstNoBudget):
-       commit it after the move's leg, see it red (expected: given 100 ms
-       against 1000, and "past its deadline").
+    1. The outbox case, drafted in build/scratch/outbox-case.cpp
+       (HttpGitServiceTest.AFetchWhoseReadsAreHeldForTheClientArrivesWhole,
+       outbox_bytes 1). LDC 01-02: no counter run. Work out the reads from
+       the pack's size over the range size, and have the case assert the
+       pack it made is at least three ranges long. Then one run with
+       wrote(true) broken by hand, releasing nothing, which must fail on
+       its own bound; restored; then the ordinary green run. If it passes
+       with the break in, tell LDC before changing anything else.
     3. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
     4. The mend:
