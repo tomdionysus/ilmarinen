@@ -228,7 +228,10 @@ TEST_F(PushTest, ACommitIsGivenItsOperationsBudgetNotTheReadsStep) {
   const auto took = world.now_ms() - began;
   ASSERT_TRUE(pushed) << "never answered";
   ASSERT_TRUE(pushed->finished) << pushed->why << " (the finish took " << took << " ms)";
-  ASSERT_TRUE(pushed->committed && pushed->committed->done()) << lines_of(pushed->report).size() << " report lines (the finish took " << took << " ms)";
+  std::string report;
+  for (const auto& line : lines_of(pushed->report)) report += line + "; ";
+  ASSERT_TRUE(pushed->committed && pushed->committed->done())
+      << (pushed->committed ? pushed->committed->why : "no commit") << ", report " << report << "(the finish took " << took << " ms)";
   EXPECT_GT(static_cast<int64_t>(took), 1) << "the commit fit the read's step: no red here";
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
 }
