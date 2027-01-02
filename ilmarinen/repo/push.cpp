@@ -445,17 +445,18 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                             return self->fail(std::string("the new pack's index: ") + error.what());
                           }
                           const auto index_budget = self->budget_for("writing the pack's index (put here, then offered to every node)");
-                          self->packs->write_index(index, index_budget, self->executor, self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
-                            if (!written.finished) {
-                              self->unpack_error = unstored;
-                              self->unstored_why = "its index: " + written.why;
-                              return self->run_command();
-                            }
-                            AddPack add{self->snapshot->repo, written.id, {}};
-                            for (const auto& piece : pieces.bytes.pieces) add.extents.push_back(object_of(piece));
-                            self->add_pack = std::move(add);
-                            self->run_command();
-                          }));
+                          self->packs->write_index(index, PackStore::FromOffer{index_budget}, self->executor,
+                                                   self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
+                                                     if (!written.finished) {
+                                                       self->unpack_error = unstored;
+                                                       self->unstored_why = "its index: " + written.why;
+                                                       return self->run_command();
+                                                     }
+                                                     AddPack add{self->snapshot->repo, written.id, {}};
+                                                     for (const auto& piece : pieces.bytes.pieces) add.extents.push_back(object_of(piece));
+                                                     self->add_pack = std::move(add);
+                                                     self->run_command();
+                                                   }));
                         }));
   }
 

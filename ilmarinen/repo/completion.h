@@ -56,7 +56,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     _what = std::move(what);
     {
       dannan::contract::Lock lock(_wait_mutex);
-      _late = _pace ? _what + ": no piece written in " + std::to_string(_pace->count()) + " ms" : _what + ": past its deadline";
+      _late = _pace ? _what + ": " + _stalled + " in " + std::to_string(_pace->count()) + " ms" : _what + ": past its deadline";
     }
     _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
       if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
@@ -70,10 +70,12 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   }
 
   // Paced: no deadline stands until a write is out, and then each is
-  // `budget`. Called by completion(), before arm().
-  void pace(std::chrono::milliseconds budget) {
+  // `budget`; past it, the answer says `stalled` ("no piece written").
+  // Called by completion(), before arm().
+  void pace(std::chrono::milliseconds budget, std::string stalled) {
     dannan::contract::Lock lock(_wait_mutex);
     _pace = budget;
+    _stalled = std::move(stalled);
   }
   // A write to the store goes out: with none out before, the deadline starts
   // now, and a wait for it is made if none is out. Returns what the write is
@@ -177,6 +179,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   std::shared_ptr<dannan::contract::TimeWait> _wait DANNAN_GUARDED_BY(_wait_mutex);
   // Paced: each write's budget, and the writes out.
   std::optional<std::chrono::milliseconds> _pace DANNAN_GUARDED_BY(_wait_mutex);
+  std::string _stalled DANNAN_GUARDED_BY(_wait_mutex);
   uint64_t _out DANNAN_GUARDED_BY(_wait_mutex) = 0;
   bool _waiting DANNAN_GUARDED_BY(_wait_mutex) = false;
   std::atomic<bool> _ended{false};
@@ -186,11 +189,12 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
 
 template <class T>
 std::shared_ptr<Completion<T>> completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done,
-                                          std::chrono::milliseconds deadline, std::string what, std::stop_token stopping, bool paced = false) {
+                                          std::chrono::milliseconds deadline, std::string what, std::stop_token stopping, bool paced = false,
+                                          std::string stalled = "no piece written") {
   if (deadline.count() <= 0) throw std::invalid_argument("pack store: a deadline that is not positive");
   if (!done) throw std::invalid_argument("pack store: no completion");
   auto out = std::make_shared<Completion<T>>(time, std::move(executor), std::move(done), deadline);
-  if (paced) out->pace(deadline);
+  if (paced) out->pace(deadline, std::move(stalled));
   out->arm(std::move(what), std::move(stopping));
   return out;
 }

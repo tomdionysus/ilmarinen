@@ -201,15 +201,21 @@ void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::millisecond
 }
 
 void PackStore::write_index(std::vector<uint8_t> bytes, FromOffer from, boost::asio::any_io_executor executor, Indexed done) {
-  write_index(std::move(bytes), _options.index_holders, from.budget, std::move(executor), std::move(done));
+  write_index_at(std::move(bytes), _options.index_holders, from.budget, true, std::move(executor), std::move(done));
 }
 
 void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             Indexed done) {
+  write_index_at(std::move(bytes), holders, deadline, false, std::move(executor), std::move(done));
+}
+
+void PackStore::write_index_at(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, bool from_offer,
+                               boost::asio::any_io_executor executor, Indexed done) {
   if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
   if (holders == 0) throw std::invalid_argument("pack store: an index no node need hold");
-  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index", _stopping.get_token());
-  boost::asio::post(_blocking, [self = shared_from_this(), finish, holders, bytes = std::move(bytes)] {
+  auto finish = completion<IndexWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's index", _stopping.get_token(), from_offer,
+                                         "not offered");
+  boost::asio::post(_blocking, [self = shared_from_this(), finish, holders, from_offer, bytes = std::move(bytes)] {
     if (finish->ended()) return;
     IndexWritten out;
     out.id = dagda::store::object_id(bytes);
@@ -226,8 +232,12 @@ void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chr
         // every node it cannot reach a debt (Dagda's Control::offer), so a push
         // answered past its deadline still leaves no index here alone. Past
         // it, the answer is given now, unfinished, and what the offer comes to
-        // does not change it.
-        (void)finish->ended();
+        // does not change it. From the offer, the budget starts here: the
+        // wait for this thread and the put count for nothing.
+        if (from_offer)
+          (void)finish->write_out();
+        else
+          (void)finish->ended();
         const auto offer = self->_control.offer({out.id});
         out.held_by = offer.held_by;
         if (offer.held_by < holders)
