@@ -11,7 +11,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at 3bb841c, in
+- Code: feature/progress-budgets, pushed at 17ec569, in
   build/wt-merge. Done this stretch, all accepted by LDC: the refused
   stage (red 5d8f5ff failed for its reason, log leg-5d8f5ff; fix
   f07588a, Push::State::refuse() keeps the stage at every refusal,
@@ -20,8 +20,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   (a refused pack gives every command unpacker_error, so commit() ends
   on its empty path); lfs_piece_budget(piece_bytes) = step_budget (red
   84dd949 failed for its reason, 45 passed 1 failed, log leg-84dd949;
-  fix 3bb841c, its run leg-3bb841c in flight: copy the log back, then
-  tell LDC the counts).
+  fix 3bb841c, 46 passed 0 failed, log leg-3bb841c, accepted in full).
+- In hand: the pieces red 17ec569
+  (PushTest.APiecesWriteIsGivenItsOwnBytesAtTheFloorNotTheReadsStep)
+  failed for its reason: refused at its pieces, in "writing the pack's
+  pieces (5 ms)"; 16 passed 1 failed, log leg-17ec569. Its fix is next.
 - Next, in order: 1 and 2 and the index below, each with its red (the
   pieces red: finish with a 1 ms step is no longer refused at its pieces;
   SlowPushTest.APushThatDoesNotFinishLogsTheStageItEndedIn then names the
@@ -46,10 +49,24 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   out, one floor period apart, served; a small range of a piece past the
   floor gets the piece's time; nothing arriving ends in one step. The
   shape goes to LDC in a few lines before code.
-  (c) piece() joins a second reader onto a running load with the first
-  reader's deadline: check it; if so, a waiter with time left asks again
-  when the load ended on another's deadline, own commit, red first,
-  before the merge. Check the index and reach loads too.
+  (c), checked and ruled (LDC 01-02): only piece() needs a mend, only
+  for a joiner with more time than the load (pack_store.cpp:383-411
+  hands the first reader's deadline to objects().read). A joiner with
+  less time is ended by its own Completion's deadline (completion.h:51,
+  :69); index() and reach() load on _blocking with no caller's deadline,
+  bounded by Dagda's control call, so they are sound. The mend: each
+  waiter keeps its end on _time, the load keeps its issued end; on
+  timed_out, the waiters whose end is later than the load's are asked
+  again in one new load with the largest remaining time (compared with
+  the load's end, so each new load ends strictly later); the rest, and
+  every other end, as now; nobody asked again while stopping; a reader
+  joining between loads finds the new one (the list swapped under the
+  one lock). No shared helper. Red: short first read, longer joiner,
+  load ends timed_out, store then serves: the joiner has the bytes, the
+  first is past its deadline, the store asked exactly twice. Guards: a
+  store answering timed_out at once with equal ends is asked once; a
+  shorter joiner ends at its own deadline while the load is out. Own
+  commit, after 1, 2 and the index, before the merge.
   5 (LFS download on lookup) and 6 (the composition-root case, the docs)
   as planned.
 - develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
@@ -723,6 +740,13 @@ and the shard count is fixed at `ilmarinend init`. Dagda has been told
 this, and that the shard spaces open after the directory's at a start.
 
 ## Open items
+
+- **reach() binds from the first caller's multis** (LDC 01-02, read at
+  17ec569, not for feature/progress-budgets): a joiner onto a running
+  reach load that names the right multi-pack index can be told the
+  repository does not name it, because the first caller did not. The
+  header documents the binding, not that wrong answer. To check: read
+  PackStore::reach, write the red if it holds, fix on its own branch.
 
 - **CONTROL objects are short of copies on the live nodes** (COMPLETED, 2026-12-27; Dagda, by
   0.7.0's code: every node is meant to hold every one, but a commit offers its objects once, and
