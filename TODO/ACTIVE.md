@@ -40,8 +40,7 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   push.cpp's index step on offer_budget with begin()). If the commands'
   check (push.cpp:528, the read's step) stops the PushTest case, it goes
   to LDC, not widened here.
-- Next, in order: the index fix (unwired, push.cpp keeps
-  budget_for there), then its fix; (c) piece()'s red and mend; the shape
+- Next, in order: the index fix; (c) piece()'s red and mend; the shape
   of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's options.fetch
   goes with it); 6; steps 4 and 5 (docs, after measurement, the whole
   suite once with the platform check, the diff from f07588a and the
