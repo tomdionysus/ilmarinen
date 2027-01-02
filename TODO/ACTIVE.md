@@ -91,30 +91,34 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        budget cases): 22 passed, 0 failed; the four budget reds green, all
        five ServeDeadlineTest cases green with e7ad57f's mend. Diff sent to
        LDC 01-02; its verdict is awaited.
-    2b. LDC's three questions on the measurement:
-       - Answered 01-02 (read, not measured): the time in no stage is the
-         pack scan during the upload (ReceivedPack::feed inflating each
-         entry, push.cpp:286-334, on the blocking executor) and start_end's
-         spool close and received.finish() (:338-356). The scan is the
-         receive, bounded by the idle timeout and the pack's count limits
-         as git's is; the close and finish are local work without reads.
-         Offered: name start_end as a stage in the push diff. Awaiting LDC.
-       - Answered 01-02: connectivity is done, in ReceivedPack::check
-         (received_pack.cpp:115-159, index-pack --strict), inside "checking
-         the pack"; the stage named connectivity is PushCommand's tips and
-         fast-forward paint, empty for a first push (all creates). Covered
-         already (repo_received_pack_test.cpp:315/:320,
-         repo_push_test.cpp:286, repo_push_command_test.cpp:231); no case
-         added. Offered: rename that stage "checking the commands (tips and
-         fast-forwards)". Awaiting LDC.
-       - The stop took 15125 ms: in hand, its own finding; read the log and
-         the stop path, never shorten a timeout. The daemon's log shows
-         "draining: not ready, serving on for the grace before the listener
-         closes" at 12:25:22 and the last line at 12:25:31.
+    2b. Done: LDC's three questions, all answered and accepted 01-02.
+       - The time in no stage: the pack scan during the upload (bounded by
+         the idle timeout and count limits, as git's) and start_end's
+         finish, now a named stage, "finishing the pack's scan".
+       - Connectivity is ReceivedPack::check's (index-pack --strict),
+         covered; the commands' stage renamed "checking the commands (tips
+         and fast-forwards)".
+       - The 15125 ms stop is https.drain_grace_ms's 15 s default; docs
+         commit b26926a says so (waits the whole grace even when idle).
+    2c. In progress: Push::finish on step budgets (red: PushTest.
+       AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll).
+       - af0a215: no total; each step that reads from the store is given
+         the step from its ask; local work bounded by counts; Pushed.stage
+         is the stage ended in and its time. Its build failed (-Wshadow,
+         member `step`); fixed 86d8701 (`each_step`).
+       - 86d8701's run (push, rule replication, git service, push command,
+         step budget cases): 62 passed, 1 failed, the red, now for its next
+         reason: "unpack cluster could not store the pack" (pieces as one
+         step). Log leg-86d8701.
+       - e4e9748 (pushed, not yet run): the pieces go on EachPiece. Next:
+         run the same filter; green, then the diff to LDC, saying what each
+         budget starts from: write_pieces' deadline starts at the call and
+         each piece's spool read waits for a blocking thread inside it
+         (pack_store.cpp:246, :263); commit's goes to Dagda's
+         heads().mutate_delta as given (repositories.cpp:105-118), whose
+         inside was not read.
     3. The rest of the mend, each at its own commit with its red:
-       - Push::finish's parameter becomes each step's least budget;
-       - the pieces go on EachPiece, and lfs_piece_budget is derived from
-         the floor;
+       - lfs_piece_budget is derived from the floor;
        - options.fetch and options.push become fetch_progress and the
          step budgets;
        - the LFS download goes on `lookup`.
