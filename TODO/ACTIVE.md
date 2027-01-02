@@ -11,31 +11,52 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at a0c53cc, in
+- Code: feature/progress-budgets, pushed at 77a6314, in
   build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
   35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
-  84dd949, fix 3bb841c, 46/0, log leg-3bb841c); part 1, push pieces on
+  84dd949, fix 3bb841c, 46/0); part 1, push pieces on
   step_budget(piece_bytes) (red 17ec569 16/1, fix ff568f6 21/0); dc5294d,
   SlowPushTest's two cases fail a piece's spool read (4/0), unchanged
   through step 3; part 2, the commit (red 7b79062 17/1, fix 2edc6af,
-  commit_budget(operations), 22/0).
-- The index: red 9a3093d (did not build, a temporary construction
-  missed), mended e47d5cd, failed for its reasons 54/3 (log
-  leg-e47d5cd); fix 543940e (offer_budget = index_offer_budget(bytes,
-  max(1, active_nodes()), silent_peer); pack_options sets silent_peer =
-  control_call + metadata_call; push.cpp's index step begin()s and reads
-  offer_budget), NodeSettings, PackStoreTest and PushTest 57/0 (log
-  leg-543940e). ACCEPTED by LDC once named runs are green. LDC's mend
-  a0c53cc: the PushTest index case asserts only no refusal, past the
-  index (finished or stopped at "checking the commands") and took > 1,
-  since the commands' check reads the spool on a real thread within the
-  read's step; the constructor comment rewrapped. a0c53cc runs with the
-  next named run, no separate one.
-- Next, in order: (c) piece()'s red and mend (below), own commit; the
-  shape of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's
-  options.fetch goes with it); 6; steps 4 and 5 (docs, after
-  measurement, the whole suite once with the platform check, the diff
-  from f07588a and the counts to LDC before the merge).
+  22/0); the index (red 9a3093d, mended e47d5cd, 54/3 for its reasons;
+  fix 543940e, 57/0, log leg-543940e; LDC's case mend a0c53cc, accepted
+  from its diff, not yet run).
+- (c), piece()'s joined loads, LDC's rulings (01-02), three commits, then
+  one named run, and the three diffs and its counts to LDC together:
+  1. Done, 77a6314 (built by nothing yet): the DataStore port
+     (repo/data_store.h, beside ControlStore): PackStore takes DataStore&
+     in place of dagda::Context&; DagdaDataStore over the context, made
+     by the root (ilmarinend.cpp, data_store beside control_store) and
+     the fixtures (SimRepositories::data_stores, PackStoreTest::data(i)).
+     A deadline that is not positive is refused with invalid_argument (no
+     caller passes one: left() is at least 1 ms, the paces are
+     step_budget's; Dagda's Objects refuse it too, context.h:333-340 at
+     0.8.6). No behaviour change.
+  2. Next, the red on a fake DataStore holding each read's completion
+     until the test ends it: A asks with 50 ms, B joins with 20 s; step to
+     50 ms, end the read timed_out; A told timed_out; a second ask whose
+     deadline is B's remaining time; serve it, B has the bytes; exactly
+     two asks (fails at "a second ask" without the mend). Guards on the
+     same fake: equal ends timed_out, one ask, both told; a waiter later
+     than the load's end but already past now, told, not asked again;
+     three waiters, two with time left, one new ask with the larger
+     remaining time; a caller joining during the second load shares it;
+     not_found and unavailable never asked again; stopping never asked
+     again; the first caller's executor stopped after A is answered, B
+     still served. The partition case over the real adapter only if it
+     is forced, not raced.
+  3. The mend: each waiter holds {end on _time, its executor, done}; the
+     load holds its end. On timed_out, not stopping, under the one lock:
+     waiters whose end is later than the load's end and than now go into
+     one new load, deadline the largest remaining time rounded up to a
+     ms, on the executor of the waiter whose time it takes; the load's new
+     end stored in that same locked step. Report, do not mend: whether a
+     caller's executor can stop while the node runs (the first load has
+     the same weakness for its joiners).
+- Next, in order, after (c): the shape of 3 and 4 to LDC before code; 5
+  (HttpLfsTest :1381's options.fetch goes with it); 6; steps 4 and 5
+  (docs, after measurement, the whole suite once with the platform
+  check, the diff from f07588a and the counts to LDC before the merge).
 - The index's shape, as LDC agreed (01-02): silent_peer in
   PackStoreOptions, defaulting to Dagda's control_call + metadata_call;
   active_nodes a constructor function with no default (Nodes' members
