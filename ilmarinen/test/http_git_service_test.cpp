@@ -1168,7 +1168,8 @@ TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
 // A push not finished, refused for the store, or whose commit did not finish
 // is logged with the stage it ended in and how long that had run, the
 // evidence an operator reads; the git client is told why, and never the
-// stage. Here the store refuses its pieces.
+// stage. Here the store refuses its pieces, and the line names the stage
+// they were refused in, not the one the push went on to.
 TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
   const std::chrono::milliseconds limit(1);
   ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));
@@ -1179,9 +1180,9 @@ TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
   ASSERT_TRUE(answered(sent));
   const auto text = log_sink->text();
   std::smatch found;
-  ASSERT_TRUE(std::regex_search(text, found, std::regex(R"(a push to /[^\n]*, in ([^\n]*) \(\d+ ms\))"))) << text;
+  ASSERT_TRUE(std::regex_search(text, found, std::regex(R"(a push to /[^\n]* had its pack refused: [^\n]*, in ([^\n]*) \(\d+ ms\))"))) << text;
   const auto stage = found[1].str();
-  EXPECT_FALSE(stage.empty()) << text;
+  EXPECT_EQ(stage, "writing the pack's pieces") << text;
   EXPECT_EQ(sent->answer().body.find(", in " + stage), std::string::npos) << sent->answer().body;
 }
 
