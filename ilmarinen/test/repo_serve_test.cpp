@@ -356,6 +356,51 @@ TEST(ServeDeadlineTest, AReadAnsweredAfterTheGivenTimePassesTheDeadlineEndsTheSe
   EXPECT_EQ(asked, 1u);
 }
 
+// The deadline bounds progress, not the whole serving: a fetch that keeps
+// moving is never cut off, however long it takes in all (git has no total).
+// Each read is answered at nine tenths of the deadline, three in turn, so
+// the serving runs past the deadline in all and still finishes.
+TEST(ServeDeadlineTest, AServingWhoseReadsEachArriveWithinTheDeadlineFinishesPastItInAll) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  size_t asked = 0;
+  std::function<void(RangeRead)> held;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+    ++asked;
+    held = std::move(done);
+  };
+  size_t requested = 0;
+  size_t supplied = 0;
+  Commanded command{[&]() -> std::vector<Range> {
+                      if (requested == 3 || requested != supplied) return {};
+                      ++requested;
+                      Range range{};
+                      range.offset = requested;
+                      range.length = 10;
+                      return {range};
+                    },
+                    [&](const Range&, std::span<const uint8_t>) { ++supplied; }, [&] { return supplied == 3; }};
+  std::optional<Served> served;
+  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  for (size_t i = 0; i < 3; ++i) {
+    ASSERT_FALSE(served) << "ended after " << i << " reads: " << served->why;
+    ASSERT_EQ(asked, i + 1);
+    ASSERT_TRUE(held);
+    time.advance(std::chrono::milliseconds(900));
+    RangeRead read;
+    read.finished = true;
+    read.bytes.assign(10, 0);
+    auto answer = std::move(held);
+    answer(std::move(read));
+    io.restart();
+    io.run();
+  }
+  ASSERT_TRUE(served) << "never answered";
+  EXPECT_TRUE(served->finished) << served->why;
+  EXPECT_EQ(supplied, 3u);
+}
+
 // No cluster: a command that asks for `count` ranges at once, over a source
 // that holds each read until the test answers it.
 struct HeldReads {
