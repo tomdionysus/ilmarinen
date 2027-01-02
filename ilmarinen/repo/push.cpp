@@ -458,7 +458,9 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                           } catch (const std::exception& error) {
                             return self->fail(std::string("the new pack's index: ") + error.what());
                           }
-                          const auto index_budget = self->budget_for("writing the pack's index (put here, then offered to every node)");
+                          // The offer is a step of the index's bytes for each active node.
+                          self->begin("writing the pack's index (put here, then offered to every node)");
+                          const auto index_budget = self->packs->offer_budget(index.size());
                           self->packs->write_index(index, PackStore::FromOffer{index_budget}, self->executor,
                                                    self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
                                                      if (!written.finished) {

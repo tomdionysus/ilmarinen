@@ -92,8 +92,9 @@ PackStore::PackStore(dagda::Context& context, ControlStore& control, dannan::sch
 
 void PackStore::stop() { _stopping.request_stop(); }
 
-// The red: the floor's period, whatever the index and the nodes.
-std::chrono::milliseconds PackStore::offer_budget(uint64_t) const { return floor_period; }
+std::chrono::milliseconds PackStore::offer_budget(uint64_t index_bytes) const {
+  return index_offer_budget(index_bytes, std::max<size_t>(1, _active_nodes()), _options.silent_peer);
+}
 
 // Writing: each piece read from the spool on `blocking`, then written, at
 // most pieces_in_flight of them between the two at once; the last written

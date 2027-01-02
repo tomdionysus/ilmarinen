@@ -139,7 +139,8 @@ inline constexpr uint64_t lfs_extent_least = 16 << 10;
 // The pack store's options on this node: its pieces cut at the store's
 // extent size (design 4.1). An extent under lfs_extent_least is refused,
 // naming it and the longest object, rather than let an object the
-// setting allows be refused at its upload.
+// setting allows be refused at its upload. A silent peer holds an index
+// offer for the store's control_call and metadata_call.
 repo::PackStoreOptions pack_options(const dagda::NodeOptions& store);
 
 }  // namespace ilmarinen::node

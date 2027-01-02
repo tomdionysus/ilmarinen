@@ -175,6 +175,7 @@ repo::PackStoreOptions pack_options(const dagda::NodeOptions& store) {
                               " bytes, would need more name pieces than a manifest holds");
   repo::PackStoreOptions out;
   out.piece_bytes = store.store.extent_size;
+  out.silent_peer = store.store.control_call + store.store.metadata_call;
   return out;
 }
 
