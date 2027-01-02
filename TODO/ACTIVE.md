@@ -26,10 +26,13 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     - 5896a68, the push red: a finish with a 200 ms step of the world's
       time, pieces of 64 bytes, is committed past the step in all;
     - 565f8e7, the LFS red: a download's lookups past `lookup` are a 503.
-    Their leg is on its way at 565f8e7 (the named cases, -j1):
-    build/scratch/leg-565f8e7.out, log build/logs/leg-565f8e7.log once it
-    is copied back. If the push red passes today, the finish fit one step:
-    raise the pack or lower the step and re-run.
+    Their leg at 565f8e7 (-j1) ran no test: the build
+    stopped at repo_push_test.cpp:194, a const cast target refused by
+    -Werror=ignored-qualifiers (log build/logs/leg-565f8e7.log). Mended at
+    e758f06, pushed; `tools/ci.sh check` is to run on it, then the leg
+    again at e758f06. Each red must fail for its own reason there; if the
+    push red passes, the finish fit one step: raise the pack or lower the
+    step and re-run.
   - Next, in order:
     1. The slow-reader guard through Outbox::gated, on stepped time.
     2. The unit cases for the step-budget functions (the floor constant;
