@@ -92,7 +92,7 @@ class SimRepositories : public ::testing::Test {
   // Node `i`'s repositories and pack store, opened on the store it runs now:
   // at the start, and again after a restart (the store is then a new object,
   // so its control store's port is made afresh, beside the old one, which a
-  // call still out may hold). control_stores.at(i) is node i's until then.
+  // call still out may hold). control_stores.at(i) and data_stores.at(i) are node i's until then.
   void open_on(size_t i) {
     auto opened = std::make_shared<std::optional<std::shared_ptr<const Repositories>>>();
     auto why = std::make_shared<std::string>();
@@ -105,8 +105,9 @@ class SimRepositories : public ::testing::Test {
     PackStoreOptions pack_options;
     pack_options.piece_bytes = piece_bytes;
     auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
+    auto& data = *data_stores.emplace_back(std::make_unique<DagdaDataStore>(stores.api(i)));
     packs.at(i) = std::make_shared<PackStore>(
-        stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+        data, control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
         pack_options);
   }
 
@@ -120,8 +121,9 @@ class SimRepositories : public ::testing::Test {
       PackStoreOptions pack_options;
       pack_options.piece_bytes = bytes;
       auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
+      auto& data = *data_stores.emplace_back(std::make_unique<DagdaDataStore>(stores.api(i)));
       packs.at(i) = std::make_shared<PackStore>(
-          stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+          data, control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
           pack_options);
     }
   }
@@ -294,6 +296,8 @@ class SimRepositories : public ::testing::Test {
   std::vector<std::unique_ptr<directory::DagdaDirectoryRegisters>> directory_registers;
   // The pack stores' ports onto each node's CONTROL objects, one a node; as long-lived as the registers.
   std::vector<std::unique_ptr<DagdaControlStore>> control_stores;
+  // Their ports onto each node's DATA objects, made beside them and as long-lived.
+  std::vector<std::unique_ptr<DagdaDataStore>> data_stores;
   // Declared before the nodes, so that each outlives the stores, which post to
   // them as they stop: the store's answer on the pool, and a timer made on it,
   // must not outlive the pool's context.

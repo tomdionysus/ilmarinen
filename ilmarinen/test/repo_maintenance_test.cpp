@@ -245,7 +245,7 @@ class MaintenanceTest : public testing::SimRepositories {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
     stepped.packs = std::make_shared<PackStore>(
-        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(),
+        *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), time, stepped.jobs.get_executor(),
         [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   }
   // Starts the next job, if one waits and none runs.
@@ -730,7 +730,7 @@ class MaintenanceStopTest : public MaintenanceTest {
     PackStoreOptions pieces;
     pieces.piece_bytes = piece_bytes;
     stored_in = std::make_shared<PackStore>(
-        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, pool->get_executor(),
+        *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), time, pool->get_executor(),
         [this] { return nodes.node(0).context().nodes().active().size(); }, pieces);
     stopped = Maintenance::make(
         stores.api(0), [this] { return members(0); }, stored_in, files, pool->get_executor(),

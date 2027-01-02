@@ -32,7 +32,9 @@
 // `reach_cache_bytes`, each always at least one whole (discipline 5). Two
 // reads of one piece or one index at once are one read of the store.
 //
-// Dagda's CONTROL calls, through the control store's port (repo/control_store.h),
+// Pieces are written and read through the data store's port
+// (repo/data_store.h), which completes on the caller's executor. Dagda's
+// CONTROL calls, through the control store's port (repo/control_store.h),
 // block their caller's thread (put, offer, get, ensure_local), and so do the
 // spool's reads: they run on
 // `blocking`, an executor whose threads may block, never on the caller's.
@@ -81,6 +83,7 @@
 #include "ilmarinen/git/pack_index.h"
 #include "ilmarinen/repo/byte_cache.h"
 #include "ilmarinen/repo/control_store.h"
+#include "ilmarinen/repo/data_store.h"
 #include "ilmarinen/repo/reach_view.h"
 #include "ilmarinen/repo/records.h"
 #include "ilmarinen/repo/spool.h"
@@ -239,7 +242,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // the Dagda 0.9.0 repin, with index_offer_budget.
   std::chrono::milliseconds offer_budget(uint64_t index_bytes) const;
 
-  // `context` (its DATA objects), `control` (its CONTROL objects, over the same
+  // `data` (its DATA objects), `control` (its CONTROL objects, over the same
   // store), `memory` (the node's retained-memory ledger, which the piece cache is
   // charged to) and `time`, which every deadline is measured by, outlive this and
   // every completion it posts; `blocking`'s threads may block. `active_nodes`
@@ -248,7 +251,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // of Dannan's Nodes is (Nodes, dannan/context.h). Throws std::invalid_argument
   // for a piece size of zero, no pieces in flight or no `active_nodes`. A piece
   // size past this node's extent size fails each write, saying so.
-  PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+  PackStore(DataStore& data, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
             boost::asio::any_io_executor blocking, std::function<size_t()> active_nodes, PackStoreOptions options = {});
 
  private:
@@ -281,7 +284,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // if it is still there.
   void shed(const dagda::store::ObjectId& id, const Piece* piece);
 
-  dagda::Context& _context;
+  DataStore& _data;
   ControlStore& _control;
   dannan::sched::RetainedMemoryLedger& _memory;
   const dannan::contract::TimeSource& _time;

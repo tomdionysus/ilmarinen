@@ -116,7 +116,7 @@ class CopyCensusTest : public testing::SimRepositories {
     PackStoreOptions options;
     options.piece_bytes = 100;
     packs.at(0) = std::make_shared<PackStore>(
-        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+        *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
         [this] { return nodes.node(0).context().nodes().active().size(); }, options);
     return push(repo);
   }
@@ -473,7 +473,7 @@ TEST_F(CopyCensusTest, CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing
   PackStoreOptions options;
   options.piece_bytes = 100;
   packs.at(0) = std::make_shared<PackStore>(
-      stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+      *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
       [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   const auto repo = RepoId::random();
   const auto named = push(repo);
@@ -640,7 +640,7 @@ TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameReposito
   PackStoreOptions options;
   options.piece_bytes = 100;
   packs.at(0) = std::make_shared<PackStore>(
-      stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+      *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
       [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   const auto repo = RepoId::random();
   const auto named = push(repo);

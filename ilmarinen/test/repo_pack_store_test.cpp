@@ -154,13 +154,18 @@ class PackStoreTest : public ::testing::Test {
 
   std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
     return std::make_shared<PackStore>(
-        stores.api(i), control(i), nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+        data(i), control(i), nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
         options);
   }
   // Node `i`'s port onto its CONTROL objects, made once and kept as long as the stores.
   ControlStore& control(size_t i) {
     while (control_stores.size() <= i) control_stores.push_back(std::make_unique<DagdaControlStore>(stores.api(control_stores.size())));
     return *control_stores.at(i);
+  }
+  // Its port onto its DATA objects, the same way.
+  DataStore& data(size_t i) {
+    while (data_stores.size() <= i) data_stores.push_back(std::make_unique<DagdaDataStore>(stores.api(data_stores.size())));
+    return *data_stores.at(i);
   }
   // What `owner` holds of node `i`'s retained memory.
   uint64_t held(size_t i, dannan::sched::MemoryOwner owner) {
@@ -192,6 +197,8 @@ class PackStoreTest : public ::testing::Test {
   testing::MemorySpool files;
   // The ports onto each node's CONTROL objects; they outlive the blocking pool that calls them.
   std::vector<std::unique_ptr<ControlStore>> control_stores;
+  // The ports onto each node's DATA objects, as long-lived.
+  std::vector<std::unique_ptr<DataStore>> data_stores;
   // Declared before the nodes, so that each outlives the stores, which post to
   // them as they stop.
   std::vector<std::shared_ptr<void>> outliving;
@@ -266,7 +273,7 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
   const auto store = std::make_shared<PackStore>(
-      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
+      data(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   // Held by node 1 alone: node 0 has it only if it asks for it.
   const auto elsewhere = pack_bytes(300);
   const auto there = dagda::store::object_id(elsewhere);
@@ -317,7 +324,7 @@ TEST_F(PackStoreTest, PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget) {
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
   const auto store = std::make_shared<PackStore>(
-      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
+      data(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const auto bytes = pack_bytes(3 * piece_bytes);
   files.put(spool, bytes);
   const std::chrono::milliseconds budget(500);
@@ -354,7 +361,7 @@ TEST_F(PackStoreTest, AnIndexWaitingForABlockingThreadSpendsNoneOfItsBudget) {
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
   const auto store = std::make_shared<PackStore>(
-      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
+      data(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const std::chrono::milliseconds budget(500);
@@ -419,8 +426,8 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.write_pieces(nullptr, 1, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
   const std::function<size_t()> one = [] { return size_t{1}; };
-  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), one, PackStoreOptions{0}), std::invalid_argument);
-  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), nullptr, small()), std::invalid_argument);
+  EXPECT_THROW(PackStore(data(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), one, PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(PackStore(data(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), nullptr, small()), std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {
@@ -576,8 +583,7 @@ TEST_F(PackStoreTest, AnIndexPutAsItsDeadlinePassesIsStillOffered) {
   dannan::test::SteppedTime stepped;
   LateAfterThePut late(control(0), stepped, deadline + std::chrono::milliseconds(1));
   const auto store = std::make_shared<PackStore>(
-      stores.api(0), late, nodes.node(0).memory(), stepped, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); },
-      small());
+      data(0), late, nodes.node(0).memory(), stepped, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const auto id = dagda::store::object_id(bytes);
@@ -625,7 +631,7 @@ TEST_F(PackStoreTest, AnIndexWhoseOfferOutlastsItsBudgetIsAnsweredUnfinished) {
   std::promise<void> let_go;
   HeldOffer held(control(0), let_go.get_future().share());
   const auto store = std::make_shared<PackStore>(
-      stores.api(0), held, nodes.node(0).memory(), time, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
+      data(0), held, nodes.node(0).memory(), time, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const std::chrono::milliseconds budget(500);
@@ -705,7 +711,7 @@ TEST_F(PackStoreTest, AnIndexOfferIsBudgetedForTheNodesActiveNowAndASilentPeer) 
   auto options = small();
   options.silent_peer = std::chrono::seconds(10);
   const auto store =
-      std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), [&active] { return active; }, options);
+      std::make_shared<PackStore>(data(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), [&active] { return active; }, options);
   const uint64_t bytes = 2 * floor_bytes;
   EXPECT_NE(index_offer_budget(bytes, 1, options.silent_peer), floor_period) << "the case cannot tell the budget from the floor";
   EXPECT_EQ(store->offer_budget(bytes), index_offer_budget(bytes, 3, options.silent_peer));

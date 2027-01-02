@@ -145,7 +145,7 @@ class PushTest : public testing::SimRepositories {
     options.piece_bytes = piece_bytes;
     options.max_index_bytes = most;
     packs.at(0) = std::make_shared<PackStore>(
-        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(),
+        *data_stores.at(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(),
         [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   }
 

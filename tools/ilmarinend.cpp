@@ -307,6 +307,8 @@ int main(int argc, char** argv) {
   std::unique_ptr<boost::asio::thread_pool> blocking;
   // The pack store's port onto the store's CONTROL objects; it outlives the pack store.
   std::unique_ptr<repo::DagdaControlStore> control_store;
+  // Its port onto the store's DATA objects; it outlives the pack store too.
+  std::unique_ptr<repo::DagdaDataStore> data_store;
   std::shared_ptr<repo::PackStore> packs;
   std::shared_ptr<repo::Maintenance> maintenance;
   // The directory's port onto the store; it outlives every call of the directory's.
@@ -424,8 +426,9 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     control_store = std::make_unique<repo::DagdaControlStore>(store->context());
+    data_store = std::make_unique<repo::DagdaDataStore>(store->context());
     packs = std::make_shared<repo::PackStore>(
-        store->context(), *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), [&context] { return context.nodes().active().size(); },
+        *data_store, *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), [&context] { return context.nodes().active().size(); },
         pack_options);
     // The cluster's settings as they now are, for every service: git's values
     // until the first read, which starts last, below.

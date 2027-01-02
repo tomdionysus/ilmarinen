@@ -73,9 +73,9 @@ git::PackName name_of(const dagda::store::ObjectId& id) {
   return out;
 }
 
-PackStore::PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
+PackStore::PackStore(DataStore& data, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
                      boost::asio::any_io_executor blocking, std::function<size_t()> active_nodes, PackStoreOptions options)
-    : _context(context),
+    : _data(data),
       _control(control),
       _memory(memory),
       _time(time),
@@ -158,40 +158,39 @@ void PackStore::write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t leng
         options.ack_level = durability;
         options.frame = dannan::sched::FrameType::foreground;
         const auto given = each ? finish->write_out() : finish->left();
-        self->_context.objects().write(std::move(bytes), options, given, finish->executor(),
-                                       [finish, writing, at, again, piece_bytes, durability, deadline, each](dagda::store::WriteEvidence evidence) {
-                                         if (!evidence.met || evidence.cancelled) {
-                                           PiecesWritten out;
-                                           out.sought = evidence.sought;
-                                           out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) + ") is not " +
-                                                     level_of(durability) + ": " + std::to_string(evidence.acknowledged()) + " of " +
-                                                     std::to_string(evidence.sought) + " acknowledged";
-                                           finish->finish(std::move(out));
-                                           return;
-                                         }
-                                         // Progress: the deadline moves a budget on from here.
-                                         if (each) finish->acknowledged();
-                                         bool last = false;
-                                         PiecesWritten out;
-                                         {
-                                           dannan::contract::Lock lock(writing->mutex);
-                                           writing->pieces[at] = evidence.id;
-                                           writing->sought = std::max(writing->sought, evidence.sought);
-                                           last = ++writing->written == writing->count;
-                                           if (last) {
-                                             out.finished = true;
-                                             out.bytes.length = writing->length;
-                                             out.bytes.piece_bytes = piece_bytes;
-                                             out.sought = writing->sought;
-                                             for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
-                                           }
-                                         }
-                                         if (last) {
-                                           finish->finish(std::move(out));
-                                         } else if (again) {
-                                           (*again)();
-                                         }
-                                       });
+        self->_data.write(std::move(bytes), options, given, finish->executor(),
+                          [finish, writing, at, again, piece_bytes, durability, deadline, each](dagda::store::WriteEvidence evidence) {
+                            if (!evidence.met || evidence.cancelled) {
+                              PiecesWritten out;
+                              out.sought = evidence.sought;
+                              out.why = "piece " + std::to_string(at) + " of the pack (" + text_of(evidence.id) + ") is not " + level_of(durability) + ": " +
+                                        std::to_string(evidence.acknowledged()) + " of " + std::to_string(evidence.sought) + " acknowledged";
+                              finish->finish(std::move(out));
+                              return;
+                            }
+                            // Progress: the deadline moves a budget on from here.
+                            if (each) finish->acknowledged();
+                            bool last = false;
+                            PiecesWritten out;
+                            {
+                              dannan::contract::Lock lock(writing->mutex);
+                              writing->pieces[at] = evidence.id;
+                              writing->sought = std::max(writing->sought, evidence.sought);
+                              last = ++writing->written == writing->count;
+                              if (last) {
+                                out.finished = true;
+                                out.bytes.length = writing->length;
+                                out.bytes.piece_bytes = piece_bytes;
+                                out.sought = writing->sought;
+                                for (const auto& piece : writing->pieces) out.bytes.pieces.push_back(name_of(piece));
+                              }
+                            }
+                            if (last) {
+                              finish->finish(std::move(out));
+                            } else if (again) {
+                              (*again)();
+                            }
+                          });
       } catch (const std::exception& error) {
         PiecesWritten out;
         out.why = "piece " + std::to_string(at) + " of the pack: " + error.what();
@@ -400,7 +399,7 @@ void PackStore::piece(const dagda::store::ObjectId& id, uint64_t expected, std::
   }
   dagda::store::ReadOptions options;
   options.frame = dannan::sched::FrameType::foreground;
-  _context.objects().read(id, options, deadline, std::move(executor), [self = shared_from_this(), id](dagda::store::ReadResult result) {
+  _data.read(id, options, deadline, std::move(executor), [self = shared_from_this(), id](dagda::store::ReadResult result) {
     std::shared_ptr<const Piece> piece;
     std::string why;
     if (result.end == dagda::store::ReadEnd::served && result.object)
