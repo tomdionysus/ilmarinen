@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "ilmarinen/limit/call_limit.h"
+#include "ilmarinen/repo/step_budget.h"
 
 namespace ilmarinen::repo {
 
@@ -201,7 +202,7 @@ void LfsUpload::end(LfsStored out) {
   done(std::move(out));
 }
 
-std::chrono::milliseconds lfs_piece_budget(uint64_t) { return std::chrono::minutes(2); }
+std::chrono::milliseconds lfs_piece_budget(uint64_t piece_bytes) { return step_budget(piece_bytes); }
 
 std::chrono::milliseconds lfs_commit_budget(uint64_t pieces_claimed) { return std::chrono::milliseconds(60'000) + std::chrono::milliseconds(pieces_claimed); }
 
