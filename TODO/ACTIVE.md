@@ -21,18 +21,25 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     finishes past it in all. It failed for its reason on its own commit
     ("ended after 2 reads: ... past its deadline"), log
     build/logs/leg-c84ed09.log; LDC accepted it.
-  - Written and pushed, to 565f8e7:
-    - 123d632, a guard: empty answers end at the deadline;
-    - 5896a68, the push red: a finish with a 200 ms step of the world's
-      time, pieces of 64 bytes, is committed past the step in all;
-    - 565f8e7, the LFS red: a download's lookups past `lookup` are a 503.
-    Their leg at 565f8e7 (-j1) ran no test: the build
-    stopped at repo_push_test.cpp:194, a const cast target refused by
-    -Werror=ignored-qualifiers (log build/logs/leg-565f8e7.log). Mended at
-    e758f06, pushed; `tools/ci.sh check` is to run on it, then the leg
-    again at e758f06. Each red must fail for its own reason there; if the
-    push red passes, the finish fit one step: raise the pack or lower the
-    step and re-run.
+  - The guard, 123d632: empty answers end at the deadline. It passes, as
+    it must before and after (e758f06).
+  - The push red, 5896a68 then cd0a701, pieces of 4 bytes and a 200 ms
+    step. At 9624743 it fails at repo_push_test.cpp:193: "past its
+    deadline before checking the commands (connectivity), writing the
+    pack's pieces having taken 199 ms (the finish took 200 ms)". Pieces of
+    64 bytes had fit one step (105 ms). Green needs its EXPECT_GT to hold:
+    report the time in both runs.
+  - The LFS red, 565f8e7 then 9624743 and 3911fe1, renamed
+    HttpLfsTest.ADownloadsLookUpsAreBoundedByTheLookupLimit: lookup 1 h,
+    fetch 10 s, 15 s steps. At 3911fe1 it gives 503 against 404, logged
+    "the object could not be looked up: past the request's deadline".
+    The first shape (lookup 20 s, 503) ended in admit, already under
+    `lookup` (git_service.cpp:222), and passed for the wrong reason.
+    LDC's guard on the other side needs a per-call seam on the repository
+    heads that the fixture lacks, so it rests on reading :759 at review.
+  - Logs: build/logs/leg-565f8e7.log (the build failed),
+    leg-e758f06.log, leg-9624743.log, leg-3911fe1.log. LDC accepted
+    every red; the fix goes ahead with no word between.
   - Next, in order:
     1. The slow-reader guard through Outbox::gated, on stepped time.
     2. The unit cases for the step-budget functions (the floor constant;
