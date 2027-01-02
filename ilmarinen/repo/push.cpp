@@ -251,7 +251,9 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   // The new pack's ranges from its local file, which each read holds until it
-  // is done, the rest from the store.
+  // is done, the rest from the store. The local reads ignore the deadline,
+  // as every disk step of a push does: a disk that never answers holds the
+  // push.
   RangeSource sources() {
     auto stored = stored_ranges(packs, snapshot);
     if (!add_pack) return stored;

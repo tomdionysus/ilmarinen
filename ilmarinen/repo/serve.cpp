@@ -23,7 +23,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
       : _source(std::move(source)),
         _when_room(std::move(when_room)),
         _time(time),
-        _until(time.now() + deadline),
+        _deadline(deadline),
         _executor(std::move(executor)),
         _command(std::move(command)),
         _done(std::move(done)) {}
@@ -32,12 +32,10 @@ class Pump : public std::enable_shared_from_this<Pump> {
   // nothing more and nothing is still being read.
   void step() {
     std::vector<Range> ranges;
-    std::chrono::milliseconds left{0};
     {
       dannan::contract::Lock lock(_mutex);
       if (_ended) return;
-      left = std::chrono::duration_cast<std::chrono::milliseconds>(_until - _time.now());
-      if (left.count() <= 0) return end_locked("serving the repository: past its deadline");
+      if (spent_locked() >= _deadline) return end_locked("serving the repository: past its deadline");
       try {
         ranges = _command.requests();
       } catch (const StoredPackError& error) {
@@ -66,7 +64,7 @@ class Pump : public std::enable_shared_from_this<Pump> {
         }
       }
       // Never under the lock: `go` may run inline.
-      _when_room([self = shared_from_this(), range, left](bool ok) { self->issue(range, left, ok); });
+      _when_room([self = shared_from_this(), range](bool ok) { self->issue(range, ok); });
     }
   }
 
@@ -74,7 +72,10 @@ class Pump : public std::enable_shared_from_this<Pump> {
   // Reads `range` once there is room for it, unless the serving ended while
   // it waited or the client is no longer reading. Each path takes the range
   // off what is outstanding exactly once, so the serving is answered once.
-  void issue(const Range& range, std::chrono::milliseconds left, bool ok) {
+  // The read is given the whole deadline from its issue: a bound smaller
+  // than one read is not a bound (discipline 5), and a client still taking
+  // bytes is never cut off (law 2).
+  void issue(const Range& range, bool ok) {
     {
       dannan::contract::Lock lock(_mutex);
       if (_ended) {
@@ -85,12 +86,14 @@ class Pump : public std::enable_shared_from_this<Pump> {
         --_outstanding;
         return end_locked("the client is no longer reading");
       }
+      if (_out_reads++ == 0) _running_since = _time.now();
     }
     try {
-      _source(range, left, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
+      _source(range, _deadline, _executor, [self = shared_from_this(), range](RangeRead got) { self->arrived(range, std::move(got)); });
     } catch (const std::exception& error) {
       dannan::contract::Lock lock(_mutex);
       --_outstanding;
+      back_locked();
       end_locked(error.what());
     }
   }
@@ -99,8 +102,13 @@ class Pump : public std::enable_shared_from_this<Pump> {
     {
       dannan::contract::Lock lock(_mutex);
       --_outstanding;
+      back_locked();
       if (_ended) return settle_locked();
       if (!got.finished) return end_locked(got.why);
+      // Compared before bytes set the clock back: a read answered with bytes
+      // past the deadline still ends the serving.
+      if (_spent >= _deadline) return end_locked("serving the repository: past its deadline");
+      if (!got.bytes.empty()) _spent = std::chrono::milliseconds(0);
       try {
         _command.supply(range, got.bytes);
       } catch (const StoredPackError& error) {
@@ -110,6 +118,21 @@ class Pump : public std::enable_shared_from_this<Pump> {
       }
     }
     step();
+  }
+
+  // The time with a read out since bytes last arrived.
+  std::chrono::milliseconds spent_locked() const DANNAN_REQUIRES(_mutex) {
+    auto spent = _spent;
+    if (_out_reads > 0) spent += std::chrono::duration_cast<std::chrono::milliseconds>(_time.now() - _running_since);
+    return spent;
+  }
+  // A read issued is back: the time since the clock last ran is added, and
+  // the clock stops once no read is out.
+  void back_locked() DANNAN_REQUIRES(_mutex) {
+    const auto now = _time.now();
+    _spent += std::chrono::duration_cast<std::chrono::milliseconds>(now - _running_since);
+    _running_since = now;
+    --_out_reads;
   }
 
   // The first end is the one told.
@@ -131,13 +154,18 @@ class Pump : public std::enable_shared_from_this<Pump> {
   const RangeSource _source;
   const WhenRoom _when_room;
   const dannan::contract::TimeSource& _time;
-  const dannan::contract::TimePoint _until;
+  const std::chrono::milliseconds _deadline;
   const boost::asio::any_io_executor _executor;
 
   dannan::contract::Mutex _mutex;
   Commanded _command DANNAN_GUARDED_BY(_mutex);
   std::function<void(Served)> _done DANNAN_GUARDED_BY(_mutex);
   size_t _outstanding DANNAN_GUARDED_BY(_mutex) = 0;
+  // Reads issued and not back, and the clock they run: the time spent before
+  // `_running_since` with a read out and no bytes since.
+  size_t _out_reads DANNAN_GUARDED_BY(_mutex) = 0;
+  dannan::contract::TimePoint _running_since DANNAN_GUARDED_BY(_mutex){};
+  std::chrono::milliseconds _spent DANNAN_GUARDED_BY(_mutex){0};
   bool _ended DANNAN_GUARDED_BY(_mutex) = false;
   bool _answered DANNAN_GUARDED_BY(_mutex) = false;
   Served _out DANNAN_GUARDED_BY(_mutex);

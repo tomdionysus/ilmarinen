@@ -444,7 +444,7 @@ TEST(ServeDeadlineTest, AServingAnsweredOnlyWithNoBytesEndsAtTheDeadline) {
 
 // A client that reads slowly is not the store being slow: time a read waits
 // for room in the answer is not time with a read out, so it counts against
-// no budget (LDC, the slow-reader guard). The first read has room at once
+// no budget. The first read has room at once
 // and is answered at nine tenths of the deadline; the second waits five
 // deadlines for room. Once issued it is given the whole deadline from its
 // issue, is answered at once, and the serving finishes.
