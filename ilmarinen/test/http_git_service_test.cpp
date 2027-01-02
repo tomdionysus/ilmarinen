@@ -65,6 +65,7 @@
 #include <boost/beast/http.hpp>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <span>
 #include <string>
@@ -1162,6 +1163,25 @@ TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
   const auto after = ls_refs("public");
   ASSERT_GE(after.size(), 2u);
   EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
+}
+
+// A push that does not finish is logged with the stage it ended in and how
+// long that had run, the evidence an operator reads; the git client is told
+// why, and never the stage.
+TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
+  const std::chrono::milliseconds limit(1);
+  ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));
+  const auto sent = push_to_finish();
+  const auto held = std::chrono::steady_clock::now();
+  pass(std::chrono::seconds(6));
+  while (std::chrono::steady_clock::now() - held <= limit) std::this_thread::yield();
+  ASSERT_TRUE(answered(sent));
+  const auto text = log_sink->text();
+  std::smatch found;
+  ASSERT_TRUE(std::regex_search(text, found, std::regex(R"(a push to /[^\n]*, in ([^\n]*) \(\d+ ms\))"))) << text;
+  const auto stage = found[1].str();
+  EXPECT_FALSE(stage.empty()) << text;
+  EXPECT_EQ(sent->answer().body.find(", in " + stage), std::string::npos) << sent->answer().body;
 }
 
 // --- Git LFS ----------------------------------------------------------------------------------------
