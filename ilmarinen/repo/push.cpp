@@ -13,7 +13,6 @@
 #include <stdexcept>
 #include <utility>
 
-#include "ilmarinen/limit/call_limit.h"
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/serve.h"
@@ -80,8 +79,11 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   uint64_t spooled = 0;
 
   // The end.
-  // The whole finish's, set as it starts, by the pack store's time source.
-  std::optional<limit::CallLimit> whole;
+  // Each step's budget, set as the finish starts (no total: git has none on
+  // a push). A step that reads from the store is given it whole from the
+  // moment it asks; a step of local work without reads has none, bounded by
+  // its counts alone.
+  std::chrono::milliseconds step{};
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
   std::shared_ptr<SpoolInput> spool_in;
@@ -98,8 +100,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   bool finishing = false;
   bool ended = false;
   // The stage under way since the finish began, and when it began on the
-  // pack store's time source: a push past its deadline says which stage ran
-  // the time out (every answer carries evidence).
+  // pack store's time source: the push's answer says which stage it ended in
+  // and how long that had run (every answer carries evidence).
   std::string stage = "the finish's start";
   std::optional<dannan::contract::TimePoint> stage_began;
 
@@ -135,32 +137,24 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return out;
   }
 
-  std::optional<std::chrono::milliseconds> left() const { return whole->left(); }
-
   // `name` begins now.
   void begin(std::string name) {
     stage = std::move(name);
     stage_began = packs->time().now();
   }
-  // What is left before `next` begins, which then begins; none, and the push
-  // answered with the stage that ran the time out and how long it took, when
-  // nothing is.
-  std::optional<std::chrono::milliseconds> left_for(const std::string& next) {
-    const auto rest = left();
-    if (!rest) {
-      std::string why = "the push: past its deadline before " + next + ", " + stage;
-      if (stage_began)
-        why += " having taken " + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(packs->time().now() - *stage_began).count()) + " ms";
-      fail(why);
-      return std::nullopt;
-    }
-    begin(next);
-    return rest;
+  // `next`, a step that reads from the store, begins now: its budget, which
+  // starts at its ask.
+  std::chrono::milliseconds budget_for(std::string next) {
+    begin(std::move(next));
+    return step;
   }
 
   void end(Pushed out) {
     if (ended) return;  // answered once, even when a fault follows the answer
     ended = true;
+    out.stage = stage;
+    if (stage_began)
+      out.stage += " (" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(packs->time().now() - *stage_began).count()) + " ms)";
     spool_out.reset();
     spool_in.reset();
     stored_in.reset();
@@ -344,6 +338,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       return end(std::move(out));
     }
     if (!request->expects_pack()) return run_command();
+    begin("finishing the pack's scan");
     off_thread(
         [this] {
           if (spool_out) spool_out->close();
@@ -359,11 +354,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (unpack_error) return run_command();
     auto wanted = received.outside_candidates();
     if (wanted.empty() || snapshot->packs.empty()) return check();
-    const auto rest = left_for("reading the delta bases the repository holds");
-    if (!rest) return;
+    const auto budget = budget_for("reading the delta bases the repository holds");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
-    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), budget, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
                    if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
@@ -387,11 +381,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     if (unpack_error) return run_command();
     const auto& wanted = received.outside_gitmodules();
     if (wanted.empty()) return write();
-    const auto rest = left_for("reading the .gitmodules blobs the repository holds");
-    if (!rest) return;
+    const auto budget = budget_for("reading the .gitmodules blobs the repository holds");
     std::vector<std::pair<git::ObjectId, bool>> asks;
     for (const auto& id : wanted) asks.emplace_back(id, true);
-    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), *rest, executor,
+    read_objects(stored_ranges(packs, snapshot), reader_over_snapshot(), std::move(asks), packs->time(), budget, executor,
                  guarded([self = shared_from_this()](ObjectsRead read) {
                    if (read.damage) return self->damaged(read.why);
                    if (!read.finished) return self->fail("the repository's objects could not be read: " + read.why);
@@ -427,8 +420,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   void store(uint64_t length) {
-    const auto rest = left_for("writing the pack's pieces");
-    if (!rest) return;
+    const auto budget = budget_for("writing the pack's pieces");
     // Its index is one object every node must be able to take: past that, only
     // this node could ever serve the push.
     const uint64_t objects = received.object_count();
@@ -438,7 +430,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                      std::to_string(most) + " one node can send another; push it in parts";
       return run_command();
     }
-    packs->write_pieces(stored_in, length, *rest, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
+    packs->write_pieces(stored_in, length, budget, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
                           if (!pieces.finished) {
                             self->unpack_error = unstored;
                             self->unstored_why = "its pieces: " + pieces.why;
@@ -451,9 +443,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                           } catch (const std::exception& error) {
                             return self->fail(std::string("the new pack's index: ") + error.what());
                           }
-                          const auto left_now = self->left_for("writing the pack's index (put here, then offered to every node)");
-                          if (!left_now) return;
-                          self->packs->write_index(index, *left_now, self->executor, self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
+                          const auto index_budget = self->budget_for("writing the pack's index (put here, then offered to every node)");
+                          self->packs->write_index(index, index_budget, self->executor, self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
                             if (!written.finished) {
                               self->unpack_error = unstored;
                               self->unstored_why = "its index: " + written.why;
@@ -519,9 +510,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                           for (auto& [id, looked] : reader_after->take()) pushing->supply(id, std::move(looked));
                         },
                         [pushing] { return pushing->idle(); }};
-    const auto rest = left_for("checking the commands (connectivity)");
-    if (!rest) return;
-    serve(sources(), room_always, std::move(commanded), packs->time(), *rest, executor, guarded([self = shared_from_this()](Served served) {
+    const auto budget = budget_for("checking the commands (tips and fast-forwards)");
+    serve(sources(), room_always, std::move(commanded), packs->time(), budget, executor, guarded([self = shared_from_this()](Served served) {
             if (!served.finished) return self->fail("the push's checks could not be made: " + served.why);
             self->commit();
           }));
@@ -546,9 +536,8 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       out.pack_refused = pack_refused();
       return end(std::move(out));
     }
-    const auto rest = left_for("committing the refs on the repository's shard");
-    if (!rest) return;
-    repositories->commit(std::move(operations), command->atomic(), *rest, executor, guarded([self = shared_from_this()](Committed committed) {
+    const auto budget = budget_for("committing the refs on the repository's shard");
+    repositories->commit(std::move(operations), command->atomic(), budget, executor, guarded([self = shared_from_this()](Committed committed) {
                            Pushed out;
                            out.finished = true;
                            out.report = self->command->report(committed);
@@ -598,13 +587,13 @@ bool Push::whole() const {
 
 bool Push::side_band() const { return _state->request && _state->request->uses("side-band-64k"); }
 
-void Push::finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
-  if (deadline.count() <= 0) throw std::invalid_argument("push: a deadline that is not positive");
+void Push::finish(std::chrono::milliseconds step, boost::asio::any_io_executor executor, std::function<void(Pushed)> done) {
+  if (step.count() <= 0) throw std::invalid_argument("push: a step's budget that is not positive");
   if (_state->finishing) throw std::logic_error("push: finished a second time");
   _state->finishing = true;
   _state->executor = std::move(executor);
   _state->done = std::move(done);
-  _state->whole.emplace(_state->packs->time(), deadline);
+  _state->step = step;
   _state->guarded([state = _state.get()] { state->start_end(); })();
 }
 

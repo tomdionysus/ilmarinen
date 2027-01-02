@@ -93,6 +93,8 @@ struct Pushed {
   // Set with `why`, `finished` false; the caller logs it as an error and
   // counts it apart from faults.
   std::string damage;
+  // The stage the push ended in, and how long it had run, as evidence.
+  std::string stage;
 };
 
 class Push;
@@ -126,8 +128,10 @@ class Push {
   // commands are in, and asked between calls, as every call is.
   bool side_band() const;
   // The body has ended: the push is checked, stored, committed and reported.
+  // There is no total: each step that reads from the store is given `step`
+  // from the moment it asks, and local work is bounded by its counts.
   // Once: a second call throws std::logic_error and changes nothing.
-  void finish(std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
+  void finish(std::chrono::milliseconds step, boost::asio::any_io_executor executor, std::function<void(Pushed)> done);
 
   ~Push();
   Push(const Push&) = delete;
