@@ -1165,9 +1165,10 @@ TEST_F(SlowPushTest, AFinishThatFailsAfterAKeepaliveIsReportedAsFailed) {
   EXPECT_EQ(after[1], r.c3.hex() + " refs/heads/main");
 }
 
-// A push that does not finish is logged with the stage it ended in and how
-// long that had run, the evidence an operator reads; the git client is told
-// why, and never the stage.
+// A push not finished, refused for the store, or whose commit did not finish
+// is logged with the stage it ended in and how long that had run, the
+// evidence an operator reads; the git client is told why, and never the
+// stage. Here the store refuses its pieces.
 TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
   const std::chrono::milliseconds limit(1);
   ASSERT_NO_FATAL_FAILURE(serve_by_hand([&](GitServiceOptions& options) { options.push = limit; }));

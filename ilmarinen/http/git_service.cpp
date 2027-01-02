@@ -585,13 +585,16 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                      self->damaged(pushed.damage);
                      return self->answer_unfinished(finishing, std::move(pushed));
                    }
+                   // The stage it ended in, and how long that had run, is for the
+                   // node's log alone: the client is told why.
+                   const auto in = ", in " + pushed.stage;
                    if (!pushed.finished) {
-                     self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why);
+                     self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why + in);
                      return self->answer_unfinished(finishing, std::move(pushed));
                    }
-                   if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused);
+                   if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused + in);
                    if (pushed.committed && !pushed.committed->done())
-                     self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why);
+                     self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why + in);
                    // Speculative work, never waited for (law 2): the indexes catch up
                    // after the client has its answer.
                    if (const auto maintenance = self->service->maintenance(); maintenance && pushed.committed && pushed.committed->done())
