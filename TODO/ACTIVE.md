@@ -42,29 +42,42 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     0.14.2 server.cpp:424-434, :563-585, listen/stream.cpp:382-400,
     outbox.cpp:134-141).
   - The slow-reader guard, e409cf9:
-    ServeDeadlineTest.AReadWaitingForRoomCountsAgainstNoBudget. Its leg
-    (ServeDeadlineTest.*, log leg-e409cf9) was running at compaction:
-    read build/scratch/leg-e409cf9.out, copy the log back, release the
-    claim, send LDC the failure lines (100 ms against 1000 first, then the
-    finish).
+    ServeDeadlineTest.AReadWaitingForRoomCountsAgainstNoBudget, red for its
+    reason (given 100 ms against 1000 at :505, then "past its deadline" at
+    :508; log leg-e409cf9). LDC accepted.
+  - The outbox case, eca0fec:
+    HttpGitServiceTest.AFetchWhoseReadsAreHeldForTheClientArrivesWhole
+    (outbox_bytes 1, recut(64), a fresh repository "cut", asserting the
+    pack is at least three 64-byte pieces, so at least three reads, since
+    spans never cross a piece). With wrote(true)'s release removed by hand
+    (local commit 5747b75, deleted, never pushed) it failed on its own
+    bound, "never answered", and teardown named the held read; restored it
+    passes (logs leg-5747b75, leg-eca0fec). LDC accepted.
   - Logs of all of them are in build/logs/. LDC accepted every red.
+  - WAITING ON LDC (asked 01-02): Push::State::sources (push.cpp:255-275)
+    reads the new pack's ranges from the local spool file on the blocking
+    executor and ignores its deadline; stored_ranges enforces it
+    (PackStore::read's Completion, pack_store.cpp:555). Recommended: give
+    that path the same contract (unfinished at its deadline, the late
+    answer dropped), (a) by exposing pack_store.cpp's Completion
+    (:53-157), or (b) a wrapper in serve.cpp. The serve commit waits.
   - Next, in order:
-    1. The outbox case, drafted in build/scratch/outbox-case.cpp
-       (HttpGitServiceTest.AFetchWhoseReadsAreHeldForTheClientArrivesWhole,
-       outbox_bytes 1). LDC 01-02: no counter run. Work out the reads from
-       the pack's size over the range size, and have the case assert the
-       pack it made is at least three ranges long. Then one run with
-       wrote(true) broken by hand, releasing nothing, which must fail on
-       its own bound; restored; then the ordinary green run. If it passes
-       with the break in, tell LDC before changing anything else.
+    1. The serve mend, drafted in build/scratch/mend-serve.py, but
+       its arrival order must first be corrected (LDC 01-02): on an arrival,
+       add the time since the clock last ran, then a failed or unfinished
+       read ends with its own reason, then compare with the deadline ("past
+       its deadline"), and only then bytes set the clock back to nothing.
+       ServeDeadlineTest.AReadAnsweredAfterTheGivenTime... (bytes at
+       2000 ms against 1000) must still end. serve.h says: the budget is
+       time with a read out since bytes last arrived; one arrival restarts
+       the clock for the rest, and a read stuck behind others is ended by
+       its own deadline at its source, which every RangeSource enforces.
+       The session name comes out of the guard's comment. All
+       ServeDeadlineTest cases green at the serve commit; send LDC the diff.
     2. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
-    3. The mend:
-       - the Pump's _until becomes the time with issued reads out and no
-         bytes, each issued read given the full budget from its issue;
-       - serve.h beside WhenRoom says a held read has no deadline of
-         ours: whoever hands in a when_room must call go(false) when its
-         reader is gone (LDC, 01-02);
+    3. The rest of the mend, each at its own commit with its red:
+       - the step_budget, index_offer_budget and commit_budget bodies;
        - Push::finish's parameter becomes each step's least budget;
        - the pieces go on EachPiece, and lfs_piece_budget is derived from
          the floor;
@@ -838,6 +851,18 @@ before the merge, else a finding. The guard proves the Pump, not the real
 outbox; the HTTP case that streams a large pack through it stays and is
 named. This replaces "through Outbox::gated" in the earlier ruling.
 
+- **The serving's progress clock** (2027-01-02, LDC). The budget is time
+  with a read out since bytes last arrived: it runs only while at least one
+  issued read is out, and each read is given the whole budget from its
+  issue, so a read waiting for room (a slow client) counts for nothing. On
+  an arrival the time is added, a failed read ends with its own reason,
+  the total is compared with the budget, and only then do bytes set it back
+  to nothing: a read answered with bytes past the budget still ends it.
+  With several reads out one arrival restarts the clock for the rest, so a
+  read stuck behind them is ended by its source's own deadline, which every
+  RangeSource must enforce. The outbox case's read count rests on pieces:
+  a span never crosses one, so a pack three pieces long takes three reads.
+  Reason: git has no total on a fetch; a slow reader is not a slow store.
 - **The progress budgets' reds, as reshaped** (2027-01-02, LDC's rulings).
   Each red is counted from the first commit where it compiled and was seen
   failing for its own reason (e758f06, 9624743, 3911fe1), with no rebase
