@@ -77,7 +77,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   }
   // A write to the store goes out: with none out before, the deadline starts
   // now, and a wait for it is made if none is out. Returns what the write is
-  // given.
+  // given: the whole budget, however long another write has been out.
   std::chrono::milliseconds write_out() {
     bool wait = false;
     {
@@ -87,7 +87,8 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
       _waiting = true;
     }
     if (wait) wait_for_deadline();
-    return left();
+    dannan::contract::Lock lock(_wait_mutex);
+    return *_pace;
   }
   // A write acknowledged: progress, so the deadline moves a budget on.
   void acknowledged() {
