@@ -81,6 +81,29 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        the 60 s assumed (one node, no peers). Full clone with the index
        ready 2602 ms (350 ms CPU); git alone 2514 ms. The daemon's stop
        took 15125 ms, not looked into. Log bench016; sent to LDC.
+       LDC accepted the measurement as the baseline (one node, once each,
+       no peers: say so wherever it is quoted); the after measurement uses
+       the same repository, script (build/scratch/bench016*.sh), node and
+       cores. LDC accepted aa1b891 and e7ad57f, subject to the next run.
+    2a. Done in code, running at compaction: the budget bodies, 794c8b4
+       (pushed): step_budget by whole floors and a remainder (no 128-bit,
+       -Wpedantic), index_offer_budget and commit_budget saturating. Leg
+       leg-794c8b4 (serve group and the budget cases; claim on one node:
+       release it, copy the log back, diff to LDC when green).
+    2b. LDC's three questions on the measurement, answers owed:
+       - About 1470 ms of the push is in no stage. Read so far: before
+         the first stage (check) come received.feed during the upload (on
+         the blocking executor, push.cpp:315-333), start_end's
+         received.finish() (:347-355) and read_bases, skipped for an empty
+         repository (:361): none is a stage. Say which, and whether the
+         budgets miss one, before the push diff goes to LDC.
+       - Connectivity 0 ms for 20648 objects: read so far, present_after
+         answers from the received pack (:494-499), so no reads go out.
+         Read PushCommand to say whether it walks or is skipped for a new
+         repository; if skipped, a case that a pack missing an object is
+         still refused on that path (coverage if it passes at once).
+       - The stop took 15125 ms: after the budget bodies, its own finding;
+         read the log and the stop path, never shorten a timeout.
     3. The rest of the mend, each at its own commit with its red:
        - the step_budget, index_offer_budget and commit_budget bodies;
        - Push::finish's parameter becomes each step's least budget;
