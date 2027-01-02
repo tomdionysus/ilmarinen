@@ -174,12 +174,13 @@ TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
 }
 
 // The finish's bound is on each step, not on the whole: git has no total on
-// a push. Cut into pieces of 64 bytes, the pack is written a few pieces at
-// a time; a step's least budget of 200 ms of the world's time holds any one
-// store call here (each hop at most 10 ms), and not the finish in all. The
-// failure's message names the stage and how long it took.
+// a push. Cut into pieces of 4 bytes, the pack is written a few pieces at a
+// time, many store calls in all; a step's least budget of 200 ms of the
+// world's time holds any one store call here (each hop at most 10 ms), and
+// not the finish in all (pieces of 64 bytes took 105 ms in all, inside one
+// step). The failure's message names the stage and how long it took.
 TEST_F(PushTest, AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll) {
-  recut(64);
+  recut(4);
   const std::chrono::milliseconds step(200);
   auto pushing = started(1);
   ASSERT_TRUE(pushing) << "node 1 never started the push";
