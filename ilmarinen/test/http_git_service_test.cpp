@@ -1322,6 +1322,22 @@ TEST_F(HttpLfsTest, ADownloadThatKeepsMovingIsSentWholePastAnyTotal) {
   EXPECT_EQ(sent->answer().body, content);
 }
 
+// A download's lookups are bounded as a batch's are, by `lookup`, not by a
+// fetch's bound (LDC, 2027-01-02): each step taking 15 s, the view and the
+// find of an object not held are past a lookup of 20 s together, so the
+// download is a 503, not the 404 it would be within it.
+TEST_F(HttpLfsTest, ADownloadsLookUpsPastTheLookupLimitAreA503) {
+  ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(15), [](GitServiceOptions& options) {
+    options.lookup = std::chrono::seconds(20);
+    options.fetch = std::chrono::hours(1);
+  }));
+  auto connection = connect();
+  const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + lfs_oid("never stored"));
+  ASSERT_TRUE(answered(sent));
+  EXPECT_EQ(sent->answer().status, 503u) << sent->answer().body;
+  EXPECT_EQ(sent->answer().header("Retry-After"), "1");
+}
+
 // Reads of 15 s each, a budget of 10 s a window (LDC, 2027-01-01; this
 // case held one limit over every read before): the read is past its
 // budget, so the download ends, never sent as if it were whole.
