@@ -57,9 +57,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        wrote(true) broken by hand, releasing nothing, which must fail on
        its own bound; restored; then the ordinary green run. If it passes
        with the break in, tell LDC before changing anything else.
-    3. The before measurement of push and fetch: once each, same node and
+    2. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
-    4. The mend:
+    3. The mend:
        - the Pump's _until becomes the time with issued reads out and no
          bytes, each issued read given the full budget from its issue;
        - serve.h beside WhenRoom says a held read has no deadline of
@@ -71,9 +71,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        - options.fetch and options.push become fetch_progress and the
          step budgets;
        - the LFS download goes on `lookup`.
-    5. docs/: the floor rate, and the statement that counts alone bound
+    4. docs/: the floor rate, and the statement that counts alone bound
        work without reads.
-    6. The after measurement, the whole suite once, LDC before the merge.
+    5. The after measurement, the whole suite once, LDC before the merge.
     Then, per LDC's order, the C findings, then hand check 3.
 - At the Dagda 0.9.0 repin: the index's interim bound goes; write_index
   uses the asynchronous offer with a deadline inside its stage; measure a
