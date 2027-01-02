@@ -11,58 +11,36 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at e47d5cd, in
+- Code: feature/progress-budgets, pushed at a0c53cc, in
   build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
   35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
   84dd949, fix 3bb841c, 46/0, log leg-3bb841c); part 1, push pieces on
-  step_budget(piece_bytes) (red 17ec569 failed for its reason, 16/1, log
-  leg-17ec569; fix ff568f6, PushTest and SlowPushTest 21/0, log
-  leg-ff568f6); dc5294d, SlowPushTest's two cases fail a piece's spool
-  read in place of options.push = 1 ms (4/0, log leg-dc5294d), to stay
-  unchanged through step 3.
-- Part 2, the commit: a1e7e28 withdrawn (it failed because git refuses
-  to delete HEAD's branch, shown by 2e2446b's message, log leg-2e2446b);
-  red 7b79062 deletes refs/heads/next and failed for its reason, the
-  commit past its 1 ms with unpack ok (17/1, log leg-7b79062); fix
-  2edc6af, commit() on commit_budget(operations.size()), PushTest and
-  SlowPushTest 22/0 (log leg-2edc6af). ACCEPTED by LDC.
-- In hand, the index red (shape below): 9a3093d adds PackStoreOptions::
-  silent_peer (default Dagda's control_call + metadata_call), the
-  PackStore argument active_nodes at every site (refused when empty),
-  offer_budget stubbed to floor_period, and three cases:
-  PackStoreTest.AnIndexOfferIsBudgetedForTheNodesActiveNowAndASilentPeer,
-  NodeSettings.AnIndexOffersSilentPeerIsTheStoresControlAndMetadataCalls,
-  PushTest.AnIndexOfferIsGivenItsOwnBudgetNotTheReadsStep. 9a3093d did
-  not build (one temporary construction missed, log leg-9a3093d); e47d5cd
-  mends it. Run next: NodeSettings.*:PackStoreTest.*:*PushTest.*, the
-  three must fail for their reasons. The fix is drafted in
-  build/scratch/index-fix.py (offer_budget, pack_options, settings.h,
-  push.cpp's index step on offer_budget with begin()). If the commands'
-  check (push.cpp:528, the read's step) stops the PushTest case, it goes
-  to LDC, not widened here.
-- Next, in order: the index fix; (c) piece()'s red and mend; the shape
-  of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's options.fetch
-  goes with it); 6; steps 4 and 5 (docs, after measurement, the whole
-  suite once with the platform check, the diff from f07588a and the
-  counts to LDC before the merge).
-- The index, LDC's yes to this shape (01-02): PackStoreOptions::
-  silent_peer, set in pack_options from store.store.control_call +
-  store.store.metadata_call; a PackStore constructor argument
-  std::function<size_t()> active_nodes, no default (17 construction
-  sites; ilmarinend.cpp passes [&context]{ return
-  context.nodes().active().size(); } beside Maintenance's at :436);
-  PackStore::offer_budget(index_bytes) = index_offer_budget(bytes,
-  max(1, active_nodes()), silent_peer), read as the index step begins.
-  The red stubs it to floor_period and leaves push.cpp unwired. Its unit
-  case gives a non-zero silent_peer and an index big enough that 0, 1, 3
-  and floor_period differ, with 0 as 1; a NodeSettings case for
-  silent_peer; the PushTest, a 1 ms finish committed whole. The header
-  says it goes at the 0.9.0 repin. Read at Dannan 0.14.2: Nodes' members
-  are thread-safe and wait on nothing (dannan/context.h:99;
-  Membership::active locks, membership.cpp:348), so active_nodes may be
-  called from the push's executor; say so where it is documented. The
-  commands' check (push.cpp:525) still takes the read's step: if it
-  stands in the PushTest's way, bring it to LDC, ordered after part 3.
+  step_budget(piece_bytes) (red 17ec569 16/1, fix ff568f6 21/0); dc5294d,
+  SlowPushTest's two cases fail a piece's spool read (4/0), unchanged
+  through step 3; part 2, the commit (red 7b79062 17/1, fix 2edc6af,
+  commit_budget(operations), 22/0).
+- The index: red 9a3093d (did not build, a temporary construction
+  missed), mended e47d5cd, failed for its reasons 54/3 (log
+  leg-e47d5cd); fix 543940e (offer_budget = index_offer_budget(bytes,
+  max(1, active_nodes()), silent_peer); pack_options sets silent_peer =
+  control_call + metadata_call; push.cpp's index step begin()s and reads
+  offer_budget), NodeSettings, PackStoreTest and PushTest 57/0 (log
+  leg-543940e). ACCEPTED by LDC once named runs are green. LDC's mend
+  a0c53cc: the PushTest index case asserts only no refusal, past the
+  index (finished or stopped at "checking the commands") and took > 1,
+  since the commands' check reads the spool on a real thread within the
+  read's step; the constructor comment rewrapped. a0c53cc runs with the
+  next named run, no separate one.
+- Next, in order: (c) piece()'s red and mend (below), own commit; the
+  shape of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's
+  options.fetch goes with it); 6; steps 4 and 5 (docs, after
+  measurement, the whole suite once with the platform check, the diff
+  from f07588a and the counts to LDC before the merge).
+- The index's shape, as LDC agreed (01-02): silent_peer in
+  PackStoreOptions, defaulting to Dagda's control_call + metadata_call;
+  active_nodes a constructor function with no default (Nodes' members
+  are thread-safe and wait on nothing, dannan/context.h, Dannan 0.14.2);
+  it all goes at the Dagda 0.9.0 repin with index_offer_budget.
 - LDC's rulings on step 3 (01-02), in order of work:
   1. Push pieces on step_budget(piece_bytes); 2. the push commit on
   commit_budget(operations). The index: index_offer_budget with
