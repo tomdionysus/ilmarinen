@@ -304,9 +304,8 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
 }
 
 // A budget on each piece bounds the store's progress, not the node's own
-// queue: while every piece waits for a blocking thread, and while one reads
-// its spool, no write is out and no time counts (LDC's condition on the
-// progress budgets). Held three times the budget, then let go, the pieces are
+// queue: while every piece waits for a blocking thread, no write is out and
+// no time counts. Held three times the budget, then let go, the pieces are
 // all written.
 TEST_F(PackStoreTest, PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget) {
   auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
