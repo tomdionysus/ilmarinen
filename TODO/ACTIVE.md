@@ -41,7 +41,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     leg-e758f06.log, leg-9624743.log, leg-3911fe1.log. LDC accepted
     every red; the fix goes ahead with no word between.
   - Next, in order:
-    1. The slow-reader guard through Outbox::gated, on stepped time.
+    1. The slow-reader guard through Outbox::gated, on stepped time. No
+       test reaches Outbox yet. It takes a dannan::http::Exchange, a
+       concrete class (dannan/http/server.h:81): the case needs a real
+       exchange under the HTTP fixture, or Dannan's own test seam. Read
+       Dannan's pinned tag before designing it.
     2. The unit cases for the step-budget functions (the floor constant;
        the index's interim bound on 0.8.6; the commit's 60 s + 1 ms each).
     3. The before measurement of push and fetch: once each, same node and
@@ -787,6 +791,19 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- **The progress budgets' reds, as reshaped** (2027-01-02, LDC's rulings).
+  Each red is counted from the first commit where it compiled and was seen
+  failing for its own reason (e758f06, 9624743, 3911fe1), with no rebase
+  and no run at older commits. The push red is a red when the finish is
+  not finished, took at least its 200 ms step, and failed past its
+  deadline; green needs its EXPECT_GT on the time to hold. If pieces of
+  4 bytes ever fit one step, the case is sized from the count of
+  sequential store calls, not by tuning a third number. The LFS red
+  (lookup 1 h, fetch 10 s) replaces the ruled 503 shape, because a short
+  `lookup` ends in the admission first. The guard for the other side (a
+  download's lookups end at `lookup`) waits on a per-call seam the fixture
+  lacks, so none is built: it rests on reading git_service.cpp:759 at
+  review.
 - **Progress budgets replace the fetch and push totals** (2027-01-02, LDC's
   conditions on Ilmarinen's plan). The reason: git has no total on a fetch
   or a push, so a total is a cap from our internals (capability principle).
