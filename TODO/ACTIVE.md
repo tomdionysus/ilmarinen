@@ -11,11 +11,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Next on feature/progress-budgets (code at 93a2350, accepted): the
-  write_index red (budget from the offer; written, not committed, in
-  wt-merge), the completion.h comment mend, the log line, then step 3.
-  LDC need not be waited for between them; diffs and log lines go to it
-  as they land.
+- Next on feature/progress-budgets (code pushed at 3550a80): step 3,
+  starting with lfs_piece_budget from the floor (lfs_store.h:147, a flat
+  2 min today; step_budget in repo/step_budget.h), each with its red.
+  LDC need not be waited for between steps; diffs and log lines go to it
+  as they land. The whole suite runs once at the end, before the merge.
 - develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
   suite at cd10bbe: 1349 passed, 0 failed, 14 DISABLED). Recorded in
   COMPLETED.md.
@@ -141,13 +141,27 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
          ACCEPTED 01-02, with one comment to mend in the next commit:
          completion.h above _wait_mutex still names extend(); it should
          name write_out() and acknowledged().
-       - Then write_index: in a push its budget begins at the offer, not
-         before the blocking post and the put (pack_store.cpp, write_index);
-         its own red; maintenance keeps its form if it relies on the total.
-       - Then the log line, own commit: every push not finished, refused
-         for the store, or whose commit did not finish logs "<why>, in
-         <stage> (N ms)"; a case asserts it; the stage is never sent to
-         the git client. Pushed.stage has no reader today.
+       - write_index from the offer: red 93488bd
+         (PackStoreTest.AnIndexWaitingForABlockingThreadSpendsNoneOfItsBudget)
+         failed for its reason ("answered while the index waited for the
+         blocking thread: ... past its deadline", :371; 16 passed, 1
+         failed; log leg-93488bd). Fix aff0bfc: write_index(bytes,
+         PackStore::FromOffer{budget}, ...), a paced Completion ("not
+         offered in N ms") whose write_out() comes just before the offer;
+         push.cpp uses it; maintenance keeps the plain form (LDC agreed on
+         the reading of maintenance.cpp:275, :310, :503; no case). 75
+         passed, 1 failed, the known LFS red (log leg-aff0bfc). LDC
+         ACCEPTED the red and the reading; its guard, 3550a80
+         (AnIndexWhoseOfferOutlastsItsBudgetIsAnsweredUnfinished, a HeldOffer
+         port double), green.
+       - The log line: red ba268f0
+         (SlowPushTest.APushThatDoesNotFinishLogsTheStageItEndedIn) failed
+         for its reason (the line had no stage, :1181; log leg-ba268f0).
+         Fix bfc7a8f: ", in <stage> (N ms)" on git_service.cpp's three
+         push lines; the client's report unchanged. At 3550a80,
+         SlowPushTest and PackStoreTest: 19 passed, 0 failed (log
+         leg-3550a80). Sent to LDC; its verdict is awaited, and step 3
+         does not wait on it.
        - mutate_delta's queue (Dagda's answer 01-02) is NOT on this
          branch: its own item after it, a design to LDC first (Decisions).
     3. The rest of the mend, each at its own commit with its red:
@@ -1017,7 +1031,9 @@ named. This replaces "through Outbox::gated" in the earlier ruling.
     failing to make progress, and a busy node would fail pushes that are
     progressing. With EachPiece, time counts only while a store write is
     out, and an acknowledged write resets it. Each write is given the
-    whole budget. write_index's budget, in a push, starts at the offer.
+    whole budget. write_index's budget, in a push, starts at the offer
+    (the FromOffer form); maintenance keeps the plain form, each call's
+    deadline bounding its own step.
     The plain overload keeps its total. A thread that never comes is ended
     by the store's stop alone: that is the stuck-disk item. LDC chose this
     over leaving the charge stated (b), and over arming each piece at its
