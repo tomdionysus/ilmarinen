@@ -144,7 +144,9 @@ class PushTest : public testing::SimRepositories {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
     options.max_index_bytes = most;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(), options);
+    packs.at(0) = std::make_shared<PackStore>(
+        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, blocking.get_executor(),
+        [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   }
 
   // The index of `r.pack` in bytes, by the format (git/pack_index.h): its
@@ -235,6 +237,28 @@ TEST_F(PushTest, ACommitIsGivenItsOperationsBudgetNotTheReadsStep) {
       << (pushed->committed ? pushed->committed->why : "no commit") << ", report " << report << "(the finish took " << took << " ms)";
   EXPECT_GT(static_cast<int64_t>(took), 1) << "the commit fit the read's step: no red here";
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/next", "<flush>"}));
+}
+
+// The index offer is a step of the index's bytes at the floor for each active
+// node, and a silent peer's calls (PackStore::offer_budget, LDC 01-02),
+// however short the step a read is given: with its pieces and its commit on
+// their own budgets, a finish whose step no store call fits is committed.
+TEST_F(PushTest, AnIndexOfferIsGivenItsOwnBudgetNotTheReadsStep) {
+  auto pushing = started(1);
+  ASSERT_TRUE(pushing) << "node 1 never started the push";
+  const auto whole = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(whole, executor, done); });
+  ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
+  const auto began = world.now_ms();
+  const auto pushed = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(std::chrono::milliseconds(1), executor, done); });
+  const auto took = world.now_ms() - began;
+  ASSERT_TRUE(pushed) << "never answered";
+  ASSERT_TRUE(pushed->finished) << pushed->why << ", in " << pushed->stage << " (the finish took " << took << " ms)";
+  ASSERT_TRUE(pushed->pack_refused.empty()) << pushed->pack_refused << ", in " << pushed->refused_in << " (the finish took " << took << " ms)";
+  ASSERT_TRUE(pushed->committed && pushed->committed->done())
+      << (pushed->committed ? pushed->committed->why : "no commit") << " (the finish took " << took << " ms)";
+  EXPECT_GT(static_cast<int64_t>(took), 1) << "the push fit the read's step: no red here";
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
 }
 
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {

@@ -115,7 +115,9 @@ class CopyCensusTest : public testing::SimRepositories {
   std::set<dagda::store::ObjectId> push_stepped(dannan::test::SteppedTime& stepped, const RepoId& repo) {
     PackStoreOptions options;
     options.piece_bytes = 100;
-    packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(), options);
+    packs.at(0) = std::make_shared<PackStore>(
+        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+        [this] { return nodes.node(0).context().nodes().active().size(); }, options);
     return push(repo);
   }
 
@@ -470,7 +472,9 @@ TEST_F(CopyCensusTest, CountsAnsweredAfterTheDeadlineEndedTheCensusChangeNothing
   dannan::test::SteppedTime stepped;
   PackStoreOptions options;
   options.piece_bytes = 100;
-  packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(), options);
+  packs.at(0) = std::make_shared<PackStore>(
+      stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+      [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   const auto repo = RepoId::random();
   const auto named = push(repo);
   CensusLimits limits;
@@ -635,7 +639,9 @@ TEST_F(CopyCensusTest, OneCensusEndedByItsDeadlineLeavesAnotherOfTheSameReposito
   dannan::test::SteppedTime stepped;
   PackStoreOptions options;
   options.piece_bytes = 100;
-  packs.at(0) = std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(), options);
+  packs.at(0) = std::make_shared<PackStore>(
+      stores.api(0), *control_stores.at(0), nodes.node(0).memory(), stepped, blocking.get_executor(),
+      [this] { return nodes.node(0).context().nodes().active().size(); }, options);
   const auto repo = RepoId::random();
   const auto named = push(repo);
   CensusLimits limits;

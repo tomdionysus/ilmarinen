@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include <cctype>
+#include <chrono>
 #include <map>
 #include <optional>
 #include <string>
@@ -137,6 +138,15 @@ TEST(NodeSettings, PiecesAreCutAtTheStoresExtentSize) {
   dagda::NodeOptions store;
   store.store.extent_size = 4 << 20;
   EXPECT_EQ(pack_options(store).piece_bytes, uint64_t{4} << 20);
+}
+
+// A push's index offer waits on a peer that never answers for the store's
+// control_call and metadata_call on Dagda 0.8.6: the node's own, as set.
+TEST(NodeSettings, AnIndexOffersSilentPeerIsTheStoresControlAndMetadataCalls) {
+  dagda::NodeOptions store;
+  store.store.control_call = std::chrono::seconds(7);
+  store.store.metadata_call = std::chrono::seconds(11);
+  EXPECT_EQ(pack_options(store).silent_peer, std::chrono::seconds(18));
 }
 
 TEST(NodeSettings, AnExtentUnder16KiBIsRefusedNamingItAndTheLongestObject) {

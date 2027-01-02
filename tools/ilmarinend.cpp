@@ -424,7 +424,9 @@ int main(int argc, char** argv) {
     blocking = std::make_unique<boost::asio::thread_pool>(settings.blocking_threads);
     auto& dannan_node = program.node();
     control_store = std::make_unique<repo::DagdaControlStore>(store->context());
-    packs = std::make_shared<repo::PackStore>(store->context(), *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), pack_options);
+    packs = std::make_shared<repo::PackStore>(
+        store->context(), *control_store, dannan_node.memory(), steady_time, blocking->get_executor(), [&context] { return context.nodes().active().size(); },
+        pack_options);
     // The cluster's settings as they now are, for every service: git's values
     // until the first read, which starts last, below.
     cluster_settings = std::make_shared<node::ClusterSettings>();

@@ -72,6 +72,7 @@
 #include <vector>
 
 #include "dagda/context.h"
+#include "dagda/store/distributed_store.h"
 #include "dagda/store/messages.h"
 #include "dannan/contract/thread_safety.h"
 #include "dannan/contract/time_source.h"
@@ -103,6 +104,11 @@ struct PackStoreOptions {
   // The largest index put here, in bytes: what a peer takes in one object. The
   // store takes a larger one on this node and no other could ever hold it.
   uint64_t max_index_bytes = dagda::store::message::max_object_bytes;
+  // How long an index offer waits on a peer that never answers, on Dagda
+  // 0.8.6: the store's control_call and metadata_call, as node::pack_options
+  // sets them from the node's. It goes at the Dagda 0.9.0 repin, whose offer
+  // takes a deadline.
+  std::chrono::milliseconds silent_peer = dagda::store::DistributedStoreOptions{}.control_call + dagda::store::DistributedStoreOptions{}.metadata_call;
   size_t index_cache_bytes = size_t{64} << 20;
   size_t piece_cache_bytes = size_t{64} << 20;
   size_t reach_cache_bytes = size_t{64} << 20;
@@ -227,15 +233,24 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // executor. Returns at once; a second call does nothing.
   void stop();
 
+  // How long a push's offer of an index of `index_bytes` may take on Dagda
+  // 0.8.6: index_offer_budget for the nodes active now, this one at least,
+  // and `silent_peer`. Reads `active_nodes` on the caller's thread. It goes at
+  // the Dagda 0.9.0 repin, with index_offer_budget.
+  std::chrono::milliseconds offer_budget(uint64_t index_bytes) const;
+
   // `context` (its DATA objects), `control` (its CONTROL objects, over the
   // same store), `memory` (the node's retained-memory ledger, which the piece
   // cache is charged to) and `time`, which every deadline is measured by,
   // outlive this and every completion it posts; `blocking`'s threads may
-  // block. Throws std::invalid_argument for a piece size of zero or no pieces
-  // in flight. A piece size past this node's extent size fails each write,
+  // block. `active_nodes` says how many nodes the cluster counts active now,
+  // for offer_budget; it is called from any caller's thread, so it must be
+  // thread-safe, as every member of Dannan's Nodes is (Nodes,
+  // dannan/context.h). Throws std::invalid_argument for a piece size of zero, no pieces
+  // in flight or no `active_nodes`. A piece size past this node's extent size fails each write,
   // saying so.
   PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
-            boost::asio::any_io_executor blocking, PackStoreOptions options = {});
+            boost::asio::any_io_executor blocking, std::function<size_t()> active_nodes, PackStoreOptions options = {});
 
  private:
   // A piece's bytes, and their charge to the ledger while cached (none when
@@ -272,6 +287,7 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   dannan::sched::RetainedMemoryLedger& _memory;
   const dannan::contract::TimeSource& _time;
   const boost::asio::any_io_executor _blocking;
+  const std::function<size_t()> _active_nodes;
   const PackStoreOptions _options;
   std::stop_source _stopping;
 

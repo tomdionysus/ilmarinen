@@ -208,8 +208,9 @@ class LfsPacedTest : public LfsStoreTest {
     PackStoreOptions options;
     options.piece_bytes = piece_bytes;
     options.pieces_in_flight = 1;
-    paced = outlive_stores(std::make_shared<PackStore>(stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time,
-                                                       boost::asio::any_io_executor(CountingExecutor(held.get_executor(), posted)), options));
+    paced = outlive_stores(std::make_shared<PackStore>(
+        stores.api(0), *control_stores.at(0), nodes.node(0).memory(), time, boost::asio::any_io_executor(CountingExecutor(held.get_executor(), posted)),
+        [this] { return nodes.node(0).context().nodes().active().size(); }, options));
   }
   // A stop ends an upload still writing, on the world's io: its answer is
   // waited for here, before the case's members it writes to have gone.

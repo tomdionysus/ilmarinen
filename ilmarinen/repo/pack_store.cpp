@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "ilmarinen/repo/completion.h"
+#include "ilmarinen/repo/step_budget.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -73,21 +74,26 @@ git::PackName name_of(const dagda::store::ObjectId& id) {
 }
 
 PackStore::PackStore(dagda::Context& context, ControlStore& control, dannan::sched::RetainedMemoryLedger& memory, const dannan::contract::TimeSource& time,
-                     boost::asio::any_io_executor blocking, PackStoreOptions options)
+                     boost::asio::any_io_executor blocking, std::function<size_t()> active_nodes, PackStoreOptions options)
     : _context(context),
       _control(control),
       _memory(memory),
       _time(time),
       _blocking(std::move(blocking)),
+      _active_nodes(std::move(active_nodes)),
       _options(options),
       _indexes(options.index_cache_bytes),
       _pieces(options.piece_cache_bytes),
       _reaches(options.reach_cache_bytes) {
   if (_options.piece_bytes == 0) throw std::invalid_argument("pack store: pieces of no bytes");
   if (_options.pieces_in_flight == 0) throw std::invalid_argument("pack store: no pieces in flight");
+  if (!_active_nodes) throw std::invalid_argument("pack store: no count of the active nodes");
 }
 
 void PackStore::stop() { _stopping.request_stop(); }
+
+// The red: the floor's period, whatever the index and the nodes.
+std::chrono::milliseconds PackStore::offer_budget(uint64_t) const { return floor_period; }
 
 // Writing: each piece read from the spool on `blocking`, then written, at
 // most pieces_in_flight of them between the two at once; the last written

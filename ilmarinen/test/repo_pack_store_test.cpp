@@ -43,6 +43,7 @@
 #include "ilmarinen/repo/byte_cache.h"
 #include "ilmarinen/repo/control_store.h"
 #include "ilmarinen/repo/pack_store.h"
+#include "ilmarinen/repo/step_budget.h"
 #include "ilmarinen/test/fixtures/memory_spool.h"
 #include "ilmarinen/test/fixtures/sim_store.h"
 
@@ -151,7 +152,9 @@ class PackStoreTest : public ::testing::Test {
   }
 
   std::shared_ptr<PackStore> make(size_t i, PackStoreOptions options = small()) {
-    return std::make_shared<PackStore>(stores.api(i), control(i), nodes.node(i).memory(), time, blocking.get_executor(), options);
+    return std::make_shared<PackStore>(
+        stores.api(i), control(i), nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+        options);
   }
   // Node `i`'s port onto its CONTROL objects, made once and kept as long as the stores.
   ControlStore& control(size_t i) {
@@ -261,7 +264,8 @@ TEST_F(PackStoreTest, AStopEndsWhatIsOutAndItsWorkNotBegunReachesNoStore) {
   auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
-  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(
+      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   // Held by node 1 alone: node 0 has it only if it asks for it.
   const auto elsewhere = pack_bytes(300);
   const auto there = dagda::store::object_id(elsewhere);
@@ -311,7 +315,8 @@ TEST_F(PackStoreTest, PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget) {
   auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
-  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(
+      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const auto bytes = pack_bytes(3 * piece_bytes);
   files.put(spool, bytes);
   const std::chrono::milliseconds budget(500);
@@ -347,7 +352,8 @@ TEST_F(PackStoreTest, AnIndexWaitingForABlockingThreadSpendsNoneOfItsBudget) {
   auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
   std::promise<void> let_go;
   boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
-  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(
+      stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const std::chrono::milliseconds budget(500);
@@ -566,7 +572,9 @@ class LateAfterThePut final : public ControlStore {
 TEST_F(PackStoreTest, AnIndexPutAsItsDeadlinePassesIsStillOffered) {
   dannan::test::SteppedTime stepped;
   LateAfterThePut late(control(0), stepped, deadline + std::chrono::milliseconds(1));
-  const auto store = std::make_shared<PackStore>(stores.api(0), late, nodes.node(0).memory(), stepped, blocking.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(
+      stores.api(0), late, nodes.node(0).memory(), stepped, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); },
+      small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const auto id = dagda::store::object_id(bytes);
@@ -613,7 +621,8 @@ class HeldOffer final : public ControlStore {
 TEST_F(PackStoreTest, AnIndexWhoseOfferOutlastsItsBudgetIsAnsweredUnfinished) {
   std::promise<void> let_go;
   HeldOffer held(control(0), let_go.get_future().share());
-  const auto store = std::make_shared<PackStore>(stores.api(0), held, nodes.node(0).memory(), time, blocking.get_executor(), small());
+  const auto store = std::make_shared<PackStore>(
+      stores.api(0), held, nodes.node(0).memory(), time, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); }, small());
   const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
   const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
   const std::chrono::milliseconds budget(500);
@@ -682,6 +691,26 @@ TEST_F(PackStoreTest, AnIndexNoNodeHoldsAndAPieceNotItsLengthFailTheRead) {
   ASSERT_TRUE(got);
   EXPECT_FALSE(got->finished);
   EXPECT_NE(got->why.find("not the 1000"), std::string::npos) << got->why;
+}
+
+// A push's index offer on Dagda 0.8.6 asks each active node in turn, and
+// waits on one that never answers for the store's control_call and
+// metadata_call: its budget is the index's bytes at the floor for each node
+// active when it begins, this one at least, and a silent peer's calls.
+TEST_F(PackStoreTest, AnIndexOfferIsBudgetedForTheNodesActiveNowAndASilentPeer) {
+  size_t active = 3;
+  auto options = small();
+  options.silent_peer = std::chrono::seconds(10);
+  const auto store =
+      std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), [&active] { return active; }, options);
+  const uint64_t bytes = 2 * floor_bytes;
+  EXPECT_NE(index_offer_budget(bytes, 1, options.silent_peer), floor_period) << "the case cannot tell the budget from the floor";
+  EXPECT_EQ(store->offer_budget(bytes), index_offer_budget(bytes, 3, options.silent_peer));
+  active = 1;
+  EXPECT_EQ(store->offer_budget(bytes), index_offer_budget(bytes, 1, options.silent_peer));
+  active = 0;
+  EXPECT_EQ(store->offer_budget(bytes), index_offer_budget(bytes, 1, options.silent_peer)) << "this node is active, whatever the roster says";
+  store->stop();
 }
 
 }  // namespace

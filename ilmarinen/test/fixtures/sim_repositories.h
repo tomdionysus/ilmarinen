@@ -105,7 +105,9 @@ class SimRepositories : public ::testing::Test {
     PackStoreOptions pack_options;
     pack_options.piece_bytes = piece_bytes;
     auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
-    packs.at(i) = std::make_shared<PackStore>(stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
+    packs.at(i) = std::make_shared<PackStore>(
+        stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+        pack_options);
   }
 
   // Every node's pack store made again to cut pieces of `bytes`, before
@@ -118,7 +120,9 @@ class SimRepositories : public ::testing::Test {
       PackStoreOptions pack_options;
       pack_options.piece_bytes = bytes;
       auto& control = *control_stores.emplace_back(std::make_unique<DagdaControlStore>(stores.api(i)));
-      packs.at(i) = std::make_shared<PackStore>(stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), pack_options);
+      packs.at(i) = std::make_shared<PackStore>(
+          stores.api(i), control, nodes.node(i).memory(), time, blocking.get_executor(), [this, i] { return nodes.node(i).context().nodes().active().size(); },
+          pack_options);
     }
   }
 
