@@ -442,6 +442,49 @@ TEST(ServeDeadlineTest, AServingAnsweredOnlyWithNoBytesEndsAtTheDeadline) {
   EXPECT_LE(asked, 2u) << "empty answers restarted the deadline";
 }
 
+// Time is kept whole, never cut to the millisecond: answers with no bytes
+// that each come back in under a millisecond still add up to the deadline.
+// Each is answered 900 us after its issue, so 1112 of them pass 1000 ms; the
+// source gives up at 2000, well past the deadline's worth, so that a serving
+// which never ends fails here rather than hanging.
+TEST(ServeDeadlineTest, EmptyAnswersEachUnderAMillisecondStillEndAtTheDeadline) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  size_t asked = 0;
+  std::function<void(RangeRead)> held;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+    ++asked;
+    held = std::move(done);
+  };
+  Commanded command{[&]() -> std::vector<Range> {
+                      if (held) return {};
+                      Range range{};
+                      range.offset = asked;
+                      range.length = 10;
+                      return {range};
+                    },
+                    [&](const Range&, std::span<const uint8_t>) {}, [] { return false; }};
+  std::optional<Served> served;
+  serve(source, room_always, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  constexpr size_t kGivesUpAt = 2000;
+  for (size_t i = 0; i < kGivesUpAt && !served; ++i) {
+    ASSERT_TRUE(held) << "no read outstanding after " << i << " answers";
+    time.advance(std::chrono::microseconds(900));
+    RangeRead read;
+    read.finished = true;
+    auto answer = std::move(held);
+    held = nullptr;
+    answer(std::move(read));
+    io.restart();
+    io.run();
+  }
+  ASSERT_TRUE(served) << "still serving after " << kGivesUpAt << " empty answers of 900 us each";
+  EXPECT_FALSE(served->finished);
+  EXPECT_EQ(served->why, "serving the repository: past its deadline");
+  EXPECT_EQ(asked, 1112u);
+}
+
 // A client that reads slowly is not the store being slow: time a read waits
 // for room in the answer is not time with a read out, so it counts against
 // no budget. The first read has room at once
