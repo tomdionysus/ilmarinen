@@ -54,16 +54,14 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     bound, "never answered", and teardown named the held read; restored it
     passes (logs leg-5747b75, leg-eca0fec). LDC accepted.
   - Logs of all of them are in build/logs/. LDC accepted every red.
-  - WAITING ON LDC (asked 01-02): Push::State::sources (push.cpp:255-275)
-    reads the new pack's ranges from the local spool file on the blocking
-    executor and ignores its deadline; stored_ranges enforces it
-    (PackStore::read's Completion, pack_store.cpp:555). Recommended: give
-    that path the same contract (unfinished at its deadline, the late
-    answer dropped), (a) by exposing pack_store.cpp's Completion
-    (:53-157), or (b) a wrapper in serve.cpp. The serve commit waits.
+  - LDC ruled 01-02 on Push::State::sources (push.cpp:255-275), whose
+    local reads ignore their deadline: left as it is, said in comments
+    (serve.h's RangeSource, push.cpp's sources()), no test; the stuck local
+    disk is its own item below.
   - Next, in order:
-    1. The serve mend, drafted in build/scratch/mend-serve.py, but
-       its arrival order must first be corrected (LDC 01-02): on an arrival,
+    1. The serve mend, 91165ee (pushed): its named cases were running at
+       compaction (log leg-91165ee, claim on one node: release it). Then send
+       LDC the serve diff. The rule: on an arrival,
        add the time since the clock last ran, then a failed or unfinished
        read ends with its own reason, then compare with the deadline ("past
        its deadline"), and only then bytes set the clock back to nothing.
@@ -88,6 +86,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        work without reads.
     5. The after measurement, the whole suite once, LDC before the merge.
     Then, per LDC's order, the C findings, then hand check 3.
+- A node whose local disk stops answering (LDC, 01-02; its own item, not
+  on feature/progress-budgets): every disk step of a push runs on the
+  blocking executor with no deadline, so a disk that never answers holds
+  the push and its threads. A question about the whole node (its blocking
+  threads, its readiness, what the client is told): a design to LDC before
+  any code.
 - At the Dagda 0.9.0 repin: the index's interim bound goes; write_index
   uses the asynchronous offer with a deadline inside its stage; measure a
   silent peer's cost and send LDC the figure.
