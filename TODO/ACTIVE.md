@@ -11,11 +11,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Next on feature/progress-budgets (code pushed at 3550a80): step 3,
-  starting with lfs_piece_budget from the floor (lfs_store.h:147, a flat
-  2 min today; step_budget in repo/step_budget.h), each with its red.
-  LDC need not be waited for between steps; diffs and log lines go to it
-  as they land. The whole suite runs once at the end, before the merge.
+- In hand on feature/progress-budgets: the refused-stage mend LDC asked
+  for (the refused line named the stage the push went on to, not the one
+  the pack was refused in). Pushed: 85d59ab, the guard mend (the held
+  offer returns before any assertion) and red 5d8f5ff, the case made
+  exact, which failed for its reason: "in checking the commands (tips and
+  fast-forwards) (0 ms)" against "writing the pack's pieces" (log
+  leg-5d8f5ff; 18 passed, 1 failed). The fix, uncommitted in wt-merge:
+  Push::State::refuse() at every unpack_error setter keeps stage_now() in
+  refused_in; Pushed::refused_in; git_service.cpp's refused line uses it.
+  Then: run SlowPushTest.*:PackStoreTest.*:PushTest.*, send LDC the diff
+  and lines. This holds the merge, not step 3.
+- Then step 3, starting with lfs_piece_budget from the floor
+  (lfs_store.h:147, a flat 2 min today; step_budget in
+  repo/step_budget.h), each with its red. LDC need not be waited for
+  between steps; diffs and log lines go to it as they land. The whole
+  suite runs once at the end, before the merge.
 - develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
   suite at cd10bbe: 1349 passed, 0 failed, 14 DISABLED). Recorded in
   COMPLETED.md.
