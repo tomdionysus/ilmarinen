@@ -30,6 +30,7 @@
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -417,7 +418,9 @@ TEST_F(PackStoreTest, ARangePastThePackIsRefusedBeforeAnythingStarts) {
   EXPECT_THROW(store.write_pieces(files.open(spool), 0, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_pieces(nullptr, 1, deadline, world.io.get_executor(), [](PiecesWritten) {}), std::invalid_argument);
   EXPECT_THROW(store.write_index({}, deadline, world.io.get_executor(), [](IndexWritten) {}), std::invalid_argument);
-  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), PackStoreOptions{0}), std::invalid_argument);
+  const std::function<size_t()> one = [] { return size_t{1}; };
+  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), one, PackStoreOptions{0}), std::invalid_argument);
+  EXPECT_THROW(PackStore(stores.api(0), control(0), nodes.node(0).memory(), time, blocking.get_executor(), nullptr, small()), std::invalid_argument);
 }
 
 TEST_F(PackStoreTest, AnIndexPutOnOneNodeIsReadOnAnother) {
