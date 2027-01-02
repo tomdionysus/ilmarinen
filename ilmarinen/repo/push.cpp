@@ -16,6 +16,7 @@
 #include "ilmarinen/protocol/pkt_line.h"
 #include "ilmarinen/protocol/response.h"
 #include "ilmarinen/repo/serve.h"
+#include "ilmarinen/repo/step_budget.h"
 
 namespace ilmarinen::repo {
 namespace {
@@ -432,8 +433,10 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   }
 
   void store(uint64_t length) {
-    // Each piece is a step: the next has its budget from the last written.
-    const auto budget = budget_for("writing the pack's pieces");
+    // Each piece is a step of its own bytes at the floor rate: the next has
+    // its budget from the last written.
+    begin("writing the pack's pieces");
+    const auto budget = step_budget(packs->options().piece_bytes);
     // Its index is one object every node must be able to take: past that, only
     // this node could ever serve the push.
     const uint64_t objects = received.object_count();

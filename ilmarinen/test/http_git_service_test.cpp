@@ -1182,7 +1182,7 @@ TEST_F(SlowPushTest, APushThatDoesNotFinishLogsTheStageItEndedIn) {
   std::smatch found;
   ASSERT_TRUE(std::regex_search(text, found, std::regex(R"(a push to /[^\n]* had its pack refused: [^\n]*, in ([^\n]*) \(\d+ ms\))"))) << text;
   const auto stage = found[1].str();
-  EXPECT_EQ(stage, "writing the pack's pieces") << text;
+  EXPECT_EQ(stage, "writing the pack's index (put here, then offered to every node)") << text;
   EXPECT_EQ(sent->answer().body.find(", in " + stage), std::string::npos) << sent->answer().body;
 }
 
