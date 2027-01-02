@@ -617,6 +617,31 @@ TEST_F(HttpGitServiceTest, V2LsRefsAndFetchCloneAPublicRepositoryAnonymously) {
   EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
 }
 
+// The answer's backpressure (http/outbox.h): with room for one byte, a store
+// read asked while bytes wait is held until the client has taken them, and
+// the clone still arrives whole. A fetch's spans never cross a piece of the
+// stored pack (repo/fetch_pack.h), so a pack cut into pieces of 64 bytes and
+// at least three pieces long takes at least three reads. The case rests on no
+// socket buffer size: the outbox holds once any byte waits.
+TEST_F(HttpGitServiceTest, AFetchWhoseReadsAreHeldForTheClientArrivesWhole) {
+  constexpr uint64_t piece = 64;
+  ASSERT_GE(r.pack.size(), 3 * piece) << "the pack no longer takes three reads";
+  recut(piece);
+  make_repo("cut", directory::Visibility::public_);
+  serve_of({names, &time, blocking.get_executor(), [](GitServiceOptions& options) { options.outbox_bytes = 1; }});
+  const auto fetched =
+      post("cut", "git-upload-pack",
+           pkt("command=fetch\n") + protocol::encode_delim() + pkt("want " + r.c3.hex() + "\n") + pkt("ofs-delta\n") + pkt("done\n") + protocol::encode_flush(),
+           {v2});
+  ASSERT_EQ(fetched.status, 200u) << fetched.body;
+  std::vector<uint8_t> pack;
+  const auto lines = lines_of(fetched.body, &pack);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(lines[0], "packfile");
+  EXPECT_EQ(lines.back(), "<flush>");
+  EXPECT_EQ(ids_in(pack), (std::set<git::ObjectId>{r.blob1, r.blob2, r.blob3, r.t1, r.t2, r.t3, r.c1, r.c2, r.c3}));
+}
+
 // Maintenance runs on an io context only this test turns, so what a fetch
 // asked for is there to be counted when the fetch has its answer.
 TEST_F(HttpGitServiceTest, AFetchAsksForABuildOfTheIndexesOnlyOnceOneIsDue) {
