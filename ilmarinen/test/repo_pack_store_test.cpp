@@ -593,13 +593,15 @@ class HeldOffer final : public ControlStore {
     _held.wait();
     auto answer = _real.offer(ids);
     out = false;
+    returned = true;
     return answer;
   }
   std::optional<dagda::store::Bytes> get(const dagda::store::ObjectId& id) override { return _real.get(id); }
   bool ensure_local(const dagda::store::ObjectId& id) override { return _real.ensure_local(id); }
 
-  // An offer has begun and not returned.
+  // An offer has begun and not returned; one has returned.
   std::atomic<bool> out{false};
+  std::atomic<bool> returned{false};
 
  private:
   ControlStore& _real;
@@ -634,11 +636,13 @@ TEST_F(PackStoreTest, AnIndexWhoseOfferOutlastsItsBudgetIsAnsweredUnfinished) {
   const bool early = answered();
   const bool still_out = held.out.load();
   let_go.set_value();
+  // The offer returns before any assertion, so a red never leaves it running
+  // on `held`, which this frame owns.
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return held.returned.load(); })) << "the offer never returned";
   ASSERT_TRUE(early) << "an offer past its budget was not answered";
   EXPECT_TRUE(still_out) << "the offer had returned before the answer was read";
   EXPECT_FALSE(written->finished);
   EXPECT_NE(written->why.find("writing a pack's index: not offered in 500 ms"), std::string::npos) << written->why;
-  (void)dagda::test::run_paced(world, [&] { return !held.out.load(); });
   store->stop();
 }
 
