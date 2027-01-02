@@ -18,7 +18,10 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
   06354dd, red first on stepped time; measure push and fetch there (LDC
   01-01: the marker's extra register read per resolve is accepted as it
   stands, and is measured with the budgets).
-- Item 3, read so far (no branch yet): the totals bite in three places,
+- Item 3 on feature/progress-budgets off develop 06354dd: red 1, c84ed09
+  (ServeDeadlineTest, a serving whose reads each arrive within the
+  deadline finishes past it in all). Next reds: repeated empty answers end
+  at the budget; the push's stages (condition 2); the LFS lookups. Read: the totals bite in three places,
   repo::serve's one `_until` for a fetch (git_service.cpp:278,
   serve.cpp:25,38), Push::finish's one CallLimit from the body's end to
   the report (git_service.cpp:577, push.cpp:138-159), and an LFS
@@ -756,6 +759,24 @@ The plan's section 7, each with its recommendation:
 
 ## Decisions
 
+- **Progress budgets replace the fetch and push totals** (2027-01-02, LDC's
+  conditions on Ilmarinen's plan). The reason: git has no total on a fetch
+  or a push, so a total is a cap from our internals (capability principle).
+  1. Progress is bytes or objects that arrived, or a push stage that did
+     work. A retry, a wake-up or an empty answer does not restart the
+     budget; a red shows repeated empty answers still end at the budget.
+  2. A push's stages move inside a long stage too: each stage is named
+     with what counts as its step (indexing and a large commit included),
+     so no stage is one step to the budget.
+  3. The values are chosen from what one window legitimately needs on a
+     slow node (not 6 h and 1 h, which would hold a dead serving that
+     long), sent to LDC with the reasoning and the reds; each is a
+     setting with its default and the floor rate in the docs.
+  4. A stop and a client that leaves still end the work at once.
+  5. The LFS download's lookups (git_service.cpp:759) get the same rule
+     and a red, or a sentence on why they need none.
+  Push and fetch are measured before and after, once each, on the same
+  node and repository.
 - **Reads in Directory honour the deletion marker** (2027-01-01, LDC's
   ruling on Ilmarinen's report). The reason: a record a split brings back
   beside its marker was served and took pushes into a repository its
