@@ -11,27 +11,22 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at dc5294d, in
+- Code: feature/progress-budgets, pushed at 2edc6af, in
   build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
   35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
   84dd949, fix 3bb841c, 46/0, log leg-3bb841c); part 1, push pieces on
   step_budget(piece_bytes) (red 17ec569 failed for its reason, 16/1, log
   leg-17ec569; fix ff568f6, PushTest and SlowPushTest 21/0, log
-  leg-ff568f6).
-- In hand, running on one core (leg-2e2446b then leg-dc5294d):
-  - Part 2's red: a1e7e28 failed at repo_push_test.cpp:231 (17 passed,
-    1 failed, log leg-a1e7e28), its message not naming the commit's
-    reason; 2e2446b makes it print committed->why and the report. Its run
-    must show the commit's deadline before the fix (commit() on
-    commit_budget(operations.size()) at push.cpp:555, begin() first).
-  - dc5294d (LDC's yes, 01-02): SlowPushTest's two cases fail a piece's
-    spool read (files.fail_reads(".stored", 0)) in place of options.push
-    = 1 ms, a lever the budgets take away. The first expects "writing the
-    pack's pieces" and ".stored could not be read" in the line; the
-    second keeps exactly one keepalive before the end. Both must pass at
-    dc5294d and stay unchanged through step 3 (tell LDC if one must
-    change).
-- Next, in order: part 2's fix; the index red (unwired, push.cpp keeps
+  leg-ff568f6); dc5294d, SlowPushTest's two cases fail a piece's spool
+  read in place of options.push = 1 ms (4/0, log leg-dc5294d), to stay
+  unchanged through step 3.
+- Part 2, the commit: a1e7e28 withdrawn (it failed because git refuses
+  to delete HEAD's branch, shown by 2e2446b's message, log leg-2e2446b);
+  red 7b79062 deletes refs/heads/next and failed for its reason, the
+  commit past its 1 ms with unpack ok (17/1, log leg-7b79062); fix
+  2edc6af, commit() on commit_budget(operations.size()), PushTest and
+  SlowPushTest 22/0 (log leg-2edc6af). Told to LDC.
+- Next, in order: the index red (unwired, push.cpp keeps
   budget_for there), then its fix; (c) piece()'s red and mend; the shape
   of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's options.fetch
   goes with it); 6; steps 4 and 5 (docs, after measurement, the whole
