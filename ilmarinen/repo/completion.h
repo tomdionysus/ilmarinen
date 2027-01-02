@@ -168,8 +168,9 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   boost::asio::any_io_executor _executor;
   std::function<void(T)> _done;
   std::string _what;
-  // finish() may run on any thread while arm() sets the wait, and extend()
-  // on any store completion's while another reads the deadline.
+  // finish() may run on any thread while arm() sets the wait, and
+  // write_out() and acknowledged() on any store completion's while another
+  // reads the deadline.
   mutable dannan::contract::Mutex _wait_mutex;
   dannan::contract::TimePoint _until DANNAN_GUARDED_BY(_wait_mutex);
   std::string _late DANNAN_GUARDED_BY(_wait_mutex);
