@@ -11,27 +11,50 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- Code: feature/progress-budgets, pushed at 17ec569, in
-  build/wt-merge. Done this stretch, all accepted by LDC: the refused
-  stage (red 5d8f5ff failed for its reason, log leg-5d8f5ff; fix
-  f07588a, Push::State::refuse() keeps the stage at every refusal,
-  Pushed::refused_in, 35 passed 0 failed, log leg-f07588a); the held
-  offer guard 85d59ab; 00a0e4e, the commit callback's refusal copy gone
-  (a refused pack gives every command unpacker_error, so commit() ends
-  on its empty path); lfs_piece_budget(piece_bytes) = step_budget (red
-  84dd949 failed for its reason, 45 passed 1 failed, log leg-84dd949;
-  fix 3bb841c, 46 passed 0 failed, log leg-3bb841c, accepted in full).
-- In hand: the pieces red 17ec569
-  (PushTest.APiecesWriteIsGivenItsOwnBytesAtTheFloorNotTheReadsStep)
-  failed for its reason: refused at its pieces, in "writing the pack's
-  pieces (5 ms)"; 16 passed 1 failed, log leg-17ec569. Its fix is next.
-- Next, in order: 1 and 2 and the index below, each with its red (the
-  pieces red: finish with a 1 ms step is no longer refused at its pieces;
-  SlowPushTest.APushThatDoesNotFinishLogsTheStageItEndedIn then names the
-  index stage, updated in the fix); then the shape of 3 and 4 to LDC in
-  a few lines before code; then (c); 5; 6; steps 4 and 5 (docs, after
-  measurement, the whole suite once with the platform check, the diff
-  from f07588a and counts to LDC before the merge).
+- Code: feature/progress-budgets, pushed at dc5294d, in
+  build/wt-merge. Done and accepted by LDC: the refused stage (f07588a,
+  35/0); the held offer guard 85d59ab; 00a0e4e; lfs_piece_budget (red
+  84dd949, fix 3bb841c, 46/0, log leg-3bb841c); part 1, push pieces on
+  step_budget(piece_bytes) (red 17ec569 failed for its reason, 16/1, log
+  leg-17ec569; fix ff568f6, PushTest and SlowPushTest 21/0, log
+  leg-ff568f6).
+- In hand, running on one core (leg-2e2446b then leg-dc5294d):
+  - Part 2's red: a1e7e28 failed at repo_push_test.cpp:231 (17 passed,
+    1 failed, log leg-a1e7e28), its message not naming the commit's
+    reason; 2e2446b makes it print committed->why and the report. Its run
+    must show the commit's deadline before the fix (commit() on
+    commit_budget(operations.size()) at push.cpp:555, begin() first).
+  - dc5294d (LDC's yes, 01-02): SlowPushTest's two cases fail a piece's
+    spool read (files.fail_reads(".stored", 0)) in place of options.push
+    = 1 ms, a lever the budgets take away. The first expects "writing the
+    pack's pieces" and ".stored could not be read" in the line; the
+    second keeps exactly one keepalive before the end. Both must pass at
+    dc5294d and stay unchanged through step 3 (tell LDC if one must
+    change).
+- Next, in order: part 2's fix; the index red (unwired, push.cpp keeps
+  budget_for there), then its fix; (c) piece()'s red and mend; the shape
+  of 3 and 4 to LDC before code; 5 (HttpLfsTest :1381's options.fetch
+  goes with it); 6; steps 4 and 5 (docs, after measurement, the whole
+  suite once with the platform check, the diff from f07588a and the
+  counts to LDC before the merge).
+- The index, LDC's yes to this shape (01-02): PackStoreOptions::
+  silent_peer, set in pack_options from store.store.control_call +
+  store.store.metadata_call; a PackStore constructor argument
+  std::function<size_t()> active_nodes, no default (17 construction
+  sites; ilmarinend.cpp passes [&context]{ return
+  context.nodes().active().size(); } beside Maintenance's at :436);
+  PackStore::offer_budget(index_bytes) = index_offer_budget(bytes,
+  max(1, active_nodes()), silent_peer), read as the index step begins.
+  The red stubs it to floor_period and leaves push.cpp unwired. Its unit
+  case gives a non-zero silent_peer and an index big enough that 0, 1, 3
+  and floor_period differ, with 0 as 1; a NodeSettings case for
+  silent_peer; the PushTest, a 1 ms finish committed whole. The header
+  says it goes at the 0.9.0 repin. Read at Dannan 0.14.2: Nodes' members
+  are thread-safe and wait on nothing (dannan/context.h:99;
+  Membership::active locks, membership.cpp:348), so active_nodes may be
+  called from the push's executor; say so where it is documented. The
+  commands' check (push.cpp:525) still takes the read's step: if it
+  stands in the PushTest's way, bring it to LDC, ordered after part 3.
 - LDC's rulings on step 3 (01-02), in order of work:
   1. Push pieces on step_budget(piece_bytes); 2. the push commit on
   commit_budget(operations). The index: index_offer_budget with
