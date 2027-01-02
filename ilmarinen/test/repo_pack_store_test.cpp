@@ -18,6 +18,12 @@
 // keep at least the newest value whole, dropping the least recent past their
 // bound (discipline 5).
 //
+// Readers of one piece at once share one load of the store; a load that ends
+// past its deadline is asked again for the readers it left with time, once,
+// with the most time any of them has, on that reader's executor; a reader
+// whose own time has passed, an end other than timed_out, or a stopping node
+// asks nothing more.
+//
 // A stop (law 4) ends every operation out, long before its deadline, and lets
 // the executor it was to complete on be joined; work still waiting for a
 // blocking thread then writes nothing and asks no peer. Every call after the
@@ -26,6 +32,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <chrono>
@@ -720,6 +727,222 @@ TEST_F(PackStoreTest, AnIndexOfferIsBudgetedForTheNodesActiveNowAndASilentPeer) 
   active = 0;
   EXPECT_EQ(store->offer_budget(bytes), index_offer_budget(bytes, 1, options.silent_peer)) << "this node is active, whatever the roster says";
   store->stop();
+}
+
+// A port onto DATA objects whose every read is held until the case ends it,
+// on the executor it was given. Writes nothing.
+class HeldReads final : public DataStore {
+ public:
+  void write(dagda::store::Bytes, dagda::store::WriteOptions, std::chrono::milliseconds, boost::asio::any_io_executor, WriteDone) override {
+    throw std::logic_error("held reads: a write");
+  }
+  void read(const dagda::store::ObjectId& id, dagda::store::ReadOptions, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
+            ReadDone done) override {
+    std::lock_guard lock(_mutex);
+    _asks.push_back(Ask{id, deadline, std::move(executor), std::move(done)});
+  }
+  size_t asks() const {
+    std::lock_guard lock(_mutex);
+    return _asks.size();
+  }
+  std::chrono::milliseconds deadline(size_t at) const {
+    std::lock_guard lock(_mutex);
+    return _asks.at(at).deadline;
+  }
+  boost::asio::any_io_executor executor(size_t at) const {
+    std::lock_guard lock(_mutex);
+    return _asks.at(at).executor;
+  }
+  // Ends ask `at` as `end`, with `bytes` when served, posted to its executor.
+  void end(size_t at, dagda::store::ReadEnd end, const std::vector<uint8_t>& bytes = {}) {
+    dagda::store::ReadResult result;
+    result.end = end;
+    if (end == dagda::store::ReadEnd::served) {
+      auto buffer = std::make_shared<dagda::store::ObjectBuffer>();
+      buffer->bytes.assign(bytes.begin(), bytes.end());
+      result.object = std::move(buffer);
+    }
+    std::lock_guard lock(_mutex);
+    auto& ask = _asks.at(at);
+    boost::asio::post(ask.executor, [done = ask.done, result = std::move(result)]() mutable { done(std::move(result)); });
+  }
+
+ private:
+  struct Ask {
+    dagda::store::ObjectId id;
+    std::chrono::milliseconds deadline;
+    boost::asio::any_io_executor executor;
+    ReadDone done;
+  };
+  mutable std::mutex _mutex;
+  std::vector<Ask> _asks;
+};
+
+// One piece read by several readers, each on its own executor, over held
+// reads on stepped time.
+class JoinedLoadTest : public PackStoreTest {
+ protected:
+  JoinedLoadTest()
+      : store(std::make_shared<PackStore>(
+            held, control(0), nodes.node(0).memory(), stepped, blocking.get_executor(), [this] { return nodes.node(0).context().nodes().active().size(); },
+            small())),
+        bytes(pack_bytes(piece_bytes)) {}
+  ~JoinedLoadTest() override { store->stop(); }
+
+  // A reader of the one piece, answered on `io`.
+  std::shared_ptr<std::optional<RangeRead>> reader(boost::asio::io_context& io, std::chrono::milliseconds given, const git::PackBytes& where) {
+    auto out = std::make_shared<std::optional<RangeRead>>();
+    store->read(where, 0, where.length, given, io.get_executor(), [out](RangeRead read) { *out = std::move(read); });
+    return out;
+  }
+  std::shared_ptr<std::optional<RangeRead>> reader(boost::asio::io_context& io, std::chrono::milliseconds given) { return reader(io, given, one); }
+  // Runs what each executor has ready.
+  void drain(std::initializer_list<boost::asio::io_context*> ios) {
+    for (auto* io : ios) {
+      io->restart();
+      io->poll();
+    }
+  }
+
+  dannan::test::SteppedTime stepped;
+  HeldReads held;
+  boost::asio::io_context io_a, io_b, io_c;
+  std::shared_ptr<PackStore> store;
+  const std::vector<uint8_t> bytes;
+  const git::PackBytes one{piece_bytes, piece_bytes, {named(1)}};
+};
+
+// The red: a short first read, then a longer one joining it. The load ends
+// past the first's deadline; the second, with time left, is asked for again
+// with its own remaining time and gets the bytes. The store is asked twice.
+TEST_F(JoinedLoadTest, AJoinerWithMoreTimeIsAskedForAgainWhenTheLoadEndsPastItsDeadline) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::seconds(20));
+  ASSERT_EQ(held.asks(), 1u) << "two reads of one piece at once are one load";
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  ASSERT_TRUE(*a) << "the first reader was never told";
+  EXPECT_FALSE((*a)->finished);
+  ASSERT_EQ(held.asks(), 2u) << "a second ask: the joiner with time left was given the first load's end" << (*b ? ", told: " + (*b)->why : std::string());
+  EXPECT_EQ(held.deadline(1), std::chrono::milliseconds(19950)) << "the joiner's remaining time";
+  EXPECT_FALSE(*b) << "the joiner was answered before its load ended";
+  held.end(1, dagda::store::ReadEnd::served, bytes);
+  drain({&io_a, &io_b});
+  ASSERT_TRUE(*b) << "the joiner was never told";
+  ASSERT_TRUE((*b)->finished) << (*b)->why;
+  EXPECT_EQ((*b)->bytes, bytes);
+  EXPECT_EQ(held.asks(), 2u);
+}
+
+// Readers whose ends are the load's are told its timed_out, and it is asked once.
+TEST_F(JoinedLoadTest, ReadersWithTheLoadsEndAreToldItsTimeoutAndAskNoMore) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::milliseconds(50));
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  ASSERT_TRUE(*a && *b) << "a reader was never told";
+  EXPECT_FALSE((*a)->finished);
+  EXPECT_FALSE((*b)->finished);
+  EXPECT_EQ(held.asks(), 1u);
+}
+
+// A joiner whose end is later than the load's, but already past when the load
+// ends, is told, not asked for again.
+TEST_F(JoinedLoadTest, AJoinerWhoseTimeHasAlsoPassedIsToldNotAskedForAgain) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::milliseconds(100));
+  stepped.advance(std::chrono::milliseconds(150));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  ASSERT_TRUE(*a && *b) << "a reader was never told";
+  EXPECT_FALSE((*b)->finished);
+  EXPECT_EQ(held.asks(), 1u) << "a reader past its own deadline was asked for again";
+}
+
+// Of three readers, the two with time left share one new ask, given the
+// larger remaining time, and both get the bytes.
+TEST_F(JoinedLoadTest, TheReadersLeftWithTimeShareOneAskGivenTheMostTimeAnyHas) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::milliseconds(1000));
+  const auto c = reader(io_c, std::chrono::milliseconds(5000));
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b, &io_c});
+  ASSERT_EQ(held.asks(), 2u);
+  EXPECT_EQ(held.deadline(1), std::chrono::milliseconds(4950));
+  held.end(1, dagda::store::ReadEnd::served, bytes);
+  drain({&io_a, &io_b, &io_c});
+  ASSERT_TRUE(*b && *c) << "a reader was never told";
+  EXPECT_TRUE((*b)->finished) << (*b)->why;
+  EXPECT_TRUE((*c)->finished) << (*c)->why;
+  EXPECT_EQ(held.asks(), 2u);
+}
+
+// A reader that comes while the second load is out shares it.
+TEST_F(JoinedLoadTest, AReaderComingDuringTheSecondLoadSharesIt) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::seconds(20));
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  ASSERT_EQ(held.asks(), 2u);
+  const auto c = reader(io_c, std::chrono::seconds(10));
+  EXPECT_EQ(held.asks(), 2u) << "a reader during the second load asked again";
+  held.end(1, dagda::store::ReadEnd::served, bytes);
+  drain({&io_a, &io_b, &io_c});
+  ASSERT_TRUE(*b && *c) << "a reader was never told";
+  EXPECT_TRUE((*b)->finished) << (*b)->why;
+  EXPECT_TRUE((*c)->finished) << (*c)->why;
+}
+
+// not_found and unavailable settle the load for every reader: none is asked
+// for again, whatever time it has.
+TEST_F(JoinedLoadTest, AnEndOtherThanTimedOutIsNeverAskedForAgain) {
+  const git::PackBytes two{piece_bytes, piece_bytes, {named(2)}};
+  size_t at = 0;
+  for (const auto& [end, where] :
+       std::vector<std::pair<dagda::store::ReadEnd, git::PackBytes>>{{dagda::store::ReadEnd::not_found, one}, {dagda::store::ReadEnd::unavailable, two}}) {
+    const auto a = reader(io_a, std::chrono::milliseconds(50), where);
+    const auto b = reader(io_b, std::chrono::seconds(20), where);
+    held.end(at, end);
+    drain({&io_a, &io_b});
+    ASSERT_TRUE(*a && *b) << "a reader was never told, " << "end " << static_cast<int>(end);
+    EXPECT_FALSE((*b)->finished);
+    EXPECT_EQ(held.asks(), at + 1) << "end " << static_cast<int>(end) << " was asked for again";
+    ++at;
+  }
+}
+
+// A stopping node asks nothing more.
+TEST_F(JoinedLoadTest, AStoppingStoreAsksForNothingAgain) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::seconds(20));
+  store->stop();
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  EXPECT_EQ(held.asks(), 1u) << "a stopping store asked again";
+}
+
+// The second ask runs on the executor of the reader whose time it takes, so
+// the first reader's executor stopping once it is answered leaves the rest
+// served.
+TEST_F(JoinedLoadTest, TheSecondAskRunsOnTheExecutorOfTheReaderWhoseTimeItTakes) {
+  const auto a = reader(io_a, std::chrono::milliseconds(50));
+  const auto b = reader(io_b, std::chrono::seconds(20));
+  stepped.advance(std::chrono::milliseconds(50));
+  held.end(0, dagda::store::ReadEnd::timed_out);
+  drain({&io_a, &io_b});
+  ASSERT_TRUE(*a) << "the first reader was never told";
+  io_a.stop();
+  ASSERT_EQ(held.asks(), 2u);
+  EXPECT_TRUE(held.executor(1) == boost::asio::any_io_executor(io_b.get_executor())) << "the second ask is not on the joiner's executor";
+  held.end(1, dagda::store::ReadEnd::served, bytes);
+  drain({&io_b});
+  ASSERT_TRUE(*b) << "the joiner was never told";
+  EXPECT_TRUE((*b)->finished) << (*b)->why;
 }
 
 }  // namespace
