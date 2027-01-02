@@ -552,7 +552,9 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       out.refused_in = refused_in;
       return end(std::move(out));
     }
-    const auto budget = budget_for("committing the refs on the repository's shard");
+    // The commit is a step of its operations, not of bytes.
+    begin("committing the refs on the repository's shard");
+    const auto budget = commit_budget(operations.size());
     repositories->commit(std::move(operations), command->atomic(), budget, executor, guarded([self = shared_from_this()](Committed committed) {
                            Pushed out;
                            out.finished = true;
