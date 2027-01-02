@@ -776,6 +776,16 @@ this, and that the shard spaces open after the directory's at a start.
   the path in unstored_why, the log's only. Red: a spool open failing in
   the finish, the answer without the path; and pin the client's exact
   unpack line in PushTest.ASpoolReadFailing..., a test commit of its own.
+  LDC's additions: the client keeps our own helpful sentences (out of
+  time, the cluster not reachable, no majority); only a caught
+  exception's or the spool's text becomes "could not be completed on the
+  server", decided where the reason is made (as unpack_error and
+  unstored_why are), never by searching the text for a path. Cover both
+  ways out of answer_unfinished (the error band after a keepalive, the
+  500 before one), then read the fetch and LFS answers for an
+  exception's text in a body, and list what is found here before any
+  mend. The unpack line's pin goes in when that test file is next
+  touched.
 
 - **reach() binds from the first caller's multis** (LDC 01-02, read at
   17ec569, not for feature/progress-budgets): a joiner onto a running
