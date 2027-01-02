@@ -11,22 +11,47 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
-- In hand on feature/progress-budgets: the refused-stage mend LDC asked
-  for (the refused line named the stage the push went on to, not the one
-  the pack was refused in). Pushed: 85d59ab, the guard mend (the held
-  offer returns before any assertion) and red 5d8f5ff, the case made
-  exact, which failed for its reason: "in checking the commands (tips and
-  fast-forwards) (0 ms)" against "writing the pack's pieces" (log
-  leg-5d8f5ff; 18 passed, 1 failed). The fix, uncommitted in wt-merge:
-  Push::State::refuse() at every unpack_error setter keeps stage_now() in
-  refused_in; Pushed::refused_in; git_service.cpp's refused line uses it.
-  Then: run SlowPushTest.*:PackStoreTest.*:PushTest.*, send LDC the diff
-  and lines. This holds the merge, not step 3.
-- Then step 3, starting with lfs_piece_budget from the floor
-  (lfs_store.h:147, a flat 2 min today; step_budget in
-  repo/step_budget.h), each with its red. LDC need not be waited for
-  between steps; diffs and log lines go to it as they land. The whole
-  suite runs once at the end, before the merge.
+- Code: feature/progress-budgets, pushed at 3bb841c, in
+  build/wt-merge. Done this stretch, all accepted by LDC: the refused
+  stage (red 5d8f5ff failed for its reason, log leg-5d8f5ff; fix
+  f07588a, Push::State::refuse() keeps the stage at every refusal,
+  Pushed::refused_in, 35 passed 0 failed, log leg-f07588a); the held
+  offer guard 85d59ab; 00a0e4e, the commit callback's refusal copy gone
+  (a refused pack gives every command unpacker_error, so commit() ends
+  on its empty path); lfs_piece_budget(piece_bytes) = step_budget (red
+  84dd949 failed for its reason, 45 passed 1 failed, log leg-84dd949;
+  fix 3bb841c, its run leg-3bb841c in flight: copy the log back, then
+  tell LDC the counts).
+- Next, in order: 1 and 2 and the index below, each with its red (the
+  pieces red: finish with a 1 ms step is no longer refused at its pieces;
+  SlowPushTest.APushThatDoesNotFinishLogsTheStageItEndedIn then names the
+  index stage, updated in the fix); then the shape of 3 and 4 to LDC in
+  a few lines before code; then (c); 5; 6; steps 4 and 5 (docs, after
+  measurement, the whole suite once with the platform check, the diff
+  from f07588a and counts to LDC before the merge).
+- LDC's rulings on step 3 (01-02), in order of work:
+  1. Push pieces on step_budget(piece_bytes); 2. the push commit on
+  commit_budget(operations). The index: index_offer_budget with
+  silent_peer from store.control_call + metadata_call (pack_options) and
+  a constructor-given function returning context.nodes().active().size()
+  (Dagda 0.8.6's offer walks every active node, itself included), read as
+  the index step begins; not `holders` (1). It goes at the 0.9.0 repin.
+  3 and 4, the read budgets: a read moves whole pieces (PackStore::piece
+  reads the whole object), so budget by the pieces a range touches at the
+  pack's own piece_bytes; and a deadline per read from its issue is no
+  progress bound with several out. Shape: Pump's clock (_spent, set back
+  by bytes) gets the largest single piece's step among reads out; each
+  read's deadline covers all piece bytes out at its issue, its own
+  included; push_progress / fetch_progress the least. Reds: two pieces
+  out, one floor period apart, served; a small range of a piece past the
+  floor gets the piece's time; nothing arriving ends in one step. The
+  shape goes to LDC in a few lines before code.
+  (c) piece() joins a second reader onto a running load with the first
+  reader's deadline: check it; if so, a waiter with time left asks again
+  when the load ended on another's deadline, own commit, red first,
+  before the merge. Check the index and reach loads too.
+  5 (LFS download on lookup) and 6 (the composition-root case, the docs)
+  as planned.
 - develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
   suite at cd10bbe: 1349 passed, 0 failed, 14 DISABLED). Recorded in
   COMPLETED.md.
