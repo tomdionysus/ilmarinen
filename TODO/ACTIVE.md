@@ -11,6 +11,11 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 ## Resume here
 
 **Now (01-02, after compaction read this first).**
+- Next on feature/progress-budgets (code at 93a2350, accepted): the
+  write_index red (budget from the offer; written, not committed, in
+  wt-merge), the completion.h comment mend, the log line, then step 3.
+  LDC need not be waited for between them; diffs and log lines go to it
+  as they land.
 - develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
   suite at cd10bbe: 1349 passed, 0 failed, 14 DISABLED). Recorded in
   COMPLETED.md.
@@ -121,21 +126,21 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
          "writing a pack's pieces: past its deadline" (a build node, 12
          others passed; log leg-0d69110). LDC accepted its shape; comment
          mended faec2a1 (no spool words, no "LDC's condition").
-       - The change, 6031f5d (not yet run): Completion paced for EachPiece:
-         the deadline stands only while a write is out (write_out,
-         acknowledged), no time counts while none is; the plain overload
-         keeps its total. EachPiece's header says a thread that never
-         comes is ended by the store's stop alone.
-       - 10a061f moves Completion to ilmarinen/repo/completion.h (a move,
-         so the pacing is tested on a stepped clock: Dagda's Objects is
-         concrete, no double can hold one write).
-       - Red 72d4348 (pushed, not yet run), repo_completion_test.cpp:
-         PacedCompletionTest.AWriteStartedLateIsGivenTheWholeBudget (red:
-         write_out returns left(), 10 of 120 ms) and two guards, NoTime
-         CountsWhileNoWriteIsOut and AWriteNeverAcknowledgedEndsAtItsBudget.
-         Next: run PackStoreTest.*:PacedCompletionTest.* at 72d4348 (red 1
-         green, the late red failing), then the fix (write_out returns the
-         budget), then the diff to LDC with the late-writer red.
+       - The change, 6031f5d: Completion paced for EachPiece (the
+         deadline stands only while a write is out: write_out,
+         acknowledged; the plain overload keeps its total). 10a061f moves
+         Completion to ilmarinen/repo/completion.h, so the pacing is tested
+         on a stepped clock (Dagda's Objects is concrete).
+       - Red 72d4348, PacedCompletionTest.AWriteStartedLateIsGivenTheWhole
+         Budget, failed for its reason (given 10 ms against 120, :71); its
+         two guards passed; red 1 green. 15 passed, 1 failed (log
+         leg-72d4348).
+       - The fix, 93a2350: write_out returns the whole budget. Pack store,
+         completion, push, LFS, git service and rule replication cases: 74
+         passed, 1 failed, the known LFS red (log leg-93a2350). LDC
+         ACCEPTED 01-02, with one comment to mend in the next commit:
+         completion.h above _wait_mutex still names extend(); it should
+         name write_out() and acknowledged().
        - Then write_index: in a push its budget begins at the offer, not
          before the blocking post and the put (pack_store.cpp, write_index);
          its own red; maintenance keeps its form if it relies on the total.
@@ -143,14 +148,8 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
          for the store, or whose commit did not finish logs "<why>, in
          <stage> (N ms)"; a case asserts it; the stage is never sent to
          the git client. Pushed.stage has no reader today.
-       - Dagda answered 01-02 (read, not run): mutate_delta's deadline
-         starts at the call; the job waits on one FIFO worker per node
-         ("dagda.heads") shared by every space; a job late before it starts
-         is never started. No form starts at the work. Its offers: an
-         ExternalIdentity per push (a late answer retried is `covered` or
-         committed), or one push per repository in flight. Ilmarinen passes
-         no identity (repositories.cpp:118). To LDC with the late-writer
-         diff, for a ruling.
+       - mutate_delta's queue (Dagda's answer 01-02) is NOT on this
+         branch: its own item after it, a design to LDC first (Decisions).
     3. The rest of the mend, each at its own commit with its red:
        - lfs_piece_budget is derived from the floor;
        - options.fetch and options.push become fetch_progress and the
@@ -166,6 +165,9 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
        work without reads.
     5. The after measurement, the whole suite once, LDC before the merge.
     Then, per LDC's order, the C findings, then hand check 3.
+- A late commit confirmed rather than reported unconfirmed (LDC, 01-02;
+  its own item, after item 3): a short design to LDC before any red, with
+  the four answers under Decisions ("Progress budgets replace ...").
 - A node whose local disk stops answering (LDC, 01-02; its own item, not
   on feature/progress-budgets): every disk step of a push runs on the
   blocking executor with no deadline, so a disk that never answers holds
@@ -1020,6 +1022,20 @@ named. This replaces "through Outbox::gated" in the earlier ruling.
     by the store's stop alone: that is the stuck-disk item. LDC chose this
     over leaving the charge stated (b), and over arming each piece at its
     spool read (the first (a), which still charged the wait).
+  - A late commit (mutate_delta's deadline starts at the call and its job
+    waits on the node's one "dagda.heads" worker) keeps today's answer,
+    that it could not be confirmed, until its own item's design is
+    accepted (LDC, 01-02). An ExternalIdentity from the spool's entropy
+    was refused: Dagda's `covered` is a high-water mark per origin
+    (space.cpp, found->second >= sequence), so a random or out-of-order
+    sequence reports an uncommitted push as landed, and a fresh origin
+    per push grows every head's clock towards record.cpp's 65536 cap. The
+    design answers: which origin and sequence, and why none is `covered`
+    without landing (two pushes in flight, a restart, two nodes); how
+    many clock entries a repository gathers (to Dagda); where the
+    outcomes come from on `covered`; and the alternative of reading the
+    refs again after a "late", with where it cannot tell. No timing slot
+    or queue-exempt deadline is asked of Dagda now.
 - **Reads in Directory honour the deletion marker** (2027-01-01, LDC's
   ruling on Ilmarinen's report). The reason: a record a split brings back
   beside its marker was served and took pushes into a repository its
