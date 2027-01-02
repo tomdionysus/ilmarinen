@@ -10,29 +10,47 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
 
 ## Resume here
 
-**Now (01-01, after compaction read this first).**
-- develop 06354dd, pushed: deleted reads (item 2) merged 01-01, its whole
-  suite at cd10bbe 1349 passed, 0 failed, 14 DISABLED; LDC told. The
-  record is COMPLETED.md's 01-01 entries.
-- Next: item 3, the per-window budgets, on a new branch off develop
-  06354dd, red first on stepped time; measure push and fetch there (LDC
-  01-01: the marker's extra register read per resolve is accepted as it
-  stands, and is measured with the budgets).
-- Item 3 on feature/progress-budgets off develop 06354dd: red 1, c84ed09
-  (ServeDeadlineTest, a serving whose reads each arrive within the
-  deadline finishes past it in all). Next reds: repeated empty answers end
-  at the budget; the push's stages (condition 2); the LFS lookups. Read: the totals bite in three places,
-  repo::serve's one `_until` for a fetch (git_service.cpp:278,
-  serve.cpp:25,38), Push::finish's one CallLimit from the body's end to
-  the report (git_service.cpp:577, push.cpp:138-159), and an LFS
-  download's lookups (git_service.cpp:759). Each range read already has
-  its own deadline, and Outbox::gated starts it only once there is room,
-  so a slow reader's wait is not in it; a reader that stops is cut by the
-  exchange's idle. The red to write first, on stepped time: a serving
-  whose reads each take most of a budget runs past that budget in total
-  and finishes (ServeDeadlineTest, repo_serve_test.cpp:321, is the shape).
-  The design note goes to LDC before the code: each limit with git's
-  equivalent (git has no total on a fetch or a push).
+**Now (01-02, after compaction read this first).**
+- develop 06354dd, pushed: deleted reads (item 2) merged 01-01 (the whole
+  suite at cd10bbe: 1349 passed, 0 failed, 14 DISABLED). Recorded in
+  COMPLETED.md.
+- In progress: item 3, the progress budgets, on feature/progress-budgets
+  off develop 06354dd. The terms are LDC's conditions and rulings under
+  Decisions ("Progress budgets replace the fetch and push totals").
+  - Red 1, c84ed09: a serving whose reads each arrive within the deadline
+    finishes past it in all. It failed for its reason on its own commit
+    ("ended after 2 reads: ... past its deadline"), log
+    build/logs/leg-c84ed09.log; LDC accepted it.
+  - Written and pushed, to 565f8e7:
+    - 123d632, a guard: empty answers end at the deadline;
+    - 5896a68, the push red: a finish with a 200 ms step of the world's
+      time, pieces of 64 bytes, is committed past the step in all;
+    - 565f8e7, the LFS red: a download's lookups past `lookup` are a 503.
+    Their leg is on its way at 565f8e7 (the named cases, -j1):
+    build/scratch/leg-565f8e7.out, log build/logs/leg-565f8e7.log once it
+    is copied back. If the push red passes today, the finish fit one step:
+    raise the pack or lower the step and re-run.
+  - Next, in order:
+    1. The slow-reader guard through Outbox::gated, on stepped time.
+    2. The unit cases for the step-budget functions (the floor constant;
+       the index's interim bound on 0.8.6; the commit's 60 s + 1 ms each).
+    3. The before measurement of push and fetch: once each, same node and
+       repository, with the commit's time beside the 60 s.
+    4. The mend:
+       - the Pump's _until becomes the time with reads out and no bytes;
+       - Push::finish's parameter becomes each step's least budget;
+       - the pieces go on EachPiece, and lfs_piece_budget is derived from
+         the floor;
+       - options.fetch and options.push become fetch_progress and the
+         step budgets;
+       - the LFS download goes on `lookup`.
+    5. docs/: the floor rate, and the statement that counts alone bound
+       work without reads.
+    6. The after measurement, the whole suite once, LDC before the merge.
+    Then, per LDC's order, the C findings, then hand check 3.
+- At the Dagda 0.9.0 repin: the index's interim bound goes; write_index
+  uses the asynchronous offer with a deadline inside its stage; measure a
+  silent peer's cost and send LDC the figure.
 - Waiting on the Dannan 0.16.0 pin, all in the one commit that moves it:
   - Dannan told 01-01: set_idle is on its develop (8ea5ecc4, the agreed
     signature), for 0.16.0; and the clock at join (its TODO/clock-at-join.md):
