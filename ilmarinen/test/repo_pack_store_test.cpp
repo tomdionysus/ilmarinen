@@ -582,6 +582,66 @@ TEST_F(PackStoreTest, AnIndexPutAsItsDeadlinePassesIsStillOffered) {
   for (size_t i = 1; i < nodes.size(); ++i) EXPECT_TRUE(stores.api(i).control().has(id)) << "node " << i << " was never offered the index";
 }
 
+// A port onto a node's CONTROL objects whose offer is held until let go, so
+// an offer outlasts any budget.
+class HeldOffer final : public ControlStore {
+ public:
+  HeldOffer(ControlStore& real, std::shared_future<void> held) : _real(real), _held(std::move(held)) {}
+  bool put(const dagda::store::ObjectId& id, std::span<const uint8_t> data) override { return _real.put(id, data); }
+  dagda::store::ControlOffer offer(const std::vector<dagda::store::ObjectId>& ids) override {
+    out = true;
+    _held.wait();
+    auto answer = _real.offer(ids);
+    out = false;
+    return answer;
+  }
+  std::optional<dagda::store::Bytes> get(const dagda::store::ObjectId& id) override { return _real.get(id); }
+  bool ensure_local(const dagda::store::ObjectId& id) override { return _real.ensure_local(id); }
+
+  // An offer has begun and not returned.
+  std::atomic<bool> out{false};
+
+ private:
+  ControlStore& _real;
+  std::shared_future<void> _held;
+};
+
+// A push's index budget, started at the offer, still bounds it: an offer
+// that outlasts its budget is answered unfinished while it is still out.
+TEST_F(PackStoreTest, AnIndexWhoseOfferOutlastsItsBudgetIsAnsweredUnfinished) {
+  std::promise<void> let_go;
+  HeldOffer held(control(0), let_go.get_future().share());
+  const auto store = std::make_shared<PackStore>(stores.api(0), held, nodes.node(0).memory(), time, blocking.get_executor(), small());
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  const std::chrono::milliseconds budget(500);
+
+  auto& asking = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
+  std::mutex mutex;
+  std::optional<IndexWritten> written;
+  store->write_index(bytes, PackStore::FromOffer{budget}, asking.get_executor(), [&](IndexWritten out) {
+    std::lock_guard lock(mutex);
+    written = std::move(out);
+  });
+  const auto answered = [&] {
+    std::lock_guard lock(mutex);
+    return written.has_value();
+  };
+  const auto from = time.now();
+  (void)dagda::test::run_paced(world, [&] { return answered() || time.now() - from >= 3 * budget; });
+  // Read before the offer is let go, so the answer is known to have come
+  // while it was out.
+  const bool early = answered();
+  const bool still_out = held.out.load();
+  let_go.set_value();
+  ASSERT_TRUE(early) << "an offer past its budget was not answered";
+  EXPECT_TRUE(still_out) << "the offer had returned before the answer was read";
+  EXPECT_FALSE(written->finished);
+  EXPECT_NE(written->why.find("writing a pack's index: not offered in 500 ms"), std::string::npos) << written->why;
+  (void)dagda::test::run_paced(world, [&] { return !held.out.load(); });
+  store->stop();
+}
+
 // An index its writer alone holds, the others cut off, is not taken as held
 // by a majority, and says how many hold it. Control::offer takes no caller's
 // deadline: cut off, it holds the calling thread past any deadline here
