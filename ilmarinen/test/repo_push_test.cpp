@@ -214,13 +214,14 @@ TEST_F(PushTest, APiecesWriteIsGivenItsOwnBytesAtTheFloorNotTheReadsStep) {
 
 // The commit is a step of its operations (commit_budget, LDC 01-02): 60 s and
 // 1 ms each, however short the step a read is given. A delete reads nothing
-// and writes no pack, so only the commit's budget is met.
+// and writes no pack, so only the commit's budget is met. The branch deleted
+// is not HEAD's, which git refuses to delete.
 TEST_F(PushTest, ACommitIsGivenItsOperationsBudgetNotTheReadsStep) {
-  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
+  const auto first = push(0, body({{null, r.c3, "refs/heads/main"}, {null, r.c3, "refs/heads/next"}}, r.pack));
   ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
   auto pushing = started(1);
   ASSERT_TRUE(pushing) << "node 1 never started the push";
-  const auto deletion = body({{r.c3, null, "refs/heads/main"}}, {});
+  const auto deletion = body({{r.c3, null, "refs/heads/next"}}, {});
   const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(deletion, executor, done); });
   ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
   const auto began = world.now_ms();
@@ -233,7 +234,7 @@ TEST_F(PushTest, ACommitIsGivenItsOperationsBudgetNotTheReadsStep) {
   ASSERT_TRUE(pushed->committed && pushed->committed->done())
       << (pushed->committed ? pushed->committed->why : "no commit") << ", report " << report << "(the finish took " << took << " ms)";
   EXPECT_GT(static_cast<int64_t>(took), 1) << "the commit fit the read's step: no red here";
-  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/next", "<flush>"}));
 }
 
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
