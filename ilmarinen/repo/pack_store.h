@@ -196,6 +196,13 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // As above, unfinished when fewer than `holders` nodes hold it after.
   // Throws also for holders of zero.
   void write_index(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Indexed done);
+  // A push's index: `budget` starts when the index is offered, so the wait
+  // for a blocking thread and the put on this node count for nothing.
+  struct FromOffer {
+    std::chrono::milliseconds budget;
+  };
+  // As the first form, bounded by `from` in place of a deadline.
+  void write_index(std::vector<uint8_t> bytes, FromOffer from, boost::asio::any_io_executor executor, Indexed done);
   // A pack's index or a multi-pack index by its id, from the cache, this
   // node's control store, or a peer that holds it. Unfinished when no node
   // could supply it (a record names it, so it should be there) or its bytes

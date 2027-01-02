@@ -340,6 +340,41 @@ TEST_F(PackStoreTest, PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget) {
   store->stop();
 }
 
+// A push's index budget bounds its offer, not the node's own queue: while
+// the index waits for a blocking thread, no time counts. Held three times the
+// budget, then let go, it is put and offered, and every node holds it.
+TEST_F(PackStoreTest, AnIndexWaitingForABlockingThreadSpendsNoneOfItsBudget) {
+  auto& one = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
+  std::promise<void> let_go;
+  boost::asio::post(one, [held = let_go.get_future().share()] { held.wait(); });
+  const auto store = std::make_shared<PackStore>(stores.api(0), control(0), nodes.node(0).memory(), time, one.get_executor(), small());
+  const git::PackBytes where{2500, piece_bytes, {named(1), named(2), named(3)}};
+  const auto bytes = git::encode_pack_index(git::ObjectFormat::sha1, where, {});
+  const std::chrono::milliseconds budget(500);
+
+  auto& asking = *outlive_stores(std::make_shared<boost::asio::thread_pool>(1));
+  std::mutex mutex;
+  std::optional<IndexWritten> written;
+  store->write_index(bytes, PackStore::FromOffer{budget}, asking.get_executor(), [&](IndexWritten out) {
+    std::lock_guard lock(mutex);
+    written = std::move(out);
+  });
+  const auto answered = [&] {
+    std::lock_guard lock(mutex);
+    return written.has_value();
+  };
+  const auto from = time.now();
+  EXPECT_TRUE(dagda::test::run_paced(world, [&] { return answered() || time.now() - from >= 3 * budget; }));
+  // Let go before any assertion, so a red never leaves the thread held.
+  const bool early = answered();
+  let_go.set_value();
+  ASSERT_FALSE(early) << "answered while the index waited for the blocking thread: " << written->why;
+  ASSERT_TRUE(dagda::test::run_paced(world, answered)) << "never answered";
+  EXPECT_TRUE(written->finished) << written->why;
+  EXPECT_EQ(written->held_by, 3u);
+  store->stop();
+}
+
 // Should a stop let queued work go on to Dagda, a call can block in
 // Context::Control::ensure_local, which at Dagda 0.8.6 takes no deadline of
 // its caller's: it asks the active peers in turn, each for 30 s at most, and

@@ -200,6 +200,10 @@ void PackStore::write_index(std::vector<uint8_t> bytes, std::chrono::millisecond
   write_index(std::move(bytes), _options.index_holders, deadline, std::move(executor), std::move(done));
 }
 
+void PackStore::write_index(std::vector<uint8_t> bytes, FromOffer from, boost::asio::any_io_executor executor, Indexed done) {
+  write_index(std::move(bytes), _options.index_holders, from.budget, std::move(executor), std::move(done));
+}
+
 void PackStore::write_index(std::vector<uint8_t> bytes, size_t holders, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor,
                             Indexed done) {
   if (bytes.empty()) throw std::invalid_argument("pack store: an index of no bytes");
