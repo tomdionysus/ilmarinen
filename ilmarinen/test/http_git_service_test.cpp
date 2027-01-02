@@ -1323,19 +1323,20 @@ TEST_F(HttpLfsTest, ADownloadThatKeepsMovingIsSentWholePastAnyTotal) {
 }
 
 // A download's lookups are bounded as a batch's are, by `lookup`, not by a
-// fetch's bound (LDC, 2027-01-02): each step taking 15 s, the view and the
-// find of an object not held are past a lookup of 20 s together, so the
-// download is a 503, not the 404 it would be within it.
-TEST_F(HttpLfsTest, ADownloadsLookUpsPastTheLookupLimitAreA503) {
+// fetch's bound (LDC, 2027-01-02). Each step taking 15 s, past a fetch's
+// 10 s and well inside a lookup of an hour: the view and the find of an
+// object not held end in the 404 they come to, not in a 503. (The admission
+// is under `lookup` already, with a limit of its own, so a short `lookup`
+// would end there first and prove nothing of the download's.)
+TEST_F(HttpLfsTest, ADownloadsLookUpsAreBoundedByTheLookupLimit) {
   ASSERT_NO_FATAL_FAILURE(serve_passing(std::chrono::seconds(15), [](GitServiceOptions& options) {
-    options.lookup = std::chrono::seconds(20);
-    options.fetch = std::chrono::hours(1);
+    options.lookup = std::chrono::hours(1);
+    options.fetch = std::chrono::seconds(10);
   }));
   auto connection = connect();
   const auto sent = send_on(connection, bhttp::verb::get, "/alice/public.git/info/lfs/objects/" + lfs_oid("never stored"));
   ASSERT_TRUE(answered(sent));
-  EXPECT_EQ(sent->answer().status, 503u) << sent->answer().body;
-  EXPECT_EQ(sent->answer().header("Retry-After"), "1");
+  EXPECT_EQ(sent->answer().status, 404u) << sent->answer().body;
 }
 
 // Reads of 15 s each, a budget of 10 s a window (LDC, 2027-01-01; this
