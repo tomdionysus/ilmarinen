@@ -401,6 +401,44 @@ TEST(ServeDeadlineTest, AServingWhoseReadsEachArriveWithinTheDeadlineFinishesPas
   EXPECT_EQ(supplied, 3u);
 }
 
+// Progress is bytes that arrived: answers that carry none do not restart
+// the deadline, so a serving answered only with nothing still ends within it.
+TEST(ServeDeadlineTest, AServingAnsweredOnlyWithNoBytesEndsAtTheDeadline) {
+  dannan::test::SteppedTime time;
+  boost::asio::io_context io;
+  size_t asked = 0;
+  std::function<void(RangeRead)> held;
+  const RangeSource source = [&](const Range&, std::chrono::milliseconds, boost::asio::any_io_executor, std::function<void(RangeRead)> done) {
+    ++asked;
+    held = std::move(done);
+  };
+  Commanded command{[&]() -> std::vector<Range> {
+                      if (held) return {};
+                      Range range{};
+                      range.offset = asked;
+                      range.length = 10;
+                      return {range};
+                    },
+                    [&](const Range&, std::span<const uint8_t>) {}, [] { return false; }};
+  std::optional<Served> served;
+  serve(source, command, time, std::chrono::milliseconds(1000), io.get_executor(), [&](Served got) { served = std::move(got); });
+  io.run();
+  for (size_t i = 0; i < 5 && !served; ++i) {
+    ASSERT_TRUE(held) << "no read outstanding after " << i << " answers";
+    time.advance(std::chrono::milliseconds(900));
+    RangeRead read;
+    read.finished = true;
+    auto answer = std::move(held);
+    held = nullptr;
+    answer(std::move(read));
+    io.restart();
+    io.run();
+  }
+  ASSERT_TRUE(served) << "still serving after five empty answers";
+  EXPECT_FALSE(served->finished);
+  EXPECT_LE(asked, 2u) << "empty answers restarted the deadline";
+}
+
 // No cluster: a command that asks for `count` ranges at once, over a source
 // that holds each read until the test answers it.
 struct HeldReads {
