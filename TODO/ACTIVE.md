@@ -59,19 +59,12 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
     (serve.h's RangeSource, push.cpp's sources()), no test; the stuck local
     disk is its own item below.
   - Next, in order:
-    1. The serve mend, 91165ee (pushed): its named cases were running at
-       compaction (log leg-91165ee, claim on one node: release it). Then send
-       LDC the serve diff. The rule: on an arrival,
-       add the time since the clock last ran, then a failed or unfinished
-       read ends with its own reason, then compare with the deadline ("past
-       its deadline"), and only then bytes set the clock back to nothing.
-       ServeDeadlineTest.AReadAnsweredAfterTheGivenTime... (bytes at
-       2000 ms against 1000) must still end. serve.h says: the budget is
-       time with a read out since bytes last arrived; one arrival restarts
-       the clock for the rest, and a read stuck behind others is ended by
-       its own deadline at its source, which every RangeSource enforces.
-       The session name comes out of the guard's comment. All
-       ServeDeadlineTest cases green at the serve commit; send LDC the diff.
+    1. Done: the serve mend, 91165ee (pushed). Its named cases: 114
+       passed, 6 failed, the known reds (HttpLfsTest, PushTest, StepBudget
+       x2, IndexOfferBudget, CommitBudget); all four ServeDeadlineTest
+       cases green, red 1 among them (log leg-91165ee). The serve diff was
+       sent to LDC 01-02; its verdict is awaited, and the next step does
+       not wait on it.
     2. The before measurement of push and fetch: once each, same node and
        repository, with the commit's time beside the 60 s.
     3. The rest of the mend, each at its own commit with its red:
