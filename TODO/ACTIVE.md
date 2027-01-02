@@ -764,6 +764,19 @@ this, and that the shard spaces open after the directory's at a start.
 
 ## Open items
 
+- **An unfinished push shows the client the server's spool path** (read
+  at 7b79062, LDC 01-02; not for feature/progress-budgets):
+  GitService::Call::answer_unfinished (git_service.cpp:560-573) sends
+  "the push failed: " + pushed.why, or a 500 with it, and pushed.why is
+  what fail() was given, a spool's own error among them (push.cpp:246;
+  MemorySpool says "the spool <path> could not be opened"). The client is
+  to be told the push could not be completed on the server, the why kept
+  in the log (:592 has it). A pack refused in its pieces is sound: the
+  client reads "unpack cluster could not store the pack" (push.cpp:24),
+  the path in unstored_why, the log's only. Red: a spool open failing in
+  the finish, the answer without the path; and pin the client's exact
+  unpack line in PushTest.ASpoolReadFailing..., a test commit of its own.
+
 - **reach() binds from the first caller's multis** (LDC 01-02, read at
   17ec569, not for feature/progress-budgets): a joiner onto a running
   reach load that names the right multi-pack index can be told the
