@@ -196,6 +196,22 @@ TEST_F(PushTest, AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll) {
   EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
 }
 
+// Each piece is a step of its own bytes at the floor rate (step_budget, LDC
+// 01-02): a piece's write is given at least the floor's two minutes, however
+// short the step a read is given, so a finish whose step no store call fits
+// is not refused at its pieces.
+TEST_F(PushTest, APiecesWriteIsGivenItsOwnBytesAtTheFloorNotTheReadsStep) {
+  auto pushing = started(1);
+  ASSERT_TRUE(pushing) << "node 1 never started the push";
+  const auto whole = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(whole, executor, done); });
+  ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
+  const auto pushed = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(std::chrono::milliseconds(1), executor, done); });
+  ASSERT_TRUE(pushed) << "never answered";
+  EXPECT_EQ(pushed->pack_refused.find("its pieces"), std::string::npos) << pushed->pack_refused << ", in " << pushed->refused_in;
+  EXPECT_NE(pushed->refused_in.rfind("writing the pack's pieces", 0), 0u) << pushed->refused_in;
+}
+
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
   const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
   ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
