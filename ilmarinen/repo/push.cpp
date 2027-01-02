@@ -554,8 +554,6 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                            Pushed out;
                            out.finished = true;
                            out.report = self->command->report(committed);
-                           out.pack_refused = self->pack_refused();
-                           out.refused_in = self->refused_in;
                            out.committed = std::move(committed);
                            self->end(std::move(out));
                          }));
