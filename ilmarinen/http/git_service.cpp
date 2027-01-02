@@ -592,7 +592,8 @@ struct GitService::Call : std::enable_shared_from_this<GitService::Call> {
                      self->log().warn("a push to /" + self->path() + " could not be answered: " + pushed.why + in);
                      return self->answer_unfinished(finishing, std::move(pushed));
                    }
-                   if (!pushed.pack_refused.empty()) self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused + in);
+                   if (!pushed.pack_refused.empty())
+                     self->log().info("a push to /" + self->path() + " had its pack refused: " + pushed.pack_refused + ", in " + pushed.refused_in);
                    if (pushed.committed && !pushed.committed->done())
                      self->log().info("a push to /" + self->path() + " was not committed: " + pushed.committed->why + in);
                    // Speculative work, never waited for (law 2): the indexes catch up

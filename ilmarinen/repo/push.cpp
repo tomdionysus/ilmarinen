@@ -74,6 +74,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   ReceivedPack received;
   std::optional<std::string> unpack_error;
   std::string unstored_why;  // what the store said, when it refused the pack
+  std::string refused_in;    // the stage the pack was refused in, and its time
   std::filesystem::path spool_path;
   std::unique_ptr<SpoolFile> spool_out;
   uint64_t spooled = 0;
@@ -149,12 +150,23 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     return each_step;
   }
 
+  // The stage under way and how long it has run.
+  std::string stage_now() const {
+    if (!stage_began) return stage;
+    return stage + " (" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(packs->time().now() - *stage_began).count()) + " ms)";
+  }
+  // The pack is refused, `why` the store's words when it refused it: the
+  // push goes on to its commands, so the stage it was refused in is kept.
+  void refuse(std::string error, std::string why = {}) {
+    unpack_error = std::move(error);
+    unstored_why = std::move(why);
+    refused_in = stage_now();
+  }
+
   void end(Pushed out) {
     if (ended) return;  // answered once, even when a fault follows the answer
     ended = true;
-    out.stage = stage;
-    if (stage_began)
-      out.stage += " (" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(packs->time().now() - *stage_began).count()) + " ms)";
+    out.stage = stage_now();
     spool_out.reset();
     spool_in.reset();
     stored_in.reset();
@@ -229,7 +241,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       try {
         work();
       } catch (const UnpackError& error) {
-        if (!self->unpack_error) self->unpack_error = error.what();
+        if (!self->unpack_error) self->refuse(error.what());
       } catch (const std::exception& error) {
         failed = error.what();
       }
@@ -316,7 +328,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
           try {
             self->received.feed(rest);
           } catch (const UnpackError& error) {
-            self->unpack_error = error.what();
+            self->refuse(error.what());
           }
         }
       } catch (const std::exception& error) {
@@ -365,7 +377,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                      for (auto& [id, looked] : read.objects)
                        if (looked) self->received.base(id, git::OutsideObject{looked->type, std::move(looked->content)});
                    } catch (const UnpackError& error) {
-                     self->unpack_error = error.what();
+                     self->refuse(error.what());
                      return self->run_command();
                    }
                    self->check();
@@ -394,7 +406,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                        self->received.gitmodules(id, looked->content);
                      }
                    } catch (const UnpackError& error) {
-                     self->unpack_error = error.what();
+                     self->refuse(error.what());
                      return self->run_command();
                    }
                    self->write();
@@ -427,14 +439,13 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
     const uint64_t objects = received.object_count();
     const auto index_bytes = git::pack_index_size(format, objects, length, packs->options().piece_bytes);
     if (const auto most = packs->options().max_index_bytes; index_bytes > most) {
-      unpack_error = "the pack holds " + std::to_string(objects) + " objects, and their index of " + std::to_string(index_bytes) + " bytes is past the " +
-                     std::to_string(most) + " one node can send another; push it in parts";
+      refuse("the pack holds " + std::to_string(objects) + " objects, and their index of " + std::to_string(index_bytes) + " bytes is past the " +
+             std::to_string(most) + " one node can send another; push it in parts");
       return run_command();
     }
     packs->write_pieces(stored_in, length, PackStore::EachPiece{budget}, executor, guarded([self = shared_from_this()](PiecesWritten pieces) {
                           if (!pieces.finished) {
-                            self->unpack_error = unstored;
-                            self->unstored_why = "its pieces: " + pieces.why;
+                            self->refuse(unstored, "its pieces: " + pieces.why);
                             return self->run_command();
                           }
                           std::vector<uint8_t> index;
@@ -448,8 +459,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                           self->packs->write_index(index, PackStore::FromOffer{index_budget}, self->executor,
                                                    self->guarded([self, pieces = std::move(pieces)](IndexWritten written) {
                                                      if (!written.finished) {
-                                                       self->unpack_error = unstored;
-                                                       self->unstored_why = "its index: " + written.why;
+                                                       self->refuse(unstored, "its index: " + written.why);
                                                        return self->run_command();
                                                      }
                                                      AddPack add{self->snapshot->repo, written.id, {}};
@@ -536,6 +546,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
       out.finished = true;
       out.report = command->report(std::nullopt);
       out.pack_refused = pack_refused();
+      out.refused_in = refused_in;
       return end(std::move(out));
     }
     const auto budget = budget_for("committing the refs on the repository's shard");
@@ -544,6 +555,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
                            out.finished = true;
                            out.report = self->command->report(committed);
                            out.pack_refused = self->pack_refused();
+                           out.refused_in = self->refused_in;
                            out.committed = std::move(committed);
                            self->end(std::move(out));
                          }));

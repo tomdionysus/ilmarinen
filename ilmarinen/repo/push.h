@@ -84,6 +84,9 @@ struct Pushed {
   // Why the pack was refused, for the node's log, when it was: the client's
   // report says only "unpacker error".
   std::string pack_refused;
+  // The stage it was refused in, and how long that had run, when it was: the
+  // push goes on past it, so `stage` names a later one.
+  std::string refused_in;
   std::string why;
   // What a step threw, when one did: a defect, not a refusal. Set with
   // `why`, `finished` false; the caller logs it as an error and counts it.
