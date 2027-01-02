@@ -173,10 +173,13 @@ class PackStore : public std::enable_shared_from_this<PackStore> {
   // `persisted`; up to pieces_in_flight of them are read at once, on the
   // blocking executor. Throws for a length of zero or no spool.
   void write_pieces(std::shared_ptr<SpoolInput> spool, uint64_t length, std::chrono::milliseconds deadline, boost::asio::any_io_executor executor, Wrote done);
-  // A bound on progress, not on the whole: the write fails only when no piece
-  // has been written for `budget`, each piece's write to the store given that
-  // long, so a slow store that keeps taking pieces is never cut off (an LFS
-  // object's, whose length has no bound of ours).
+  // A bound on the store's progress, not on the whole: the write fails only
+  // when a write to the store is out and no piece has been written for
+  // `budget`, each piece's write given that long, so a slow store that keeps
+  // taking pieces is never cut off (an LFS object's, whose length has no
+  // bound of ours). Waiting for a blocking thread and reading the spool count
+  // for nothing, so a node whose blocking thread never comes holds the write
+  // until the store's stop, which alone ends it.
   struct EachPiece {
     std::chrono::milliseconds budget;
   };

@@ -46,9 +46,12 @@ constexpr const char* stopping_why = "the node is stopping";
 // nothing has before.
 // The deadline is waited for by Dannan's TimeWait on the same time source: no
 // timer of its own, and none at all on a stepped clock, which says when it
-// moves. extend() moves the deadline on, a bound on progress (EachPiece); the
-// wait is not remade then, only when it fires before the deadline it finds,
-// so one wait is out at a time however many pieces move it.
+// moves. Paced (EachPiece), it is a bound on the store's progress: it stands
+// only while a write to the store is out, each acknowledged write moves it a
+// budget on, and while none is out (the pieces waiting for a blocking thread,
+// or reading the spool) no time counts. The wait is not remade as it moves,
+// only when it fires before the deadline it finds, so one wait is out at a
+// time however many pieces move it.
 template <class T>
 class Completion : public std::enable_shared_from_this<Completion<T>> {
  public:
@@ -59,20 +62,46 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   // starts. A stop asked for already finishes it here.
   void arm(std::string what, std::stop_token stopping) {
     _what = std::move(what);
-    _late = _what + ": past its deadline";
+    {
+      dannan::contract::Lock lock(_wait_mutex);
+      _late = _pace ? _what + ": no piece written in " + std::to_string(_pace->count()) + " ms" : _what + ": past its deadline";
+    }
     _on_stop.emplace(std::move(stopping), [weak = this->weak_from_this()] {
       if (const auto self = weak.lock()) self->end_unfinished(stopping_why);
     });
     if (_ended.load()) return;
+    {
+      dannan::contract::Lock lock(_wait_mutex);
+      if (_pace) return;
+    }
     wait_for_deadline();
   }
 
-  // The deadline moved to `budget` from now, and a late end says no progress
-  // was made in it: called at each piece's acknowledgement.
-  void extend(std::chrono::milliseconds budget) {
+  // Paced: no deadline stands until a write is out, and then each is
+  // `budget`. Called by completion(), before arm().
+  void pace(std::chrono::milliseconds budget) {
     dannan::contract::Lock lock(_wait_mutex);
-    _until = _time.now() + budget;
-    _late = _what + ": no piece written in " + std::to_string(budget.count()) + " ms";
+    _pace = budget;
+  }
+  // A write to the store goes out: with none out before, the deadline starts
+  // now, and a wait for it is made if none is out. Returns what the write is
+  // given.
+  std::chrono::milliseconds write_out() {
+    bool wait = false;
+    {
+      dannan::contract::Lock lock(_wait_mutex);
+      if (_out++ == 0) _until = _time.now() + *_pace;
+      wait = !_waiting;
+      _waiting = true;
+    }
+    if (wait) wait_for_deadline();
+    return left();
+  }
+  // A write acknowledged: progress, so the deadline moves a budget on.
+  void acknowledged() {
+    dannan::contract::Lock lock(_wait_mutex);
+    --_out;
+    _until = _time.now() + *_pace;
   }
 
   void finish(T value) {
@@ -93,6 +122,7 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
     std::string late;
     {
       dannan::contract::Lock lock(_wait_mutex);
+      if (_pace && _out == 0) return false;
       if (_time.now() < _until) return false;
       late = _late;
     }
@@ -118,7 +148,16 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
       until = _until;
     }
     auto wait = dannan::contract::TimeWait::start(_executor, _time, until, [weak = this->weak_from_this()] {
-      if (const auto self = weak.lock(); self && !self->ended()) self->wait_for_deadline();
+      const auto self = weak.lock();
+      if (!self || self->ended()) return;
+      {
+        dannan::contract::Lock lock(self->_wait_mutex);
+        if (self->_pace && self->_out == 0) {
+          self->_waiting = false;
+          return self->_wait.reset();
+        }
+      }
+      self->wait_for_deadline();
     });
     dannan::contract::Lock lock(_wait_mutex);
     // Answered meanwhile: the wait is let go here, as finish() would have.
@@ -142,6 +181,10 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
   dannan::contract::TimePoint _until DANNAN_GUARDED_BY(_wait_mutex);
   std::string _late DANNAN_GUARDED_BY(_wait_mutex);
   std::shared_ptr<dannan::contract::TimeWait> _wait DANNAN_GUARDED_BY(_wait_mutex);
+  // Paced: each write's budget, and the writes out.
+  std::optional<std::chrono::milliseconds> _pace DANNAN_GUARDED_BY(_wait_mutex);
+  uint64_t _out DANNAN_GUARDED_BY(_wait_mutex) = 0;
+  bool _waiting DANNAN_GUARDED_BY(_wait_mutex) = false;
   std::atomic<bool> _ended{false};
   // Last, so it is gone before anything its callback reaches.
   std::optional<std::stop_callback<std::function<void()>>> _on_stop;
@@ -149,10 +192,11 @@ class Completion : public std::enable_shared_from_this<Completion<T>> {
 
 template <class T>
 std::shared_ptr<Completion<T>> completion(const dannan::contract::TimeSource& time, boost::asio::any_io_executor executor, std::function<void(T)> done,
-                                          std::chrono::milliseconds deadline, std::string what, std::stop_token stopping) {
+                                          std::chrono::milliseconds deadline, std::string what, std::stop_token stopping, bool paced = false) {
   if (deadline.count() <= 0) throw std::invalid_argument("pack store: a deadline that is not positive");
   if (!done) throw std::invalid_argument("pack store: no completion");
   auto out = std::make_shared<Completion<T>>(time, std::move(executor), std::move(done), deadline);
+  if (paced) out->pace(deadline);
   out->arm(std::move(what), std::move(stopping));
   return out;
 }
@@ -243,7 +287,7 @@ void PackStore::write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t leng
     size_t sought DANNAN_GUARDED_BY(mutex) = 0;
     std::vector<dagda::store::ObjectId> pieces DANNAN_GUARDED_BY(mutex);
   };
-  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces", _stopping.get_token());
+  auto finish = completion<PiecesWritten>(_time, std::move(executor), std::move(done), deadline, "writing a pack's pieces", _stopping.get_token(), each);
   auto writing = std::make_shared<Writing>(std::move(spool), length, pieces_for(length, _options.piece_bytes));
 
   auto self = shared_from_this();
@@ -269,7 +313,8 @@ void PackStore::write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t leng
         dagda::store::WriteOptions options;
         options.ack_level = durability;
         options.frame = dannan::sched::FrameType::foreground;
-        self->_context.objects().write(std::move(bytes), options, finish->left(), finish->executor(),
+        const auto given = each ? finish->write_out() : finish->left();
+        self->_context.objects().write(std::move(bytes), options, given, finish->executor(),
                                        [finish, writing, at, again, piece_bytes, durability, deadline, each](dagda::store::WriteEvidence evidence) {
                                          if (!evidence.met || evidence.cancelled) {
                                            PiecesWritten out;
@@ -280,8 +325,8 @@ void PackStore::write_pieces_at(std::shared_ptr<SpoolInput> spool, uint64_t leng
                                            finish->finish(std::move(out));
                                            return;
                                          }
-                                         // Progress: the next piece has its budget from here.
-                                         if (each) finish->extend(deadline);
+                                         // Progress: the deadline moves a budget on from here.
+                                         if (each) finish->acknowledged();
                                          bool last = false;
                                          PiecesWritten out;
                                          {
