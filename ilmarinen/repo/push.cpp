@@ -83,7 +83,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   // a push). A step that reads from the store is given it whole from the
   // moment it asks; a step of local work without reads has none, bounded by
   // its counts alone.
-  std::chrono::milliseconds step{};
+  std::chrono::milliseconds each_step{};
   boost::asio::any_io_executor executor;
   std::function<void(Pushed)> done;
   std::shared_ptr<SpoolInput> spool_in;
@@ -146,7 +146,7 @@ struct Push::State : std::enable_shared_from_this<Push::State> {
   // starts at its ask.
   std::chrono::milliseconds budget_for(std::string next) {
     begin(std::move(next));
-    return step;
+    return each_step;
   }
 
   void end(Pushed out) {
@@ -593,7 +593,7 @@ void Push::finish(std::chrono::milliseconds step, boost::asio::any_io_executor e
   _state->finishing = true;
   _state->executor = std::move(executor);
   _state->done = std::move(done);
-  _state->step = step;
+  _state->each_step = step;
   _state->guarded([state = _state.get()] { state->start_end(); })();
 }
 
