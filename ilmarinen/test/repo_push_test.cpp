@@ -173,6 +173,28 @@ TEST_F(PushTest, APushIsStoredCommittedReportedAndServedFromAnotherNode) {
   EXPECT_TRUE(files.files().empty());
 }
 
+// The finish's bound is on each step, not on the whole: git has no total on
+// a push. Cut into pieces of 64 bytes, the pack is written a few pieces at
+// a time; a step's least budget of 200 ms of the world's time holds any one
+// store call here (each hop at most 10 ms), and not the finish in all. The
+// failure's message names the stage and how long it took.
+TEST_F(PushTest, AFinishWhoseStepsEachFitTheBudgetIsCommittedPastItInAll) {
+  recut(64);
+  const std::chrono::milliseconds step(200);
+  auto pushing = started(1);
+  ASSERT_TRUE(pushing) << "node 1 never started the push";
+  const auto whole = body({{null, r.c3, "refs/heads/main"}}, r.pack);
+  const auto fed = call<std::optional<std::string>>(world, [&](auto executor, auto done) { pushing->feed(whole, executor, done); });
+  ASSERT_TRUE(fed && !*fed) << (fed ? **fed : "never answered");
+  const auto began = world.now_ms();
+  const auto pushed = call<Pushed>(world, [&](auto executor, auto done) { pushing->finish(step, executor, done); });
+  const auto took = world.now_ms() - began;
+  ASSERT_TRUE(pushed) << "never answered";
+  ASSERT_TRUE(pushed->finished) << pushed->why << " (the finish took " << took << " ms)";
+  EXPECT_GT(took, static_cast<decltype(took)>(step.count())) << "the finish fit one step: no red here";
+  EXPECT_EQ(lines_of(pushed->report), (std::vector<std::string>{"unpack ok", "ok refs/heads/main", "<flush>"}));
+}
+
 TEST_F(PushTest, ASecondPushNamesWhatTheRepositoryHolds) {
   const auto first = push(0, body({{null, r.c3, "refs/heads/main"}}, r.pack));
   ASSERT_TRUE(first && first->committed && first->committed->done()) << (first ? first->why : "never answered");
