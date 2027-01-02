@@ -115,34 +115,52 @@ cluster failed and was taken down on 2026-12-27; no node runs Ilmarinen.
          passed, 0 failed, the red green at 871 ms against a 200 ms step
          (log leg-e4e9748). LDC ACCEPTED 01-02.
     2d. In progress: no budget charged for the node's own queue (LDC's
-       ruling 01-02, under Decisions). Each its own red, shown to LDC
-       before its change:
-       - Pieces: with EachPiece, time counts only while a store write is
-         out; an acknowledged write resets it; waiting for a blocking
-         thread or reading the spool adds nothing. The plain overload
-         (maintenance) keeps its total. Red written, not yet committed or
-         run: PackStoreTest.PiecesWaitingForABlockingThreadSpendNoneOfTheirBudget
-         (one blocking thread held 3x a 500 ms budget, then let go; all
-         three pieces written).
-       - Each write is given the whole budget, not finish->left() (the
-         header promises it). Red: one slow piece out, a second started
-         late and slower than what was left, a third acknowledged between.
-       - write_index in a push: its budget begins when the offer is made,
-         not before the blocking post and the put (pack_store.cpp:325-326).
-         Maintenance keeps its form if it relies on the total; say so.
-       - EachPiece's comment says what ends a push whose thread never
-         comes: the store's stop, nothing else (the stuck-disk item).
-       - LDC's two questions on e4e9748: Pushed.stage has no reader; the
-         service must log it, at least for a push not finished or refused
-         for the store. And which setting reaches finish(step), whether
-         it is the floor's 2 minutes, and any setting or doc still calling
-         it a deadline for the whole push is mended on this branch.
-       - Ask Dagda whether mutate_delta's wait for its turn on the shard
-         counts against the deadline given, and its cost at our sizes.
+       ruling 01-02, under Decisions). Each its own red, shown to LDC.
+       - Red 0d69110: PackStoreTest.PiecesWaitingForABlockingThreadSpend
+         NoneOfTheirBudget failed for its reason at the `early` assertion,
+         "writing a pack's pieces: past its deadline" (a build node, 12
+         others passed; log leg-0d69110). LDC accepted its shape; comment
+         mended faec2a1 (no spool words, no "LDC's condition").
+       - The change, 6031f5d (not yet run): Completion paced for EachPiece:
+         the deadline stands only while a write is out (write_out,
+         acknowledged), no time counts while none is; the plain overload
+         keeps its total. EachPiece's header says a thread that never
+         comes is ended by the store's stop alone.
+       - 10a061f moves Completion to ilmarinen/repo/completion.h (a move,
+         so the pacing is tested on a stepped clock: Dagda's Objects is
+         concrete, no double can hold one write).
+       - Red 72d4348 (pushed, not yet run), repo_completion_test.cpp:
+         PacedCompletionTest.AWriteStartedLateIsGivenTheWholeBudget (red:
+         write_out returns left(), 10 of 120 ms) and two guards, NoTime
+         CountsWhileNoWriteIsOut and AWriteNeverAcknowledgedEndsAtItsBudget.
+         Next: run PackStoreTest.*:PacedCompletionTest.* at 72d4348 (red 1
+         green, the late red failing), then the fix (write_out returns the
+         budget), then the diff to LDC with the late-writer red.
+       - Then write_index: in a push its budget begins at the offer, not
+         before the blocking post and the put (pack_store.cpp, write_index);
+         its own red; maintenance keeps its form if it relies on the total.
+       - Then the log line, own commit: every push not finished, refused
+         for the store, or whose commit did not finish logs "<why>, in
+         <stage> (N ms)"; a case asserts it; the stage is never sent to
+         the git client. Pushed.stage has no reader today.
+       - Dagda answered 01-02 (read, not run): mutate_delta's deadline
+         starts at the call; the job waits on one FIFO worker per node
+         ("dagda.heads") shared by every space; a job late before it starts
+         is never started. No form starts at the work. Its offers: an
+         ExternalIdentity per push (a late answer retried is `covered` or
+         committed), or one push per repository in flight. Ilmarinen passes
+         no identity (repositories.cpp:118). To LDC with the late-writer
+         diff, for a ruling.
     3. The rest of the mend, each at its own commit with its red:
        - lfs_piece_budget is derived from the floor;
        - options.fetch and options.push become fetch_progress and the
-         step budgets;
+         step budgets. The branch does not merge before this (LDC): at
+         e4e9748 each push step has GitServiceOptions::push's default of
+         1 h (git_service.h:127; nothing sets it). A case that the
+         service as the composition root builds it hands finish() the
+         floor's value. The same commit mends git_service.h:122-127 and
+         docs/install.md:259-263 (the fetch's 6 h too): install.md states
+         what ends a push, no progress in a step, and no total;
        - the LFS download goes on `lookup`.
     4. docs/: the floor rate, and the statement that counts alone bound
        work without reads.
